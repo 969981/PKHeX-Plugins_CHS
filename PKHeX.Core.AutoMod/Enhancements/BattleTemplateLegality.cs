@@ -9,21 +9,36 @@ namespace PKHeX.Core.AutoMod;
 
 public static class BattleTemplateLegality
 {
-    public static string ANALYSIS_INVALID { get; set; } = "Specific analysis for this set is unavailable.";
-    public static string EXHAUSTED_ENCOUNTERS { get; set; } = "No valid matching encounter available: (Exhausted {0}/{1} possible encounters).";
-    public static string SPECIES_UNAVAILABLE_FORM { get; set; } = "{0} with form {1} is unavailable in this game.";
-    public static string SPECIES_UNAVAILABLE { get; set; } = "{0} is unavailable in the game.";
-    public static string INVALID_MOVES { get; set; } = "{0} cannot learn the following move(s) in this game: {1}.";
-    public static string ALL_MOVES_INVALID { get; set; } = "All the requested moves for this Pokémon are invalid.";
-    public static string LEVEL_INVALID { get; set; } = "Requested level is lower than the minimum possible level for {0}. Minimum required level is {1}.";
-    public static string SHINY_INVALID { get; set; } = "Requested shiny value (ShinyType.{0}) is not possible for the given set.";
-    public static string ALPHA_INVALID { get; set; } = "Requested Pokémon cannot be an Alpha.";
-    public static string BALL_INVALID { get; set; } = "{0} Ball is not possible for the given set.";
-    public static string ONLY_HIDDEN_ABILITY_AVAILABLE { get; set; } = "You can only obtain {0} with hidden ability in this game.";
-    public static string HIDDEN_ABILITY_UNAVAILABLE { get; set; } = "You cannot obtain {0} with hidden ability in this game.";
-    public static string HOME_TRANSFER_ONLY { get; set; } = "{0} is only available in this game through Home Transfer.";
-    public static string BAD_WORDS { get; set; } = "{0}'s nickname, OT or HT contains a filtered word.";
-
+    // public static string ANALYSIS_INVALID { get; set; } = "Specific analysis for this set is unavailable.";
+    // public static string EXHAUSTED_ENCOUNTERS { get; set; } = "No valid matching encounter available: (Exhausted {0}/{1} possible encounters).";
+    // public static string SPECIES_UNAVAILABLE_FORM { get; set; } = "{0} with form {1} is unavailable in this game.";
+    // public static string SPECIES_UNAVAILABLE { get; set; } = "{0} is unavailable in the game.";
+    // public static string INVALID_MOVES { get; set; } = "{0} cannot learn the following move(s) in this game: {1}.";
+    // public static string ALL_MOVES_INVALID { get; set; } = "All the requested moves for this Pokémon are invalid.";
+    // public static string LEVEL_INVALID { get; set; } = "Requested level is lower than the minimum possible level for {0}. Minimum required level is {1}.";
+    // public static string SHINY_INVALID { get; set; } = "Requested shiny value (ShinyType.{0}) is not possible for the given set.";
+    // public static string ALPHA_INVALID { get; set; } = "Requested Pokémon cannot be an Alpha.";
+    // public static string BALL_INVALID { get; set; } = "{0} Ball is not possible for the given set.";
+    // public static string ONLY_HIDDEN_ABILITY_AVAILABLE { get; set; } = "You can only obtain {0} with hidden ability in this game.";
+    // public static string HIDDEN_ABILITY_UNAVAILABLE { get; set; } = "You cannot obtain {0} with hidden ability in this game.";
+    // public static string HOME_TRANSFER_ONLY { get; set; } = "{0} is only available in this game through Home Transfer.";
+    // public static string BAD_WORDS { get; set; } = "{0}'s nickname, OT or HT contains a filtered word.";
+    public static string ANALYSIS_INVALID { get; set; } = "该设置的具体分析不可用。";
+    public static string EXHAUSTED_ENCOUNTERS { get; set; } = "没有可用的匹配遭遇：已耗尽 {0}/{1} 个可能的遭遇。";
+    public static string SPECIES_UNAVAILABLE_FORM { get; set; } = "{0} 的形态 {1} 在本游戏中不可用。";
+    public static string SPECIES_UNAVAILABLE { get; set; } = "{0} 在本游戏中不可用。";
+    public static string INVALID_MOVES { get; set; } = "{0} 在本游戏中无法学会以下招式：{1}。";
+    public static string ALL_MOVES_INVALID { get; set; } = "该宝可梦请求的所有招式均无效。";
+    public static string LEVEL_INVALID { get; set; } = "请求的等级低于 {0} 的最低可能等级。最低要求等级为 {1}。";
+    public static string SHINY_INVALID { get; set; } = "请求的闪光值 (ShinyType.{0}) 对于该设置不可实现。";
+    public static string ALPHA_INVALID { get; set; } = "请求的宝可梦不能为阿尔法形态。";
+    public static string BALL_INVALID { get; set; } = "{0} 精灵球对于该设置不可用。";
+    public static string ONLY_HIDDEN_ABILITY_AVAILABLE { get; set; } = "在本游戏中你只能以隐藏特性获取 {0}。";
+    public static string HIDDEN_ABILITY_UNAVAILABLE { get; set; } = "在本游戏中无法以隐藏特性获取 {0}。";
+    public static string HOME_TRANSFER_ONLY { get; set; } = "{0} 仅可通过 Home 转移在本游戏中获得。";
+    public static string BAD_WORDS { get; set; } = "{0} 的昵称、OT 或 HT 包含被过滤的词语。";
+    
+    
     public static string SetAnalysis(this IBattleTemplate set, ITrainerInfo sav, PKM failed)
     {
         if (failed.Version == 0)

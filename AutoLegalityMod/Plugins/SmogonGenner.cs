@@ -8,7 +8,8 @@ namespace AutoModPlugins;
 
 public class SmogonGenner : AutoModPlugin
 {
-    public override string Name => "Generate Smogon Sets";
+    // public override string Name => "Generate Smogon Sets";
+    public override string Name => "生成Smogon组";
     public override int Priority => 1;
     public static bool PromptForImport { get; set; }
 
@@ -38,13 +39,15 @@ public class SmogonGenner : AutoModPlugin
         }
         catch (Exception ex)
         {
-            WinFormsUtil.Error($"An error occured while trying to obtain the contents of the URL. This is most likely an issue with your Internet Connection. The exact error is as follows: {ex}");
+            // WinFormsUtil.Error($"An error occured while trying to obtain the contents of the URL. This is most likely an issue with your Internet Connection. The exact error is as follows: {ex}");
+            WinFormsUtil.Error("尝试获取URL内容时发生错误。这很可能是您的互联网连接问题。具体错误如下：" + ex);
             return;
         }
 
         if (!info.Valid || info.Sets.Count == 0)
         {
-            WinFormsUtil.Error("No movesets available. Perhaps you could help out? Check the Contributions & Corrections forum.\n\nForum: https://www.smogon.com/forums/forums/contributions-corrections.388/");
+            // WinFormsUtil.Error("No movesets available. Perhaps you could help out? Check the Contributions & Corrections forum.\n\nForum: https://www.smogon.com/forums/forums/contributions-corrections.388/");
+            WinFormsUtil.Error("没有可用的招式组。也许您可以提供帮助？请查看“贡献与更正”论坛。\n\n论坛：https://www.smogon.com/forums/forums/contributions-corrections.388/");
             return;
         }
 

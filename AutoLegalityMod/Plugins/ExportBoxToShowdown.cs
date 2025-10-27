@@ -8,8 +8,10 @@ namespace AutoModPlugins;
 
 public class ExportBoxToShowdown : AutoModPlugin
 {
-    public override string Name => "Export Box to ALM Showdown Template";
-    public static string Name2 => "Export Active to ALM Showdown Template";
+    // public override string Name => "Export Box to ALM Showdown Template";
+    public override string Name => "导出盒子到ALM Showdown模板";
+    // public static string Name2 => "Export Active to ALM Showdown Template";
+    public static string Name2 => "导出活动到ALM Showdown模板";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)

@@ -9,7 +9,8 @@ namespace AutoModPlugins;
 
 public class TrainerTemplates : AutoModPlugin
 {
-    public override string Name => "Generate Trainer Templates";
+    // public override string Name => "Generate Trainer Templates";
+    public override string Name => "生成训练师模板";
     public override int Priority => 2;
     private static readonly string ProcessPath = Environment.ProcessPath ?? string.Empty;
     private static readonly string TrainerPath = Path.Combine(Path.GetDirectoryName(ProcessPath) ?? string.Empty, "trainers");
@@ -53,7 +54,8 @@ public class TrainerTemplates : AutoModPlugin
 
         var page = new TaskDialogPage
         {
-            Text = $"The randomized templates were created in {TrainerPath}, edit them to match your preferences."
+            // Text = $"The randomized templates were created in {TrainerPath}, edit them to match your preferences."
+            Text = $"已在 {TrainerPath} 创建随机化模板，您可以编辑它们以匹配您的偏好设置。"
         };
         var ok = new TaskDialogButton("OK");
         var gotofolder = new TaskDialogButton("Open Folder");

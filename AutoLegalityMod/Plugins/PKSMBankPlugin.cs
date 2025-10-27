@@ -7,20 +7,23 @@ namespace AutoModPlugins;
 
 public class PKSMBankPlugin : AutoModPlugin
 {
-    public override string Name => "PKSM Bank Tools";
+    // public override string Name => "PKSM Bank Tools";
+    public override string Name => "PKSM银行工具";
     public override int Priority => 2;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
         var ctrl = new ToolStripMenuItem(Name) { Name = "Menu_PKSMBank" };
 
-        var c1 = new ToolStripMenuItem("Merge PKM into PKSM Bank")
+        // var c1 = new ToolStripMenuItem("Merge PKM into PKSM Bank")
+        var c1 = new ToolStripMenuItem("将PKM合并到PKSM银行")
         {
             Image = Resources.upload,
         };
         c1.Click += (_, _) => Import();
         c1.Name = "Menu_CreatePKSMBank";
-        var c2 = new ToolStripMenuItem("Split PKSM Bank into PKM")
+        // var c2 = new ToolStripMenuItem("Split PKSM Bank into PKM")
+        var c2 = new ToolStripMenuItem("将PKSM银行拆分为PKM")
         {
             Image = Resources.mgdbdownload,
         };
@@ -46,7 +49,8 @@ public class PKSMBankPlugin : AutoModPlugin
 
         var count = PKSMUtil.ExportBank(bank, fbd.SelectedPath, out var previews);
         PKMPreview.ExportCSV(previews, fbd.SelectedPath);
-        WinFormsUtil.Alert("Bank Exported!", $"Dumped {count} Pokémon!");
+        // WinFormsUtil.Alert("Bank Exported!", $"Dumped {count} Pokémon!");
+        WinFormsUtil.Alert("银行已导出！", $"转储了 {count} 只宝可梦！");
     }
 
     private static void Import()
@@ -56,6 +60,7 @@ public class PKSMBankPlugin : AutoModPlugin
             return;
 
         var count = PKSMUtil.CreateBank(fbd.SelectedPath);
-        WinFormsUtil.Alert("Bank Created!", $"Added {count} Pokémon to the bank!");
+        // WinFormsUtil.Alert("Bank Created!", $"Added {count} Pokémon to the bank!");
+        WinFormsUtil.Alert("银行已创建！", $"已向银行添加 {count} 只宝可梦！");
     }
 }

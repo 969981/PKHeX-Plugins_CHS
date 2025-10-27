@@ -9,7 +9,8 @@ namespace AutoModPlugins;
 
 public class TransferLivingDex : AutoModPlugin
 {
-    public override string Name => "Transfer Living Dex";
+    // public override string Name => "Transfer Living Dex";
+    public override string Name => "传输活体图鉴";
 
     public override int Priority => 1;
 
@@ -23,7 +24,8 @@ public class TransferLivingDex : AutoModPlugin
 
     private void GenTLivingDex(object? sender, EventArgs e)
     {
-        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"Generate a Transfer Dex for {_settings.TransferVersion}?");
+        // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"Generate a Transfer Dex for {_settings.TransferVersion}?");
+        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"为{_settings.TransferVersion}生成传输图鉴？");
         if (prompt != DialogResult.Yes)
         {
             return;
@@ -41,6 +43,7 @@ public class TransferLivingDex : AutoModPlugin
         sav.BoxData = bd.ToArray();
         SaveFileEditor.ReloadSlots();
 
-        System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {pkms.Length} entries.");
+        // System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {pkms.Length} entries.");
+        System.Diagnostics.Debug.WriteLine($"生成了包含{pkms.Length}个条目的活体图鉴。");
     }
 }

@@ -19,7 +19,8 @@ namespace AutoModPlugins;
 public abstract class AutoModPlugin : IPlugin
 {
     private const string ParentMenuName = "Menu_AutoLegality";
-    private const string ParentMenuText = "Auto-Legality Mod";
+    // private const string ParentMenuText = "Auto-Legality Mod";
+    private const string ParentMenuText = "自动化合法化插件";
     private const string ParentMenuParent = "Menu_Tools";
     private const string LoggingPrefix = "[Auto-Legality Mod]";
 

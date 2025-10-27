@@ -14,7 +14,8 @@ namespace AutoModPlugins;
 public class PasteImporter : AutoModPlugin
 {
     // TODO: Check for Auto-Legality Mod Updates
-    public override string Name => "Import with Auto-Legality Mod";
+    // public override string Name => "Import with Auto-Legality Mod";
+    public override string Name => "使用自动化合法化插件导入";
     public override int Priority => 0;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -44,7 +45,8 @@ public class PasteImporter : AutoModPlugin
         var sav = TrainerSettings.GetSavedTrainerData(SaveFileEditor.SAV.Version);
         if (e.KeyCode is not Keys.A)
         {
-            if (WinFormsUtil.Prompt(MessageBoxButtons.OKCancel, "Generate 6 Random Pokemon?") != DialogResult.OK)
+            // if (WinFormsUtil.Prompt(MessageBoxButtons.OKCancel, "Generate 6 Random Pokemon?") != DialogResult.OK)
+            if (WinFormsUtil.Prompt(MessageBoxButtons.OKCancel, "生成6个随机宝可梦？") != DialogResult.OK)
                 return;
             APILegality.RandTypes = _settings.RandomTypes;
             result = sav.GetSixRandomMons();
@@ -54,7 +56,8 @@ public class PasteImporter : AutoModPlugin
             var text = GetTextShowdownData();
             if (string.IsNullOrWhiteSpace(text))
                 return;
-            if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Make an Egg from this set?", text) != DialogResult.Yes)
+            // if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Make an Egg from this set?", text) != DialogResult.Yes)
+            if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "根据此组生成一个蛋？", text) != DialogResult.Yes)
                 return;
             var made = sav.GenerateEgg(new RegenTemplate(new ShowdownSet(text)), out _);
             PKMEditor.PopulateFields(made);
@@ -101,13 +104,15 @@ public class PasteImporter : AutoModPlugin
         }
         if (!WinFormsUtil.OpenSAVPKMDialog(["txt"], out var path))
         {
-            WinFormsUtil.Alert("No data provided.");
+            // WinFormsUtil.Alert("No data provided.");
+            WinFormsUtil.Alert("未提供数据。");
             return null;
         }
 
         if (path == null)
         {
-            WinFormsUtil.Alert("Path invalid.");
+            // WinFormsUtil.Alert("Path invalid.");
+            WinFormsUtil.Alert("路径无效。");
             return null;
         }
 
@@ -117,7 +122,8 @@ public class PasteImporter : AutoModPlugin
             return text;
         }
 
-        WinFormsUtil.Alert("Text file with invalid data provided. Please provide a text file with proper Showdown data");
+        // WinFormsUtil.Alert("Text file with invalid data provided. Please provide a text file with proper Showdown data");
+        WinFormsUtil.Alert("提供的文本文件数据无效。请提供包含正确Showdown数据的文本文件");
         return null;
     }
 }

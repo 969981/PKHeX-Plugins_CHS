@@ -9,7 +9,8 @@ namespace AutoModPlugins;
 
 public class MGDBDownloader : AutoModPlugin
 {
-    public override string Name => "Download MGDB";
+    // public override string Name => "Download MGDB";
+    public override string Name => "下载神秘礼物数据库";
     public override int Priority => 1;
     public static string MGDatabasePath => Path.Combine(Directory.GetCurrentDirectory(), "mgdb");
 
@@ -25,7 +26,8 @@ public class MGDBDownloader : AutoModPlugin
     {
         if (Directory.Exists(MGDatabasePath))
         {
-            var result = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "MGDB already exists!", "Update MGDB?");
+            // var result = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "MGDB already exists!", "Update MGDB?");
+            var result = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "神秘礼物数据库已存在！", "更新神秘礼物数据库？");
             if (result != DialogResult.Yes)
                 return;
 
@@ -34,7 +36,8 @@ public class MGDBDownloader : AutoModPlugin
         if (Directory.Exists(MGDatabasePath))
             return;
 
-        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNoCancel, "Download entire database?", "Download the entire database, which includes past generation events?", "Selecting No will download only the public release of the database.");
+        // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNoCancel, "Download entire database?", "Download the entire database, which includes past generation events?", "Selecting No will download only the public release of the database.");
+        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNoCancel, "下载整个数据库？", "下载包含过去世代活动的整个数据库？", "选择“否”将仅下载数据库的公开版本。");
 
         if (prompt == DialogResult.Cancel)
             return;

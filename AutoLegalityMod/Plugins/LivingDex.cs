@@ -13,7 +13,8 @@ namespace AutoModPlugins;
 
 public class LivingDex : AutoModPlugin
 {
-    public override string Name => "Generate Living Dex";
+    // public override string Name => "Generate Living Dex";
+    public override string Name => "生成活体图鉴";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -30,7 +31,8 @@ public class LivingDex : AutoModPlugin
 
     private async void GenLivingDex(object? sender, EventArgs e)
     {
-        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Generate a Living Dex?");
+        // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Generate a Living Dex?");
+        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "生成活体图鉴？\n(按住Alt键以生成蛋图鉴)");
         if (prompt != DialogResult.Yes)
             return;
         bool egg = new Keyboard().AltKeyDown;
@@ -53,7 +55,8 @@ public class LivingDex : AutoModPlugin
         if (extra.Count == 0)
             return;
 
-        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "This Living Dex does not fit in all boxes. Save the extra to a folder?");
+        // prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "This Living Dex does not fit in all boxes. Save the extra to a folder?");
+        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"此活体图鉴无法放入所有盒子。将多余的部分保存到文件夹？\n(共有{extra.Count}个宝可梦)");
         if (prompt != DialogResult.Yes)
             return;
 
