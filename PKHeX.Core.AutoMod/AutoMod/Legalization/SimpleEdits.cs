@@ -518,7 +518,10 @@ public static class SimpleEdits
         EntityContext.Gen8a => PersonalTable.LA  [species, form].BaseFriendship,
         EntityContext.Gen8b => PersonalTable.BDSP[species, form].BaseFriendship,
         EntityContext.Gen9  => PersonalTable.SV  [species, form].BaseFriendship,
+        EntityContext.Gen9a => PersonalTable.ZA  [species, form].BaseFriendship,
         _ => throw new IndexOutOfRangeException(),
+        // 添加对新版本的支持或回退到最新已知版本
+        // _ => PersonalTable.SV[species, form].BaseFriendship, // 使用 SV 作为默认
     };
 
     /// <summary>
