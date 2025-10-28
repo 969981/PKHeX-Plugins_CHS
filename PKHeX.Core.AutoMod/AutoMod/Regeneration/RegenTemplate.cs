@@ -42,7 +42,10 @@ public sealed class RegenTemplate : IBattleTemplate
         Gender = set.Gender;
         HeldItem = set.HeldItem;
         Ability = set.Ability;
+        // 调整等级 50 强制为 100，这个就是默认生成宝可梦都是100级的原因
         Level = (set.Level == 50 && APILegality.ForceLevel100for50) ? (byte)100 : set.Level;
+        // 直接使用原始等级
+        // Level = set.Level;
         Shiny = set.Shiny;
         Friendship = set.Friendship;
         Nature = set.Nature;

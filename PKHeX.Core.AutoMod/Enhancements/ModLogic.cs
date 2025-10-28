@@ -274,7 +274,8 @@ public static class ModLogic
         if ((shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form)) || (shiny && tr.Generation != 6 && blank.Species != (ushort)Vivillon && blank.Form != 18))
             setText += Environment.NewLine + "Shiny: Yes";
 
-        if (template is IAlphaReadOnly && alpha && tr.Version == GameVersion.PLA)
+        // Alpha tag only for PLA/ZA and if the template supports it  头目标识仅适用于PLA/ZA且模板支持它
+        if (template is IAlphaReadOnly && alpha && (tr.Version == GameVersion.PLA || tr.Version == GameVersion.ZA))
             setText += Environment.NewLine + "Alpha: Yes";
 
         var sset = new ShowdownSet(setText);
