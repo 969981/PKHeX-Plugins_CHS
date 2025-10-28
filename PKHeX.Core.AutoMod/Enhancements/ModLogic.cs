@@ -65,7 +65,9 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
         var pklist = new ConcurrentBag<PKM>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // 这里只传递了 Generation，没有传递存档的语言和性别信息。而在 Transfer Living Dex（第 116 行）中正确传递了,这样就会正确读取训练家的性别和语言信息。
+        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
         TrackingCount = 0;
@@ -139,8 +141,9 @@ public static class ModLogic
         var generation = cfg.TransferVersion.GetGeneration();
 
         ConcurrentBag<PKM> pklist = [];
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
-
+        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Generation ,src.Version, lang: (LanguageID)src.Language) : src;
+        
         Parallel.For(1, srcPersonal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {
             var s = (ushort)id;
@@ -541,7 +544,8 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
         var pklist = new ConcurrentBag<PKM>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation ,sav.Version, lang: (LanguageID)sav.Language) : sav;
         Parallel.For(1, personal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {
             var s = (Species)id;
