@@ -31,7 +31,7 @@ public static class BattleTemplateLegality
     public static string ALL_MOVES_INVALID { get; set; } = "该宝可梦请求的所有招式均无效。";
     public static string LEVEL_INVALID { get; set; } = "请求的等级低于 {0} 的最低可能等级。最低要求等级为 {1}。";
     public static string SHINY_INVALID { get; set; } = "请求的闪光值 (ShinyType.{0}) 对于该设置不可实现。";
-    public static string ALPHA_INVALID { get; set; } = "请求的宝可梦不能为阿尔法形态。";
+    public static string ALPHA_INVALID { get; set; } = "请求的宝可梦不能为头目形态。";
     public static string BALL_INVALID { get; set; } = "{0} 精灵球对于该设置不可用。";
     public static string ONLY_HIDDEN_ABILITY_AVAILABLE { get; set; } = "在本游戏中你只能以隐藏特性获取 {0}。";
     public static string HIDDEN_ABILITY_UNAVAILABLE { get; set; } = "在本游戏中无法以隐藏特性获取 {0}。";

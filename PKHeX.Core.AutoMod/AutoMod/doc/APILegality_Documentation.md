@@ -402,7 +402,7 @@ Comprehensive validation system that checks:
 - **等级兼容性 Level Compatibility**：遭遇最低等级 ≤ 请求等级
 - **球兼容性 Ball Validity**：校验精灵球兼容性
 - **闪光兼容性 Shiny Compatibility**：匹配闪光需求
-- **阿尔法状态 Alpha Status**：PLA 阿尔法宝可梦校验
+- **头目状态 Alpha Status**：PLA/ZA 头目宝可梦校验
 - **性别匹配 Gender Matching**：固定性别遭遇的性别兼容性
 - **隐藏特性 Hidden Ability Availability**：跨世代隐藏特性获取
 - **形态兼容 Form Compatibility**：如皮卡丘等的形态兼容性

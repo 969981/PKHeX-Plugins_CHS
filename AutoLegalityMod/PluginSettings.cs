@@ -156,7 +156,7 @@ public class PluginSettings
 
     [Category(LivingDex)]
     // [Description("Try to generate the alpha version of the Pokémon if possible.")]
-    [Description("如果可能，尝试生成宝可梦的阿尔法版本。")]
+    [Description("如果可能，尝试生成头目宝可梦。")]
     public bool SetAlpha { get; set; }
 
     [Category(TransferDex)]
