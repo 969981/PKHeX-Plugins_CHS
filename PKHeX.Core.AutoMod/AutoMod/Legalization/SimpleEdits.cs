@@ -722,10 +722,8 @@ public static class SimpleEdits
         if (pk is IMoveShop8Mastery master)
             master.SetMoveShopFlags(pk);
         if (pk is IPlusRecord pr)
-        {
-            var (learn, plus) = LearnSource9ZA.GetLearnsetAndPlus(pk.Species, pk.Form);
             pr.SetPlusFlags((PersonalInfo9ZA)pk.PersonalInfo, new LegalityAnalysis(pk), true, true);
-        }
+        
     }
 
     /// <summary>
