@@ -282,7 +282,8 @@ public static class ModLogic
             setText += Environment.NewLine + "Shiny: Yes";
 
         // Alpha tag only for PLA/ZA and if the template supports it  头目标识仅适用于PLA/ZA且模板支持它
-        if (template is IAlphaReadOnly && alpha && (tr.Version == GameVersion.PLA || tr.Version == GameVersion.ZA))
+      //  if (template is IAlphaReadOnly && alpha && (tr.Version == GameVersion.PLA || tr.Version == GameVersion.ZA))
+      if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
             setText += Environment.NewLine + "Alpha: Yes";
 
         var sset = new ShowdownSet(setText);
