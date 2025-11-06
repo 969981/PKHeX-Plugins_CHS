@@ -5,29 +5,77 @@ using static PKHeX.Core.Injection.LiveHeXVersion;
 
 namespace PKHeX.Core.Injection;
 
+/// <summary>
+/// 注入系统的基础抽象类，封装了不同游戏与版本的注入逻辑入口与通用工具方法。
+/// 派生类实现具体版本的读写行为。
+/// </summary>
 public abstract class InjectionBase
 {
+    /// <summary>
+    /// 要求的 Botbase 版本（十进制表示）。
+    /// </summary>
     public const decimal BotbaseVersion = 2.4m;
 
+    /// <summary>
+    /// Ovlloader 应用的程序 ID，检测覆盖层冲突。
+    /// </summary>
     private const ulong Ovlloader_ID = 0x420000000007e51a;
+    
+    /// <summary>
+    /// Dmnt（作弊工具）程序 ID，用于检测干扰程序。
+    /// </summary>
     private const ulong Dmnt_ID = 0x010000000000000d;
 
+    /// <summary>
+    /// Let's Go Pikachu 标题 ID。
+    /// </summary>
     private const string LetsGoPikachu_ID = "010003F003A34000";
+    /// <summary>
+    /// Let's Go Eevee 标题 ID。
+    /// </summary>
     private const string LetsGoEevee_ID = "0100187003A36000";
 
+    /// <summary>
+    /// Sword 标题 ID。
+    /// </summary>
     private const string Sword_ID = "0100ABF008968000";
+    /// <summary>
+    /// Shield 标题 ID。
+    /// </summary>
     private const string Shield_ID = "01008DB008C2C000";
-
+    
+    /// <summary>
+    /// Shining Pearl 标题 ID。
+    /// </summary>
     private const string ShiningPearl_ID = "010018E011D92000";
+    /// <summary>
+    /// Brilliant Diamond 标题 ID。
+    /// </summary>
     private const string BrilliantDiamond_ID = "0100000011D90000";
-
+    
+    /// <summary>
+    /// Legends: Arceus 标题 ID。
+    /// </summary>
     private const string LegendsArceus_ID = "01001F5010DFA000";
-
+    
+    /// <summary>
+    /// Scarlet 标题 ID。
+    /// </summary>
     private const string Scarlet_ID = "0100A3D008C5C000";
+    /// <summary>
+    /// Violet 标题 ID。
+    /// </summary>
     private const string Violet_ID = "01008F6008C5E000";
 
+    /// <summary>
+    /// ZA 特殊版本的标题 ID。
+    /// </summary>
     private const string ZA_ID = "0100F43008C44000";
 
+    /// <summary>
+    /// 支持的标题 ID 到 LiveHeXVersion 枚举数组的映射。
+    /// 键为 Switch 标题 ID，值为该标题可对应的游戏版本集合（按优先级排序）。
+    /// </summary>
     private static readonly Dictionary<string, LiveHeXVersion[]> SupportedTitleVersions = new()
     {
         { LetsGoPikachu_ID, [LGPE_v102] },
@@ -42,8 +90,18 @@ public abstract class InjectionBase
         { ZA_ID, [ZA_v101] },
     };
 
+    /// <summary>
+    /// 可被注入系统识别的特殊块名称到描述的映射（可被派生类覆盖或扩充）。
+    /// 用于标示不同行为或需要特殊处理的数据块。
+    /// </summary>
     public virtual Dictionary<string, string> SpecialBlocks { get; } = [];
 
+    /// <summary>
+    /// 根据给定的 <see cref="LiveHeXVersion"/> 返回对应的注入器实现。
+    /// </summary>
+    /// <param name="version">目标游戏/版本。</param>
+    /// <returns>对应的 <see cref="InjectionBase"/> 派生实例。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">当版本未知且不属于基础实现集合时抛出。</exception>
     protected static InjectionBase GetInjector(LiveHeXVersion version)
     {
         if (LPLGPE.SupportedVersions.Contains(version))
@@ -61,24 +119,81 @@ public abstract class InjectionBase
         return new LPBasic();
     }
 
+    /// <summary>
+    /// 从后端读取整个盒子的数据（以字节序列形式）。
+    /// 派生类应根据游戏版本实现具体读取逻辑。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="box">盒子索引。</param>
+    /// <param name="len">期望的字节长度。</param>
+    /// <param name="allpkm">可用的所有 PKM 数据列表（可用于构建结果）。</param>
+    /// <returns>返回一个可变的字节切片表示读取到的盒子数据。</returns>
     public virtual Span<byte> ReadBox(PokeSysBotMini psb, int box, int len, List<byte[]> allpkm) => [];
-
+    
+    /// <summary>
+    /// 从后端读取指定槽位（box, slot）对应的单个存档槽数据。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="box">盒子索引。</param>
+    /// <param name="slot">槽位索引。</param>
+    /// <returns>返回该槽的字节切片。</returns>
     public virtual Span<byte> ReadSlot(PokeSysBotMini psb, int box, int slot) => [];
 
+    /// <summary>
+    /// 将指定盒子的字节数据发送到后端（覆盖或写入）。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="boxData">要发送的只读字节切片，表示整个盒子数据。</param>
+    /// <param name="box">目标盒子索引。</param>
     public virtual void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box) { }
 
+    /// <summary>
+    /// 将单个槽位的数据发送到后端（写入指定盒子和槽位）。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="data">要写入的只读字节切片。</param>
+    /// <param name="box">目标盒子索引。</param>
+    /// <param name="slot">目标槽位索引。</param>
     public virtual void SendSlot(PokeSysBotMini psb, ReadOnlySpan<byte> data, int box, int slot) { }
 
+    /// <summary>
+    /// 根据 SAV 文件内容将相关数据块写入后端（用于从存档生成并写入块数据）。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="block">块名称/标识符。</param>
+    /// <param name="sav">源 <see cref="SaveFile"/> 实例。</param>
     public virtual void WriteBlocksFromSAV(PokeSysBotMini psb, string block, SaveFile sav) { }
 
+    /// <summary>
+    /// 将给定的字节数据（通常由字符串或序列化生成）写入指定的自定义块。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="block">块名称/标识符。</param>
+    /// <param name="data">要写入的只读字节切片。</param>
+    /// <param name="sb">可选的附加上下文/源（实现自定义）。</param>
     public virtual void WriteBlockFromString(PokeSysBotMini psb, string block, ReadOnlySpan<byte> data, object sb) { }
-
+    
+    /// <summary>
+    /// 从后端读取指定自定义块的数据并返回字节数组列表（如果可用）。
+    /// </summary>
+    /// <param name="psb">目标后端实例。</param>
+    /// <param name="sav">当前的保存文件上下文。</param>
+    /// <param name="block">块名称/标识符。</param>
+    /// <param name="read">输出参数，读取到的字节数组列表（若无返回 null）。</param>
+    /// <returns>当读取成功并填充 <paramref name="read"/> 时返回 true，否则返回 false。</returns>
     public virtual bool ReadBlockFromString(PokeSysBotMini psb, SaveFile sav, string block, out List<byte[]>? read)
     {
         read = null;
         return false;
     }
 
+    /// <summary>
+    /// 检查给定保存文件是否与指定的 Switch 标题 ID 兼容。
+    /// 根据保存文件的类型判断对应游戏。
+    /// </summary>
+    /// <param name="sav">待检查的保存文件实例。</param>
+    /// <param name="titleID">Switch 标题 ID。</param>
+    /// <returns>若兼容返回 true，否则返回 false。</returns>
     public static bool SaveCompatibleWithTitle(SaveFile sav, string titleID) => sav switch
     {
         SAV9ZA when titleID is ZA_ID => true,
@@ -90,6 +205,13 @@ public abstract class InjectionBase
         _ => false,
     };
 
+    /// <summary>
+    /// 根据 Switch 标题 ID 与游戏内版本字符串解析并返回对应的 <see cref="LiveHeXVersion"/>。
+    /// 若无法匹配则返回 <see cref="LiveHeXVersion.Unknown"/>。
+    /// </summary>
+    /// <param name="titleID">Switch 标题 ID。</param>
+    /// <param name="gameVersion">游戏内版本字符串（例如 "1.10"）。</param>
+    /// <returns>匹配到的 <see cref="LiveHeXVersion"/>，或 <see cref="LiveHeXVersion.Unknown"/>。</returns>
     public static LiveHeXVersion GetVersionFromTitle(string titleID, string gameVersion)
     {
         if (!SupportedTitleVersions.TryGetValue(titleID, out var versions))
@@ -110,6 +232,12 @@ public abstract class InjectionBase
         return Unknown;
     }
 
+    /// <summary>
+    /// 检查目标 Switch 上可能会干扰内存注入的程序（如覆盖层或作弊工具）。
+    /// </summary>
+    /// <param name="psb">目标后端实例，应包含通讯器实现。</param>
+    /// <param name="msg">输出参数，包含检测到的干扰信息及建议。</param>
+    /// <returns>若检测到干扰程序返回 true，否则返回 false。</returns>
     public static bool CheckRAMShift(PokeSysBotMini psb, out string msg)
     {
         msg = "";

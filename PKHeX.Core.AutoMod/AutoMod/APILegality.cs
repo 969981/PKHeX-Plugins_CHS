@@ -16,25 +16,97 @@ public static class APILegality
     /// <summary>
     /// Settings
     /// </summary>
+    
+   /// <summary>
+    /// 是否使用存档中的训练家数据（如 TID/SID/昵称 等）来生成 Pokémon。
+    /// </summary>
     public static bool UseTrainerData { get; set; } = true;
+
+    /// <summary>
+    /// 是否设置与遭遇匹配的精灵球（以使外观/合法性一致）。
+    /// </summary>
     public static bool SetMatchingBalls { get; set; } = true;
+
+    /// <summary>
+    /// 是否强制使用指定的精灵球（当使用 RegenTemplate 时）。
+    /// </summary>
     public static bool ForceSpecifiedBall { get; set; }
+
+    /// <summary>
+    /// 是否为所有可用精灵设置合法缎带。
+    /// </summary>
     public static bool SetAllLegalRibbons { get; set; } = true;
+
+    /// <summary>
+    /// 是否使用竞技场风格的标记规则（影响标记的算法）。
+    /// </summary>
     public static bool UseCompetitiveMarkings { get; set; }
+
+    /// <summary>
+    /// 是否启用标记（一般为装饰性数据）。
+    /// </summary>
     public static bool UseMarkings { get; set; } = true;
+
+    /// <summary>
+    /// 是否启用开发模式（绕过版本检查等）。
+    /// </summary>
     public static bool EnableDevMode { get; set; }
+
+    /// <summary>
+    /// 允许的最新版本标识，用于版本兼容性检查。
+    /// </summary>
     public static string LatestAllowedVersion { get; set; } = "0.0.0.0";
+
+    /// <summary>
+    /// 游戏版本优先级策略（例如按最新、按原生等）。
+    /// </summary>
     public static GameVersionPriorityType GameVersionPriority { get; set; } = GameVersionPriorityType.NewestFirst;
+
+    /// <summary>
+    /// 优先版本顺序列表（仅在 GameVersionPriorityType.PriorityOrder 时使用）。
+    /// </summary>
     public static List<GameVersion> PriorityOrder { get; set; } = [];
+
+    /// <summary>
+    /// 是否设置战斗版本（BattleVersion）字段以便兼容在线比赛等。
+    /// </summary>
     public static bool SetBattleVersion { get; set; }
+
+    /// <summary>
+    /// 是否允许 Regen 设置覆盖训练家信息。
+    /// </summary>
     public static bool AllowTrainerOverride { get; set; }
+
+    /// <summary>
+    /// 是否允许批量命令（Batch commands）处理。
+    /// </summary>
     public static bool AllowBatchCommands { get; set; } = true;
+
+    /// <summary>
+    /// 当传入等级为 50 时，是否强制将其视为 100（用于某些比赛 / 导入逻辑）。
+    /// </summary>
     public static bool ForceLevel100for50 { get; set; } = true;
+
+    /// <summary>
+    /// 导出 / 显示模板的格式风格（例如 Showdown）。
+    /// </summary>
     public static BattleTemplateDisplayStyle ExportFormat { get; set; } = BattleTemplateDisplayStyle.Showdown;
+
+    /// <summary>
+    /// 随机招式类型数组（用于某些随机化逻辑）。
+    /// </summary>
     public static MoveType[] RandTypes { get; set; } = [];
+
+    /// <summary>
+    /// 全局超时时间（秒）。
+    /// </summary>
     public static int Timeout { get; set; } = 15;
 
+    /// <summary>
+    /// 判断是否允许通过 HOME 转移（基于解析设置）。
+    /// </summary>
     public static bool AllowHOME => ParseSettings.Settings.HOMETransfer.HOMETransferTrackerNotPresent != Severity.Invalid;
+
 
     /// <summary>
     /// Main function that auto legalizes based on the legality
@@ -45,6 +117,16 @@ public static class APILegality
     /// <param name="set">Showdown set object</param>
     /// <param name="satisfied">If the final result is legal or not</param>
     /// <param name="ogenc">Original encounter to prioritize, if available</param>
+    
+    /// <summary>
+    /// 主方法：根据给定模板生成并合法化一个 <see cref="PKM"/>。
+    /// </summary>
+    /// <param name="dest">目标训练档信息（用于将生成的 PKM 应用于训练家数据）。</param>
+    /// <param name="template">包含基础信息的 PKM 模板（将被修改/再生）。</param>
+    /// <param name="set">Showdown 风格的战斗模板，指定期望的属性（招式、等级、性格等）。</param>
+    /// <param name="satisfied">输出参数，表示最终合法化结果（成功/失败/超时/版本不匹配等）。</param>
+    /// <param name="ogenc">可选：原始遭遇（用于优先选择与之相同的遭遇）。</param>
+    /// <returns>生成并处理后的 <see cref="PKM"/>（若失败则可能返回原模板或最后一次尝试的结果）。</returns>
     public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null)
     {
         RegenSet regen;
@@ -202,7 +284,15 @@ public static class APILegality
         satisfied = LegalizationResult.Failed;
         return last ?? template;
     }
-
+    
+    /// <summary>
+    /// 从遭遇中创建基本的 <see cref="PKM"/>（包含一些特例处理，如 Jirachi 的语言调整 与 Wurmple 的演化分支）。
+    /// </summary>
+    /// <param name="enc">遭遇模板。</param>
+    /// <param name="tr">用于生成的训练家信息。</param>
+    /// <param name="criteria">生成标准（性格、IV 要求等）。</param>
+    /// <param name="set">相关战斗模板（用于特殊判断）。</param>
+    /// <returns>基于遭遇生成的基础 <see cref="PKM"/> 实例。</returns>
     private static PKM GetPokemonFromEncounter(this IEncounterable enc, ITrainerInfo tr, EncounterCriteria criteria, IBattleTemplate set)
     {
         if (enc is EncounterGift3 { Species: (ushort)Species.Jirachi })
@@ -222,7 +312,15 @@ public static class APILegality
 
         return basepkm;
     }
-
+    
+    /// <summary>
+    /// 获取所有可能匹配的遭遇序列（包含不同形态的额外尝试）。
+    /// </summary>
+    /// <param name="pk">用于生成的 PKM 模板（用于读取个人表信息等）。</param>
+    /// <param name="sav">目标存档/训练家信息，用于地区/版本等上下文。</param>
+    /// <param name="moves">所请求的招式数组（用于遇遭生成的过滤）。</param>
+    /// <param name="vers">要尝试的游戏版本集合。</param>
+    /// <returns>按优先顺序枚举的遭遇项集合。</returns>
     private static IEnumerable<IEncounterable> GetAllEncounters(PKM pk, ITrainerInfo sav, ReadOnlyMemory<ushort> moves, params GameVersion[] vers)
     {
         var orig_encs = EncounterMovesetGenerator.GenerateEncounters(pk, sav, moves, vers);
@@ -254,6 +352,12 @@ public static class APILegality
         }
     }
 
+    /// <summary>
+    /// 根据模板与请求参数决定所需的特性类型（普通 / 隐性 / 任意等）。
+    /// </summary>
+    /// <param name="template">PKM 模板（含当前特性/能力信息）。</param>
+    /// <param name="set">战斗模板（可能包含对特性的指定）。</param>
+    /// <returns>所请求的能力类型（Hidden / PossiblyHidden / NotHidden / Any）。</returns>
     public static AbilityRequest GetRequestedAbility(PKM template, IBattleTemplate set)
     {
         if (template.AbilityNumber == 4)
@@ -291,6 +395,16 @@ public static class APILegality
     /// <param name="batchEdit">Whether settings currently allow batch commands</param>
     /// <param name="set">Set information to be used to filter the game list</param>
     /// <returns>List of filtered games to check encounters for</returns>
+    
+    
+    /// <summary>
+    /// 过滤可用于生成的游戏版本列表，基于模板、目标版本与优先设置。
+    /// </summary>
+    /// <param name="template">被用作生成基础的 PKM 模板。</param>
+    /// <param name="destVer">目标导入版本（用于判断兼容性）。</param>
+    /// <param name="batchEdit">当前是否允许批量命令（影响 RegenTemplate 的版本过滤）。</param>
+    /// <param name="set">战斗模板（可能包含版本过滤指令）。</param>
+    /// <returns>按优先级排列或过滤后的游戏版本数组。</returns>
     internal static GameVersion[] FilteredGameList(PKM template, GameVersion destVer, bool batchEdit, IBattleTemplate set)
     {
         if (batchEdit && set is RegenTemplate { Regen.VersionFilters: { Count: not 0 } x } && TryGetSingleVersion(x, out var single))
@@ -387,6 +501,15 @@ public static class APILegality
     /// Grab a trainer from trainer database with mutated language
     /// </summary>
     /// <returns>ITrainerInfo of the trainer details</returns>
+    
+    /// <summary>
+    /// 从 RegenSet / 存档或默认来源获取并返回用于生成的训练家信息（可能会按语言变体修改）。
+    /// </summary>
+    /// <param name="regen">再生配置集（可包含覆盖训练家设置）。</param>
+    /// <param name="enc">当前遭遇模板（用于版本信息）。</param>
+    /// <param name="set">战斗模板（用于昵称特殊处理等）。</param>
+    /// <param name="dest">目标训练家信息，作为回退或默认来源。</param>
+    /// <returns>用于生成 PKM 的训练家信息实例（可能已变更语言或来源）。</returns>
     private static ITrainerInfo GetTrainer(RegenSet regen, IEncounterTemplate enc, IBattleTemplate set, ITrainerInfo dest)
     {
         var ver = enc.Version;
@@ -411,6 +534,16 @@ public static class APILegality
     /// <param name="abilityreq">is HA requested</param>
     /// <param name="destVer">version to generate in</param>
     /// <returns>if the encounter is valid or not</returns>
+
+
+    /// <summary>
+    /// 在生成前检查遭遇是否符合模板的基本要求（等级、精灵球、性别、隐藏特性要求、shiny 匹配等）。
+    /// </summary>
+    /// <param name="set">期望的战斗模板。</param>
+    /// <param name="enc">候选遭遇模板。</param>
+    /// <param name="abilityreq">根据模板计算出的特性请求类型。</param>
+    /// <param name="destVer">目标导入的游戏版本。</param>
+    /// <returns>如果遭遇有效则返回 true，否则 false。</returns>
     private static bool IsEncounterValid(IBattleTemplate set, IEncounterTemplate enc, AbilityRequest abilityreq, GameVersion destVer)
     {
         if (enc is EncounterSlot3 && enc.Species == (ushort)Species.Unown && enc.Form != set.Form)
@@ -455,6 +588,12 @@ public static class APILegality
         return destVer.ExistsInGame(set.Species, set.Form);
     }
 
+    /// <summary>
+    /// 检查所请求的等级是否在遭遇的可下调/最低等级范围内。
+    /// </summary>
+    /// <param name="set">战斗模板（包含 Level）。</param>
+    /// <param name="enc">遭遇模板（包含 LevelMin 或 Downlevel 信息）。</param>
+    /// <returns>如果请求等级有效则返回 true。</returns>
     public static bool IsRequestedLevelValid(IBattleTemplate set, IEncounterTemplate enc)
     {
         if (enc.LevelMin <= set.Level)
@@ -466,6 +605,12 @@ public static class APILegality
         return false;
     }
 
+    /// <summary>
+    /// 检查所请求的精灵球在该遭遇中是否有效（包含 Regen override 的特殊规则）。
+    /// </summary>
+    /// <param name="set">战斗模板（可能为 RegenTemplate 包含 Extra.Ball）。</param>
+    /// <param name="enc">遭遇模板（可能包含 FixedBall）。</param>
+    /// <returns>如果请求的精灵球在该遭遇下有效则返回 true。</returns>
     public static bool IsRequestedBallValid(IBattleTemplate set, IEncounterTemplate enc)
     {
         if (set is RegenTemplate rt && enc.FixedBall != Ball.None && ForceSpecifiedBall)
@@ -477,6 +622,12 @@ public static class APILegality
         return true;
     }
 
+    /// <summary>
+    /// 检查 Alpha 请求（仅在 RegenTemplate 中可用）是否与遭遇的 Alpha 状态一致。
+    /// </summary>
+    /// <param name="set">战斗模板，可能为 RegenTemplate。</param>
+    /// <param name="enc">遭遇模板，可能实现 <see cref="IAlphaReadOnly"/>。</param>
+    /// <returns>如果 Alpha 请求与遭遇一致或未指定则返回 true。</returns>
     public static bool IsRequestedAlphaValid(IBattleTemplate set, IEncounterTemplate enc)
     {
         // No Alpha setting in base showdown
@@ -492,6 +643,12 @@ public static class APILegality
         return enc is not IAlphaReadOnly a ? !requested : a.IsAlpha == requested;
     }
 
+    /// <summary>
+    /// 检查所请求的 shiny 类型是否与遭遇允许的 shiny 类型兼容（包括 Regen 中的额外类型过滤）。
+    /// </summary>
+    /// <param name="set">战斗模板（可能包含 Shiny/Extra.ShinyType）。</param>
+    /// <param name="enc">遭遇模板（包含 Shiny 字段或 MysteryGift 特例）。</param>
+    /// <returns>如果 shiny 匹配/兼容则返回 true。</returns>
     public static bool IsRequestedShinyValid(IBattleTemplate set, IEncounterTemplate enc)
     {
         if (enc is MysteryGift { CardID: >= 9000 })
@@ -521,6 +678,13 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">pkm to check</param>
     /// <param name="enc">enc to check</param>
+    
+    /// <summary>
+    /// 检查是否在 PreSetPIDIV 已设置了 PID/IV（某些遭遇会在 PreSet 阶段处理 PID/IV）。
+    /// </summary>
+    /// <param name="pk">当前 PKM 实例。</param>
+    /// <param name="enc">遭遇模板。</param>
+    /// <returns>若 PID/IV 已在 PreSet 阶段处理则返回 true。</returns>
     public static bool IsPIDIVSet(PKM pk, IEncounterTemplate enc) => enc switch
     {
         // If PID and IV is handled in PreSetPIDIV, don't set it here again and return out
@@ -695,6 +859,11 @@ public static class APILegality
     /// Set forms of specific species to form 0 since they cannot have a form while boxed
     /// </summary>
     /// <param name="pk">Pokémon passed to the method</param>
+    
+    /// <summary>
+    /// 在将 Pokémon 装箱（box）时，针对无法有形态的物种将形态强制为 0。
+    /// </summary>
+    /// <param name="pk">要修改的 Pokémon 实例。</param>
     public static void SetBoxForm(this PKM pk)
     {
         if (pk.Format > 6)
@@ -719,6 +888,13 @@ public static class APILegality
     /// <param name="pk">pkm distributed as an egg</param>
     /// <param name="enc">encounter detail</param>
     /// <param name="tr">save file</param>
+    
+    /// <summary>
+    /// 处理蛋类遭遇（例如某些事件会以蛋形式分发），将蛋强制孵化并设置相关属性。
+    /// </summary>
+    /// <param name="pk">分发为蛋的 PKM。</param>
+    /// <param name="enc">对应的遭遇模板。</param>
+    /// <param name="tr">用于生成的训练家信息（用于设置语言等）。</param>
     private static void HandleEggEncounters(this PKM pk, IEncounterTemplate enc, ITrainerInfo tr)
     {
         if (!pk.IsEgg)
@@ -740,6 +916,15 @@ public static class APILegality
     /// <summary>
     /// Set IV Values for the Pokémon
     /// </summary>
+    
+    /// <summary>
+    /// 根据传入的 set 与 PID/IV 方法设置 IV（以及必要时的 PID/EC 相关处理）。
+    /// </summary>
+    /// <param name="pk">要设置的 Pokémon。</param>
+    /// <param name="set">战斗模板，包含期望的 IV/隐性属性等。</param>
+    /// <param name="method">PID/IV 的确定方法（由 MethodFinder 分析得出）。</param>
+    /// <param name="hpType">Hidden Power 类型（HP IV 类型）。</param>
+    /// <param name="enc">生成该 Pokémon 的遭遇模板。</param>
     private static void SetPINGA(this PKM pk, IBattleTemplate set, PIDType method, int hpType, IEncounterTemplate enc)
     {
         if (enc is not EncounterStatic4Pokewalker && enc.Generation > 2)
@@ -829,6 +1014,11 @@ public static class APILegality
     /// Set Ganbaru Values after IVs are fully set
     /// </summary>
     /// <param name="pk">PKM to set GVs on</param>
+    
+    /// <summary>
+    /// 为实现了 IGanbaru 的 PKM 设置建议的 Ganbaru 值（GVs）。
+    /// </summary>
+    /// <param name="pk">要设置的 Pokémon。</param>
     private static void SetGVs(this PKM pk)
     {
         if (pk is not IGanbaru g)
@@ -844,6 +1034,14 @@ public static class APILegality
     /// <param name="enc">Raid encounter encounterable</param>
     /// <param name="set">Set to pass in requested IVs</param>
     /// <param name="criteria"></param>
+    
+    /// <summary>
+    /// 为 Tera 及其它 raid/遭遇的 PKM 预先设置 PID/IV（使用特定 RNG/种子策略以匹配遭遇规则）。
+    /// </summary>
+    /// <param name="pk">要设置的 Pokémon 对象。</param>
+    /// <param name="enc">遭遇模板（可能为 ITeraRaid9、IOverworldCorrelation8 等）。</param>
+    /// <param name="set">战斗模板（包含期望的 IV/Tr 等）。</param>
+    /// <param name="criteria">用于生成的标准（性格、性别、IV 限制等）。</param>
     private static void PreSetPIDIV(this PKM pk, IEncounterTemplate enc, IBattleTemplate set, EncounterCriteria criteria)
     {
         var pidiv = MethodFinder.Analyze(pk);
@@ -1027,6 +1225,14 @@ public static class APILegality
     /// <param name="shiny">Shinytype requested</param>
     /// <param name="flawless">number of flawless ivs</param>
     /// <param name="fixedseed">Optional fixed RNG seed</param>
+    
+    /// <summary>
+    /// 使用 XOROSHIRO128 算法为野生（Gen8）遭遇寻找满足要求的 PID/IV（支持固定/随机种子）。
+    /// </summary>
+    /// <param name="pk">要设置的 PK8 实例。</param>
+    /// <param name="shiny">期望的 shiny 类型。</param>
+    /// <param name="flawless">需要的完美 IV 数量。</param>
+    /// <param name="fixedseed">可选：固定 RNG 种子（用于可重复性）。</param>
     public static void FindWildPIDIV8(PK8 pk, Shiny shiny, int flawless = 0, uint? fixedseed = null)
     {
         // Modified version of the standard XOROSHIRO algorithm (32 bit seed 0, same const seed 1)
@@ -1141,6 +1347,12 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">Pokémon</param>
     /// <param name="enc"></param>
+    
+    /// <summary>
+    /// 计算并设置正确的 MetLevel（来源等级），在需要时降低 MetLevel 以使招式合法。
+    /// </summary>
+    /// <param name="pk">要修改的 Pokémon。</param>
+    /// <param name="enc">原始遭遇模板（用于上下文判断）。</param>
     public static void SetCorrectMetLevel(this PKM pk, IEncounterTemplate enc)
     {
         var current = pk.CurrentLevel;
@@ -1182,6 +1394,12 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">Pokémon to edit</param>
     /// <param name="enc">Encounter the <see cref="pk"/> originated rom</param>
+    
+    /// <summary>
+    /// 处理若干边缘情况（如空昵称、特定世代的区域修正、Vivillon 图案等）。
+    /// </summary>
+    /// <param name="pk">待修复的 Pokémon。</param>
+    /// <param name="enc">来源遭遇模板（用于某些世代/事件判断）。</param>
     private static void FixEdgeCases(this PKM pk, IEncounterTemplate enc)
     {
         if (pk.Nickname.Length == 0)
@@ -1214,6 +1432,11 @@ public static class APILegality
     /// Fix region locked VCs for PK7s
     /// </summary>
     /// <param name="pk7">PK7 to fix</param>
+    
+    /// <summary>
+    /// 修复 VC（Virtual Console）平台上因语言/地区导致的 Vivillon 图案地区信息。
+    /// </summary>
+    /// <param name="pk7">要修复的 PK7 实例。</param>
     public static void FixVCRegion(this PK7 pk7)
     {
         var valid = Locale3DS.IsRegionLockedLanguageValidVC(pk7.ConsoleRegion, pk7.Language);
@@ -1230,6 +1453,14 @@ public static class APILegality
     /// <summary>
     /// Handle search criteria for very specific encounters.
     /// </summary>
+    
+    /// <summary>
+    /// 处理特定遭遇的搜索准则（例如强制随机性或 Unown 的形态映射）。
+    /// </summary>
+    /// <param name="criteria">当前的遭遇搜索准则。</param>
+    /// <param name="enc">遭遇模板（用于特定物种/世代判定）。</param>
+    /// <param name="set">战斗模板（用于某些物种的特殊判定，如 Pyukumuku）。</param>
+    /// <returns>可能调整后的遭遇准则。</returns>
     public static EncounterCriteria SetSpecialCriteria(EncounterCriteria criteria, IEncounterTemplate enc, IBattleTemplate set)
     {
         if (enc is (IEncounterEgg and not EncounterEgg8b))
@@ -1266,6 +1497,11 @@ public static class APILegality
     /// Handle edge case Vivillon legality if the Trainer Data region is invalid
     /// </summary>
     /// <param name="pk">pkm to fix</param>
+    
+    /// <summary>
+    /// 如果 Vivillon 的 Trainer Data 区域无效，则尝试基于形态修正该 Pokémon 的区域/主机信息。
+    /// </summary>
+    /// <param name="pk">要修复的 PKM。</param>
     public static void FixVivillonRegion(this PKM pk)
     {
         if (pk is not IGeoTrack g)
@@ -1302,6 +1538,15 @@ public static class APILegality
     /// <summary>
     /// Wrapper function for GetLegalFromTemplate but with a Timeout
     /// </summary>
+    
+    /// <summary>
+    /// 带超时包装的同步调用入口，调用 GetLegalFromTemplate 并在超时后返回超时状态。
+    /// </summary>
+    /// <param name="dest">目标训练家信息。</param>
+    /// <param name="template">PKM 模板。</param>
+    /// <param name="set">战斗模板。</param>
+    /// <param name="enc">可选原始遭遇以优先匹配。</param>
+    /// <returns>异步合法化结果（包含生成的 PKM 与状态）。</returns>
     public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, IEncounterable? enc = null)
     {
         AsyncLegalizationResult GetLegal()
@@ -1329,9 +1574,19 @@ public static class APILegality
         return first ?? new AsyncLegalizationResult(template, LegalizationResult.Timeout);
     }
 
+    /// <summary>
+    /// 同步包装异步超时调用（直接返回结果），保留兼容性。
+    /// </summary>
     public static AsyncLegalizationResult AsyncGetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set) =>
         GetLegalFromTemplateTimeoutAsync(dest, template, set).ConfigureAwait(false).GetAwaiter().GetResult();
-
+    
+    /// <summary>
+    /// 异步调用版本：在给定超时时间内运行 GetLegalFromTemplate，并在取消时返回 Timeout 状态。
+    /// </summary>
+    /// <param name="dest">目标训练家信息。</param>
+    /// <param name="template">PKM 模板。</param>
+    /// <param name="set">战斗模板。</param>
+    /// <returns>包含生成结果与状态的异步结果。</returns>
     public static async Task<AsyncLegalizationResult> GetLegalFromTemplateTimeoutAsync(this ITrainerInfo dest, PKM template, IBattleTemplate set)
     {
         AsyncLegalizationResult GetLegal()
@@ -1363,6 +1618,10 @@ public static class APILegality
 
     /// <summary>
     /// Async Related actions for global timer.
+    /// </summary>
+    
+    /// <summary>
+    /// 异步合法化结果记录，包含生成的 PKM 与最终状态。
     /// </summary>
     public sealed record AsyncLegalizationResult(PKM Created, LegalizationResult Status);
 
@@ -1399,6 +1658,14 @@ public static class APILegality
     /// <returns>
     /// A <see cref="PKM"/> instance representing the generated egg, or a template if generation failed.
     /// </returns>
+    
+    /// <summary>
+    /// 基于提供的 ShowdownSet 与训练家信息生成一个合法的蛋（RegenTemplate 场景）。
+    /// </summary>
+    /// <param name="dest">用于生成的目标训练家信息。</param>
+    /// <param name="set">RegenTemplate（包含 Extra 指定的蛋信息）。</param>
+    /// <param name="result">输出参数，返回生成过程的法律化结果。</param>
+    /// <returns>生成的蛋对应的 <see cref="PKM"/>，若失败返回模板或空白实体。</returns>
     public static PKM GenerateEgg(this ITrainerInfo dest, RegenTemplate set, out LegalizationResult result)
     {
         result = LegalizationResult.Failed;

@@ -5,6 +5,8 @@ namespace PKHeX.Core.AutoMod;
 
 /// <summary>
 /// Modifications for a <see cref="PKM"/> based on a <see cref="IBattleTemplate"/>
+/// 基于 <see cref="IBattleTemplate"/> 对 <see cref="PKM"/> 进行显示/合规性相关的修改工具集合。
+/// 包含性别、性格、特性、种族/等级、招式、EV/道具等的应用与修正逻辑，用于在再生成/导入时调整 PKM 属性以匹配模板与遭遇约束。
 /// </summary>
 public static class ShowdownEdits
 {
@@ -13,6 +15,13 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">PKM whose gender needs to be toggled</param>
     /// <param name="set">Showdown Set for Gender reference</param>
+    
+    /// <summary>
+    /// 快速修正性别字段：按照模板应用指定性别并执行合规性检测，
+    /// 若存在 PID 与性别不匹配的合规性问题则尝试切换性别；若仍非法则设置为合理默认性别。
+    /// </summary>
+    /// <param name="pk">需要被修改的 <see cref="PKM"/> 实例。</param>
+    /// <param name="set">用于参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
     public static void FixGender(this PKM pk, IBattleTemplate set)
     {
         pk.ApplySetGender(set);
@@ -35,6 +44,14 @@ public static class ShowdownEdits
     /// <param name="pk">The <see cref="PKM"/> to modify.</param>
     /// <param name="set">The <see cref="IBattleTemplate"/> containing the desired nature information.</param>
     /// <param name="enc">The <see cref="IEncounterTemplate"/> providing encounter details for legality checks.</param>
+    
+    /// <summary>
+    /// 根据模板与遭遇信息设置性格（Nature）。
+    /// 处理 Toxtricity 的特殊形态需求、中性性格的限制，以及对非第 3/4 世代的合规性回滚检测。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">包含期望性格信息的 <see cref="IBattleTemplate"/>。</param>
+    /// <param name="enc">用于合规性检测的遭遇模板 <see cref="IEncounterTemplate"/>。</param>
     public static void SetNature(PKM pk, IBattleTemplate set, IEncounterTemplate enc)
     {
         if (pk.Nature == set.Nature || set.Nature == Nature.Random)
@@ -78,6 +95,14 @@ public static class ShowdownEdits
     /// <param name="pk">The <see cref="PKM"/> to modify.</param>
     /// <param name="set">The <see cref="IBattleTemplate"/> containing the desired ability information.</param>
     /// <param name="preference">The <see cref="AbilityPermission"/> indicating the preferred ability slot.</param>
+    
+    /// <summary>
+    /// 根据模板与偏好设置调整特性（Ability）。
+    /// 处理隐藏特性、特性序号选择，以及转移/世代相关的特例逻辑以尽量匹配模板特性需求。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">包含期望特性信息的 <see cref="IBattleTemplate"/>。</param>
+    /// <param name="preference">偏好特性选择（<see cref="AbilityPermission"/> 枚举）。</param>
     public static void SetAbility(PKM pk, IBattleTemplate set, AbilityPermission preference)
     {
         if (pk.Ability != set.Ability)
@@ -114,6 +139,17 @@ public static class ShowdownEdits
     /// <param name="form">Form to apply</param>
     /// <param name="enc">Encounter detail</param>
     /// <param name="lang">Language to apply</param>
+    
+    
+    /// <summary>
+    /// 设置物种、形态与等级并处理昵称与语言等相关字段（有助于处理进化/前置进化场景）。
+    /// 包括对形态道具、Toxtricity 性格约束、能力、初始经验以及昵称本地化与过滤的处理。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
+    /// <param name="form">要应用的形态索引。</param>
+    /// <param name="enc">用于参考的遭遇模板（<see cref="IEncounterTemplate"/>）。</param>
+    /// <param name="lang">可选的语言设置；null 表示使用当前语言。</param>
     public static void SetSpeciesLevel(this PKM pk, IBattleTemplate set, byte form, IEncounterTemplate enc, LanguageID? lang)
     {
         var currentlang = (LanguageID)pk.Language;
@@ -220,6 +256,13 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Template to grab the set gender</param>
+    
+    
+    /// <summary>
+    /// 应用模板中指定的性别（如存在），否则选择合理默认性别。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">用于读取期望性别的 <see cref="IBattleTemplate"/>。</param>
     private static void ApplySetGender(this PKM pk, IBattleTemplate set)
     {
         pk.Gender = set.Gender ?? pk.GetSaneGender();
@@ -231,6 +274,14 @@ public static class ShowdownEdits
     /// <param name="pkm">PKM to modify</param>
     /// <param name="enc">Base encounter</param>
     /// <returns>boolean indicating if the gender is valid</returns>
+    
+    
+    /// <summary>
+    /// 验证当前 PKM 的性别是否有效（包含 PID 校验及与遭遇的双性->固定性别进化兼容性检查）。
+    /// </summary>
+    /// <param name="pkm">要检查的 <see cref="PKM"/>。</param>
+    /// <param name="enc">遭遇模板，用于确定原始物种性别等（<see cref="IEncounterTemplate"/>）。</param>
+    /// <returns>若性别与 PID/遭遇约束兼容则返回 true，否则 false。</returns>
     public static bool IsValidGenderPID(this PKM pkm, IEncounterTemplate enc)
     {
         bool genderValid = pkm.IsGenderValid();
@@ -247,6 +298,13 @@ public static class ShowdownEdits
     /// <param name="pkm">pkm to modify</param>
     /// <param name="original">original species (encounter)</param>
     /// <returns>boolean indicating validaity</returns>
+    
+    /// <summary>
+    /// 辅助函数：检查从双性（bigender）进化到固定性别是否与原始遭遇种类匹配。
+    /// </summary>
+    /// <param name="pkm">要检查的 <see cref="PKM"/>。</param>
+    /// <param name="original">原始遭遇物种编号。</param>
+    /// <returns>若进化后性别与原始遭遇可能的性别一致则返回 true，否则 false。</returns>
     private static bool IsValidFixedGenderFromBiGender(PKM pkm, ushort original)
     {
         var current = pkm.Gender;
@@ -262,6 +320,13 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pkm">PKM to modify</param>
     /// <returns>boolean indicating validity</returns>
+    
+    
+    /// <summary>
+    /// 检查是否存在 PID 与性别不匹配的特殊合法性情况（例如 Shedinja、Azurill 的某些传送/版本约束）。
+    /// </summary>
+    /// <param name="pkm">要检查的 <see cref="PKM"/>。</param>
+    /// <returns>若满足特例条件认为性别有效则返回 true，否则 false。</returns>
     private static bool IsValidGenderMismatch(PKM pkm) => pkm.Species switch
     {
         // Shedinja evolution gender glitch, should match original Gender
@@ -277,6 +342,14 @@ public static class ShowdownEdits
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Showdown Set to refer</param>
     /// <param name="enc">Encounter to reference</param>
+    
+    /// <summary>
+    /// 为指定的 PKM 设置招式（Moves），同时在必要时基于合规性建议替换无效招式或设置重学招式。
+    /// 适用于 ALM 流程，确保招式在生成后通过合规性检测。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
+    /// <param name="enc">遭遇模板（<see cref="IEncounterTemplate"/>），用于重学招式的建议。</param>
     public static void SetALMMoves(this PKM pk, IBattleTemplate set, IEncounterTemplate enc)
     {
         // If no moves are requested, just keep the encounter moves
@@ -308,6 +381,13 @@ public static class ShowdownEdits
         
     }
 
+    /// <summary>
+    /// 为繁殖/蛋招式场景设置招式：合并请求招式并保留电击招式（Volt Tackle）在 Pichu 的特殊逻辑，
+    /// 并基于合规性建议处理遇到的无效招式与重学招式。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
+    /// <param name="enc">遭遇模板（<see cref="IEncounterTemplate"/>），用于重学招式的建议。</param>
     public static void SetEggMoves(this PKM pk, IBattleTemplate set, IEncounterTemplate enc)
     {
         var moverequests = set.Moves.Where(z => !pk.Moves.Contains(z) && z != 0).ToList();
@@ -357,6 +437,13 @@ public static class ShowdownEdits
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Showdown Set to refer</param>
     /// <param name="enc">Encounter to reference</param>
+    
+    /// <summary>
+    /// 为指定 PKM 应用 EV 值与觉醒类数值。
+    /// 对于觉醒（Awakened）类型的 PKM 使用专门的设置函数；对于 GB（第1/2 代）格式在未指定 EV 时应用最大 EV。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
     public static void SetEV(this PKM pk, IBattleTemplate set)
     {
         if (pk is IAwakened)
@@ -378,6 +465,11 @@ public static class ShowdownEdits
     /// Set encounter trade IVs for a specific encounter trade
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
+    
+    /// <summary>
+    /// 为特定遭遇交易设置 IV：保证至少若干完美 IV（minFlawless）。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
     public static void SetEncounterTradeIVs(this PKM pk)
     {
         pk.SetRandomIVs(minFlawless: 3);
@@ -388,6 +480,13 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
     /// <param name="set">IBattleset to grab the item</param>
+    
+    /// <summary>
+    /// 基于模板设置持有物品并进行合理性检查（包括形态相关道具修正与道具合法性限制）。
+    /// 若道具在所属世代非法或不允许则移除道具。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
+    /// <param name="set">用于参考的战斗模板（<see cref="IBattleTemplate"/>）。</param>
     public static void SetHeldItem(this PKM pk, IBattleTemplate set)
     {
         pk.ApplyHeldItem(set.HeldItem, set.Context);
@@ -400,6 +499,12 @@ public static class ShowdownEdits
     /// Fix invalid form items
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
+    
+    /// <summary>
+    /// 修复因形态/道具不匹配导致的道具与形态冲突。
+    /// 处理 Arceus/Silvally/Genesect 的形态道具映射、Giratina/Dialga/Palkia 的特定形态道具，及 Ogerpon 的形态道具分配。
+    /// </summary>
+    /// <param name="pk">要修改的 <see cref="PKM"/>。</param>
     private static void FixInvalidFormItems(this PKM pk)
     {
         // Ignore games where items don't exist in the first place. They would still allow forms
@@ -439,6 +544,11 @@ public static class ShowdownEdits
         }
     }
 
+    /// <summary>
+    /// 根据 Ogerpon 的形态返回一个有效的 Tera 类型（用于第九世代 TeraType 修正）。
+    /// </summary>
+    /// <param name="form">Ogerpon 的形态索引。</param>
+    /// <returns>对应的 <see cref="MoveType"/>（若无则返回覆盖 None 的枚举值）。</returns>
     public static MoveType GetValidOpergonTeraType(byte form) => (form & 3) switch
     {
         0 => MoveType.Grass,
@@ -447,6 +557,12 @@ public static class ShowdownEdits
         3 => MoveType.Rock,
         _ => (MoveType)TeraTypeUtil.OverrideNone,
     };
+    
+    /// <summary>
+    /// 根据 BD/SP 中 Unown 的形态返回对应的 MetLocation（用于设置 MetLocation）。
+    /// </summary>
+    /// <param name="form">Unown 的形态索引。</param>
+    /// <returns>BD/SP 中对应的 MetLocation ID。</returns>
     public static ushort GetBDSPUnownMetLocation(byte form)
     {
         return (form) switch

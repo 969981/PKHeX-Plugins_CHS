@@ -4,8 +4,18 @@ using System.Linq;
 
 namespace PKHeX.Core.AutoMod;
 
+/// <summary>
+/// 为再生成（Regen）相关的模板类型提供的扩展方法集合。
+/// 包含用于规范形态、修正战斗招式、调整 Tera 类型与性别等的预处理工具方法，以及从 PKM 数据生成再生成文本的方法。
+/// </summary>
 public static class RegenTemplateExtensions
 {
+    /// <summary>
+    /// 修正模板的形态（Form）。
+    /// 对于仅在战斗中存在的形态（battle-only forms），将其转换为非战斗状态下的对应形态。
+    /// </summary>
+    /// <param name="set">要修正的再生成模板（扩展目标）。</param>
+    /// <param name="gen">目标世代（用于形态判定）。</param>
     public static void SanitizeForm(this RegenTemplate set, byte gen)
     {
         // Scatterbug and Spewpa must be Fancy - not anymore
@@ -18,6 +28,12 @@ public static class RegenTemplateExtensions
     /// <summary>
     /// Showdown quirks lets you have battle only moves in battle only forms. Transform back to base move.
     /// </summary>
+    
+    /// <summary>
+    /// 修正战斗模板中的招式，移除或替换仅存在于战斗专用形态/规则下的异常招式。
+    /// 例如将 Zacian / Zamazenta 的 Behemoth Blade/Behemoth Bash 替换为 Iron Head。
+    /// </summary>
+    /// <param name="set">实现 <see cref="IBattleTemplate"/> 的战斗模板实例（扩展目标）。</param>
     public static void SanitizeBattleMoves(this IBattleTemplate set)
     {
         switch (set.Species)
@@ -42,6 +58,12 @@ public static class RegenTemplateExtensions
     /// <summary>
     /// TeraType restrictions being fixed before the set is even generated
     /// </summary>
+    
+    /// <summary>
+    /// 在生成之前修正 Tera 类型限制。
+    /// 对于 Ogerpon（特殊物种），若当前 TeraType 与形态不匹配则替换为一个有效的 TeraType。
+    /// </summary>
+    /// <param name="set">要修正的再生成模板（扩展目标）。</param>
     public static void SanitizeTeraTypes(this RegenTemplate set)
     {
         if (set.Species == (int)Species.Ogerpon && !TeraTypeUtil.IsValidOgerpon((byte)set.TeraType, set.Form))
@@ -53,6 +75,13 @@ public static class RegenTemplateExtensions
     /// </summary>
     /// <param name="set">Showdown set passed to the function</param>
     /// <param name="personal">Personal data for the desired form</param>
+    
+    /// <summary>
+    /// 根据物种的个人信息修正模板的性别字段。
+    /// 若物种为仅雌性/仅雄性/无性别类型，则将模板的 Gender 设置为对应值。
+    /// </summary>
+    /// <param name="set">要修正的再生成模板（扩展目标）。</param>
+    /// <param name="personal">目标物种的个人信息（用于判断性别约束）。</param>
     public static void FixGender(this RegenTemplate set, PersonalInfo personal)
     {
         if (personal.OnlyFemale && set.Gender != 1)
@@ -63,9 +92,26 @@ public static class RegenTemplateExtensions
             set.Gender = 2;
     }
 
+    /// <summary>
+    /// 从单个 <see cref="PKM"/> 对象生成对应的再生成（Regen）文本表示。
+    /// 若 <see cref="PKM.Species"/> 为 0 则返回空字符串。
+    /// </summary>
+    /// <param name="pk">要转换的 <see cref="PKM"/> 实例（扩展目标）。</param>
+    /// <returns>生成的再生成文本，或在物种为 0 时返回空字符串。</returns>
     public static string GetRegenText(this PKM pk) => pk.Species == 0 ? string.Empty : new RegenTemplate(pk).Text;
-
+    
+    /// <summary>
+    /// 从一段 <see cref="PKM"/> 数据（Span）中生成所有非空物种的再生成文本序列。
+    /// </summary>
+    /// <param name="data">包含若干 <see cref="PKM"/> 实例的 Span（扩展目标）。</param>
+    /// <returns>一个可枚举序列，包含每个非空物种的再生成文本。</returns>
     public static IEnumerable<string> GetRegenSets(this Span<PKM> data) => data.ToArray().Where(p => p.Species != 0).Select(GetRegenText);
 
+    /// <summary>
+    /// 将从 <see cref="PKM"/> 数据生成的再生成文本集合以指定分隔符连接为单个字符串。
+    /// </summary>
+    /// <param name="data">包含若干 <see cref="PKM"/> 实例的 Span（扩展目标）。</param>
+    /// <param name="separator">用于连接各再生成文本的分隔符字符串。</param>
+    /// <returns>由所有再生成文本通过 <paramref name="separator"/> 连接得到的单一字符串。</returns>
     public static string GetRegenSets(this Span<PKM> data, string separator) => string.Join(separator, data.GetRegenSets());
 }

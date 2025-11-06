@@ -2,8 +2,18 @@
 
 namespace PKHeX.Core.Injection;
 
+/// <summary>
+/// 提供与各种游戏版本对应的内存偏移量、槽位信息和后端通讯适配的静态工具方法。
+/// 用于根据保存文件类型或 LiveHeX 版本返回对应的偏移、大小与支持信息。
+/// </summary>
 public static class RamOffsets
 {
+    /// <summary>
+    /// 根据保存文件实例返回该保存文件对应的有效 LiveHeX 版本集合。
+    /// 每种保存文件类型映射为一个或多个可用的 <see cref="LiveHeXVersion"/>。
+    /// </summary>
+    /// <param name="sf">要查询的保存文件实例。</param>
+    /// <returns>该保存文件可用的 LiveHeX 版本数组。</returns>
     public static LiveHeXVersion[] GetValidVersions(SaveFile sf) => sf switch
     {
         SAV9ZA => [ZA_v101],
@@ -30,6 +40,11 @@ public static class RamOffsets
         _ => [SWSH_v132],
     };
 
+    /// <summary>
+    /// 判断指定的保存文件类型是否受 LiveHeX 支持。
+    /// </summary>
+    /// <param name="sav">要判断的保存文件实例。</param>
+    /// <returns>如果受支持则返回 <c>true</c>，否则返回 <c>false</c>。</returns>
     public static bool IsLiveHeXSupported(SaveFile sav) => sav switch
     {
         SAV9ZA => true,
@@ -45,6 +60,11 @@ public static class RamOffsets
         _ => false,
     };
 
+    /// <summary>
+    /// 判断保存文件是否来源于 Switch 平台（非 DSi/NTR 等）。
+    /// </summary>
+    /// <param name="sav">要判断的保存文件实例。</param>
+    /// <returns>如果为 Switch 标题对应的保存文件返回 <c>true</c>，否则返回 <c>false</c>。</returns>
     public static bool IsSwitchTitle(SaveFile sav) => sav switch
     {
         SAV7USUM => false,
@@ -54,12 +74,25 @@ public static class RamOffsets
         _ => true,
     };
 
+    /// <summary>
+    /// 根据保存文件类型和指定的通讯类型返回合适的 <see cref="ICommunicator"/> 实例。
+    /// 对 Switch 平台返回对应的 Switch 通讯实现，否则返回 NTR 通讯客户端。
+    /// </summary>
+    /// <param name="sav">保存文件，用于判断平台类型（Switch 或 非 Switch）。</param>
+    /// <param name="ict">注入器的通讯类型（例如 SocketNetwork 或 USB）。</param>
+    /// <returns>用于与目标设备通信的 <see cref="ICommunicator"/> 实例。</returns>
     public static ICommunicator GetCommunicator(SaveFile sav, InjectorCommunicationType ict)
     {
         bool isSwitch = IsSwitchTitle(sav);
         return isSwitch ? GetSwitchInterface(ict) : new NTRClient();
     }
 
+    /// <summary>
+    /// 返回指定 LiveHeX 版本中 B1S1（盒子1 槽1）对应的内存偏移地址（基地址）。
+    /// 若未识别版本则返回 0。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>对应的内存偏移（32位整数），未知版本返回 0。</returns>
     public static int GetB1S1Offset(LiveHeXVersion lv) => lv switch
     {
         LGPE_v102 => 0x533675B0,
@@ -74,6 +107,11 @@ public static class RamOffsets
         _ => 0x0,
     };
 
+    /// <summary>
+    /// 返回指定版本每个存档槽的字节大小（slot size）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>该版本单槽占用的字节数。</returns>
     public static int GetSlotSize(LiveHeXVersion lv) => lv switch
     {
         ZA_v101 => 408,
@@ -90,18 +128,33 @@ public static class RamOffsets
         _ => 344,
     };
 
+    /// <summary>
+    /// 返回指定版本在盒子数据结构中可能存在的间隙（gap）大小（如果适用）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>间隙字节数，默认 0。</returns>
     public static int GetGapSize(LiveHeXVersion lv) => lv switch
     {
         LGPE_v102 => 380,
         _ => 0,
     };
 
+    /// <summary>
+    /// 返回指定版本的每盒槽位数量（slot count）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>每盒的槽位数量。</returns>
     public static int GetSlotCount(LiveHeXVersion lv) => lv switch
     {
         LGPE_v102 => 25,
         _ => 30,
     };
 
+    /// <summary>
+    /// 返回指定版本的训练家块（Trainer block）大小（以字节为单位）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>训练家块的字节大小。</returns>
     public static int GetTrainerBlockSize(LiveHeXVersion lv) => lv switch
     {
         BD_v130 => 0x50,
@@ -127,6 +180,11 @@ public static class RamOffsets
         _ => 0x110,
     };
 
+    /// <summary>
+    /// 返回指定版本训练家块在内存中的偏移地址（基地址）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>训练家块的内存偏移（无符号整数），未知版本返回 0。</returns>
     public static uint GetTrainerBlockOffset(LiveHeXVersion lv) => lv switch
     {
         LGPE_v102 => 0x53582030,
@@ -141,6 +199,11 @@ public static class RamOffsets
         _ => 0x0,
     };
 
+    /// <summary>
+    /// 指示某些版本是否需要通过写入整个盒子数据来更新存档（WriteBoxData）。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>需要写整盒数据时返回 <c>true</c>，否则 <c>false</c>。</returns>
     public static bool WriteBoxData(LiveHeXVersion lv) => lv switch
     {
         LA_v111 => true,
@@ -156,6 +219,28 @@ public static class RamOffsets
     };
 
     // relative to: PlayerWork.SaveData_TypeInfo
+    /// <summary>
+    /// 返回指定版本盒子数据在内存结构中的偏移表达式与偏移量（以字符串与整型表示）。
+    /// 表达式通常为相对地址链，供内存解析器使用。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>
+    /// 一个元组，Item1 为偏移表达式字符串，Item2 为相对于该表达式的整数字节偏移。
+    /// 未知版本返回空字符串与 0。
+    /// </returns>
+    /*
+     * 这段方法返回一个 `(string, int)` 的元组：第一个 `string` 是用于解析内存地址的指针链表达式（例如 `[[main+...]+B8]+10]...`），第二个 `int`（你看到的 `40`）是对解析后地址的额外字节偏移（以十进制表示）。也就是说，使用时先解析/读取指针链得到一个基地址，再加上这个整数偏移得到最终的盒子起始地址。40 的十六进制是 `0x28`。
+    示例（伪代码说明用法）：
+
+    ```csharp
+    // C#
+    var (expr, extra) = RamOffsets.BoxOffsets(lv);    // expr: 指针链表达式，extra: 额外偏移（例如 40）
+    long baseAddr = EvaluatePointerChain(expr);      // 假设有函数按表达式解析并读出地址
+    long boxStart = baseAddr + extra;                // 最终的盒子起始地址（extra 就是你看到的 40）
+    ```
+
+    其中 `EvaluatePointerChain` 表示按表达式逐层读取内存指针的过程；实际实现依赖于项目的内存读取/解析函数。
+     */
     public static (string, int) BoxOffsets(LiveHeXVersion lv) => lv switch
     {
         BD_v130 => ("[[[[main+4C64DC0]+B8]+10]+A0]+20", 40),
@@ -172,12 +257,22 @@ public static class RamOffsets
         _ => (string.Empty, 0),
     };
 
+    /// <summary>
+    /// 返回与指定 LiveHeX 版本对应的完整偏移对象（如果存在），例如复杂版本的偏移集合。
+    /// </summary>
+    /// <param name="lv">目标的 LiveHeX 版本。</param>
+    /// <returns>对应的偏移对象或 null（若无特殊偏移定义）。</returns>
     public static object? GetOffsets(LiveHeXVersion lv) => lv switch
     {
         SWSH_v132 => Offsets8.Rigel2,
         _ => null,
     };
 
+    /// <summary>
+    /// 根据注入器通讯类型返回对应的 Switch 平台通讯实现。
+    /// </summary>
+    /// <param name="ict">注入器通讯类型。</param>
+    /// <returns>对应的 <see cref="ICommunicator"/> 实例（SysBotMini 或 UsbBotMini）。</returns>
     private static ICommunicator GetSwitchInterface(InjectorCommunicationType ict) => ict switch
     {
         // No conditional expression possible
