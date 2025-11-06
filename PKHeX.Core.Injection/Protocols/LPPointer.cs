@@ -18,6 +18,7 @@ public sealed class LPPointer : InjectionBase
     public static ReadOnlySpan<LiveHeXVersion> SupportedVersions =>
     [
         ZA_v101,
+        ZA_v102,
         SV_v101,
         SV_v110,
         SV_v120,
@@ -83,6 +84,15 @@ public sealed class LPPointer : InjectionBase
     /// ZA（Legends: ZA）训练师数据块大小（字节）。
     /// </summary>
     private const int ZA_MYSTATUS_BLOCK_SIZE = 0x78;
+    
+    public static readonly BlockData[] Blocks_ZA_v102 =
+    [
+        Get(0xE3E89BD1, "[[main+5F0C250]+A0]+40", "MyStatus", "Trainer Data"), //Thanks Anubis
+        Get(0x21C9BD44, "[[main+5F0C250]+D0]+40", "KItem", "Items"),
+        Get(0xF3A8569D, "[[[main+5F0C250]+120]+168]", "KStoredShinyEntity", "Shiny Stash"), //Thanks Berichan
+        Get(0x4F35D0DD, "[[main+5F0C250]+38]+40", "KMoney", "Money", SCTypeCode.UInt32),
+        Get(0x2D87BE5C, "[[[main+5F0C250]+68]+40]", "Zukan", "Pokedex") //Thanks Anubis
+    ];
     
     /// <summary>
     /// ZA_v101 版本对应的 SCBlock 列表（每个 BlockData 包含 key 与指针信息）。
@@ -248,6 +258,7 @@ public sealed class LPPointer : InjectionBase
     /// </summary>
     public static readonly Dictionary<LiveHeXVersion, BlockData[]> SCBlocks = new()
     {
+        {ZA_v102, Blocks_ZA_v102 },
         {ZA_v101, Blocks_ZA_v101 },
         {SV_v400, Blocks_SV_v300 },
         { SV_v301, Blocks_SV_v300 },
@@ -288,6 +299,7 @@ public sealed class LPPointer : InjectionBase
     /// <returns>返回指针表达式字符串，找不到则返回空字符串。</returns>
     private static string GetB1S1Pointer(LiveHeXVersion lv) => lv switch
     {
+        ZA_v102 => "[[[main+5F0C250]+B0]+978]", 
         ZA_v101 => "[[[main+5F0B250]+B0]+978]", //Thanks Anubis
         SV_v300 or SV_v301 or SV_v400 => "[[[[main+47350d8]+1C0]+30]+9D0]",
         SV_v202 => "[[[[main+4623A30]+198]+30]+9D0]",
@@ -311,6 +323,7 @@ public sealed class LPPointer : InjectionBase
     /// <returns>返回指针表达式字符串，找不到则返回空字符串。</returns>
     public static string GetSaveBlockPointer(LiveHeXVersion lv) => lv switch
     {
+        ZA_v102 => "[[main+5F0C1B0]+30]+08",
         ZA_v101 => "[[main+5F0B1B0]+30]+08",
         SV_v300 or SV_v301 or SV_v400 => "[[[[[main+47350d8]+D8]]]+30]",
         SV_v202 => "[[[[[main+4617648]+D8]]]+30]",
