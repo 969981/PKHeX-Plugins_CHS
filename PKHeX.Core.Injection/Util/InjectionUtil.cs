@@ -98,7 +98,7 @@ public static class InjectionUtil
         var dt = nx.ReadBytesAbsolute(ptr + 8, 16).AsSpan();
         var start = ReadUInt64LittleEndian(dt[..8]);
         var end   = ReadUInt64LittleEndian(dt[8..]);
-        var size = (ulong)GetBlockSizeSV(psb.Version);
+        var size = (ulong)GetBlockSize(psb.Version);
 
         while (start < end)
         {
@@ -121,8 +121,9 @@ public static class InjectionUtil
     /// </summary>
     /// <param name="version">目标的 LiveHeX 运行版本。</param>
     /// <returns>存档块的字节大小；对较新版本返回 48，否则返回 32。</returns>
-    private static int GetBlockSizeSV(LiveHeXVersion version) => version switch
+    private static int GetBlockSize(LiveHeXVersion version) => version switch
     {
+        >= LiveHeXVersion.ZA_v101 => 32,
         >= LiveHeXVersion.SV_v130 => 48, // Thanks, santacrab!
         _ => 32,
     };
