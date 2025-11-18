@@ -123,8 +123,8 @@ public static class InjectionUtil
     /// <returns>存档块的字节大小；对较新版本返回 48，否则返回 32。</returns>
     private static int GetBlockSize(LiveHeXVersion version) => version switch
     {
-        >= LiveHeXVersion.ZA_v101 => 32,
-        >= LiveHeXVersion.SV_v130 => 48, // Thanks, santacrab!
+        
+        >= LiveHeXVersion.SV_v130 and < LiveHeXVersion.ZA_v101 => 48, // Thanks, santacrab!
         _ => 32,
     };
 }
