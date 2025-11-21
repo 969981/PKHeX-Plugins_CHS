@@ -14,7 +14,10 @@ public abstract class InjectionBase
     /// <summary>
     /// 要求的 Botbase 版本（十进制表示）。
     /// </summary>
-    public const decimal BotbaseVersion = 2.41m;
+    public static readonly System.Version BotbaseVersion = new(2, 4);
+
+    //public const decimal BotbaseVersion = 2.41m;
+
     /// <summary>
     /// Ovlloader 应用的程序 ID，检测覆盖层冲突。
     /// </summary>
