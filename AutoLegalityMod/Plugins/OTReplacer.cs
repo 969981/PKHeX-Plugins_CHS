@@ -46,26 +46,27 @@ public class OTReplacer : AutoModPlugin
         bool useTrainerFolder = (result == DialogResult.Yes);
 
         // 执行替换
-        int successCount = ReplaceAllPokemonOT(sav, useTrainerFolder);
+        var (successCount, totalCount) = ReplaceAllPokemonOT(sav, useTrainerFolder);
 
         // 刷新显示
         SaveFileEditor.ReloadSlots();
 
-        WinFormsUtil.Alert($"自ID替换完成！\n成功替换了 {successCount} 只宝可梦。");
+        WinFormsUtil.Alert($"自ID替换完成！\n成功替换了 {successCount}/{totalCount} 只宝可梦。");
     }
 
     /// <summary>
     /// 对存档中所有盒子的宝可梦进行自ID替换
     /// </summary>
-    private static int ReplaceAllPokemonOT(SaveFile sav, bool useTrainerFolder)
+    private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, bool useTrainerFolder)
     {
         int successCount = 0;
+        int totalCount = 0;
         var trainerData = GetTrainerData(sav, useTrainerFolder);
 
         if (trainerData == null)
         {
             System.Diagnostics.Debug.WriteLine("无法获取训练家数据");
-            return 0;
+            return (0, 0);
         }
 
         System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}");
@@ -79,6 +80,8 @@ public class OTReplacer : AutoModPlugin
                 if (pk.Species == 0 || !pk.ChecksumValid)
                     continue;
 
+                totalCount++;
+
                 var replaced = TryReplaceOT(pk, trainerData);
                 if (replaced != null)
                 {
@@ -88,7 +91,7 @@ public class OTReplacer : AutoModPlugin
             }
         }
 
-        return successCount;
+        return (successCount, totalCount);
     }
 
     /// <summary>
@@ -115,8 +118,12 @@ public class OTReplacer : AutoModPlugin
         // 应用训练家信息
         ApplyTrainerInfo(clone, trainerData);
 
-        // 保持语言一致
-        clone.Language = trainerData.Language;
+        // 设置语言（如果不是神秘礼物则设置语言）
+        bool isMysteryGift = clone.FatefulEncounter;
+        if (!isMysteryGift)
+        {
+            clone.Language = trainerData.Language;
+        }
 
         // 清除昵称（设置为该语言的种族名）
         if (!pk.IsNicknamed)
@@ -126,46 +133,7 @@ public class OTReplacer : AutoModPlugin
         clone.CurrentHandler = 0; // 0 = OT是当前持有者
 
         // 清除HT相关信息
-        if (clone is IHandlerUpdate hu)
-        {
-            // hu.HandlerName = string.Empty;
-            // hu.HandlerGender = 0;
-            var t = hu.GetType();
-
-            // 尝试设置可能存在的属性（HandlerName）
-            var propName = t.GetProperty("HandlerName");
-            if (propName != null && propName.CanWrite)
-                propName.SetValue(hu, string.Empty);
-
-            // 尝试设置可能存在的属性（HandlerGender），使用合适的类型转换
-            var propGender = t.GetProperty("HandlerGender");
-            if (propGender != null && propGender.CanWrite)
-            {
-                var genderValue = Convert.ChangeType(0, propGender.PropertyType);
-                propGender.SetValue(hu, genderValue);
-            }
-
-            // 尝试调用可能存在的方法来更新 handler（常见命名：UpdateHandler / SetHandler）
-            var method = t.GetMethod("UpdateHandler") ?? t.GetMethod("SetHandler") ?? t.GetMethod("SetHandlerInfo");
-            if (method != null)
-            {
-                var parameters = method.GetParameters();
-                if (parameters.Length == 2)
-                {
-                    var arg1 = string.Empty;
-                    var arg2 = Convert.ChangeType(0, parameters[1].ParameterType);
-                    method.Invoke(hu, new object[] { arg1, arg2 });
-                }
-                else if (parameters.Length == 1)
-                {
-                    method.Invoke(hu, new object[] { string.Empty });
-                }
-                else
-                {
-                    // 若方法签名不匹配，则忽略
-                }
-            }
-        }
+        ClearHandlerInfo(clone);
 
         // 如果是闪光，重新计算PID以保持闪光
         if (pk.IsShiny)
@@ -187,6 +155,30 @@ public class OTReplacer : AutoModPlugin
         // 如果不合法，返回null（保持原样）
         System.Diagnostics.Debug.WriteLine($"替换后不合法，保持原样: {pk.Species}");
         return null;
+    }
+
+    /// <summary>
+    /// 清除Handler信息
+    /// </summary>
+    private static void ClearHandlerInfo(PKM clone)
+    {
+        if (clone is not IHandlerUpdate)
+            return;
+
+        var t = clone.GetType();
+
+        // 清除HandlerName
+        var propName = t.GetProperty("HandlerName");
+        if (propName != null && propName.CanWrite)
+            propName.SetValue(clone, string.Empty);
+
+        // 清除HandlerGender
+        var propGender = t.GetProperty("HandlerGender");
+        if (propGender != null && propGender.CanWrite)
+        {
+            var genderValue = Convert.ChangeType(0, propGender.PropertyType);
+            propGender.SetValue(clone, genderValue);
+        }
     }
 
     /// <summary>
@@ -228,7 +220,7 @@ public class OTReplacer : AutoModPlugin
         if (!Directory.Exists(trainersPath))
         {
             System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在: {trainersPath}，使用存档数据");
-            return GetTrainerDataFromSave(sav); // 文件夹不存在时使用存档数据
+            return GetTrainerDataFromSave(sav);
         }
 
         // 根据存档世代确定文件扩展名
@@ -260,9 +252,6 @@ public class OTReplacer : AutoModPlugin
         try
         {
             var data = File.ReadAllBytes(latestFile.FullName);
-            // var prefer = EntityFileExtension.GetContextFromExtension(file, EntityContext.None);
-            // var pkm = EntityFormat.GetFromBytes(data, prefer: prefer);
-            // var pk = EntityFormat.GetFromBytes(data, prefer: sav.Generation);
             var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
 
             if (pk == null)
