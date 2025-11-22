@@ -45,8 +45,36 @@ public class OTReplacer : AutoModPlugin
 
         bool useTrainerFolder = (result == DialogResult.Yes);
 
+        // 获取训练家数据
+        var trainerData = GetTrainerData(sav, useTrainerFolder);
+
+        if (trainerData == null)
+        {
+            WinFormsUtil.Alert("无法获取训练家数据！");
+            return;
+        }
+
+        // 显示训练家信息确认对话框
+        var trainerInfo = $"训练家信息：\n\n" +
+                         $"OT: {trainerData.OT}\n" +
+                         $"TID: {trainerData.TID16:D5}\n" +
+                         $"SID: {trainerData.SID16:D5}\n" +
+                         $"性别: {(trainerData.Gender == 0 ? "男" : "女")}\n" +
+                         $"语言: {GetLanguageName(trainerData.Language)}\n" +
+                         $"数据来源: {(useTrainerFolder ? "trainers文件夹" : "当前存档")}\n\n" +
+                         "是否继续进行自ID替换？\n\n" +
+                         "此操作将会：\n" +
+                         "1. 跳过有HOME追踪码的宝可梦\n" +
+                         "2. 跳过不同世代的宝可梦\n" +
+                         "3. 只替换合法的宝可梦";
+
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, trainerInfo);
+
+        if (confirmResult != DialogResult.Yes)
+            return;
+
         // 执行替换
-        var (successCount, totalCount) = ReplaceAllPokemonOT(sav, useTrainerFolder);
+        var (successCount, totalCount) = ReplaceAllPokemonOT(sav, trainerData);
 
         // 刷新显示
         SaveFileEditor.ReloadSlots();
@@ -55,19 +83,32 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
+    /// 获取语言名称
+    /// </summary>
+    private static string GetLanguageName(int language)
+    {
+        return language switch
+        {
+            1 => "日文",
+            2 => "英文",
+            3 => "法文",
+            4 => "意大利文",
+            5 => "德文",
+            7 => "西班牙文",
+            8 => "韩文",
+            9 => "简体中文",
+            10 => "繁体中文",
+            _ => "未知"
+        };
+    }
+
+    /// <summary>
     /// 对存档中所有盒子的宝可梦进行自ID替换
     /// </summary>
-    private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, bool useTrainerFolder)
+    private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
     {
         int successCount = 0;
         int totalCount = 0;
-        var trainerData = GetTrainerData(sav, useTrainerFolder);
-
-        if (trainerData == null)
-        {
-            System.Diagnostics.Debug.WriteLine("无法获取训练家数据");
-            return (0, 0);
-        }
 
         System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}");
 
@@ -82,7 +123,7 @@ public class OTReplacer : AutoModPlugin
 
                 totalCount++;
 
-                var replaced = TryReplaceOT(pk, trainerData);
+                var replaced = TryReplaceOT(pk, trainerData, sav);
                 if (replaced != null)
                 {
                     sav.SetBoxSlotAtIndex(replaced, box, slot);
@@ -97,7 +138,7 @@ public class OTReplacer : AutoModPlugin
     /// <summary>
     /// 尝试对单个宝可梦进行自ID替换
     /// </summary>
-    private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData)
+    private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         // 跳过有追踪码的宝可梦（HOME追踪）
         if (pk is IHomeTrack ht && ht.HasTracker)
@@ -113,6 +154,31 @@ public class OTReplacer : AutoModPlugin
             return null;
         }
 
+        // 先尝试改变版本
+        var result = TryReplaceWithVersion(pk, trainerData, sav.Version);
+        if (result != null)
+        {
+            System.Diagnostics.Debug.WriteLine($"成功替换（改变版本）: {pk.Species}");
+            return result;
+        }
+
+        // 如果改变版本失败，尝试不改变版本
+        result = TryReplaceKeepVersion(pk, trainerData);
+        if (result != null)
+        {
+            System.Diagnostics.Debug.WriteLine($"成功替换（保持版本）: {pk.Species}");
+            return result;
+        }
+
+        System.Diagnostics.Debug.WriteLine($"替换失败，保持原样: {pk.Species}");
+        return null;
+    }
+
+    /// <summary>
+    /// 尝试替换OT并改变游戏版本
+    /// </summary>
+    private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, GameVersion targetVersion)
+    {
         var clone = pk.Clone();
 
         // 应用训练家信息
@@ -125,12 +191,15 @@ public class OTReplacer : AutoModPlugin
             clone.Language = trainerData.Language;
         }
 
+        // 设置游戏版本为目标版本
+        clone.Version = targetVersion;
+
         // 清除昵称（设置为该语言的种族名）
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
         // 清除handler信息 - 让它看起来像是OT从未交易过
-        clone.CurrentHandler = 0; // 0 = OT是当前持有者
+        clone.CurrentHandler = 0;
 
         // 清除HT相关信息
         ClearHandlerInfo(clone);
@@ -148,12 +217,57 @@ public class OTReplacer : AutoModPlugin
         var la = new LegalityAnalysis(clone);
         if (la.Valid)
         {
-            System.Diagnostics.Debug.WriteLine($"成功替换: {pk.Species} (Box)");
             return clone;
         }
 
-        // 如果不合法，返回null（保持原样）
-        System.Diagnostics.Debug.WriteLine($"替换后不合法，保持原样: {pk.Species}");
+        return null;
+    }
+
+    /// <summary>
+    /// 尝试替换OT但保持游戏版本
+    /// </summary>
+    private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData)
+    {
+        var clone = pk.Clone();
+
+        // 应用训练家信息
+        ApplyTrainerInfo(clone, trainerData);
+
+        // 设置语言（如果不是神秘礼物则设置语言）
+        bool isMysteryGift = clone.FatefulEncounter;
+        if (!isMysteryGift)
+        {
+            clone.Language = trainerData.Language;
+        }
+
+        // 保持原版本不变
+
+        // 清除昵称（设置为该语言的种族名）
+        if (!pk.IsNicknamed)
+            clone.ClearNickname();
+
+        // 清除handler信息 - 让它看起来像是OT从未交易过
+        clone.CurrentHandler = 0;
+
+        // 清除HT相关信息
+        ClearHandlerInfo(clone);
+
+        // 如果是闪光，重新计算PID以保持闪光
+        if (pk.IsShiny)
+        {
+            clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
+        }
+
+        // 刷新校验和
+        clone.RefreshChecksum();
+
+        // 合法性检查
+        var la = new LegalityAnalysis(clone);
+        if (la.Valid)
+        {
+            return clone;
+        }
+
         return null;
     }
 
@@ -217,9 +331,12 @@ public class OTReplacer : AutoModPlugin
     private static TrainerData? GetTrainerDataFromFolder(SaveFile sav)
     {
         var trainersPath = Path.Combine(Directory.GetCurrentDirectory(), "trainers");
+        
+        System.Diagnostics.Debug.WriteLine($"查找trainers文件夹: {trainersPath}");
+        
         if (!Directory.Exists(trainersPath))
         {
-            System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在: {trainersPath}，使用存档数据");
+            System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在，使用存档数据");
             return GetTrainerDataFromSave(sav);
         }
 
@@ -231,8 +348,13 @@ public class OTReplacer : AutoModPlugin
             return GetTrainerDataFromSave(sav);
         }
 
+        System.Diagnostics.Debug.WriteLine($"查找文件扩展名: *.{extension}");
+
         // 查找对应世代的宝可梦文件
         var files = Directory.GetFiles(trainersPath, $"*.{extension}", SearchOption.AllDirectories);
+        
+        System.Diagnostics.Debug.WriteLine($"找到 {files.Length} 个 .{extension} 文件");
+        
         if (files.Length == 0)
         {
             System.Diagnostics.Debug.WriteLine($"未找到 .{extension} 文件，使用存档数据");
@@ -246,22 +368,31 @@ public class OTReplacer : AutoModPlugin
             .FirstOrDefault();
 
         if (latestFile == null)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法获取最新文件，使用存档数据");
             return GetTrainerDataFromSave(sav);
+        }
+
+        System.Diagnostics.Debug.WriteLine($"选择最新文件: {latestFile.Name} ({latestFile.LastWriteTime})");
 
         // 读取宝可梦文件
         try
         {
             var data = File.ReadAllBytes(latestFile.FullName);
+            System.Diagnostics.Debug.WriteLine($"读取文件字节数: {data.Length}");
+            
             var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
 
             if (pk == null)
             {
-                System.Diagnostics.Debug.WriteLine($"无法解析文件: {latestFile.Name}");
+                System.Diagnostics.Debug.WriteLine($"无法解析文件: {latestFile.Name}，使用存档数据");
                 return GetTrainerDataFromSave(sav);
             }
 
-            System.Diagnostics.Debug.WriteLine($"从文件读取训练家数据: {latestFile.Name}");
-            return new TrainerData
+            System.Diagnostics.Debug.WriteLine($"成功解析文件: {latestFile.Name}");
+            System.Diagnostics.Debug.WriteLine($"宝可梦信息: Species={pk.Species}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
+            
+            var trainerData = new TrainerData
             {
                 OT = pk.OriginalTrainerName,
                 TID16 = pk.TID16,
@@ -269,10 +400,15 @@ public class OTReplacer : AutoModPlugin
                 Gender = pk.OriginalTrainerGender,
                 Language = pk.Language
             };
+
+            System.Diagnostics.Debug.WriteLine($"从文件读取训练家数据成功: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
+            
+            return trainerData;
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"读取文件失败: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"异常堆栈: {ex.StackTrace}");
             return GetTrainerDataFromSave(sav);
         }
     }
