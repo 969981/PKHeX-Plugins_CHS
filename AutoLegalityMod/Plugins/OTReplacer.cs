@@ -155,7 +155,7 @@ public class OTReplacer : AutoModPlugin
         }
 
         // 先尝试改变版本
-        var result = TryReplaceWithVersion(pk, trainerData, sav.Version);
+        var result = TryReplaceWithVersion(pk, trainerData, sav);
         if (result != null)
         {
             System.Diagnostics.Debug.WriteLine($"成功替换（改变版本）: {pk.Species}");
@@ -163,7 +163,7 @@ public class OTReplacer : AutoModPlugin
         }
 
         // 如果改变版本失败，尝试不改变版本
-        result = TryReplaceKeepVersion(pk, trainerData);
+        result = TryReplaceKeepVersion(pk, trainerData, sav);
         if (result != null)
         {
             System.Diagnostics.Debug.WriteLine($"成功替换（保持版本）: {pk.Species}");
@@ -177,7 +177,7 @@ public class OTReplacer : AutoModPlugin
     /// <summary>
     /// 尝试替换OT并改变游戏版本
     /// </summary>
-    private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, GameVersion targetVersion)
+    private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         var clone = pk.Clone();
 
@@ -192,14 +192,14 @@ public class OTReplacer : AutoModPlugin
         }
 
         // 设置游戏版本为目标版本
-        clone.Version = targetVersion;
+        clone.Version = sav.Version;
 
         // 清除昵称（设置为该语言的种族名）
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
-        // 设置当前持有人：如果OT信息一致则为OT(0)，否则为HT(1)
-        clone.CurrentHandler = (byte)(IsMatchingTrainer(clone, trainerData) ? 0 : 1);
+        // 设置当前持有人：如果OT信息和存档训练家一致则为OT(0)，否则为HT(1)
+        clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
 
         // 清除HT相关信息
         ClearHandlerInfo(clone);
@@ -229,7 +229,7 @@ public class OTReplacer : AutoModPlugin
     /// <summary>
     /// 尝试替换OT但保持游戏版本
     /// </summary>
-    private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData)
+    private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         var clone = pk.Clone();
 
@@ -249,8 +249,8 @@ public class OTReplacer : AutoModPlugin
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
-        // 设置当前持有人：如果OT信息一致则为OT(0)，否则为HT(1)
-        clone.CurrentHandler = (byte)(IsMatchingTrainer(clone, trainerData) ? 0 : 1);
+        // 设置当前持有人：如果OT信息和存档训练家一致则为OT(0)，否则为HT(1)
+        clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
 
         // 清除HT相关信息
         ClearHandlerInfo(clone);
@@ -278,13 +278,13 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 检查宝可梦的训练家信息是否与目标训练家匹配
+    /// 检查宝可梦的训练家信息是否与存档的训练家匹配
     /// </summary>
-    private static bool IsMatchingTrainer(PKM pk, TrainerData trainerData)
+    private static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
     {
-        return pk.OriginalTrainerName == trainerData.OT &&
-               pk.TID16 == trainerData.TID16 &&
-               pk.SID16 == trainerData.SID16;
+        return pk.OriginalTrainerName == sav.OT &&
+               pk.TID16 == sav.TID16 &&
+               pk.SID16 == sav.SID16;
     }
 
     /// <summary>
