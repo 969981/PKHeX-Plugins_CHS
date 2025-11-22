@@ -198,11 +198,14 @@ public class OTReplacer : AutoModPlugin
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
-        // 清除handler信息 - 让它看起来像是OT从未交易过
-        clone.CurrentHandler = 0;
+        // 设置当前持有人：如果OT信息一致则为OT(0)，否则为HT(1)
+        clone.CurrentHandler = (byte)(IsMatchingTrainer(clone, trainerData) ? 0 : 1);
 
         // 清除HT相关信息
         ClearHandlerInfo(clone);
+
+        // 重置HT记忆和友好度等信息
+        ResetHandlerMemories(clone);
 
         // 如果是闪光，重新计算PID以保持闪光
         if (pk.IsShiny)
@@ -246,11 +249,14 @@ public class OTReplacer : AutoModPlugin
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
-        // 清除handler信息 - 让它看起来像是OT从未交易过
-        clone.CurrentHandler = 0;
+        // 设置当前持有人：如果OT信息一致则为OT(0)，否则为HT(1)
+        clone.CurrentHandler = (byte)(IsMatchingTrainer(clone, trainerData) ? 0 : 1);
 
         // 清除HT相关信息
         ClearHandlerInfo(clone);
+
+        // 重置HT记忆和友好度等信息
+        ResetHandlerMemories(clone);
 
         // 如果是闪光，重新计算PID以保持闪光
         if (pk.IsShiny)
@@ -269,6 +275,16 @@ public class OTReplacer : AutoModPlugin
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 检查宝可梦的训练家信息是否与目标训练家匹配
+    /// </summary>
+    private static bool IsMatchingTrainer(PKM pk, TrainerData trainerData)
+    {
+        return pk.OriginalTrainerName == trainerData.OT &&
+               pk.TID16 == trainerData.TID16 &&
+               pk.SID16 == trainerData.SID16;
     }
 
     /// <summary>
@@ -293,6 +309,75 @@ public class OTReplacer : AutoModPlugin
             var genderValue = Convert.ChangeType(0, propGender.PropertyType);
             propGender.SetValue(clone, genderValue);
         }
+    }
+
+    /// <summary>
+    /// 重置Handler相关的记忆和友好度信息
+    /// </summary>
+    private static void ResetHandlerMemories(PKM clone)
+    {
+        var t = clone.GetType();
+
+        // 清除HT记忆
+        var propHTMemory = t.GetProperty("HandlerMemory");
+        if (propHTMemory != null && propHTMemory.CanWrite)
+            propHTMemory.SetValue(clone, Convert.ChangeType(0, propHTMemory.PropertyType));
+
+        var propHTIntensity = t.GetProperty("HandlerMemoryIntensity");
+        if (propHTIntensity != null && propHTIntensity.CanWrite)
+            propHTIntensity.SetValue(clone, Convert.ChangeType(0, propHTIntensity.PropertyType));
+
+        var propHTFeeling = t.GetProperty("HandlerMemoryFeeling");
+        if (propHTFeeling != null && propHTFeeling.CanWrite)
+            propHTFeeling.SetValue(clone, Convert.ChangeType(0, propHTFeeling.PropertyType));
+
+        var propHTTextVar = t.GetProperty("HandlerMemoryVariable");
+        if (propHTTextVar != null && propHTTextVar.CanWrite)
+            propHTTextVar.SetValue(clone, Convert.ChangeType(0, propHTTextVar.PropertyType));
+
+        // 清除HT友好度
+        var propHTFriendship = t.GetProperty("HandlerFriendship");
+        if (propHTFriendship != null && propHTFriendship.CanWrite)
+            propHTFriendship.SetValue(clone, Convert.ChangeType(0, propHTFriendship.PropertyType));
+
+        // 清除HT亲密度
+        var propHTAffection = t.GetProperty("HandlerAffection");
+        if (propHTAffection != null && propHTAffection.CanWrite)
+            propHTAffection.SetValue(clone, Convert.ChangeType(0, propHTAffection.PropertyType));
+
+        // 尝试清除其他可能的HT属性
+        var propHTLanguage = t.GetProperty("HandlerLanguage");
+        if (propHTLanguage != null && propHTLanguage.CanWrite)
+            propHTLanguage.SetValue(clone, Convert.ChangeType(0, propHTLanguage.PropertyType));
+
+        // Gen6/7的HT相关属性
+        var propHT_Memory = t.GetProperty("HT_Memory");
+        if (propHT_Memory != null && propHT_Memory.CanWrite)
+            propHT_Memory.SetValue(clone, Convert.ChangeType(0, propHT_Memory.PropertyType));
+
+        var propHT_Intensity = t.GetProperty("HT_Intensity");
+        if (propHT_Intensity != null && propHT_Intensity.CanWrite)
+            propHT_Intensity.SetValue(clone, Convert.ChangeType(0, propHT_Intensity.PropertyType));
+
+        var propHT_Feeling = t.GetProperty("HT_Feeling");
+        if (propHT_Feeling != null && propHT_Feeling.CanWrite)
+            propHT_Feeling.SetValue(clone, Convert.ChangeType(0, propHT_Feeling.PropertyType));
+
+        var propHT_TextVar = t.GetProperty("HT_TextVar");
+        if (propHT_TextVar != null && propHT_TextVar.CanWrite)
+            propHT_TextVar.SetValue(clone, Convert.ChangeType(0, propHT_TextVar.PropertyType));
+
+        var propHT_Friendship = t.GetProperty("HT_Friendship");
+        if (propHT_Friendship != null && propHT_Friendship.CanWrite)
+            propHT_Friendship.SetValue(clone, Convert.ChangeType(0, propHT_Friendship.PropertyType));
+
+        var propHT_Affection = t.GetProperty("HT_Affection");
+        if (propHT_Affection != null && propHT_Affection.CanWrite)
+            propHT_Affection.SetValue(clone, Convert.ChangeType(0, propHT_Affection.PropertyType));
+
+        var propHT_Language = t.GetProperty("HT_Language");
+        if (propHT_Language != null && propHT_Language.CanWrite)
+            propHT_Language.SetValue(clone, Convert.ChangeType(0, propHT_Language.PropertyType));
     }
 
     /// <summary>
