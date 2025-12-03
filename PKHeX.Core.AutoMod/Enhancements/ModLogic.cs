@@ -10,10 +10,17 @@ namespace PKHeX.Core.AutoMod;
 
 /// <summary>
 /// Miscellaneous enhancement methods
+/// 杂项增强方法工具类。
+/// 提供活图鉴生成、随机队伍生成、盒子合法化、遭遇生成等多种增强功能。
+/// 包含活图鉴配置、Showdown 导出、地区形态处理、形态道具映射等实用工具方法。
 /// </summary>
 public static class ModLogic
 {
-    // Living Dex Settings
+    /// <summary>
+    /// Living Dex configuration settings.
+    /// 活图鉴配置设置。
+    /// 包含是否包含所有形态、是否设置闪光、是否设置头目（Alpha）以及传输目标版本等选项。
+    /// </summary>
     public static LivingDexConfig Config { get; set; } = new()
     {
         IncludeForms = false,
@@ -22,24 +29,45 @@ public static class ModLogic
         TransferVersion = GameVersion.SL,
     };
 
+    /// <summary>
+    /// Gets or sets whether to include all forms in living dex generation.
+    /// 获取或设置是否在活图鉴生成中包含所有形态。
+    /// </summary>
     public static bool IncludeForms { get; set; }
+    
+    /// <summary>
+    /// Gets or sets whether to generate shiny Pokémon in living dex.
+    /// 获取或设置是否在活图鉴中生成闪光宝可梦。
+    /// </summary>
     public static bool SetShiny { get; set; }
+    
+    /// <summary>
+    /// Gets or sets whether to generate Alpha Pokémon in living dex (PLA/ZA).
+    /// 获取或设置是否在活图鉴中生成头目宝可梦（适用于 PLA/ZA）。
+    /// </summary>
     public static bool SetAlpha { get; set; }
+    
+    /// <summary>
+    /// Gets or sets the target game version for living dex transfer.
+    /// 获取或设置活图鉴传输的目标游戏版本。
+    /// </summary>
     public static GameVersion TransferVersion { get; set; }
 
     /// <summary>
     /// Exports the <see cref="SaveFile.CurrentBox"/> to <see cref="ShowdownSet"/> as a single string.
+    /// 将当前盒子（<see cref="SaveFile.CurrentBox"/>）导出为单个 <see cref="ShowdownSet"/> 字符串。
     /// </summary>
-    /// <param name="provider">Save File to export from</param>
-    /// <returns>Concatenated string of all sets in the current box.</returns>
+    /// <param name="provider">Save File to export from. 要导出的存档文件提供者。</param>
+    /// <returns>Concatenated string of all sets in the current box. 当前盒子中所有配置的连接字符串。</returns>
     public static string GetRegenSetsFromBoxCurrent(this ISaveFileProvider provider) => GetRegenSetsFromBox(provider.SAV, provider.CurrentBox);
 
     /// <summary>
     /// Exports the <see cref="box"/> to <see cref="ShowdownSet"/> as a single string.
+    /// 将指定盒子（<see cref="box"/>）导出为单个 <see cref="ShowdownSet"/> 字符串。
     /// </summary>
-    /// <param name="sav">Save File to export from</param>
-    /// <param name="box">Box to export from</param>
-    /// <returns>Concatenated string of all sets in the specified box.</returns>
+    /// <param name="sav">Save File to export from. 要导出的存档文件。</param>
+    /// <param name="box">Box to export from. 要导出的盒子索引。</param>
+    /// <returns>Concatenated string of all sets in the specified box. 指定盒子中所有配置的连接字符串。</returns>
     public static string GetRegenSetsFromBox(this SaveFile sav, int box)
     {
         Span<PKM> data = sav.GetBoxData(box);
@@ -49,24 +77,28 @@ public static class ModLogic
 
     /// <summary>
     /// Gets a living dex (one per species, not every form)
+    /// 生成活图鉴（每个物种一只，不包含所有形态）。
+    /// 使用默认的 <see cref="Config"/> 配置。
     /// </summary>
-    /// <param name="sav">Save File to receive the generated <see cref="PKM"/>.</param>
-    /// <param name="personal">Personal table containing species and form data.</param>
-    /// <returns>Consumable list of newly generated <see cref="PKM"/> data.</returns>
+    /// <param name="sav">Save File to receive the generated <see cref="PKM"/>. 接收生成的 <see cref="PKM"/> 的存档文件。</param>
+    /// <param name="personal">Personal table containing species and form data. 包含物种和形态数据的个体表。</param>
+    /// <returns>Consumable list of newly generated <see cref="PKM"/> data. 新生成的 <see cref="PKM"/> 数据的可消费列表。</returns>
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal) => sav.GenerateLivingDex(personal, Config);
 
     /// <summary>
     /// Gets a living dex (one per species, not every form)
+    /// 生成活图鉴（每个物种一只，可选择是否包含所有形态）。
+    /// 支持并行生成以提高性能，包含对特殊物种（如 Alcremie）的特殊处理。
     /// </summary>
-    /// <param name="sav">Save File to receive the generated <see cref="PKM"/>.</param>
-    /// <param name="personal">Personal table containing species and form data.</param>
-    /// <param name="cfg">Configuration specifying living dex options.</param>
-    /// <returns>Consumable list of newly generated <see cref="PKM"/> data.</returns>
+    /// <param name="sav">Save File to receive the generated <see cref="PKM"/>. 接收生成的 <see cref="PKM"/> 的存档文件。</param>
+    /// <param name="personal">Personal table containing species and form data. 包含物种和形态数据的个体表。</param>
+    /// <param name="cfg">Configuration specifying living dex options. 指定活图鉴选项的配置。</param>
+    /// <returns>Consumable list of newly generated <see cref="PKM"/> data. 新生成的 <see cref="PKM"/> 数据的可消费列表。</returns>
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
         var pklist = new ConcurrentBag<PKM>();
-        // 这里只传递了 Generation，没有传递存档的语言和性别信息。而在 Transfer Living Dex（第 116 行）中正确传递了,这样就会正确读取训练家的性别和语言信息。
-        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // Use trainer data with proper language and fallback settings
+        // 使用包含适当语言和回退设置的训练家数据
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
@@ -118,19 +150,30 @@ public static class ModLogic
         });
         return pklist.OrderBy(z => z.Species);
     }
+    
+    /// <summary>
+    /// Gets or sets the tracking count for living dex generation progress.
+    /// 获取或设置活图鉴生成进度的跟踪计数。
+    /// </summary>
     public static int TrackingCount { get; set; }
+    
     /// <summary>
     /// Generates a living dex for transfer between games, considering both source and destination game restrictions.
+    /// 生成用于游戏间传输的活图鉴，同时考虑源游戏和目标游戏的限制。
+    /// 使用默认的 <see cref="Config"/> 配置。
     /// </summary>
-    /// <param name="src">The source trainer information.</param>
-    /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer.</returns>
+    /// <param name="src">The source trainer information. 源训练家信息。</param>
+    /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer. 可用于传输的生成的 <see cref="PKM"/> 对象的可枚举集合。</returns>
     public static IEnumerable<PKM> GenerateTransferLivingDex(this ITrainerInfo src) => src.GenerateTransferLivingDex(Config);
+    
     /// <summary>
     /// Generates a living dex for transfer between games, considering both source and destination game restrictions.
+    /// 生成用于游戏间传输的活图鉴，同时考虑源游戏和目标游戏的限制。
+    /// 确保生成的宝可梦在源游戏和目标游戏中均存在且合法。
     /// </summary>
-    /// <param name="src">The source trainer information.</param>
-    /// <param name="cfg">The living dex configuration specifying transfer options.</param>
-    /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer.</returns>
+    /// <param name="src">The source trainer information. 源训练家信息。</param>
+    /// <param name="cfg">The living dex configuration specifying transfer options. 指定传输选项的活图鉴配置。</param>
+    /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer. 可用于传输的生成的 <see cref="PKM"/> 对象的可枚举集合。</returns>
     public static IEnumerable<PKM> GenerateTransferLivingDex(this ITrainerInfo src, LivingDexConfig cfg)
     {
         var srcPersonal = GameData.GetPersonal(src.Version);
@@ -173,11 +216,47 @@ public static class ModLogic
         return pklist.OrderBy(z => z.Species);
     }
 
+    /// <summary>
+    /// Checks if a species has a regional form in Scarlet/Violet.
+    /// 检查物种是否在朱/紫中有地区形态。
+    /// </summary>
+    /// <param name="s">Species to check. 要检查的物种。</param>
+    /// <returns>True if the species has a regional form in SV. 若物种在 SV 中有地区形态则返回 true。</returns>
     private static bool IsRegionalSV(Species s) => s is Tauros or Wooper;
+    
+    /// <summary>
+    /// Checks if a species has a regional form in Legends: Arceus.
+    /// 检查物种是否在传说阿尔宙斯中有地区形态（洗翠形态）。
+    /// </summary>
+    /// <param name="s">Species to check. 要检查的物种。</param>
+    /// <returns>True if the species has a Hisuian form. 若物种有洗翠形态则返回 true。</returns>
     private static bool IsRegionalLA(Species s) => s is Growlithe or Arcanine or Voltorb or Electrode or Typhlosion or Qwilfish or Sneasel or Samurott or Lilligant or Zorua or Zoroark or Braviary or Sliggoo or Goodra or Avalugg or Decidueye;
+    
+    /// <summary>
+    /// Checks if a species has a regional form in Sword/Shield.
+    /// 检查物种是否在剑/盾中有地区形态（伽勒尔形态）。
+    /// </summary>
+    /// <param name="s">Species to check. 要检查的物种。</param>
+    /// <returns>True if the species has a Galarian form. 若物种有伽勒尔形态则返回 true。</returns>
     private static bool IsRegionalSH(Species s) => s is Meowth or Slowpoke or Ponyta or Rapidash or Slowbro or Slowking or Farfetchd or Weezing or MrMime or Articuno or Moltres or Zapdos or Corsola or Zigzagoon or Linoone or Darumaka or Darmanitan or Yamask or Stunfisk;
+    
+    /// <summary>
+    /// Checks if a species has a regional form in Sun/Moon.
+    /// 检查物种是否在日/月中有地区形态（阿罗拉形态）。
+    /// </summary>
+    /// <param name="s">Species to check. 要检查的物种。</param>
+    /// <returns>True if the species has an Alolan form. 若物种有阿罗拉形态则返回 true。</returns>
     private static bool IsRegionalSM(Species s) => s is Rattata or Raticate or Raichu or Sandshrew or Sandslash or Vulpix or Ninetales or Diglett or Dugtrio or Meowth or Persian or Geodude or Graveler or Golem or Grimer or Muk or Marowak;
 
+    /// <summary>
+    /// Gets the base form for a species based on regional form availability in the save file's game version.
+    /// 根据存档游戏版本中的地区形态可用性获取物种的基础形态。
+    /// 对于有地区形态的物种，返回对应的地区形态索引；否则返回原始形态。
+    /// </summary>
+    /// <param name="s">Species to get base form for. 要获取基础形态的物种。</param>
+    /// <param name="f">Current form index. 当前形态索引。</param>
+    /// <param name="sav">Trainer information containing game version. 包含游戏版本的训练家信息。</param>
+    /// <returns>The base form index for the species. 物种的基础形态索引。</returns>
     public static byte GetBaseForm(Species s, byte f, ITrainerInfo sav)
     {
         var HasRegionalForm = sav.Version switch
@@ -198,6 +277,18 @@ public static class ModLogic
         return f;
     }
 
+    /// <summary>
+    /// Adds a PKM to the living dex by generating a random encounter.
+    /// 通过生成随机遭遇将 PKM 添加到活图鉴。
+    /// 支持第1世代到第2世代的转换（用于 VC 传输场景）。
+    /// </summary>
+    /// <param name="sav">Save file context. 存档文件上下文。</param>
+    /// <param name="tr">Trainer information. 训练家信息。</param>
+    /// <param name="species">Species ID to generate. 要生成的物种ID。</param>
+    /// <param name="form">Form to generate. 要生成的形态。</param>
+    /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
+    /// <param name="alpha">Whether to generate as Alpha (PLA/ZA). 是否生成为头目（PLA/ZA）。</param>
+    /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
     private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
     {
         if (sav.GetRandomEncounter(species, form, shiny, alpha, out var pk) && pk is { Species: not 0 })
@@ -207,6 +298,7 @@ public static class ModLogic
         }
 
         // If we didn't get an encounter, we still need to consider a Gen1->Gen2 trade.
+        // 如果未获得遭遇，仍需考虑第1世代到第2世代的交易场景
         if (sav is not { Generation: 2 })
             return null;
 
@@ -219,14 +311,16 @@ public static class ModLogic
 
     /// <summary>
     /// Gets a legal <see cref="PKM"/> from a random in-game encounter's data.
+    /// 从随机的游戏内遭遇数据获取合法的 <see cref="PKM"/>。
+    /// 自动转换到目标类型以确保兼容性。
     /// </summary>
-    /// <param name="tr">Trainer Data to use in generating the encounter</param>
-    /// <param name="species">Species ID to generate</param>
-    /// <param name="form">Form to generate; if left null, picks first encounter</param>
-    /// <param name="shiny"></param>
-    /// <param name="alpha"></param>
-    /// <param name="pk">Result legal pkm</param>
-    /// <returns>True if a valid result was generated, false if the result should be ignored.</returns>
+    /// <param name="tr">Trainer Data to use in generating the encounter. 用于生成遭遇的训练家数据。</param>
+    /// <param name="species">Species ID to generate. 要生成的物种ID。</param>
+    /// <param name="form">Form to generate; if left null, picks first encounter. 要生成的形态；若为 null 则选择第一个遭遇。</param>
+    /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
+    /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
+    /// <param name="pk">Result legal pkm. 生成的合法 PKM 结果。</param>
+    /// <returns>True if a valid result was generated, false if the result should be ignored. 若成功生成合法结果则返回 true，否则返回 false。</returns>
     public static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha, out PKM? pk)
     {
         var blank = EntityBlank.GetBlank(tr);
@@ -240,14 +334,16 @@ public static class ModLogic
 
     /// <summary>
     /// Gets a legal <see cref="PKM"/> from a random in-game encounter's data.
+    /// 从随机的游戏内遭遇数据获取合法的 <see cref="PKM"/>。
+    /// 处理特殊物种（如 Meowstic、Indeedee、Keldeo、Zygarde 等）的特殊逻辑。
     /// </summary>
-    /// <param name="blank">Template data that will have its properties modified</param>
-    /// <param name="tr">Trainer Data to use in generating the encounter</param>
-    /// <param name="species">Species ID to generate</param>
-    /// <param name="form">Form to generate; if left null, picks first encounter</param>
-    /// <param name="shiny"></param>
-    /// <param name="alpha"></param>
-    /// <returns>Result legal pkm, null if data should be ignored.</returns>
+    /// <param name="blank">Template data that will have its properties modified. 将被修改属性的模板数据。</param>
+    /// <param name="tr">Trainer Data to use in generating the encounter. 用于生成遭遇的训练家数据。</param>
+    /// <param name="species">Species ID to generate. 要生成的物种ID。</param>
+    /// <param name="form">Form to generate; if left null, picks first encounter. 要生成的形态；若为 null 则选择第一个遭遇。</param>
+    /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
+    /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
+    /// <returns>Result legal pkm, null if data should be ignored. 合法的 PKM 结果，若应忽略数据则返回 null。</returns>
     private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
     {
         blank.Species = species;
@@ -281,9 +377,9 @@ public static class ModLogic
         if ((shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form)) || (shiny && tr.Generation != 6 && blank.Species != (ushort)Vivillon && blank.Form != 18))
             setText += Environment.NewLine + "Shiny: Yes";
 
-        // Alpha tag only for PLA/ZA and if the template supports it  头目标识仅适用于PLA/ZA且模板支持它
-      //  if (template is IAlphaReadOnly && alpha && (tr.Version == GameVersion.PLA || tr.Version == GameVersion.ZA))
-      if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
+        // Alpha tag only for PLA/ZA and if the template supports it
+        // 头目标识仅适用于 PLA/ZA 且模板支持它
+        if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
             setText += Environment.NewLine + "Alpha: Yes";
 
         var sset = new ShowdownSet(setText);
@@ -316,6 +412,16 @@ public static class ModLogic
         return success == LegalizationResult.Regenerated ? pk : null;
     }
 
+    /// <summary>
+    /// Checks if a form is invalid for the given generation and context.
+    /// 检查给定世代和上下文中某个形态是否无效。
+    /// 处理战斗专属形态、阿罗拉形态跨世代限制等特殊情况。
+    /// </summary>
+    /// <param name="pk">PKM to check. 要检查的 PKM。</param>
+    /// <param name="generation">Generation context. 世代上下文。</param>
+    /// <param name="ctx">Entity context. 实体上下文。</param>
+    /// <param name="form">Form to check. 要检查的形态。</param>
+    /// <returns>True if the form is invalid. 若形态无效则返回 true。</returns>
     private static bool GetIsFormInvalid(this PKM pk, byte generation, EntityContext ctx, byte form)
     {
         var species = pk.Species;
@@ -342,6 +448,16 @@ public static class ModLogic
         return false;
     }
 
+    /// <summary>
+    /// Gets the form-specific held item for certain species (Arceus, Silvally, Genesect, Giratina, Zacian, Zamazenta).
+    /// 获取特定物种（阿尔宙斯、银伴战兽、盖诺赛克特、骑拉帝纳、苍响、藏玛然特）的形态专属持有物品。
+    /// 返回对应形态所需的持有物品ID，如石板、存储碟、卡带、白金玉珠、锈剑、锈盾等。
+    /// </summary>
+    /// <param name="game">Game version. 游戏版本。</param>
+    /// <param name="generation">Generation. 世代。</param>
+    /// <param name="species">Species ID. 物种ID。</param>
+    /// <param name="form">Form index. 形态索引。</param>
+    /// <returns>Item ID for the form, or null if no specific item. 形态对应的物品ID，若无特定物品则返回 null。</returns>
     private static int? GetFormSpecificItem(GameVersion game, byte generation, ushort species, byte form)
     {
         if (game == GameVersion.PLA)
@@ -361,10 +477,11 @@ public static class ModLogic
 
     /// <summary>
     /// Legalizes all <see cref="PKM"/> in the specified <see cref="box"/>.
+    /// 合法化指定盒子（<see cref="box"/>）中的所有 <see cref="PKM"/>。
     /// </summary>
-    /// <param name="sav">Save File to legalize</param>
-    /// <param name="box">Box to legalize</param>
-    /// <returns>Count of Pokémon that are now legal.</returns>
+    /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
+    /// <param name="box">Box to legalize. 要合法化的盒子索引。</param>
+    /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
     public static int LegalizeBox(this SaveFile sav, int box)
     {
         if ((uint)box >= sav.BoxCount)
@@ -380,9 +497,10 @@ public static class ModLogic
 
     /// <summary>
     /// Legalizes all <see cref="PKM"/> in all boxes.
+    /// 合法化所有盒子中的所有 <see cref="PKM"/>。
     /// </summary>
-    /// <param name="sav">Save File to legalize</param>
-    /// <returns>Count of Pokémon that are now legal.</returns>
+    /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
+    /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
     public static int LegalizeBoxes(this SaveFile sav)
     {
         if (!sav.HasBox)
@@ -402,10 +520,12 @@ public static class ModLogic
 
     /// <summary>
     /// Legalizes all <see cref="PKM"/> in the provided <see cref="data"/>.
+    /// 合法化提供的 <see cref="data"/> 中的所有 <see cref="PKM"/>。
+    /// 对每个非法宝可梦尝试合法化，并治疗生命值。
     /// </summary>
-    /// <param name="sav">Save File context to legalize with</param>
-    /// <param name="data">Data to legalize</param>
-    /// <returns>Count of Pokémon that are now legal.</returns>
+    /// <param name="sav">Save File context to legalize with. 用于合法化的存档文件上下文。</param>
+    /// <param name="data">Data to legalize. 要合法化的数据。</param>
+    /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
     public static int LegalizeAll(this SaveFile sav, IList<PKM> data)
     {
         var ctr = 0;
@@ -426,20 +546,26 @@ public static class ModLogic
 
         return ctr;
     }
+    
     /// <summary>
     /// Generates a team of six random legal Pokémon for the given trainer and personal table.
+    /// 为给定的训练家和个体表生成六只随机合法宝可梦的队伍。
+    /// 使用默认的个体表。
     /// </summary>
-    /// <param name="tr">Trainer information to use for generating Pokémon.</param>
-    /// <returns>An array of six legal <see cref="PKM"/> objects.</returns>
+    /// <param name="tr">Trainer information to use for generating Pokémon. 用于生成宝可梦的训练家信息。</param>
+    /// <returns>An array of six legal <see cref="PKM"/> objects. 六只合法 <see cref="PKM"/> 对象的数组。</returns>
     public static PKM[] GetSixRandomMons(this ITrainerInfo tr) =>
         tr.GetSixRandomMons(GameData.GetPersonal(tr.Version));
 
     /// <summary>
     /// Generates a team of six random legal Pokémon for the given trainer and personal table.
+    /// 为给定的训练家和个体表生成六只随机合法宝可梦的队伍。
+    /// 优先使用 Smogon 配置，若失败则使用自动生成的配置（100级、最大EV、随机招式）。
+    /// 支持按属性类型筛选（若配置了 <see cref="APILegality.RandTypes"/>）。
     /// </summary>
-    /// <param name="tr">Trainer information to use for generating Pokémon.</param>
-    /// <param name="personal">Personal table containing species and form data.</param>
-    /// <returns>An array of six legal <see cref="PKM"/> objects.</returns>
+    /// <param name="tr">Trainer information to use for generating Pokémon. 用于生成宝可梦的训练家信息。</param>
+    /// <param name="personal">Personal table containing species and form data. 包含物种和形态数据的个体表。</param>
+    /// <returns>An array of six legal <see cref="PKM"/> objects. 六只合法 <see cref="PKM"/> 对象的数组。</returns>
     public static PKM[] GetSixRandomMons(this ITrainerInfo tr, IPersonalTable personal)
     {
         var result = new PKM[6];
@@ -540,16 +666,18 @@ public static class ModLogic
 
         return result;
     }
+    
     /// <summary>
     /// Generates a living egg dex (one egg per species) for the given trainer and personal table.
+    /// 为给定的训练家和个体表生成活蛋图鉴（每个物种一个蛋）。
+    /// 使用并行处理提高生成速度，仅包含可以产蛋的物种。
     /// </summary>
-    /// <param name="sav">Trainer information to use for generating eggs.</param>
-    /// <param name="personal">Personal table containing species data.</param>
-    /// <returns>An enumerable of generated <see cref="PKM"/> egg objects, one per species.</returns>
+    /// <param name="sav">Trainer information to use for generating eggs. 用于生成蛋的训练家信息。</param>
+    /// <param name="personal">Personal table containing species data. 包含物种数据的个体表。</param>
+    /// <returns>An enumerable of generated <see cref="PKM"/> egg objects, one per species. 生成的 <see cref="PKM"/> 蛋对象的可枚举集合，每个物种一个。</returns>
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
         var pklist = new ConcurrentBag<PKM>();
-        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation ,sav.Version, lang: (LanguageID)sav.Language) : sav;
         Parallel.For(1, personal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {

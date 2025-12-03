@@ -40,6 +40,7 @@ SimpleHexEditor.B_Save=Save
 
 Main.Menu_AutoLegality=自动合法插件
 Main.Menu_ExportBoxtoShowdown=导出当前盒子到ALM Showdown模板
+Main.Menu_ExportActivetoShowdown=导出活动到ALM Showdown模板
 Main.Menu_PasteImporter=使用自动合法插件导入
 Main.Menu_PKSMBank=PKSM Bank工具
 Main.Menu_CreatePKSMBank=将PKM合并到PKSM Bank
@@ -52,6 +53,9 @@ Main.Menu_MGDBDownloader=下载MGDB
 Main.Menu_SmogonGenner=生成Smogon Sets
 Main.Menu_URLGenning=从URL生成
 Main.Menu_ALMSettingsEditor=插件设置
+Main.Menu_CustomTools=自制小工具
+Main.Menu_BoxOTReplace=箱子自ID替换
+Main.Menu_ClearTrainerTrash=箱子训练家垃圾字节清除
 
 AllowTrainerOverride_description=允许使用“OT”，“TID”，“SID”和“ OT性别”覆盖训练家数据，作为Showdown集的一部分。
 UseTrainerData_description=启用使用基于“trainers”文件夹的自定义训练家数据。

@@ -5,10 +5,26 @@ using static PKHeX.Core.PersonalColor;
 
 namespace PKHeX.Core.AutoMod;
 
+/// <summary>
+/// Utility class for aesthetic properties of Pokémon, including shiny colors, ball types, and marks/ribbons.
+/// 宝可梦美学属性工具类，包括闪光颜色、精灵球类型以及标记/缎带相关功能。
+/// 提供闪光宝可梦颜色映射、精灵球解析、闪光类型判断、语言ID获取以及标记(Mark)的随机分配等功能。
+/// </summary>
 public static class Aesthetics
 {
+    /// <summary>
+    /// Gets the shiny color (PersonalColor) for the specified species.
+    /// 获取指定物种的闪光颜色（PersonalColor）。
+    /// </summary>
+    /// <param name="species">The species ID. 物种ID。</param>
+    /// <returns>The corresponding shiny color. 对应的闪光颜色。</returns>
     public static PersonalColor GetShinyColor(ushort species) => ShinyMap[species];
 
+    /// <summary>
+    /// ReadOnlySpan containing the shiny color mapping for all species.
+    /// 包含所有物种闪光颜色映射的只读Span。
+    /// 索引对应物种ID，值为该物种闪光时的主要颜色。
+    /// </summary>
     private static ReadOnlySpan<PersonalColor> ShinyMap =>
     [
         0,
@@ -1039,6 +1055,13 @@ public static class Aesthetics
         Purple, // Pecharunt
     ];
 
+    /// <summary>
+    /// Parses a ball name string and returns the corresponding Ball enum value.
+    /// 解析精灵球名称字符串并返回对应的 Ball 枚举值。
+    /// 支持特殊处理 LA 系列球（如 Feather -> LAFeather）和标准球名（如 Poké -> Poke）。
+    /// </summary>
+    /// <param name="ballstr">The ball name string to parse. 要解析的精灵球名称字符串。</param>
+    /// <returns>The corresponding Ball enum value, or Ball.None if not found. 对应的 Ball 枚举值，若未找到则返回 Ball.None。</returns>
     public static Ball GetBallFromString(ReadOnlySpan<char> ballstr)
     {
         var space = ballstr.IndexOf(' ');
@@ -1054,6 +1077,13 @@ public static class Aesthetics
         static Ball Parse(ReadOnlySpan<char> tmp) => Enum.TryParse<Ball>(tmp, out var ball) ? ball : None;
     }
 
+    /// <summary>
+    /// Parses a shiny type string and returns the corresponding Shiny enum value.
+    /// 解析闪光类型字符串并返回对应的 Shiny 枚举值。
+    /// 支持 Square（方闪）、Star（星闪）、Yes（始终闪光）、No（永不闪光）等值。
+    /// </summary>
+    /// <param name="value">The shiny type string to parse. 要解析的闪光类型字符串。</param>
+    /// <returns>The corresponding Shiny enum value. 对应的 Shiny 枚举值。</returns>
     public static Shiny GetShinyType(ReadOnlySpan<char> value)
     {
         if (Is(value, "Square")) return Shiny.AlwaysSquare;
@@ -1065,6 +1095,13 @@ public static class Aesthetics
         static bool Is(ReadOnlySpan<char> a, ReadOnlySpan<char> b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Parses a language string and returns the corresponding LanguageID enum value.
+    /// 解析语言字符串并返回对应的 LanguageID 枚举值。
+    /// 若解析失败或为无效语言ID则返回 null；若为 None 或 UNUSED_6 则返回 English。
+    /// </summary>
+    /// <param name="value">The language string to parse. 要解析的语言字符串。</param>
+    /// <returns>The corresponding LanguageID, or null if invalid. 对应的 LanguageID，若无效则返回 null。</returns>
     public static LanguageID? GetLanguageId(ReadOnlySpan<char> value)
     {
         var valid = Enum.TryParse(value, out LanguageID lang);
@@ -1074,6 +1111,12 @@ public static class Aesthetics
         return lang is LanguageID.None or LanguageID.UNUSED_6 ? LanguageID.English : lang;
     }
 
+    /// <summary>
+    /// Determines if a ribbon/mark is disallowed (e.g., weather marks that should not be randomly assigned).
+    /// 判断某个缎带/标记是否被禁止（例如不应随机分配的天气标记）。
+    /// </summary>
+    /// <param name="ribbon">The ribbon index to check. 要检查的缎带索引。</param>
+    /// <returns>True if the ribbon is disallowed, false otherwise. 若该缎带被禁止则返回 true，否则 false。</returns>
     private static bool IsDisallowed(this RibbonIndex ribbon) => ribbon switch
     {
         MarkCloudy => true,
@@ -1086,6 +1129,16 @@ public static class Aesthetics
         _ => false,
     };
 
+    /// <summary>
+    /// Tries to get a random valid mark (ribbon) for the given PKM based on encounter template and battle template settings.
+    /// 尝试为给定的 PKM 基于遭遇模板和战斗模板设置获取一个随机的合法标记（缎带）。
+    /// 会排除禁止的标记（如天气标记）并从所有合法标记中随机选择一个。
+    /// </summary>
+    /// <param name="pk">The PKM to assign a mark to. 要分配标记的 PKM 对象。</param>
+    /// <param name="set">The battle template. 战斗模板。</param>
+    /// <param name="enc">The encounter template. 遭遇模板。</param>
+    /// <param name="mark">Output parameter for the selected mark. 输出参数：选中的标记。</param>
+    /// <returns>True if a valid mark was selected, false otherwise. 若成功选择合法标记则返回 true，否则 false。</returns>
     public static bool TryGetRandomValidMark(this PKM pk, IBattleTemplate set, IEncounterTemplate enc, out RibbonIndex mark)
     {
         mark = 0; // throwaway value
@@ -1103,6 +1156,12 @@ public static class Aesthetics
         return true;
     }
 
+    /// <summary>
+    /// Checks if the battle template is forcing a specific mark (ribbon) through batch settings.
+    /// 检查战斗模板是否通过批量设置强制指定了特定标记（缎带）。
+    /// </summary>
+    /// <param name="set">The battle template to check. 要检查的战斗模板。</param>
+    /// <returns>True if a mark is being forced, false otherwise. 若强制指定了标记则返回 true，否则 false。</returns>
     private static bool IsSetForcingMark(IBattleTemplate set)
     {
         if (set is not RegenTemplate { Regen: { HasBatchSettings: true } rt })
@@ -1110,6 +1169,14 @@ public static class Aesthetics
         return rt.AnyInstructionStartsWith("RibbonMark", "true");
     }
 
+    /// <summary>
+    /// Gets all valid marks for the given PKM and encounter, filtering out disallowed marks.
+    /// 获取给定 PKM 和遭遇的所有合法标记，并过滤掉禁止的标记。
+    /// </summary>
+    /// <param name="pk">The PKM to check marks for. 要检查标记的 PKM 对象。</param>
+    /// <param name="enc">The encounter template. 遭遇模板。</param>
+    /// <param name="possible">Span to store possible marks. 用于存储可能标记的 Span。</param>
+    /// <returns>The count of valid marks. 合法标记的数量。</returns>
     private static int GetAllValidMarks(PKM pk, IEncounterTemplate enc, Span<RibbonIndex> possible)
     {
         int count = 0;

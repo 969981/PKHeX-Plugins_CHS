@@ -9,11 +9,11 @@
 // namespace AutoModPlugins;
 //
 // /// <summary>
-// /// è‡ªIDæ›¿æ¢å…¨éƒ¨ç›’å­ - å°†æ‰€æœ‰ç›’å­ä¸­çš„å®å¯æ¢¦æ›¿æ¢ä¸ºä½¿ç”¨å­˜æ¡£æˆ–trainersæ–‡ä»¶å¤¹çš„è®­ç»ƒå®¶ä¿¡æ¯
+// /// ×ÔIDÌæ»»È«²¿ºĞ×Ó - ½«ËùÓĞºĞ×ÓÖĞµÄ±¦¿ÉÃÎÌæ»»ÎªÊ¹ÓÃ´æµµ»òtrainersÎÄ¼ş¼ĞµÄÑµÁ·¼ÒĞÅÏ¢
 // /// </summary>
 // public class ApplyOTToAllBoxes : AutoModPlugin
 // {
-//     public override string Name => "è‡ªIDæ›¿æ¢å…¨éƒ¨ç›’å­";
+//     public override string Name => "×ÔIDÌæ»»È«²¿ºĞ×Ó";
 //     public override int Priority => 1;
 //
 //     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -29,79 +29,79 @@
 //         var sav = SaveFileEditor.SAV;
 //         if (sav == null)
 //         {
-//             WinFormsUtil.Alert("æ²¡æœ‰æ‰“å¼€çš„å­˜æ¡£æ–‡ä»¶ï¼");
+//             WinFormsUtil.Alert("Ã»ÓĞ´ò¿ªµÄ´æµµÎÄ¼ş£¡");
 //             return;
 //         }
 //
-//         // è·å–è®­ç»ƒå®¶æ•°æ®
+//         // »ñÈ¡ÑµÁ·¼ÒÊı¾İ
 //         bool useTrainerFolder = _settings.UseTrainerFolder;
 //         var trainerData = GetTrainerData(sav, useTrainerFolder);
 //
 //         if (trainerData == null)
 //         {
-//             WinFormsUtil.Alert("æ— æ³•è·å–è®­ç»ƒå®¶æ•°æ®ï¼");
+//             WinFormsUtil.Alert("ÎŞ·¨»ñÈ¡ÑµÁ·¼ÒÊı¾İ£¡");
 //             return;
 //         }
 //
-//         // æ˜¾ç¤ºè®­ç»ƒå®¶ä¿¡æ¯ç¡®è®¤å¯¹è¯æ¡†
-//         var trainerInfo = $"è®­ç»ƒå®¶ä¿¡æ¯ï¼š\n\n" +
+//         // ÏÔÊ¾ÑµÁ·¼ÒĞÅÏ¢È·ÈÏ¶Ô»°¿ò
+//         var trainerInfo = $"ÑµÁ·¼ÒĞÅÏ¢£º\n\n" +
 //                          $"OT: {trainerData.OT}\n" +
 //                          $"TID: {trainerData.TID16:D5}\n" +
 //                          $"SID: {trainerData.SID16:D5}\n" +
-//                          $"æ€§åˆ«: {(trainerData.Gender == 0 ? "ç”·" : "å¥³")}\n" +
-//                          $"è¯­è¨€: {GetLanguageName(trainerData.Language)}\n" +
-//                          $"æ•°æ®æ¥æº: {(useTrainerFolder ? "trainersæ–‡ä»¶å¤¹" : "å½“å‰å­˜æ¡£")}\n\n" +
-//                          "æ˜¯å¦ç»§ç»­è¿›è¡Œè‡ªIDæ›¿æ¢ï¼Ÿ\n\n" +
-//                          "æ­¤æ“ä½œå°†ä¼šï¼š\n" +
-//                          "1. è·³è¿‡æœ‰HOMEè¿½è¸ªç çš„å®å¯æ¢¦\n" +
-//                          "2. è·³è¿‡ä¸åŒä¸–ä»£çš„å®å¯æ¢¦\n" +
-//                          "3. åªæ›¿æ¢åˆæ³•çš„å®å¯æ¢¦";
+//                          $"ĞÔ±ğ: {(trainerData.Gender == 0 ? "ÄĞ" : "Å®")}\n" +
+//                          $"ÓïÑÔ: {GetLanguageName(trainerData.Language)}\n" +
+//                          $"Êı¾İÀ´Ô´: {(useTrainerFolder ? "trainersÎÄ¼ş¼Ğ" : "µ±Ç°´æµµ")}\n\n" +
+//                          "ÊÇ·ñ¼ÌĞø½øĞĞ×ÔIDÌæ»»£¿\n\n" +
+//                          "´Ë²Ù×÷½«»á£º\n" +
+//                          "1. Ìø¹ıÓĞHOME×·×ÙÂëµÄ±¦¿ÉÃÎ\n" +
+//                          "2. Ìø¹ı²»Í¬ÊÀ´úµÄ±¦¿ÉÃÎ\n" +
+//                          "3. Ö»Ìæ»»ºÏ·¨µÄ±¦¿ÉÃÎ";
 //
 //         var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, trainerInfo);
 //
 //         if (confirmResult != DialogResult.Yes)
 //             return;
 //
-//         // æ‰§è¡Œæ›¿æ¢
+//         // Ö´ĞĞÌæ»»
 //         var (successCount, totalCount) = ReplaceAllPokemonOT(sav, trainerData);
 //
-//         // åˆ·æ–°æ˜¾ç¤º
+//         // Ë¢ĞÂÏÔÊ¾
 //         SaveFileEditor.ReloadSlots();
 //
-//         WinFormsUtil.Alert($"è‡ªIDæ›¿æ¢å®Œæˆï¼\næˆåŠŸæ›¿æ¢äº† {successCount}/{totalCount} åªå®å¯æ¢¦ã€‚");
+//         WinFormsUtil.Alert($"×ÔIDÌæ»»Íê³É£¡\n³É¹¦Ìæ»»ÁË {successCount}/{totalCount} Ö»±¦¿ÉÃÎ¡£");
 //     }
 //
 //     /// <summary>
-//     /// è·å–è¯­è¨€åç§°
+//     /// »ñÈ¡ÓïÑÔÃû³Æ
 //     /// </summary>
 //     private static string GetLanguageName(int language)
 //     {
 //         return language switch
 //         {
-//             1 => "æ—¥æ–‡",
-//             2 => "è‹±æ–‡",
-//             3 => "æ³•æ–‡",
-//             4 => "æ„å¤§åˆ©æ–‡",
-//             5 => "å¾·æ–‡",
-//             7 => "è¥¿ç­ç‰™æ–‡",
-//             8 => "éŸ©æ–‡",
-//             9 => "ç®€ä½“ä¸­æ–‡",
-//             10 => "ç¹ä½“ä¸­æ–‡",
-//             _ => "æœªçŸ¥"
+//             1 => "ÈÕÎÄ",
+//             2 => "Ó¢ÎÄ",
+//             3 => "·¨ÎÄ",
+//             4 => "Òâ´óÀûÎÄ",
+//             5 => "µÂÎÄ",
+//             7 => "Î÷°àÑÀÎÄ",
+//             8 => "º«ÎÄ",
+//             9 => "¼òÌåÖĞÎÄ",
+//             10 => "·±ÌåÖĞÎÄ",
+//             _ => "Î´Öª"
 //         };
 //     }
 //
 //     /// <summary>
-//     /// å¯¹å­˜æ¡£ä¸­æ‰€æœ‰ç›’å­çš„å®å¯æ¢¦è¿›è¡Œè‡ªIDæ›¿æ¢
+//     /// ¶Ô´æµµÖĞËùÓĞºĞ×ÓµÄ±¦¿ÉÃÎ½øĞĞ×ÔIDÌæ»»
 //     /// </summary>
 //     private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
 //     {
 //         int successCount = 0;
 //         int totalCount = 0;
 //
-//         System.Diagnostics.Debug.WriteLine($"ä½¿ç”¨è®­ç»ƒå®¶æ•°æ®: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
+//         System.Diagnostics.Debug.WriteLine($"Ê¹ÓÃÑµÁ·¼ÒÊı¾İ: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
 //
-//         // éå†æ‰€æœ‰ç›’å­
+//         // ±éÀúËùÓĞºĞ×Ó
 //         for (int box = 0; box < sav.BoxCount; box++)
 //         {
 //             for (int slot = 0; slot < sav.BoxSlotCount; slot++)
@@ -125,87 +125,87 @@
 //     }
 //
 //     /// <summary>
-//     /// å°è¯•å¯¹å•ä¸ªå®å¯æ¢¦è¿›è¡Œè‡ªIDæ›¿æ¢
+//     /// ³¢ÊÔ¶Ôµ¥¸ö±¦¿ÉÃÎ½øĞĞ×ÔIDÌæ»»
 //     /// </summary>
 //     private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
 //     {
-//         // è·³è¿‡æœ‰è¿½è¸ªç çš„å®å¯æ¢¦ï¼ˆHOMEè¿½è¸ªï¼‰
+//         // Ìø¹ıÓĞ×·×ÙÂëµÄ±¦¿ÉÃÎ£¨HOME×·×Ù£©
 //         if (pk is IHomeTrack ht && ht.HasTracker)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"è·³è¿‡æœ‰è¿½è¸ªç çš„å®å¯æ¢¦: {pk.Species}");
+//             System.Diagnostics.Debug.WriteLine($"Ìø¹ıÓĞ×·×ÙÂëµÄ±¦¿ÉÃÎ: {pk.Species}");
 //             return null;
 //         }
 //
-//         // è·³è¿‡ä¸åŒä¸–ä»£çš„å®å¯æ¢¦ï¼ˆGeneration != Formatçš„æƒ…å†µï¼‰
+//         // Ìø¹ı²»Í¬ÊÀ´úµÄ±¦¿ÉÃÎ£¨Generation != FormatµÄÇé¿ö£©
 //         if (pk.Generation != pk.Format)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"è·³è¿‡ä¸åŒä¸–ä»£çš„å®å¯æ¢¦: {pk.Species} (Gen {pk.Generation} != Format {pk.Format})");
+//             System.Diagnostics.Debug.WriteLine($"Ìø¹ı²»Í¬ÊÀ´úµÄ±¦¿ÉÃÎ: {pk.Species} (Gen {pk.Generation} != Format {pk.Format})");
 //             return null;
 //         }
 //
-//         // å…ˆå°è¯•æ”¹å˜ç‰ˆæœ¬
+//         // ÏÈ³¢ÊÔ¸Ä±ä°æ±¾
 //         var result = TryReplaceWithVersion(pk, trainerData, sav);
 //         if (result != null)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"æˆåŠŸæ›¿æ¢ï¼ˆæ”¹å˜ç‰ˆæœ¬ï¼‰: {pk.Species}");
+//             System.Diagnostics.Debug.WriteLine($"³É¹¦Ìæ»»£¨¸Ä±ä°æ±¾£©: {pk.Species}");
 //             return result;
 //         }
 //
-//         // å¦‚æœæ”¹å˜ç‰ˆæœ¬å¤±è´¥ï¼Œå°è¯•ä¸æ”¹å˜ç‰ˆæœ¬
+//         // Èç¹û¸Ä±ä°æ±¾Ê§°Ü£¬³¢ÊÔ²»¸Ä±ä°æ±¾
 //         result = TryReplaceKeepVersion(pk, trainerData, sav);
 //         if (result != null)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"æˆåŠŸæ›¿æ¢ï¼ˆä¿æŒç‰ˆæœ¬ï¼‰: {pk.Species}");
+//             System.Diagnostics.Debug.WriteLine($"³É¹¦Ìæ»»£¨±£³Ö°æ±¾£©: {pk.Species}");
 //             return result;
 //         }
 //
-//         System.Diagnostics.Debug.WriteLine($"æ›¿æ¢å¤±è´¥ï¼Œä¿æŒåŸæ ·: {pk.Species}");
+//         System.Diagnostics.Debug.WriteLine($"Ìæ»»Ê§°Ü£¬±£³ÖÔ­Ñù: {pk.Species}");
 //         return null;
 //     }
 //
 //     /// <summary>
-//     /// å°è¯•æ›¿æ¢OTå¹¶æ”¹å˜æ¸¸æˆç‰ˆæœ¬
+//     /// ³¢ÊÔÌæ»»OT²¢¸Ä±äÓÎÏ·°æ±¾
 //     /// </summary>
 //     private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav)
 //     {
 //         var clone = pk.Clone();
 //
-//         // åº”ç”¨è®­ç»ƒå®¶ä¿¡æ¯
+//         // Ó¦ÓÃÑµÁ·¼ÒĞÅÏ¢
 //         ApplyTrainerInfo(clone, trainerData);
 //
-//         // è®¾ç½®è¯­è¨€ï¼ˆå¦‚æœä¸æ˜¯ç¥ç§˜ç¤¼ç‰©åˆ™è®¾ç½®è¯­è¨€ï¼‰
+//         // ÉèÖÃÓïÑÔ£¨Èç¹û²»ÊÇÉñÃØÀñÎïÔòÉèÖÃÓïÑÔ£©
 //         bool isMysteryGift = clone.FatefulEncounter;
 //         if (!isMysteryGift)
 //         {
 //             clone.Language = trainerData.Language;
 //         }
 //
-//         // è®¾ç½®æ¸¸æˆç‰ˆæœ¬ä¸ºç›®æ ‡ç‰ˆæœ¬
+//         // ÉèÖÃÓÎÏ·°æ±¾ÎªÄ¿±ê°æ±¾
 //         clone.Version = sav.Version;
 //
-//         // æ¸…é™¤æ˜µç§°ï¼ˆè®¾ç½®ä¸ºè¯¥è¯­è¨€çš„ç§æ—åï¼‰
+//         // Çå³ıêÇ³Æ£¨ÉèÖÃÎª¸ÃÓïÑÔµÄÖÖ×åÃû£©
 //         if (!pk.IsNicknamed)
 //             clone.ClearNickname();
 //
-//         // è®¾ç½®å½“å‰æŒæœ‰äººï¼šå¦‚æœOTä¿¡æ¯å’Œå­˜æ¡£è®­ç»ƒå®¶ä¸€è‡´åˆ™ä¸ºOT(0)ï¼Œå¦åˆ™ä¸ºHT(1)
+//         // ÉèÖÃµ±Ç°³ÖÓĞÈË£ºÈç¹ûOTĞÅÏ¢ºÍ´æµµÑµÁ·¼ÒÒ»ÖÂÔòÎªOT(0)£¬·ñÔòÎªHT(1)
 //         clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
 //
-//         // æ¸…é™¤HTç›¸å…³ä¿¡æ¯
+//         // Çå³ıHTÏà¹ØĞÅÏ¢
 //         ClearHandlerInfo(clone);
 //
-//         // é‡ç½®HTè®°å¿†å’Œå‹å¥½åº¦ç­‰ä¿¡æ¯
+//         // ÖØÖÃHT¼ÇÒäºÍÓÑºÃ¶ÈµÈĞÅÏ¢
 //         ResetHandlerMemories(clone);
 //
-//         // å¦‚æœæ˜¯é—ªå…‰ï¼Œé‡æ–°è®¡ç®—PIDä»¥ä¿æŒé—ªå…‰
+//         // Èç¹ûÊÇÉÁ¹â£¬ÖØĞÂ¼ÆËãPIDÒÔ±£³ÖÉÁ¹â
 //         if (pk.IsShiny)
 //         {
 //             clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
 //         }
 //
-//         // åˆ·æ–°æ ¡éªŒå’Œ
+//         // Ë¢ĞÂĞ£ÑéºÍ
 //         clone.RefreshChecksum();
 //
-//         // åˆæ³•æ€§æ£€æŸ¥
+//         // ºÏ·¨ĞÔ¼ì²é
 //         var la = new LegalityAnalysis(clone);
 //         if (la.Valid)
 //         {
@@ -216,47 +216,47 @@
 //     }
 //
 //     /// <summary>
-//     /// å°è¯•æ›¿æ¢OTä½†ä¿æŒæ¸¸æˆç‰ˆæœ¬
+//     /// ³¢ÊÔÌæ»»OTµ«±£³ÖÓÎÏ·°æ±¾
 //     /// </summary>
 //     private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav)
 //     {
 //         var clone = pk.Clone();
 //
-//         // åº”ç”¨è®­ç»ƒå®¶ä¿¡æ¯
+//         // Ó¦ÓÃÑµÁ·¼ÒĞÅÏ¢
 //         ApplyTrainerInfo(clone, trainerData);
 //
-//         // è®¾ç½®è¯­è¨€ï¼ˆå¦‚æœä¸æ˜¯ç¥ç§˜ç¤¼ç‰©åˆ™è®¾ç½®è¯­è¨€ï¼‰
+//         // ÉèÖÃÓïÑÔ£¨Èç¹û²»ÊÇÉñÃØÀñÎïÔòÉèÖÃÓïÑÔ£©
 //         bool isMysteryGift = clone.FatefulEncounter;
 //         if (!isMysteryGift)
 //         {
 //             clone.Language = trainerData.Language;
 //         }
 //
-//         // ä¿æŒåŸç‰ˆæœ¬ä¸å˜
+//         // ±£³ÖÔ­°æ±¾²»±ä
 //
-//         // æ¸…é™¤æ˜µç§°ï¼ˆè®¾ç½®ä¸ºè¯¥è¯­è¨€çš„ç§æ—åï¼‰
+//         // Çå³ıêÇ³Æ£¨ÉèÖÃÎª¸ÃÓïÑÔµÄÖÖ×åÃû£©
 //         if (!pk.IsNicknamed)
 //             clone.ClearNickname();
 //
-//         // è®¾ç½®å½“å‰æŒæœ‰äººï¼šå¦‚æœOTä¿¡æ¯å’Œå­˜æ¡£è®­ç»ƒå®¶ä¸€è‡´åˆ™ä¸ºOT(0)ï¼Œå¦åˆ™ä¸ºHT(1)
+//         // ÉèÖÃµ±Ç°³ÖÓĞÈË£ºÈç¹ûOTĞÅÏ¢ºÍ´æµµÑµÁ·¼ÒÒ»ÖÂÔòÎªOT(0)£¬·ñÔòÎªHT(1)
 //         clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
 //
-//         // æ¸…é™¤HTç›¸å…³ä¿¡æ¯
+//         // Çå³ıHTÏà¹ØĞÅÏ¢
 //         ClearHandlerInfo(clone);
 //
-//         // é‡ç½®HTè®°å¿†å’Œå‹å¥½åº¦ç­‰ä¿¡æ¯
+//         // ÖØÖÃHT¼ÇÒäºÍÓÑºÃ¶ÈµÈĞÅÏ¢
 //         ResetHandlerMemories(clone);
 //
-//         // å¦‚æœæ˜¯é—ªå…‰ï¼Œé‡æ–°è®¡ç®—PIDä»¥ä¿æŒé—ªå…‰
+//         // Èç¹ûÊÇÉÁ¹â£¬ÖØĞÂ¼ÆËãPIDÒÔ±£³ÖÉÁ¹â
 //         if (pk.IsShiny)
 //         {
 //             clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
 //         }
 //
-//         // åˆ·æ–°æ ¡éªŒå’Œ
+//         // Ë¢ĞÂĞ£ÑéºÍ
 //         clone.RefreshChecksum();
 //
-//         // åˆæ³•æ€§æ£€æŸ¥
+//         // ºÏ·¨ĞÔ¼ì²é
 //         var la = new LegalityAnalysis(clone);
 //         if (la.Valid)
 //         {
@@ -267,7 +267,7 @@
 //     }
 //
 //     /// <summary>
-//     /// æ£€æŸ¥å®å¯æ¢¦çš„è®­ç»ƒå®¶ä¿¡æ¯æ˜¯å¦ä¸å­˜æ¡£çš„è®­ç»ƒå®¶åŒ¹é…
+//     /// ¼ì²é±¦¿ÉÃÎµÄÑµÁ·¼ÒĞÅÏ¢ÊÇ·ñÓë´æµµµÄÑµÁ·¼ÒÆ¥Åä
 //     /// </summary>
 //     private static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
 //     {
@@ -277,7 +277,7 @@
 //     }
 //
 //     /// <summary>
-//     /// æ¸…é™¤Handlerä¿¡æ¯
+//     /// Çå³ıHandlerĞÅÏ¢
 //     /// </summary>
 //     private static void ClearHandlerInfo(PKM clone)
 //     {
@@ -286,12 +286,12 @@
 //
 //         var t = clone.GetType();
 //
-//         // æ¸…é™¤HandlerName
+//         // Çå³ıHandlerName
 //         var propName = t.GetProperty("HandlerName");
 //         if (propName != null && propName.CanWrite)
 //             propName.SetValue(clone, string.Empty);
 //
-//         // æ¸…é™¤HandlerGender
+//         // Çå³ıHandlerGender
 //         var propGender = t.GetProperty("HandlerGender");
 //         if (propGender != null && propGender.CanWrite)
 //         {
@@ -301,13 +301,13 @@
 //     }
 //
 //     /// <summary>
-//     /// é‡ç½®Handlerç›¸å…³çš„è®°å¿†å’Œå‹å¥½åº¦ä¿¡æ¯
+//     /// ÖØÖÃHandlerÏà¹ØµÄ¼ÇÒäºÍÓÑºÃ¶ÈĞÅÏ¢
 //     /// </summary>
 //     private static void ResetHandlerMemories(PKM clone)
 //     {
 //         var t = clone.GetType();
 //
-//         // æ¸…é™¤HTè®°å¿†
+//         // Çå³ıHT¼ÇÒä
 //         var propHTMemory = t.GetProperty("HandlerMemory");
 //         if (propHTMemory != null && propHTMemory.CanWrite)
 //             propHTMemory.SetValue(clone, Convert.ChangeType(0, propHTMemory.PropertyType));
@@ -324,22 +324,22 @@
 //         if (propHTTextVar != null && propHTTextVar.CanWrite)
 //             propHTTextVar.SetValue(clone, Convert.ChangeType(0, propHTTextVar.PropertyType));
 //
-//         // æ¸…é™¤HTå‹å¥½åº¦
+//         // Çå³ıHTÓÑºÃ¶È
 //         var propHTFriendship = t.GetProperty("HandlerFriendship");
 //         if (propHTFriendship != null && propHTFriendship.CanWrite)
 //             propHTFriendship.SetValue(clone, Convert.ChangeType(0, propHTFriendship.PropertyType));
 //
-//         // æ¸…é™¤HTäº²å¯†åº¦
+//         // Çå³ıHTÇ×ÃÜ¶È
 //         var propHTAffection = t.GetProperty("HandlerAffection");
 //         if (propHTAffection != null && propHTAffection.CanWrite)
 //             propHTAffection.SetValue(clone, Convert.ChangeType(0, propHTAffection.PropertyType));
 //
-//         // å°è¯•æ¸…é™¤å…¶ä»–å¯èƒ½çš„HTå±æ€§
+//         // ³¢ÊÔÇå³ıÆäËû¿ÉÄÜµÄHTÊôĞÔ
 //         var propHTLanguage = t.GetProperty("HandlerLanguage");
 //         if (propHTLanguage != null && propHTLanguage.CanWrite)
 //             propHTLanguage.SetValue(clone, Convert.ChangeType(0, propHTLanguage.PropertyType));
 //
-//         // Gen6/7çš„HTç›¸å…³å±æ€§
+//         // Gen6/7µÄHTÏà¹ØÊôĞÔ
 //         var propHT_Memory = t.GetProperty("HT_Memory");
 //         if (propHT_Memory != null && propHT_Memory.CanWrite)
 //             propHT_Memory.SetValue(clone, Convert.ChangeType(0, propHT_Memory.PropertyType));
@@ -370,7 +370,7 @@
 //     }
 //
 //     /// <summary>
-//     /// è·å–è®­ç»ƒå®¶æ•°æ®
+//     /// »ñÈ¡ÑµÁ·¼ÒÊı¾İ
 //     /// </summary>
 //     private static TrainerData? GetTrainerData(SaveFile sav, bool useTrainerFolder)
 //     {
@@ -385,7 +385,7 @@
 //     }
 //
 //     /// <summary>
-//     /// ä»å­˜æ¡£è·å–è®­ç»ƒå®¶æ•°æ®
+//     /// ´Ó´æµµ»ñÈ¡ÑµÁ·¼ÒÊı¾İ
 //     /// </summary>
 //     private static TrainerData GetTrainerDataFromSave(SaveFile sav)
 //     {
@@ -400,42 +400,42 @@
 //     }
 //
 //     /// <summary>
-//     /// ä»trainersæ–‡ä»¶å¤¹è·å–è®­ç»ƒå®¶æ•°æ®
+//     /// ´ÓtrainersÎÄ¼ş¼Ğ»ñÈ¡ÑµÁ·¼ÒÊı¾İ
 //     /// </summary>
 //     private static TrainerData? GetTrainerDataFromFolder(SaveFile sav)
 //     {
 //         var trainersPath = Path.Combine(Directory.GetCurrentDirectory(), "trainers");
 //         
-//         System.Diagnostics.Debug.WriteLine($"æŸ¥æ‰¾trainersæ–‡ä»¶å¤¹: {trainersPath}");
+//         System.Diagnostics.Debug.WriteLine($"²éÕÒtrainersÎÄ¼ş¼Ğ: {trainersPath}");
 //         
 //         if (!Directory.Exists(trainersPath))
 //         {
-//             System.Diagnostics.Debug.WriteLine($"trainersæ–‡ä»¶å¤¹ä¸å­˜åœ¨ï¼Œä½¿ç”¨å­˜æ¡£æ•°æ®");
+//             System.Diagnostics.Debug.WriteLine($"trainersÎÄ¼ş¼Ğ²»´æÔÚ£¬Ê¹ÓÃ´æµµÊı¾İ");
 //             return GetTrainerDataFromSave(sav);
 //         }
 //
-//         // æ ¹æ®å­˜æ¡£ä¸–ä»£ç¡®å®šæ–‡ä»¶æ‰©å±•å
+//         // ¸ù¾İ´æµµÊÀ´úÈ·¶¨ÎÄ¼şÀ©Õ¹Ãû
 //         var extension = GetFileExtensionForGeneration(sav);
 //         if (string.IsNullOrEmpty(extension))
 //         {
-//             System.Diagnostics.Debug.WriteLine($"æ— æ³•ç¡®å®šæ–‡ä»¶æ‰©å±•åï¼Œä½¿ç”¨å­˜æ¡£æ•°æ®");
+//             System.Diagnostics.Debug.WriteLine($"ÎŞ·¨È·¶¨ÎÄ¼şÀ©Õ¹Ãû£¬Ê¹ÓÃ´æµµÊı¾İ");
 //             return GetTrainerDataFromSave(sav);
 //         }
 //
-//         System.Diagnostics.Debug.WriteLine($"æŸ¥æ‰¾æ–‡ä»¶æ‰©å±•å: *.{extension}");
+//         System.Diagnostics.Debug.WriteLine($"²éÕÒÎÄ¼şÀ©Õ¹Ãû: *.{extension}");
 //
-//         // æŸ¥æ‰¾å¯¹åº”ä¸–ä»£çš„å®å¯æ¢¦æ–‡ä»¶
+//         // ²éÕÒ¶ÔÓ¦ÊÀ´úµÄ±¦¿ÉÃÎÎÄ¼ş
 //         var files = Directory.GetFiles(trainersPath, $"*.{extension}", SearchOption.AllDirectories);
 //         
-//         System.Diagnostics.Debug.WriteLine($"æ‰¾åˆ° {files.Length} ä¸ª .{extension} æ–‡ä»¶");
+//         System.Diagnostics.Debug.WriteLine($"ÕÒµ½ {files.Length} ¸ö .{extension} ÎÄ¼ş");
 //         
 //         if (files.Length == 0)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"æœªæ‰¾åˆ° .{extension} æ–‡ä»¶ï¼Œä½¿ç”¨å­˜æ¡£æ•°æ®");
+//             System.Diagnostics.Debug.WriteLine($"Î´ÕÒµ½ .{extension} ÎÄ¼ş£¬Ê¹ÓÃ´æµµÊı¾İ");
 //             return GetTrainerDataFromSave(sav);
 //         }
 //
-//         // è·å–æœ€æ–°çš„æ–‡ä»¶
+//         // »ñÈ¡×îĞÂµÄÎÄ¼ş
 //         var latestFile = files
 //             .Select(f => new FileInfo(f))
 //             .OrderByDescending(f => f.LastWriteTime)
@@ -443,28 +443,28 @@
 //
 //         if (latestFile == null)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"æ— æ³•è·å–æœ€æ–°æ–‡ä»¶ï¼Œä½¿ç”¨å­˜æ¡£æ•°æ®");
+//             System.Diagnostics.Debug.WriteLine($"ÎŞ·¨»ñÈ¡×îĞÂÎÄ¼ş£¬Ê¹ÓÃ´æµµÊı¾İ");
 //             return GetTrainerDataFromSave(sav);
 //         }
 //
-//         System.Diagnostics.Debug.WriteLine($"é€‰æ‹©æœ€æ–°æ–‡ä»¶: {latestFile.Name} ({latestFile.LastWriteTime})");
+//         System.Diagnostics.Debug.WriteLine($"Ñ¡Ôñ×îĞÂÎÄ¼ş: {latestFile.Name} ({latestFile.LastWriteTime})");
 //
-//         // è¯»å–å®å¯æ¢¦æ–‡ä»¶
+//         // ¶ÁÈ¡±¦¿ÉÃÎÎÄ¼ş
 //         try
 //         {
 //             var data = File.ReadAllBytes(latestFile.FullName);
-//             System.Diagnostics.Debug.WriteLine($"è¯»å–æ–‡ä»¶å­—èŠ‚æ•°: {data.Length}");
+//             System.Diagnostics.Debug.WriteLine($"¶ÁÈ¡ÎÄ¼ş×Ö½ÚÊı: {data.Length}");
 //             
 //             var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
 //
 //             if (pk == null)
 //             {
-//                 System.Diagnostics.Debug.WriteLine($"æ— æ³•è§£ææ–‡ä»¶: {latestFile.Name}ï¼Œä½¿ç”¨å­˜æ¡£æ•°æ®");
+//                 System.Diagnostics.Debug.WriteLine($"ÎŞ·¨½âÎöÎÄ¼ş: {latestFile.Name}£¬Ê¹ÓÃ´æµµÊı¾İ");
 //                 return GetTrainerDataFromSave(sav);
 //             }
 //
-//             System.Diagnostics.Debug.WriteLine($"æˆåŠŸè§£ææ–‡ä»¶: {latestFile.Name}");
-//             System.Diagnostics.Debug.WriteLine($"å®å¯æ¢¦ä¿¡æ¯: Species={pk.Species}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
+//             System.Diagnostics.Debug.WriteLine($"³É¹¦½âÎöÎÄ¼ş: {latestFile.Name}");
+//             System.Diagnostics.Debug.WriteLine($"±¦¿ÉÃÎĞÅÏ¢: Species={pk.Species}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
 //             
 //             var trainerData = new TrainerData
 //             {
@@ -475,20 +475,20 @@
 //                 Language = pk.Language
 //             };
 //
-//             System.Diagnostics.Debug.WriteLine($"ä»æ–‡ä»¶è¯»å–è®­ç»ƒå®¶æ•°æ®æˆåŠŸ: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
+//             System.Diagnostics.Debug.WriteLine($"´ÓÎÄ¼ş¶ÁÈ¡ÑµÁ·¼ÒÊı¾İ³É¹¦: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
 //             
 //             return trainerData;
 //         }
 //         catch (Exception ex)
 //         {
-//             System.Diagnostics.Debug.WriteLine($"è¯»å–æ–‡ä»¶å¤±è´¥: {ex.Message}");
-//             System.Diagnostics.Debug.WriteLine($"å¼‚å¸¸å †æ ˆ: {ex.StackTrace}");
+//             System.Diagnostics.Debug.WriteLine($"¶ÁÈ¡ÎÄ¼şÊ§°Ü: {ex.Message}");
+//             System.Diagnostics.Debug.WriteLine($"Òì³£¶ÑÕ»: {ex.StackTrace}");
 //             return GetTrainerDataFromSave(sav);
 //         }
 //     }
 //
 //     /// <summary>
-//     /// æ ¹æ®ä¸–ä»£è·å–æ–‡ä»¶æ‰©å±•å
+//     /// ¸ù¾İÊÀ´ú»ñÈ¡ÎÄ¼şÀ©Õ¹Ãû
 //     /// </summary>
 //     private static string GetFileExtensionForGeneration(SaveFile sav)
 //     {
@@ -521,7 +521,7 @@
 //     }
 //
 //     /// <summary>
-//     /// åº”ç”¨è®­ç»ƒå®¶ä¿¡æ¯åˆ°å®å¯æ¢¦
+//     /// Ó¦ÓÃÑµÁ·¼ÒĞÅÏ¢µ½±¦¿ÉÃÎ
 //     /// </summary>
 //     private static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
 //     {
@@ -530,12 +530,12 @@
 //         pk.SID16 = trainerData.SID16;
 //         pk.OriginalTrainerGender = (byte)trainerData.Gender;
 //
-//         // æ¸…é™¤OTåƒåœ¾æ•°æ®
+//         // Çå³ıOTÀ¬»øÊı¾İ
 //         ClearOTTrash(pk, trainerData.OT);
 //     }
 //
 //     /// <summary>
-//     /// æ¸…é™¤OTåƒåœ¾æ•°æ®
+//     /// Çå³ıOTÀ¬»øÊı¾İ
 //     /// </summary>
 //     private static void ClearOTTrash(PKM pk, string otName)
 //     {

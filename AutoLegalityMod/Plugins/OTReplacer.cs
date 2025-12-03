@@ -18,10 +18,11 @@ public class OTReplacer : AutoModPlugin
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
-        var ctrl = new ToolStripMenuItem(Name) { Image = Resources.settings };
-        ctrl.Click += ReplaceAllOT;
-        ctrl.Name = "Menu_OTReplacer";
-        modmenu.DropDownItems.Add(ctrl);
+        // ⚠️ 如果要禁用此插件，请注释掉下面这4行代码 ⚠️
+        //var ctrl = new ToolStripMenuItem(Name) { Image = Resources.settings };
+        //ctrl.Click += ReplaceAllOT;
+        //ctrl.Name = "Menu_OTReplacer";
+        //modmenu.DropDownItems.Add(ctrl);
     }
 
     private void ReplaceAllOT(object? sender, EventArgs e)
