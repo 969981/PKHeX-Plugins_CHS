@@ -32,6 +32,8 @@ public record BlockData
     /// </summary>
     public ulong Offset { get; set; }
 
+    public RWMethod Method { get; set; } = RWMethod.Heap;
+    
     /// <summary>
     /// SCBlock 的类型代码（枚举值），用于指示该块的数据分类或处理方式（例如 None、Array、Struct 等）。
     /// </summary>
