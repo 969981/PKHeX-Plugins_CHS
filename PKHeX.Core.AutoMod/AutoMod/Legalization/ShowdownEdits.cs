@@ -193,7 +193,7 @@ public static class ShowdownEdits
             }
         }
 
-        pk.SetSuggestedFormArgument(enc.Species);
+        pk.SetSuggestedFormArgument(new LegalityAnalysis(pk).Info.EvoChainsAllGens,enc.Species);
         if (evolutionRequired || formchange || (pk.Ability != set.Ability && set.Ability != -1))
         {
             var abilitypref = (AbilityPermission)pk.PersonalInfo.GetIndexOfAbility(set.Ability);
