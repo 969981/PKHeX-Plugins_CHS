@@ -13,6 +13,12 @@ public static class ShowdownSetGenningTests
     [InlineData(GameVersion.US, Meowstic)]
     [InlineData(GameVersion.US, Darkrai)]
     [InlineData(GameVersion.B2, Genesect)]
+    /// <summary>
+    /// Verifies that a specific Showdown set can be legally generated for a given game version.
+    /// 验证特定的 Showdown 配置是否可以在给定的游戏版本中合法生成。
+    /// </summary>
+    /// <param name="game">The game version. / 游戏版本。</param>
+    /// <param name="txt">The Showdown set text. / Showdown 配置文本。</param>
     public static void VerifyManually(GameVersion game, string txt)
     {
         var dev = APILegality.EnableDevMode;

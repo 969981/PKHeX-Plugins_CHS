@@ -22,6 +22,13 @@ public static class TeamTests
     private static string TestPath => TestUtil.GetTestFolder("ShowdownSets");
     private static string LogDirectory => Path.Combine(Directory.GetCurrentDirectory(), "logs");
 
+    /// <summary>
+    /// Runs verification for a specific test file against multiple game versions, checking for valid/invalid sets.
+    /// 对特定的测试文件和多个游戏版本运行验证，检查有效/无效配置。
+    /// </summary>
+    /// <param name="file">The full path to the test file. / 测试文件的完整路径。</param>
+    /// <param name="saves">The list of game versions to test against. / 要测试的游戏版本列表。</param>
+    /// <returns>A list of test results. / 测试结果列表。</returns>
     private static List<TestResult> RunVerification(string file, ReadOnlySpan<GameVersion> saves)
     {
         var results = new List<TestResult>(saves.Length);
@@ -134,6 +141,12 @@ public static class TeamTests
     [InlineData(UnderlevelPK7, new[] { SW, US })]
     [InlineData(UnderlevelNTPK4, new[] { Pt })]
     [InlineData(UnderlevelVCPK7, new[] { SW, US })]
+    /// <summary>
+    /// Verifies that the sets in the specified file produce legal Pokémon for the given game versions.
+    /// 验证指定文件中的配置是否能为给定的游戏版本生成合法的宝可梦。
+    /// </summary>
+    /// <param name="path">The relative path to the test file. / 测试文件的相对路径。</param>
+    /// <param name="testversions">The array of game versions to test. / 要测试的游戏版本数组。</param>
     public static void VerifyFile(string path, GameVersion[] testversions)
     {
         Directory.CreateDirectory(LogDirectory);

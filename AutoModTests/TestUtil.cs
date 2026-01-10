@@ -13,6 +13,10 @@ public static class TestUtil
 
     private static readonly Lock _lock = new();
 
+    /// <summary>
+    /// Initializes the PKHeX environment for testing purposes.
+    /// 初始化用于测试的 PKHeX 环境。
+    /// </summary>
     public static void InitializePKHeXEnvironment()
     {
         lock (_lock)
@@ -27,17 +31,23 @@ public static class TestUtil
             APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
             ParseSettings.Settings.Handler.CheckActiveHandler = false;
             ParseSettings.Settings.HOMETransfer.HOMETransferTrackerNotPresent = Severity.Fishy;
-            ParseSettings.Settings.Nickname.SetAllTo(new NicknameRestriction { NicknamedTrade = Severity.Fishy, NicknamedMysteryGift = Severity.Fishy});
+            ParseSettings.Settings.Nickname.SetAllTo(new NicknameRestriction { NicknamedTrade = Severity.Fishy, NicknamedMysteryGift = Severity.Fishy });
             Initialized = true;
         }
     }
 
+    /// <summary>
+    /// Gets the full path to a specific test folder within the AutoModTests directory.
+    /// 获取 AutoModTests 目录下特定测试文件夹的完整路径。
+    /// </summary>
+    /// <param name="name">The name of the folder to retrieve. / 要获取的文件夹名称。</param>
+    /// <returns>The full path to the requested test folder. / 请求的测试文件夹的完整路径。</returns>
     public static string GetTestFolder(string name)
     {
         var folder = Directory.GetCurrentDirectory();
         while (!folder.EndsWith(nameof(AutoModTests)))
         {
-            var dir = Directory.GetParent(folder) ?? throw new DirectoryNotFoundException( $"Unable to find a directory named {nameof(AutoModTests)}.");
+            var dir = Directory.GetParent(folder) ?? throw new DirectoryNotFoundException($"Unable to find a directory named {nameof(AutoModTests)}.");
             folder = dir.FullName;
         }
         return Path.Combine(folder, name);

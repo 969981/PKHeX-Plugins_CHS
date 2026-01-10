@@ -10,15 +10,31 @@ public static class FeatureTests
 {
     static FeatureTests() => TestUtil.InitializePKHeXEnvironment();
 
+    /// <summary>
+    /// Tests that default regeneration settings do not contain trainer information.
+    /// 测试默认的重生成设置不包含训练家信息。
+    /// </summary>
     [Fact]
     public static void DefaultRegenNoOT() => RegenSet.Default.HasTrainerSettings.Should().BeFalse();
 
+    /// <summary>
+    /// Tests that default regeneration settings do not contain extra settings.
+    /// 测试默认的重生成设置不包含额外设置。
+    /// </summary>
     [Fact]
     public static void DefaultRegenNoExtra() => RegenSet.Default.HasExtraSettings.Should().BeFalse();
 
+    /// <summary>
+    /// Tests that default regeneration settings do not contain batch settings.
+    /// 测试默认的重生成设置不包含批量设置。
+    /// </summary>
     [Fact]
     public static void DefaultRegenNoBatch() => RegenSet.Default.HasBatchSettings.Should().BeFalse();
 
+    /// <summary>
+    /// Checks that changing language fallback does not affect the original fallback object.
+    /// 检查更改语言回退设置不会影响原始回退对象。
+    /// </summary>
     [Fact]
     public static void FallbackNotPolluted()
     {
@@ -27,6 +43,10 @@ public static class FeatureTests
         ReferenceEquals(original, language).Should().BeFalse();
     }
 
+    /// <summary>
+    /// Verifies that fallback verification occurs when no trainer settings are provided in a Showdown set.
+    /// 验证在 Showdown 配置中未提供训练家设置时是否进行回退验证。
+    /// </summary>
     [Fact]
     public static void FallbackFound()
     {
@@ -35,6 +55,10 @@ public static class FeatureTests
         showdown.Regen.HasTrainerSettings.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Verifies that a fallback trainer is created with correct language settings when requested.
+    /// 验证在请求时会创建具有正确语言设置的回退训练家。
+    /// </summary>
     [Fact]
     public static void FallbackCreated()
     {
@@ -69,6 +93,10 @@ public static class FeatureTests
         }
     }
 
+    /// <summary>
+    /// Verifies that registered trainer settings are used instead of fallback when applicable.
+    /// 验证在适用时使用注册的训练家设置而不是回退设置。
+    /// </summary>
     [Fact]
     public static void FallbackNotUsed()
     {
@@ -115,6 +143,10 @@ public static class FeatureTests
         }
     }
 
+    /// <summary>
+    /// Verifies that registered trainer settings are used, but specific language requests in the set are respected.
+    /// 验证使用注册的训练家设置，但仍遵循配置中的特定语言请求。
+    /// </summary>
     [Fact]
     public static void FallbackNotUsed2()
     {
@@ -161,6 +193,10 @@ public static class FeatureTests
         }
     }
 
+    /// <summary>
+    /// Tests the version mismatch detection logic.
+    /// 测试版本不匹配检测逻辑。
+    /// </summary>
     [Fact]
     public static void UpdateNag()
     {

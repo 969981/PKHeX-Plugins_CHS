@@ -22,6 +22,13 @@ public static class EggTests
     private static string TestPath => TestUtil.GetTestFolder("ShowdownSets");
     private static string LogDirectory => Path.Combine(Directory.GetCurrentDirectory(), "logs");
 
+    /// <summary>
+    /// Runs verification for a specific test file against multiple game versions.
+    /// 对特定的测试文件和多个游戏版本运行验证。
+    /// </summary>
+    /// <param name="file">The path to the test file. / 测试文件的路径。</param>
+    /// <param name="saves">The list of game versions to test against. / 要测试的游戏版本列表。</param>
+    /// <returns>A list of test results. / 测试结果列表。</returns>
     private static List<TestResult> RunVerification(string file, ReadOnlySpan<GameVersion> saves)
     {
         var results = new List<TestResult>(saves.Length);
@@ -76,6 +83,12 @@ public static class EggTests
     [InlineData(EggPK8, new[] { SW, SH })]
     [InlineData(EggPB8, new[] { BD, SP })]
     [InlineData(EggPK9, new[] { SL, VL })]
+    /// <summary>
+    /// Verifies that the sets in the specified file produce legal eggs for the given game versions.
+    /// 验证指定文件中的配置是否能为给定的游戏版本生成合法的蛋。
+    /// </summary>
+    /// <param name="path">The relative path to the test file. / 测试文件的相对路径。</param>
+    /// <param name="testversions">The array of game versions to test. / 要测试的游戏版本数组。</param>
     public static void VerifyFile(string path, GameVersion[] testversions)
     {
         Directory.CreateDirectory(LogDirectory);

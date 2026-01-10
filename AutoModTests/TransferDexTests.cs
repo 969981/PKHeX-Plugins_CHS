@@ -31,6 +31,13 @@ public static class TransferDexTests
         SL,
     ];
 
+    /// <summary>
+    /// Runs a single transfer living dex generation test for a specific game version and configuration.
+    /// 为特定的游戏版本和配置运行单个传送活体图鉴生成测试。
+    /// </summary>
+    /// <param name="s">The source game version. / 源游戏版本。</param>
+    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
+    /// <returns>The result of the generation test. / 生成测试的结果。</returns>
     private static GenerateResult SingleSaveTest(this GameVersion s, LivingDexConfig cfg)
     {
         var sav = BlankSaveFile.Get(s, "ALMUT");
@@ -45,6 +52,11 @@ public static class TransferDexTests
         return val;
     }
 
+    /// <summary>
+    /// Provides test data for transfer living dex verification.
+    /// 提供传送活体图鉴验证的测试数据。
+    /// </summary>
+    /// <returns>An enumerable of test data arrays. / 测试数据数组的枚举。</returns>
     public static IEnumerable<object[]> GetLivingDexTestData()
     {
         var cfgs = new LivingDexConfig[16];
@@ -52,7 +64,7 @@ public static class TransferDexTests
             cfgs[i] = new LivingDexConfig((byte)i);
         foreach (var ver in GetGameVersionsToTest)
         {
-            for (int i = Array.IndexOf(GetGameVersionsToTest, ver)+1; i < GetGameVersionsToTest.Length; i++)
+            for (int i = Array.IndexOf(GetGameVersionsToTest, ver) + 1; i < GetGameVersionsToTest.Length; i++)
             {
                 foreach (var cf in cfgs)
                     yield return [ver, cf, GetGameVersionsToTest[i]];
@@ -60,6 +72,13 @@ public static class TransferDexTests
         }
     }
 
+    /// <summary>
+    /// Verifies that the transfer living dex generation produces the expected number of Pokémon.
+    /// 验证传送活体图鉴生成是否产生预期数量的宝可梦。
+    /// </summary>
+    /// <param name="game">The source game version. / 源游戏版本。</param>
+    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
+    /// <param name="dest">The destination game version. / 目标游戏版本。</param>
     [Theory]
     [MemberData(nameof(GetLivingDexTestData))]
     public static void VerifyDex(GameVersion game, LivingDexConfig cfg, GameVersion dest)
@@ -75,7 +94,13 @@ public static class TransferDexTests
 
     private readonly record struct GenerateResult(bool Success, int Expected, int Generated);
 
-    // Ideally should use purely PKHeX's methods or known total counts so that we're not verifying against ourselves.
+    /// <summary>
+    /// Calculates the expected number of Pokémon for a transfer living dex based on the source game and configuration.
+    /// 根据源游戏和配置计算传送活体图鉴中预期的宝可梦数量。
+    /// </summary>
+    /// <param name="sav">The save file. / 存档文件。</param>
+    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
+    /// <returns>The expected count. / 预期数量。</returns>
     private static int GetExpectedDexCount(this SaveFile sav, LivingDexConfig cfg)
     {
         Dictionary<ushort, List<byte>> speciesDict = [];

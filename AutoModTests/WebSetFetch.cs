@@ -15,6 +15,14 @@ public static class WebSetFetch
     [InlineData(typeof(PK1), GameVersion.RD, (ushort)Species.Charizard)]
     [InlineData(typeof(PK3), GameVersion.E, (ushort)Species.Blastoise)]
     [InlineData(typeof(PK6), GameVersion.X, (ushort)Species.Venomoth)]
+    /// <summary>
+    /// Verifies that Smogon sets exist for the specified Pokémon and game configuration.
+    /// 验证指定的宝可梦和游戏配置是否存在 Smogon 配置。
+    /// </summary>
+    /// <param name="t">The type of the PKM object (e.g., PK7). / PKM 对象的类型（如 PK7）。</param>
+    /// <param name="game">The game version. / 游戏版本。</param>
+    /// <param name="species">The species ID of the Pokémon. / 宝可梦的种类 ID。</param>
+    /// <param name="form">The form ID of the Pokémon (optional). / 宝可梦的形态 ID（可选）。</param>
     public static void HasSmogonSets(Type t, GameVersion game, ushort species, byte form = 0)
     {
         var blank = EntityBlank.GetBlank(t);
@@ -37,6 +45,13 @@ public static class WebSetFetch
         (ushort)Species.Beedrill,
         (ushort)Species.Magearna
     )] // Beedrill, Magearna
+    /// <summary>
+    /// Verifies that sets can be fetched from a PokéPaste URL.
+    /// 验证是否可以从 PokéPaste URL 获取配置。
+    /// </summary>
+    /// <param name="url">The PokéPaste URL. / PokéPaste URL 地址。</param>
+    /// <param name="name">The expected title of the paste. / 期望的粘贴标题。</param>
+    /// <param name="speciesPresent">The list of species IDs expected to be in the paste. / 期望在粘贴中出现的宝可梦种类 ID 列表。</param>
     public static void HasPokePasteSets(string url, string name, params ushort[] speciesPresent)
     {
         var tpi = new TeamPasteInfo(url);
@@ -51,6 +66,13 @@ public static class WebSetFetch
         (ushort)Species.Miltank,
         (ushort)Species.Braviary
     )] // Miltank...Braviary
+    /// <summary>
+    /// Verifies that sets can be fetched from a Pastebin URL.
+    /// 验证是否可以从 Pastebin URL 获取配置。
+    /// </summary>
+    /// <param name="url">The Pastebin URL. / Pastebin URL 地址。</param>
+    /// <param name="name">The expected title of the paste. / 期望的粘贴标题。</param>
+    /// <param name="speciesPresent">The list of species IDs expected to be in the paste. / 期望在粘贴中出现的宝可梦种类 ID 列表。</param>
     public static void HasPastebinSets(string url, string name, params ushort[] speciesPresent)
     {
         var tpi = new TeamPasteInfo(url);
@@ -58,6 +80,13 @@ public static class WebSetFetch
         tpi.VerifyContents(name, speciesPresent);
     }
 
+    /// <summary>
+    /// Helper method to verify the contents of a TeamPasteInfo object.
+    /// 辅助方法，用于验证 TeamPasteInfo 对象的内容。
+    /// </summary>
+    /// <param name="tpi">The TeamPasteInfo object to verify. / 要验证的 TeamPasteInfo 对象。</param>
+    /// <param name="name">The expected title of the paste. / 期望的粘贴标题。</param>
+    /// <param name="speciesPresent">The list of species IDs expected to be in the paste. / 期望在粘贴中出现的宝可梦种类 ID 列表。</param>
     private static void VerifyContents(
         this TeamPasteInfo tpi,
         string name,
