@@ -62,6 +62,7 @@ public class PluginSettings
     [Description("存储LiveHeX使用的最新端口。")]
     public string LatestPort { get; set; } = "6000";
 
+    [Browsable(false)]
     [Category(Connection)]
     // [Description("Allows LiveHeX to use USB-Botbase instead of sys-botbase.")]
     [Description("允许LiveHeX使用USB-Botbase而不是sys-botbase。")]
