@@ -9,7 +9,8 @@ using PKHeX.Core.Enhancements;
 namespace AutoModPlugins;
 
 /// <summary>
-/// Main Plugin with clipboard import calls
+/// Main Plugin with clipboard import calls.
+/// 带有剪贴板导入调用的主插件。
 /// </summary>
 public class PasteImporter : AutoModPlugin
 {
@@ -28,8 +29,8 @@ public class PasteImporter : AutoModPlugin
         ctrl.Click += ImportPaste;
         ctrl.Name = "Menu_PasteImporter";
         modmenu.DropDownItems.Add(ctrl);
-        ToolStripItem parent = modmenu.OwnerItem?? ctrl;
-        var currparent = parent.GetCurrentParent()??throw new Exception("Parent not found");
+        ToolStripItem parent = modmenu.OwnerItem ?? ctrl;
+        var currparent = parent.GetCurrentParent() ?? throw new Exception("Parent not found");
         var form = (currparent.Parent ?? throw new Exception("Parent not found")).FindForm() ?? throw new Exception("Form not found");
         form.Icon = Resources.icon;
         form.KeyDown += Downkey;
@@ -37,6 +38,12 @@ public class PasteImporter : AutoModPlugin
         ShowdownSetLoader.SaveFileEditor = SaveFileEditor;
     }
 
+    /// <summary>
+    /// Event handler for key down events. Used for hotkeys (e.g., Generate 6 Random Pokemon).
+    /// 按键按下事件的事件处理程序。用于热键（例如，生成6个随机宝可梦）。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void Downkey(object? sender, KeyEventArgs e)
     {
         if (e.KeyCode is not (Keys.NumPad6 or Keys.D6 or Keys.A) || !e.Control)
@@ -75,6 +82,12 @@ public class PasteImporter : AutoModPlugin
         SaveFileEditor.ReloadSlots();
     }
 
+    /// <summary>
+    /// Event handler to import showdown set from clipboard or file.
+    /// 从剪贴板或文件导入 Showdown 数据集的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private static void ImportPaste(object? sender, EventArgs e)
     {
         // Check for showdown data in clipboard
@@ -87,8 +100,9 @@ public class PasteImporter : AutoModPlugin
 
     /// <summary>
     /// Check whether the showdown text is supposed to be loaded via a text file. If so, set the clipboard to its contents.
+    /// 检查 Showdown 文本是否应该通过文本文件加载。如果是，则将其内容设置到剪贴板。
     /// </summary>
-    /// <returns>output boolean that tells if the data provided is valid or not</returns>
+    /// <returns>Output string containing the Showdown data, or null if invalid. / 包含 Showdown 数据的输出字符串，如果无效则返回 null。</returns>
     private static string? GetTextShowdownData()
     {
         bool skipClipboardCheck = (Control.ModifierKeys & Keys.Shift) == Keys.Shift;

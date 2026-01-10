@@ -4,6 +4,8 @@ using System.Threading;
 namespace PKHeX.Core.Injection;
 
 /// <summary>
+/// A client implementation that communicates with the target device via the NTR protocol, inheriting from <see cref="ICommunicator"/>.
+/// Provides basic functionality such as connecting/disconnecting, reading and writing memory, and ensures thread safety using internal locks.
 /// 表示通过 NTR 协议与目标设备通信的客户端实现，继承自 <see cref="ICommunicator"/>。
 /// 提供连接/断开、读写内存等基本功能，并使用内部锁保证线程安全。
 /// </summary>
@@ -41,6 +43,7 @@ public sealed class NTRClient : ICommunicator
     private byte[]? _lastMemoryRead;
 
     /// <summary>
+    /// Establishes a connection with the target device. Sets <see cref="Connected"/> to true if successful.
     /// 建立与目标设备的连接。若成功则设置 <see cref="Connected"/> 为 true。
     /// </summary>
     public void Connect()
@@ -51,6 +54,7 @@ public sealed class NTRClient : ICommunicator
     }
 
     /// <summary>
+    /// Explicit implementation: Gets or sets the connection status (ICommunicator interface member).
     /// 显式实现：获取或设置连接状态（ICommunicator 接口成员）。
     /// </summary>
     bool ICommunicator.Connected
@@ -58,8 +62,9 @@ public sealed class NTRClient : ICommunicator
         get => Connected;
         set => Connected = value;
     }
-    
+
     /// <summary>
+    /// Explicit implementation: Gets or sets the port number (ICommunicator interface member).
     /// 显式实现：获取或设置端口号（ICommunicator 接口成员）。
     /// </summary>
     int ICommunicator.Port
@@ -67,8 +72,9 @@ public sealed class NTRClient : ICommunicator
         get => Port;
         set => Port = value;
     }
-    
+
     /// <summary>
+    /// Explicit implementation: Gets or sets the target IP (ICommunicator interface member).
     /// 显式实现：获取或设置目标 IP（ICommunicator 接口成员）。
     /// </summary>
     string ICommunicator.IP
@@ -78,6 +84,7 @@ public sealed class NTRClient : ICommunicator
     }
 
     /// <summary>
+    /// Disconnects from the target device, performing the operation within a lock for thread safety.
     /// 断开与目标设备的连接，并在锁内进行操作以保证线程安全。
     /// </summary>
     public void Disconnect()
@@ -98,14 +105,16 @@ public sealed class NTRClient : ICommunicator
         DataReadyWaiting args = (DataReadyWaiting)argsObj;
         _lastMemoryRead = args.Data;
     }
-    
+
     /// <summary>
+    /// Reads byte data from the specified offset on the remote device. This method locks internally and automatically connects if necessary.
+    /// It uses polling to wait for the underlying NTR to mark completion (judged by Lastlog containing "finished").
     /// 从远端设备读取指定偏移处的字节数据。此方法会在内部加锁，并在必要时自动连接。
     /// 它使用轮询等待底层 NTR 标记为完成（通过 Lastlog 包含 "finished" 判定）。
     /// </summary>
-    /// <param name="offset">要读取的内存偏移（64 位地址）。</param>
-    /// <param name="length">要读取的字节长度。</param>
-    /// <returns>返回读取到的字节数据（Span&lt;byte&gt;）。若未获得数据返回空数组。</returns>
+    /// <param name="offset">The memory offset to read (64-bit address). / 要读取的内存偏移（64 位地址）。</param>
+    /// <param name="length">The length of bytes to read. / 要读取的字节长度。</param>
+    /// <returns>Returns the read byte data (Span&lt;byte&gt;). Returns an empty array if no data is obtained. / 返回读取到的字节数据（Span&lt;byte&gt;）。若未获得数据返回空数组。</returns>
     public Span<byte> ReadBytes(ulong offset, int length)
     {
         lock (_sync)
@@ -144,12 +153,13 @@ public sealed class NTRClient : ICommunicator
     /// <param name="str">要匹配的子串。</param>
     /// <returns>若包含则返回 true，否则 false。</returns>
     private static bool CompareLastLog(string str) => clientNTR.Lastlog.Contains(str);
-    
+
     /// <summary>
+    /// Writes the given data to the specified memory offset on the remote device. This method locks internally and waits for the underlying write completion signal.
     /// 将给定数据写入远端设备的指定内存偏移处。该方法在内部加锁并等待底层写入完成信号。
     /// </summary>
-    /// <param name="data">要写入的数据切片。</param>
-    /// <param name="offset">目标内存偏移（64 位地址）。</param>
+    /// <param name="data">The data slice to write. / 要写入的数据切片。</param>
+    /// <param name="offset">The target memory offset (64-bit address). / 目标内存偏移（64 位地址）。</param>
     public void WriteBytes(ReadOnlySpan<byte> data, ulong offset)
     {
         lock (_sync)

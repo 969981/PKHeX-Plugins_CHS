@@ -14,7 +14,8 @@ using System.Windows.Forms;
 namespace AutoModPlugins;
 
 /// <summary>
-/// Base plugin logic; automatically adds plugin info
+/// Base plugin logic; automatically adds plugin info.
+/// 基础插件逻辑；自动添加插件信息。
 /// </summary>
 public abstract class AutoModPlugin : IPlugin
 {
@@ -29,7 +30,15 @@ public abstract class AutoModPlugin : IPlugin
     /// <summary>
     /// Main Plugin Variables
     /// </summary>
+    /// <summary>
+    /// Name of the Plugin (English/Chinese).
+    /// 插件名称（英文/中文）。
+    /// </summary>
     public abstract string Name { get; }
+    /// <summary>
+    /// Priority of the plugin in the menu (Lower value = Higher priority).
+    /// 插件在菜单中的优先级（数值越小优先级越高）。
+    /// </summary>
     public abstract int Priority { get; }
 
     // Initialized during plugin startup
@@ -39,6 +48,11 @@ public abstract class AutoModPlugin : IPlugin
     internal static PluginSettings _settings = new() { ConfigPath = almconfig };
     internal static ToolStrip Menu { get; private set; } = null!;
 
+    /// <summary>
+    /// Initializes the plugin with the provided arguments (ISaveFileProvider, IPKMView, ToolStrip).
+    /// 使用提供的参数（ISaveFileProvider, IPKMView, ToolStrip）初始化插件。
+    /// </summary>
+    /// <param name="args">Arguments passed to the plugin during initialization. / 初始化期间传递给插件的参数。</param>
     public void Initialize(params object[] args)
     {
         Debug.WriteLine($"{LoggingPrefix} Loading {Name}");
@@ -121,10 +135,15 @@ public abstract class AutoModPlugin : IPlugin
         Debug.WriteLine($"{LoggingPrefix} Translated form.");
     }
 
+    /// <summary>
+    /// Checks for version mismatch between the plugin and PKHeX.Core.
+    /// 检查插件与 PKHeX.Core 之间的版本不匹配。
+    /// </summary>
+    /// <returns>Returns a tuple: boolean mismatch status and valid ALMError if mismatch. / 返回元组：布尔型不匹配状态以及不匹配时的 ALMError。</returns>
     private static (bool, ALMError?) CheckForMismatch()
     {
         bool mismatch = ALMVersion.GetIsMismatch();
-        bool reset =ALMVersion.Versions.CoreVersionCurrent > new Version(_settings.LatestAllowedVersion);
+        bool reset = ALMVersion.Versions.CoreVersionCurrent > new Version(_settings.LatestAllowedVersion);
         if (reset)
             _settings.LatestAllowedVersion = "0.0.0.0";
 
@@ -159,8 +178,17 @@ public abstract class AutoModPlugin : IPlugin
 
     private static ToolStripMenuItem CreateBaseGroupItem() => new(ParentMenuText) { Image = Resources.menuautolegality, Name = ParentMenuName };
 
+    /// <summary>
+    /// Adds the plugin control to the specified menu item.
+    /// 将插件控件添加到指定的菜单项。
+    /// </summary>
+    /// <param name="modmenu">The "Auto-Legality Mod" parent menu item. / “自动化合法化插件”父菜单项。</param>
     protected abstract void AddPluginControl(ToolStripDropDownItem modmenu);
 
+    /// <summary>
+    /// Notification handler when a save file is loaded.
+    /// 当存档文件加载时的通知处理程序。
+    /// </summary>
     public virtual void NotifySaveLoaded()
     {
         Console.WriteLine($"{Name} was notified that a Save File was just loaded.");
@@ -172,12 +200,23 @@ public abstract class AutoModPlugin : IPlugin
         }
     }
 
+    /// <summary>
+    /// Attempts to load a file from the given file path.
+    /// 尝试从给定的文件路径加载文件。
+    /// </summary>
+    /// <param name="filePath">Absolute path to the file. / 文件的绝对路径。</param>
+    /// <returns>Returns true if handled; otherwise false. / 如果已处理则返回 true；否则返回 false。</returns>
     public virtual bool TryLoadFile(string filePath)
     {
         Console.WriteLine($"{Name} was provided with the file path, but chose to do nothing with it.");
         return false; // no action taken
     }
 
+    /// <summary>
+    /// Notification handler when the display language is changed.
+    /// 当显示语言更改时的通知处理程序。
+    /// </summary>
+    /// <param name="language">New language code (e.g., "en", "zh"). / 新的语言代码（例如 "en", "zh"）。</param>
     public virtual void NotifyDisplayLanguageChanged(string language)
     {
         // ReSharper disable once SuspiciousTypeConversion.Global

@@ -9,6 +9,10 @@ using PKHeX.Core.Injection;
 
 namespace AutoModPlugins.GUI;
 
+/// <summary>
+/// Simple Hex Editor form.
+/// 简易十六进制编辑器窗体。
+/// </summary>
 public partial class SimpleHexEditor : Form
 {
     public byte[] Bytes;
@@ -20,6 +24,17 @@ public partial class SimpleHexEditor : Form
     private readonly RWMethod method;
     private readonly PokeSysBotMini? psb;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SimpleHexEditor"/> class.
+    /// 初始化 <see cref="SimpleHexEditor"/> 类的新实例。
+    /// </summary>
+    /// <param name="originalBytes">Original bytes</param>
+    /// <param name="bot">Bot interface</param>
+    /// <param name="addr">Address</param>
+    /// <param name="rwm">Read/Write method</param>
+    /// <param name="decrypt_blk">Decrypt block flag</param>
+    /// <param name="decrypt_key">Decrypt key</param>
+    /// <param name="header">Header size</param>
     public SimpleHexEditor(byte[] originalBytes, PokeSysBotMini? bot = null, ulong addr = 0, RWMethod rwm = RWMethod.Heap, bool decrypt_blk = false, uint decrypt_key = 0, int header = 0)
     {
         InitializeComponent();
@@ -52,6 +67,10 @@ public partial class SimpleHexEditor : Form
         Bytes = originalBytes;
     }
 
+    /// <summary>
+    /// Auto refreshes the data.
+    /// 自动刷新数据。
+    /// </summary>
     public void AutoRefresh(object? source, ElapsedEventArgs? e)
     {
         if (!CB_AutoRefresh.Checked || psb is null)
@@ -85,7 +104,7 @@ public partial class SimpleHexEditor : Form
             }
 
             var r_text = string.Join(" ", result.Select(z => $"{z:X2}"));
-            RTB_RAM.Invoke((MethodInvoker) delegate
+            RTB_RAM.Invoke((MethodInvoker)delegate
             {
                 if (RTB_RAM.Text != r_text) // Prevent text updates if there is no update since they hinder copying
                 {
@@ -95,7 +114,7 @@ public partial class SimpleHexEditor : Form
             if (RT_Timer.Enabled)
             {
                 RT_Timer.Invoke(
-                    (MethodInvoker) delegate
+                    (MethodInvoker)delegate
                     {
                         refresh.Interval = (double)RT_Timer.Value;
                     });
@@ -109,6 +128,10 @@ public partial class SimpleHexEditor : Form
         }
     }
 
+    /// <summary>
+    /// Decrypts the block.
+    /// 解密块。
+    /// </summary>
     private static void DecryptBlock(uint key, Span<byte> block)
     {
         var rng = new SCXorShift32(key);
@@ -118,6 +141,10 @@ public partial class SimpleHexEditor : Form
         }
     }
 
+    /// <summary>
+    /// Handles Update button click.
+    /// 处理更新按钮点击。
+    /// </summary>
     private void Update_Click(object sender, EventArgs e)
     {
         var bytestring = RTB_RAM.Text.Replace("\t", "").Replace(" ", "").Trim();
@@ -127,6 +154,10 @@ public partial class SimpleHexEditor : Form
     }
 
 
+    /// <summary>
+    /// Handles Load button click.
+    /// 处理加载按钮点击。
+    /// </summary>
     private void B_Load_Click(object sender, EventArgs e)
     {
         OpenFileDialog Open = new()
@@ -154,6 +185,10 @@ public partial class SimpleHexEditor : Form
         }
     }
 
+    /// <summary>
+    /// Handles Save button click.
+    /// 处理保存按钮点击。
+    /// </summary>
     private void B_Save_Click(object sender, EventArgs e)
     {
         var bytestring = RTB_RAM.Text.Replace("\t", "").Replace(" ", "").Trim();
@@ -175,12 +210,20 @@ public partial class SimpleHexEditor : Form
         }
     }
 
+    /// <summary>
+    /// Handles copy method change.
+    /// 处理复制方法更改。
+    /// </summary>
     private void ChangeCopyMethod(object sender, EventArgs e)
     {
         if (CB_CopyMethod.SelectedItem is not null)
             RTB_RAM.method = (CopyMethod)CB_CopyMethod.SelectedItem;
     }
 
+    /// <summary>
+    /// Handles auto refresh checkbox change.
+    /// 处理自动刷新复选框更改。
+    /// </summary>
     private void CB_AutoRefresh_CheckedChanged(object sender, EventArgs e)
     {
         if (CB_AutoRefresh.Checked)
@@ -202,6 +245,10 @@ public partial class SimpleHexEditor : Form
         }
     }
 
+    /// <summary>
+    /// Handles form closing.
+    /// 处理窗体关闭。
+    /// </summary>
     private void SimpleHexEditor_FormClosing(object sender, FormClosingEventArgs e)
     {
         CB_AutoRefresh.Checked = false;
@@ -217,6 +264,10 @@ public partial class SimpleHexEditor : Form
     }
 }
 
+/// <summary>
+/// RichTextBox with hex copy/paste support.
+/// 支持十六进制复制/粘贴的 RichTextBox。
+/// </summary>
 internal class HexRichTextBox : RichTextBox
 {
     public CopyMethod method;
@@ -261,6 +312,10 @@ internal class HexRichTextBox : RichTextBox
     }
 }
 
+/// <summary>
+/// Copy method enumeration.
+/// 复制方法枚举。
+/// </summary>
 internal enum CopyMethod
 {
     Bytes,

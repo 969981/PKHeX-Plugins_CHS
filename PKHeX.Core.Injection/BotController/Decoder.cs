@@ -8,6 +8,12 @@ public static class Decoder
 
     private static bool IsHexUpper(char c) => (uint)(c - 'A') <= 5;
 
+    /// <summary>
+    /// Converts a hex string represented as bytes to a byte array.
+    /// 将以字节表示的十六进制字符串转换为字节数组。
+    /// </summary>
+    /// <param name="bytes">The byte span containing the hex string characters. / 包含十六进制字符串字符的字节跨度。</param>
+    /// <returns>The converted byte array. / 转换后的字节数组。</returns>
     public static byte[] ConvertHexByteStringToBytes(ReadOnlySpan<byte> bytes)
     {
         var dest = new byte[bytes.Length / 2];
@@ -15,6 +21,12 @@ public static class Decoder
         return dest;
     }
 
+    /// <summary>
+    /// Converts a hex string represented as bytes to a byte span.
+    /// 将以字节表示的十六进制字符串转换为字节跨度。
+    /// </summary>
+    /// <param name="bytes">The byte span containing the hex string characters. / 包含十六进制字符串字符的字节跨度。</param>
+    /// <param name="dest">The destination byte span. / 目标字节跨度。</param>
     public static void ConvertHexByteStringToBytes(ReadOnlySpan<byte> bytes, Span<byte> dest)
     {
         for (int i = 0; i < dest.Length; i++)
@@ -25,6 +37,12 @@ public static class Decoder
         }
     }
 
+    /// <summary>
+    /// Converts a hex string to a byte array.
+    /// 将十六进制字符串转换为字节数组。
+    /// </summary>
+    /// <param name="hex">The hex string. / 十六进制字符串。</param>
+    /// <returns>The converted byte array. / 转换后的字节数组。</returns>
     public static byte[] StringToByteArray(ReadOnlySpan<char> hex) => Convert.FromHexString(hex);
 
     private static byte DecodeTuple(char _0, char _1)

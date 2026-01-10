@@ -7,11 +7,19 @@ using PKHeX.Core.Enhancements;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to download the Mystery Gift Database.
+/// 下载神秘礼物数据库的插件。
+/// </summary>
 public class MGDBDownloader : AutoModPlugin
 {
     // public override string Name => "Download MGDB";
     public override string Name => "下载神秘礼物数据库";
     public override int Priority => 1;
+    /// <summary>
+    /// Path to the MG Database directory.
+    /// 神秘礼物数据库目录的路径。
+    /// </summary>
     public static string MGDatabasePath => Path.Combine(Directory.GetCurrentDirectory(), "mgdb");
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -22,6 +30,12 @@ public class MGDBDownloader : AutoModPlugin
         modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to download the MGDB.
+    /// 下载神秘礼物数据库的事件处理程序。
+    /// </summary>
+    /// <param name="o">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private static void DownloadMGDB(object? o, EventArgs e)
     {
         if (Directory.Exists(MGDatabasePath))
@@ -48,6 +62,11 @@ public class MGDBDownloader : AutoModPlugin
         EncounterEvent.RefreshMGDB(MGDatabasePath);
     }
 
+    /// <summary>
+    /// Recursively deletes a directory.
+    /// 递归删除目录。
+    /// </summary>
+    /// <param name="target_dir">Target directory path. / 目标目录路径。</param>
     public static void DeleteDirectory(string target_dir)
     {
         var files = Directory.GetFiles(target_dir);

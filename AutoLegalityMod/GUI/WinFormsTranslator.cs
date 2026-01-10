@@ -12,10 +12,18 @@ using PKHeX.Core;
 namespace AutoModPlugins;
 
 // Code borrowed from PKHeX.WinForms with permission from kwsch, with adaptations
+/// <summary>
+/// Translator for WinForms.
+/// WinForms 翻译器。
+/// </summary>
 public static class WinFormsTranslator
 {
     private static readonly Dictionary<string, TranslationContext> Context = [];
 
+    /// <summary>
+    /// Translates the interface.
+    /// 翻译界面。
+    /// </summary>
     internal static void TranslateInterface(this Control form, string lang) =>
         TranslateForm(form, GetContext(lang));
 
@@ -23,12 +31,20 @@ public static class WinFormsTranslator
 
     private static string GetTranslationFileNameExternal(ReadOnlySpan<char> lang) => $"almlang_{lang}.txt";
 
+    /// <summary>
+    /// Gets the current language.
+    /// 获取当前语言。
+    /// </summary>
     public static string CurrentLanguage
     {
         get => GameInfo.CurrentLanguage;
         private set => GameInfo.CurrentLanguage = value;
     }
 
+    /// <summary>
+    /// Gets the translation context.
+    /// 获取翻译上下文。
+    /// </summary>
     public static TranslationContext GetContext(string lang)
     {
         if (Context.TryGetValue(lang, out var context))
@@ -227,6 +243,10 @@ public static class WinFormsTranslator
         }
     }
 
+    /// <summary>
+    /// Dumps all translations.
+    /// 转储所有翻译。
+    /// </summary>
     public static void DumpAll(params string[] banlist)
     {
         var results = Context.Select(z => new { Lang = z.Key, Lines = z.Value.Write() });
@@ -240,6 +260,10 @@ public static class WinFormsTranslator
         }
     }
 
+    /// <summary>
+    /// Loads all forms.
+    /// 加载所有窗体。
+    /// </summary>
     public static void LoadAllForms(params string[] banlist)
     {
         var q = Assembly
@@ -267,6 +291,10 @@ public static class WinFormsTranslator
         }
     }
 
+    /// <summary>
+    /// Removes all translations.
+    /// 移除所有翻译。
+    /// </summary>
     public static void RemoveAll(string defaultLanguage, params string[] banlist)
     {
         var badKeys = Context[defaultLanguage];
@@ -284,6 +312,10 @@ public static class WinFormsTranslator
     }
 }
 
+/// <summary>
+/// Translation context.
+/// 翻译上下文。
+/// </summary>
 public sealed class TranslationContext
 {
     public const char Separator = '=';

@@ -6,10 +6,19 @@ using System.Windows.Forms;
 
 namespace AutoModPlugins.GUI;
 
+/// <summary>
+/// Settings editing form for Auto Legality Mod.
+/// 自动合法性模组的设置编辑窗体。
+/// </summary>
 public partial class ALMSettings : Form
 {
     private readonly PluginSettings pluginSettings;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ALMSettings"/> class.
+    /// 初始化 <see cref="ALMSettings"/> 类的新实例。
+    /// </summary>
+    /// <param name="obj">The plugin settings object</param>
     public ALMSettings(PluginSettings obj)
     {
         pluginSettings = obj;
@@ -35,6 +44,10 @@ public partial class ALMSettings : Form
         pluginSettings.Save();
     }
 
+    /// <summary>
+    /// Edits the settings properties to include localized descriptions.
+    /// 编辑设置属性以包含本地化描述。
+    /// </summary>
     private static void EditSettingsProperties(object settings)
     {
         var lang = WinFormsTranslator.CurrentLanguage;
@@ -63,6 +76,10 @@ public partial class ALMSettings : Form
     }
 }
 
+/// <summary>
+/// Custom type descriptor to override property attributes (like Description) at runtime.
+/// 自定义类型描述符，用于在运行时重写属性特性（如描述）。
+/// </summary>
 public class PropertyOverridingTypeDescriptor(ICustomTypeDescriptor parent) : CustomTypeDescriptor(parent)
 {
     private readonly Dictionary<string, PropertyDescriptor> overridePds = [];
@@ -99,6 +116,10 @@ public class PropertyOverridingTypeDescriptor(ICustomTypeDescriptor parent) : Cu
     }
 }
 
+/// <summary>
+/// Type description provider that returns the custom type descriptor.
+/// 返回自定义类型描述符的类型描述提供程序。
+/// </summary>
 public class TypeDescriptorOverridingProvider(ICustomTypeDescriptor ctd) : TypeDescriptionProvider
 {
     public override ICustomTypeDescriptor GetTypeDescriptor(Type? objectType, object? instance) => ctd;

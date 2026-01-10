@@ -9,7 +9,8 @@ using System.Windows.Forms;
 namespace AutoModPlugins;
 
 /// <summary>
-/// 自ID替换插件 - 将所有盒子中的宝可梦替换为使用存档或trainers文件夹的训练家信息
+/// Plugin to replace OT details of Pokémon in boxes.
+/// 替换盒子中宝可梦OT信息的插件。
 /// </summary>
 public class OTReplacer : AutoModPlugin
 {
@@ -25,6 +26,12 @@ public class OTReplacer : AutoModPlugin
         //modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to replace all OT details.
+    /// 替换所有OT信息的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void ReplaceAllOT(object? sender, EventArgs e)
     {
         var sav = SaveFileEditor.SAV;
@@ -84,8 +91,11 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 获取语言名称
+    /// Gets the language name from the ID.
+    /// 获取语言ID对应的名称。
     /// </summary>
+    /// <param name="language">Language ID. / 语言ID。</param>
+    /// <returns>Language name. / 语言名称。</returns>
     private static string GetLanguageName(int language)
     {
         return language switch
@@ -104,8 +114,12 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 对存档中所有盒子的宝可梦进行自ID替换
+    /// Replaces OT for all Pokémon in the save file.
+    /// 对存档中所有盒子的宝可梦进行自ID替换。
     /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="trainerData">Trainer data to use. / 要使用的训练家数据。</param>
+    /// <returns>Tuple of success count and total count. / 成功数量和总数的元组。</returns>
     private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
     {
         int successCount = 0;
@@ -137,8 +151,13 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 尝试对单个宝可梦进行自ID替换
+    /// Tries to replace the OT of a single Pokémon.
+    /// 尝试对单个宝可梦进行自ID替换。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         // 跳过有追踪码的宝可梦（HOME追踪）
@@ -176,8 +195,13 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 尝试替换OT并改变游戏版本
+    /// Tries to replace OT and change game version.
+    /// 尝试替换OT并改变游戏版本。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         var clone = pk.Clone();
@@ -228,8 +252,13 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 尝试替换OT但保持游戏版本
+    /// Tries to replace OT but keep the game version.
+    /// 尝试替换OT但保持游戏版本。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         var clone = pk.Clone();
@@ -279,8 +308,12 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 检查宝可梦的训练家信息是否与存档的训练家匹配
+    /// Checks if the Pokémon matches the save file's trainer.
+    /// 检查宝可梦的训练家信息是否与存档的训练家匹配。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>True if matches, false otherwise. / 如果匹配则为true，否则为false。</returns>
     private static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
     {
         return pk.OriginalTrainerName == sav.OT &&
@@ -289,8 +322,10 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 清除Handler信息
+    /// Clears handler information from the Pokémon.
+    /// 清除宝可梦的Handler信息。
     /// </summary>
+    /// <param name="clone">Pokemon object to modify. / 要修改的宝可梦对象。</param>
     private static void ClearHandlerInfo(PKM clone)
     {
         if (clone is not IHandlerUpdate)
@@ -313,8 +348,10 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 重置Handler相关的记忆和友好度信息
+    /// Resets handler-related memories and friendship.
+    /// 重置Handler相关的记忆和友好度信息。
     /// </summary>
+    /// <param name="clone">Pokemon object to modify. / 要修改的宝可梦对象。</param>
     private static void ResetHandlerMemories(PKM clone)
     {
         var t = clone.GetType();
@@ -382,8 +419,12 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 获取训练家数据
+    /// Gets trainer data from folder or save file.
+    /// 获取训练家数据（通过文件夹或存档）。
     /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="useTrainerFolder">Whether to use trainer folder. / 是否使用trainers文件夹。</param>
+    /// <returns>Trainer data. / 训练家数据。</returns>
     private static TrainerData? GetTrainerData(SaveFile sav, bool useTrainerFolder)
     {
         if (useTrainerFolder)
@@ -397,8 +438,11 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 从存档获取训练家数据
+    /// Gets trainer data from the save file.
+    /// 从存档获取训练家数据。
     /// </summary>
+    /// <param name="sav">The save file. / 存档文件。</param>
+    /// <returns>Trainer data derived from save. / 从存档派生的训练家数据。</returns>
     private static TrainerData GetTrainerDataFromSave(SaveFile sav)
     {
         return new TrainerData
@@ -412,14 +456,17 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 从trainers文件夹获取训练家数据
+    /// Gets trainer data from the trainers folder.
+    /// 从trainers文件夹获取训练家数据。
     /// </summary>
+    /// <param name="sav">The save file (used for version checking). / 存档文件（用于版本检查）。</param>
+    /// <returns>Trainer data from file or save if not found. / 文件中的训练家数据，如果未找到则返回存档数据。</returns>
     private static TrainerData? GetTrainerDataFromFolder(SaveFile sav)
     {
         var trainersPath = Path.Combine(Directory.GetCurrentDirectory(), "trainers");
-        
+
         System.Diagnostics.Debug.WriteLine($"查找trainers文件夹: {trainersPath}");
-        
+
         if (!Directory.Exists(trainersPath))
         {
             System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在，使用存档数据");
@@ -438,9 +485,9 @@ public class OTReplacer : AutoModPlugin
 
         // 查找对应世代的宝可梦文件
         var files = Directory.GetFiles(trainersPath, $"*.{extension}", SearchOption.AllDirectories);
-        
+
         System.Diagnostics.Debug.WriteLine($"找到 {files.Length} 个 .{extension} 文件");
-        
+
         if (files.Length == 0)
         {
             System.Diagnostics.Debug.WriteLine($"未找到 .{extension} 文件，使用存档数据");
@@ -466,7 +513,7 @@ public class OTReplacer : AutoModPlugin
         {
             var data = File.ReadAllBytes(latestFile.FullName);
             System.Diagnostics.Debug.WriteLine($"读取文件字节数: {data.Length}");
-            
+
             var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
 
             if (pk == null)
@@ -477,7 +524,7 @@ public class OTReplacer : AutoModPlugin
 
             System.Diagnostics.Debug.WriteLine($"成功解析文件: {latestFile.Name}");
             System.Diagnostics.Debug.WriteLine($"宝可梦信息: Species={pk.Species}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
-            
+
             var trainerData = new TrainerData
             {
                 OT = pk.OriginalTrainerName,
@@ -488,7 +535,7 @@ public class OTReplacer : AutoModPlugin
             };
 
             System.Diagnostics.Debug.WriteLine($"从文件读取训练家数据成功: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
-            
+
             return trainerData;
         }
         catch (Exception ex)
@@ -500,8 +547,11 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 根据世代获取文件扩展名
+    /// Gets the file extension for the given generation.
+    /// 根据世代获取文件扩展名。
     /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>File extension string. / 文件扩展名字符串。</returns>
     private static string GetFileExtensionForGeneration(SaveFile sav)
     {
         return sav.Generation switch
@@ -533,8 +583,11 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 应用训练家信息到宝可梦
+    /// Applies trainer info to a Pokémon.
+    /// 应用训练家信息到宝可梦。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data to apply. / 要应用的训练家数据。</param>
     private static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
     {
         pk.OriginalTrainerName = trainerData.OT;
@@ -547,8 +600,11 @@ public class OTReplacer : AutoModPlugin
     }
 
     /// <summary>
-    /// 清除OT垃圾数据
+    /// Clears OT trash bytes.
+    /// 清除OT垃圾数据。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="otName">OT Name. / OT 名称。</param>
     private static void ClearOTTrash(PKM pk, string otName)
     {
         Span<byte> trash = pk.OriginalTrainerTrash;

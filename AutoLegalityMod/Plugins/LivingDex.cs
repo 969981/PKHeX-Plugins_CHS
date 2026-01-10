@@ -11,6 +11,10 @@ using AutoModPlugins.GUI;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to generate a Living Dex.
+/// 生成活体图鉴的插件。
+/// </summary>
 public class LivingDex : AutoModPlugin
 {
     // public override string Name => "Generate Living Dex";
@@ -29,6 +33,12 @@ public class LivingDex : AutoModPlugin
         modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to generate the Living Dex.
+    /// 生成活体图鉴的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private async void GenLivingDex(object? sender, EventArgs e)
     {
         // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Generate a Living Dex?");

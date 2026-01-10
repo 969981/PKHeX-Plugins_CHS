@@ -11,6 +11,10 @@ using PKHeX.Core.Injection;
 using System.Drawing;
 namespace AutoModPlugins;
 
+/// <summary>
+/// LiveHeX User Interface.
+/// LiveHeX 用户界面。
+/// </summary>
 public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
 {
     private ISaveFileProvider SAV { get; }
@@ -28,6 +32,13 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
     private bool initializing = true;
     private readonly ComboBox? BoxSelect; // this is just us holding a reference; disposal is done by its parent
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="LiveHeXUI"/> class.
+    /// 初始化 <see cref="LiveHeXUI"/> 类的新实例。
+    /// </summary>
+    /// <param name="sav">Save file provider</param>
+    /// <param name="editor">PKM View editor</param>
+    /// <param name="settings">Plugin settings</param>
     public LiveHeXUI(ISaveFileProvider sav, IPKMView editor, PluginSettings settings)
     {
         Editor = editor;
@@ -83,6 +94,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
 
     public void NotifySlotOld(ISlotInfo previous) { }
 
+    /// <summary>
+    /// Notifies when a slot is changed.
+    /// 通知槽位更改。
+    /// </summary>
     public void NotifySlotChanged(ISlotInfo slot, SlotTouchType type, PKM pkm)
     {
         if (!checkBox2.Checked || !Remote.Bot.Connected)
@@ -97,6 +112,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         Remote.Bot.SendSlot(RamOffsets.WriteBoxData(Remote.Bot.Version) ? pkm.EncryptedBoxData : pkm.EncryptedPartyData, SIB.Box, SIB.Slot);
     }
 
+    /// <summary>
+    /// Sets the trainer data from the save file.
+    /// 从存档文件设置训练家数据。
+    /// </summary>
     private void SetTrainerData(SaveFile sav)
     {
         // Check and set trainerdata based on ISaveBlock interfaces
@@ -159,12 +178,20 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         data.CopyTo(dest);
     }
 
+    /// <summary>
+    /// Handles box change events.
+    /// 处理盒子更改事件。
+    /// </summary>
     private void ChangeBox(object? sender, EventArgs e)
     {
         if (CB_ReadBox.Checked && Remote.Bot.Connected)
             Remote.ChangeBox(ViewIndex);
     }
 
+    /// <summary>
+    /// Handles the Connect button click.
+    /// 处理连接按钮点击。
+    /// </summary>
     private void B_Connect_Click(object sender, EventArgs e)
     {
         try
@@ -264,6 +291,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         B_Disconnect.Enabled = B_Disconnect.Visible = GB_Boxes.Enabled = groupBox2.Enabled = groupBox3.Enabled = true;
     }
 
+    /// <summary>
+    /// Connects using NTR.
+    /// 使用 NTR 连接。
+    /// </summary>
     private (LiveHeXValidation, string, LiveHeXVersion) Connect_NTR(ICommunicator com, LiveHeXVersion[] versions)
     {
         foreach (var version in versions)
@@ -282,6 +313,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return (LiveHeXValidation.GameVersion, msg, LiveHeXVersion.Unknown);
     }
 
+    /// <summary>
+    /// Connects using Switch (sys-botbase).
+    /// 使用 Switch (sys-botbase) 连接。
+    /// </summary>
     private (LiveHeXValidation, string, LiveHeXVersion) Connect_Switch(ICommunicatorNX nx, LiveHeXVersion[] versions, ref string gameVer, ref string gameName)
     {
         var botbaseVer = nx.GetBotbaseVersion();
@@ -336,6 +371,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return !_settings.EnableDevMode && !valid && InjectionBase.CheckRAMShift(Remote.Bot, out string err) ? (LiveHeXValidation.RAMShift, err, lv) : !valid ? (LiveHeXValidation.GameVersion, "Invalid data found.", LiveHeXVersion.Unknown) : (LiveHeXValidation.None, "", lv);
     }
 
+    /// <summary>
+    /// Handles the Disconnect button click.
+    /// 处理断开连接按钮点击。
+    /// </summary>
     private void B_Disconnect_Click(object sender, EventArgs e)
     {
         if (!Remote.Bot.com.Connected)
@@ -365,6 +404,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         }
     }
 
+    /// <summary>
+    /// Handles form closing events.
+    /// 处理窗体关闭事件。
+    /// </summary>
     private void LiveHeXUI_FormClosing(object sender, FormClosingEventArgs e)
     {
         if (Remote.Bot.Connected)
@@ -378,10 +421,22 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         _settings.Save();
     }
 
+    /// <summary>
+    /// Reads the current box.
+    /// 读取当前盒子。
+    /// </summary>
     private void B_ReadCurrent_Click(object sender, EventArgs e) => Remote.ReadBox(SAV.CurrentBox);
 
+    /// <summary>
+    /// Writes the current box.
+    /// 写入当前盒子。
+    /// </summary>
     private void B_WriteCurrent_Click(object sender, EventArgs e) => Remote.WriteBox(SAV.CurrentBox);
 
+    /// <summary>
+    /// Reads data from the specified offset.
+    /// 从指定偏移量读取数据。
+    /// </summary>
     private void B_ReadOffset_Click(object sender, EventArgs e)
     {
         bool readPointer = (ModifierKeys & Keys.Control) == Keys.Control;
@@ -417,6 +472,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return RB_Absolute.Checked ? RWMethod.Absolute : RWMethod.Heap;
     }
 
+    /// <summary>
+    /// Reads RAM.
+    /// 读取 RAM。
+    /// </summary>
     private void B_ReadRAM_Click(object sender, EventArgs e)
     {
         var txt = RamOffset.Text;
@@ -514,6 +573,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         }
     }
 
+    /// <summary>
+    /// Gets sorted block list.
+    /// 获取排序的块列表。
+    /// </summary>
     private IEnumerable<string> GetSortedBlockList(LiveHeXVersion lv)
     {
         if (Remote.Bot.Injector is LPBasic)
@@ -545,12 +608,20 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return new List<string>();
     }
 
+    /// <summary>
+    /// Sets the injection type view visibility.
+    /// 设置注入类型视图可见性。
+    /// </summary>
     private void SetInjectionTypeView()
     {
         TB_IP.Visible = L_IP.Visible = CurrentInjectionType == InjectorCommunicationType.SocketNetwork;
         L_USBState.Visible = CurrentInjectionType == InjectorCommunicationType.USB;
     }
 
+    /// <summary>
+    /// Gets the pointer address.
+    /// 获取指针地址。
+    /// </summary>
     public ulong GetPointerAddress(ICommunicatorNX sb)
     {
         var ptr = TB_Pointer.Text.Contains("[key]") ? TB_Pointer.Text.Replace("[key]", "").Trim() : TB_Pointer.Text.Trim();
@@ -558,6 +629,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return address;
     }
 
+    /// <summary>
+    /// Copies the address to clipboard.
+    /// 将地址复制到剪贴板。
+    /// </summary>
     private void B_CopyAddress_Click(object sender, EventArgs e)
     {
         if (Remote.Bot.com is not ICommunicatorNX sb)
@@ -579,6 +654,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
             Clipboard.SetText($"Absolute Address: {address + heap:X}\nHeap Address: {address:X}\nHeap Base: {heap:X}");
     }
 
+    /// <summary>
+    /// Edits pointer data.
+    /// 编辑指针数据。
+    /// </summary>
     private void B_EditPointerData_Click(object sender, EventArgs e)
     {
         if (Remote.Bot.com is not ICommunicatorNX sb)
@@ -705,6 +784,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         }
     }
 
+    /// <summary>
+    /// Reads pointer data.
+    /// 读取指针数据。
+    /// </summary>
     private void B_ReadPointer_Click(object sender, EventArgs e)
     {
         if (Remote.Bot.com is not ICommunicatorNX sb)
@@ -728,6 +811,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         }
     }
 
+    /// <summary>
+    /// Edits block data.
+    /// 编辑块数据。
+    /// </summary>
     private void B_EditBlock_Click(object sender, EventArgs e)
     {
         var txt = CB_BlockName.Text;
@@ -830,6 +917,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         }
     }
 
+    /// <summary>
+    /// Gets raw block data.
+    /// 获取原始块数据。
+    /// </summary>
     private static byte[] GetBlockDataRaw(object sb, byte[] data) =>
         sb switch
         {
@@ -838,11 +929,19 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
             _ => data,
         };
 
+    /// <summary>
+    /// Reads a block from the bot.
+    /// 从机器人读取块。
+    /// </summary>
     private static bool ReadBlock(PokeSysBotMini bot, SaveFile sav, string display, out List<byte[]>? data)
     {
         return bot.Injector.ReadBlockFromString(bot, sav, display, out data);
     }
 
+    /// <summary>
+    /// Reads a key from the save block.
+    /// 从存档块读取键。
+    /// </summary>
     private static (ulong Offset, int Length) ReadKey(PokeSysBotMini bot, uint keyval)
     {
         var version = bot.Version;
@@ -866,6 +965,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return (ofs, size);
     }
 
+    /// <summary>
+    /// Tries to get an object from the save file.
+    /// 尝试从存档文件获取对象。
+    /// </summary>
     private bool TryGetObjectInSave(LiveHeXVersion version, SaveFile sav, string display, int index, byte[]? customdata, out object? sb)
     {
         sb = null;
@@ -913,6 +1016,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return sb is not null;
     }
 
+    /// <summary>
+    /// Validates the connection.
+    /// 验证连接。
+    /// </summary>
     private bool ConnectionValidated(PokeSysBotMini psb, string gameVer, LiveHeXVersion version, LiveHeXValidation validation, string msg)
     {
         if (psb.com is not ICommunicatorNX nx)
@@ -998,6 +1105,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         return true;
     }
 
+    /// <summary>
+    /// Handles connection mode selection changes.
+    /// 处理连接模式选择更改。
+    /// </summary>
     private void ConnectionMode_SelectedIndexChanged(object sender, EventArgs e)
     {
         if (initializing)
@@ -1022,6 +1133,10 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
 
 }
 
+/// <summary>
+/// Hexadecimal Text Box.
+/// 十六进制文本框。
+/// </summary>
 internal class HexTextBox : TextBox
 {
     private const int WM_PASTE = 0x0302;

@@ -9,8 +9,8 @@ using System.Windows.Forms;
 namespace AutoModPlugins;
 
 /// <summary>
-/// 自制小工具 - 提供箱子精灵自ID替换和训练家垃圾字节清除功能
 /// Custom Tools Plugin - Provides box-wide OT replacement and trainer trash byte clearing functionality.
+/// 自制小工具 - 提供箱子精灵自ID替换和训练家垃圾字节清除功能。
 /// </summary>
 public class CustomTools : AutoModPlugin
 {
@@ -39,6 +39,12 @@ public class CustomTools : AutoModPlugin
         modmenu.DropDownItems.Add(parentMenu);
     }
 
+    /// <summary>
+    /// Event handler to replace OT for all Pokémon in boxes.
+    /// 替换箱子中所有宝可梦 OT 的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void ReplaceAllOT(object? sender, EventArgs e)
     {
         var sav = SaveFileEditor.SAV;
@@ -72,9 +78,9 @@ public class CustomTools : AutoModPlugin
         // 如果有警告信息，显示给用户
         if (!string.IsNullOrEmpty(trainerDataResult.Warning))
         {
-            var warningResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, 
+            var warningResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
                 trainerDataResult.Warning + "\n\n是否继续？");
-            
+
             if (warningResult != DialogResult.Yes)
                 return;
         }
@@ -84,7 +90,7 @@ public class CustomTools : AutoModPlugin
         // 显示训练家信息确认对话框
         var versionInfo = GetVersionPairInfo(sav.Version);
         var sourceInfo = useTrainerFolder ? $"trainers文件夹 ({trainerDataResult.SourceVersion})" : "当前存档";
-        
+
         var trainerInfo = $"训练家信息：\n\n" +
                          $"OT: {trainerData.OT}\n" +
                          $"TID: {trainerData.TID16:D5}\n" +
@@ -114,6 +120,12 @@ public class CustomTools : AutoModPlugin
         WinFormsUtil.Alert($"自ID替换完成！\n成功替换了 {successCount}/{totalCount} 只宝可梦。");
     }
 
+    /// <summary>
+    /// Event handler to clear trainer trash bytes for all Pokémon in boxes.
+    /// 清除箱子中所有宝可梦训练家垃圾字节的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void ClearAllTrainerTrash(object? sender, EventArgs e)
     {
         var sav = SaveFileEditor.SAV;
@@ -142,6 +154,8 @@ public class CustomTools : AutoModPlugin
     /// Gets the version pair information string for display.
     /// 获取版本对信息字符串用于显示。
     /// </summary>
+    /// <param name="version">Game Version. / 游戏版本。</param>
+    /// <returns>Formatted version string. / 格式化的版本字符串。</returns>
     private static string GetVersionPairInfo(GameVersion version)
     {
         return version switch
@@ -160,6 +174,12 @@ public class CustomTools : AutoModPlugin
         };
     }
 
+    /// <summary>
+    /// Gets the language name from the ID.
+    /// 获取语言ID对应的名称。
+    /// </summary>
+    /// <param name="language">Language ID. / 语言ID。</param>
+    /// <returns>Language name. / 语言名称。</returns>
     private static string GetLanguageName(int language)
     {
         return language switch
@@ -177,6 +197,13 @@ public class CustomTools : AutoModPlugin
         };
     }
 
+    /// <summary>
+    /// Replaces OT for all Pokémon in the save file.
+    /// 对存档中所有盒子的宝可梦进行自ID替换。
+    /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="trainerData">Trainer data to use. / 要使用的训练家数据。</param>
+    /// <returns>Tuple of success count and total count. / 成功数量和总数的元组。</returns>
     private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
     {
         int successCount = 0;
@@ -206,6 +233,14 @@ public class CustomTools : AutoModPlugin
         return (successCount, totalCount);
     }
 
+    /// <summary>
+    /// Tries to replace the OT of a single Pokémon.
+    /// 尝试对单个宝可梦进行自ID替换。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
     {
         // 跳过不同世代的宝可梦（Generation != Format的情况）
@@ -248,6 +283,13 @@ public class CustomTools : AutoModPlugin
         return null;
     }
 
+    /// <summary>
+    /// Checks if the Home Tracker can be cleared for a Pokémon.
+    /// 检查是否可以清除宝可梦的 Home 追踪码。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>True if tracker can be cleared, false otherwise. / 如果可以清除追踪码则返回 true，否则返回 false。</returns>
     private static bool CanClearHomeTracker(PKM pk, SaveFile sav)
     {
         // 检查是否是同版本对精灵
@@ -265,6 +307,9 @@ public class CustomTools : AutoModPlugin
     /// Checks if the Pokémon version and save version are in the same version pair.
     /// 检查宝可梦版本和存档版本是否在同一版本对中。
     /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>True if same version pair, false otherwise. / 如果是同一版本对则返回 true，否则返回 false。</returns>
     private static bool IsSameVersionPair(PKM pk, SaveFile sav)
     {
         var pkVersion = pk.Version;
@@ -305,12 +350,20 @@ public class CustomTools : AutoModPlugin
     /// Checks if a save file is a pre-Switch generation (Gen 1-7, up to Ultra Sun/Moon).
     /// 检查存档文件是否是Switch前世代（第1-7世代，至究极日月）。
     /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>True if pre-Switch generation, false otherwise. / 如果是前 Switch 世代则返回 true，否则返回 false。</returns>
     private static bool IsPreSwitchGeneration(SaveFile sav)
     {
         // 7代但不是LGPE（GP/GE）才算前代
         return sav.Generation < 7 || (sav.Generation == 7 && sav.Version is not (GameVersion.GP or GameVersion.GE));
     }
 
+    /// <summary>
+    /// Checks if the Pokémon is a special Home distribution that should retain its tracker.
+    /// 检查宝可梦是否是应保留其追踪码的特殊 Home 配信。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <returns>True if special distribution, false otherwise. / 如果是特殊配信则返回 true，否则返回 false。</returns>
     private static bool IsHomeSpecialDistribution(PKM pk)
     {
         // 检查是否是HOME追踪精灵
@@ -324,7 +377,7 @@ public class CustomTools : AutoModPlugin
             // 如果是剑盾的玛机雅娜可以清除
             if (pk.Version is GameVersion.SW or GameVersion.SH)
                 return false;
-            
+
             return true; // 其他版本的玛机雅娜不清除
         }
 
@@ -347,6 +400,15 @@ public class CustomTools : AutoModPlugin
         return false;
     }
 
+    /// <summary>
+    /// Tries to replace OT and change game version.
+    /// 尝试替换OT并改变游戏版本。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="clearTracker">Whether to clear tracker. / 是否清除追踪码。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
     {
         var clone = pk.Clone();
@@ -392,6 +454,15 @@ public class CustomTools : AutoModPlugin
         return null;
     }
 
+    /// <summary>
+    /// Tries to replace OT but keep the game version.
+    /// 尝试替换OT但保持游戏版本。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data. / 训练家数据。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="clearTracker">Whether to clear tracker. / 是否清除追踪码。</param>
+    /// <returns>Modified Pokemon object or null. / 修改后的宝可梦对象或null。</returns>
     private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
     {
         var clone = pk.Clone();
@@ -435,6 +506,13 @@ public class CustomTools : AutoModPlugin
         return null;
     }
 
+    /// <summary>
+    /// Checks if the Pokémon matches the save file's trainer.
+    /// 检查宝可梦的训练家信息是否与存档的训练家匹配。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>True if matches, false otherwise. / 如果匹配则为true，否则为false。</returns>
     private static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
     {
         return pk.OriginalTrainerName == sav.OT &&
@@ -442,6 +520,11 @@ public class CustomTools : AutoModPlugin
                pk.SID16 == sav.SID16;
     }
 
+    /// <summary>
+    /// Clears handler information from the Pokémon.
+    /// 清除宝可梦的Handler信息。
+    /// </summary>
+    /// <param name="clone">Pokemon object to modify. / 要修改的宝可梦对象。</param>
     private static void ClearHandlerInfo(PKM clone)
     {
         if (clone is not IHandlerUpdate)
@@ -461,6 +544,11 @@ public class CustomTools : AutoModPlugin
         }
     }
 
+    /// <summary>
+    /// Resets handler-related memories and friendship.
+    /// 重置Handler相关的记忆和友好度信息。
+    /// </summary>
+    /// <param name="clone">Pokemon object to modify. / 要修改的宝可梦对象。</param>
     private static void ResetHandlerMemories(PKM clone)
     {
         var t = clone.GetType();
@@ -522,6 +610,12 @@ public class CustomTools : AutoModPlugin
             propHT_Language.SetValue(clone, Convert.ChangeType(0, propHT_Language.PropertyType));
     }
 
+    /// <summary>
+    /// Clears trainer trash bytes for all Pokémon in boxes.
+    /// 清除所有盒子中宝可梦的训练家垃圾字节。
+    /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>Number of Pokémon modified. / 修改的宝可梦数量。</returns>
     private static int ClearAllTrainerTrashBytes(SaveFile sav)
     {
         int successCount = 0;
@@ -563,6 +657,9 @@ public class CustomTools : AutoModPlugin
     /// Gets trainer data from save or trainers folder with version validation.
     /// 从存档或trainers文件夹获取训练家数据，包含版本验证。
     /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <param name="useTrainerFolder">Whether to use trainer folder. / 是否使用trainers文件夹。</param>
+    /// <returns>TrainerDataResult object. / TrainerDataResult 对象。</returns>
     private static TrainerDataResult GetTrainerData(SaveFile sav, bool useTrainerFolder)
     {
         if (useTrainerFolder)
@@ -580,6 +677,12 @@ public class CustomTools : AutoModPlugin
         }
     }
 
+    /// <summary>
+    /// Gets trainer data from the save file.
+    /// 从存档获取训练家数据。
+    /// </summary>
+    /// <param name="sav">The save file. / 存档文件。</param>
+    /// <returns>Trainer data derived from save. / 从存档派生的训练家数据。</returns>
     private static TrainerData GetTrainerDataFromSave(SaveFile sav)
     {
         return new TrainerData
@@ -596,12 +699,14 @@ public class CustomTools : AutoModPlugin
     /// Gets trainer data from trainers folder with version checking and warnings.
     /// 从trainers文件夹获取训练家数据，包含版本检查和警告。
     /// </summary>
+    /// <param name="sav">The save file. / 存档文件。</param>
+    /// <returns>TrainerDataResult object containing data and potential warnings. / 包含数据和潜在警告的 TrainerDataResult 对象。</returns>
     private static TrainerDataResult GetTrainerDataFromFolder(SaveFile sav)
     {
         var trainersPath = Path.Combine(Directory.GetCurrentDirectory(), "trainers");
-        
+
         System.Diagnostics.Debug.WriteLine($"查找trainers文件夹: {trainersPath}");
-        
+
         if (!Directory.Exists(trainersPath))
         {
             System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在，使用存档数据");
@@ -626,9 +731,9 @@ public class CustomTools : AutoModPlugin
         System.Diagnostics.Debug.WriteLine($"查找文件扩展名: *.{extension}");
 
         var files = Directory.GetFiles(trainersPath, $"*.{extension}", SearchOption.AllDirectories);
-        
+
         System.Diagnostics.Debug.WriteLine($"找到 {files.Length} 个 .{extension} 文件");
-        
+
         if (files.Length == 0)
         {
             // 如果是Switch前代游戏，给出特殊提示
@@ -640,7 +745,7 @@ public class CustomTools : AutoModPlugin
                             $"请提供对应游戏的宝可梦文件（.{extension}格式）到trainers文件夹，\n" +
                             $"以便正确读取训练家信息。\n\n" +
                             $"现在将使用当前存档的训练家信息继续操作。";
-                
+
                 return new TrainerDataResult
                 {
                     Data = GetTrainerDataFromSave(sav),
@@ -648,7 +753,7 @@ public class CustomTools : AutoModPlugin
                     Warning = warning
                 };
             }
-            
+
             System.Diagnostics.Debug.WriteLine($"未找到 .{extension} 文件，使用存档数据");
             return new TrainerDataResult
             {
@@ -678,7 +783,7 @@ public class CustomTools : AutoModPlugin
         {
             var data = File.ReadAllBytes(latestFile.FullName);
             System.Diagnostics.Debug.WriteLine($"读取文件字节数: {data.Length}");
-            
+
             var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
 
             if (pk == null)
@@ -693,7 +798,7 @@ public class CustomTools : AutoModPlugin
 
             System.Diagnostics.Debug.WriteLine($"成功解析文件: {latestFile.Name}");
             System.Diagnostics.Debug.WriteLine($"宝可梦信息: Species={pk.Species}, Version={pk.Version}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
-            
+
             // 检查版本是否匹配
             string? warning = null;
             if (!IsSameVersionPair(pk, sav))
@@ -714,7 +819,7 @@ public class CustomTools : AutoModPlugin
                          $"当前使用的是Switch前世代游戏（{GetVersionPairInfo(sav.Version)}）的训练家信息。\n\n" +
                          $"宝可梦的来源版本将保持为原始版本（同版本对内）。";
             }
-            
+
             var trainerData = new TrainerData
             {
                 OT = pk.OriginalTrainerName,
@@ -725,7 +830,7 @@ public class CustomTools : AutoModPlugin
             };
 
             System.Diagnostics.Debug.WriteLine($"从文件读取训练家数据成功: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
-            
+
             return new TrainerDataResult
             {
                 Data = trainerData,
@@ -745,6 +850,12 @@ public class CustomTools : AutoModPlugin
         }
     }
 
+    /// <summary>
+    /// Gets the file extension for the given generation.
+    /// 根据世代获取文件扩展名。
+    /// </summary>
+    /// <param name="sav">Save file. / 存档文件。</param>
+    /// <returns>File extension string. / 文件扩展名字符串。</returns>
     private static string GetFileExtensionForGeneration(SaveFile sav)
     {
         return sav.Generation switch
@@ -775,6 +886,12 @@ public class CustomTools : AutoModPlugin
         };
     }
 
+    /// <summary>
+    /// Applies trainer info to a Pokémon.
+    /// 应用训练家信息到宝可梦。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="trainerData">Trainer data to apply. / 要应用的训练家数据。</param>
     private static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
     {
         pk.OriginalTrainerName = trainerData.OT;
@@ -785,6 +902,12 @@ public class CustomTools : AutoModPlugin
         ClearOTTrash(pk, trainerData.OT);
     }
 
+    /// <summary>
+    /// Clears OT trash bytes.
+    /// 清除OT垃圾数据。
+    /// </summary>
+    /// <param name="pk">Pokemon object. / 宝可梦对象。</param>
+    /// <param name="otName">OT Name. / OT 名称。</param>
     private static void ClearOTTrash(PKM pk, string otName)
     {
         Span<byte> trash = pk.OriginalTrainerTrash;
@@ -811,7 +934,7 @@ public class CustomTools : AutoModPlugin
     {
         var t = pk.GetType();
         var propTrash = t.GetProperty("HandlerTrash") ?? t.GetProperty("HT_Trash");
-        
+
         if (propTrash == null || !propTrash.CanWrite)
             return;
 

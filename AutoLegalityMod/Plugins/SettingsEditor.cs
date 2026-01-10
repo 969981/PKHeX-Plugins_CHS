@@ -5,6 +5,10 @@ using AutoModPlugins.Properties;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin for editing AutoLegalityMod settings.
+/// 用于编辑 AutoLegalityMod 设置的插件。
+/// </summary>
 public class SettingsEditor : AutoModPlugin
 {
     // public override string Name => "Plugin Settings";

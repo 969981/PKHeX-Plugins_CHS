@@ -9,6 +9,10 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Settings configuration for the AutoLegalityMod plugin.
+/// AutoLegalityMod 插件的设置配置。
+/// </summary>
 public class PluginSettings
 {
     private const string Trainer = nameof(Trainer);
@@ -26,42 +30,74 @@ public class PluginSettings
     public string? ConfigPath { get; init; }
 
     // Trainer
+    /// <summary>
+    /// Allows overriding trainer data with "OT", "TID", "SID", and "OTGender" as part of a Showdown set.
+    /// 允许在Showdown数据中使用“OT”、“TID”、“SID”和“OTGender”来覆盖训练师数据。
+    /// </summary>
     [Category(Trainer)]
     // [Description("Allows overriding trainer data with \"OT\", \"TID\", \"SID\", and \"OTGender\" as part of a Showdown set.")]
     [Description("允许在Showdown数据中使用“OT”、“TID”、“SID”和“OTGender”来覆盖训练师数据。")]
     public bool AllowTrainerOverride { get; set; } = true;
 
+    /// <summary>
+    /// Enables use of custom trainer data based on the "trainers" folder.
+    /// 启用基于“trainers”文件夹的自定义训练师数据。
+    /// </summary>
     [Category(Trainer)]
     // [Description("Enables use of custom trainer data based on the \"trainers\" folder.")]
     [Description("启用基于“trainers”文件夹的自定义训练师数据。")]
     public bool UseTrainerFolder { get; set; } = true;
 
+    /// <summary>
+    /// Default OT Name to use while generating Pokémon.
+    /// 生成宝可梦时使用的默认OT名称。
+    /// </summary>
     [Category(Trainer)]
     // [Description("Default OT Name to use while generating Pokémon.")]
     [Description("生成宝可梦时使用的默认OT名称。")]
     public string DefaultOT { get; set; } = "ALM";
 
+    /// <summary>
+    /// Default TID to use while generating Pokémon. (TID16)
+    /// 生成宝可梦时使用的默认TID。(TID16)
+    /// </summary>
     [Category(Trainer)]
     // [Description("Default TID to use while generating Pokémon. (TID16)")]
     [Description("生成宝可梦时使用的默认TID。(TID16)")]
     public ushort DefaultTID16 { get; set; } = 54321;
 
+    /// <summary>
+    /// Default SID to use while generating Pokémon. (SID16)
+    /// 生成宝可梦时使用的默认SID。(SID16)
+    /// </summary>
     [Category(Trainer)]
     // [Description("Default SID to use while generating Pokémon. (SID16)")]
     [Description("生成宝可梦时使用的默认SID。(SID16)")]
     public ushort DefaultSID16 { get; set; } = 12345;
 
     // Connection
+    /// <summary>
+    /// Stores the last IP used by LiveHeX.
+    /// 存储LiveHeX使用的最新的IP地址。
+    /// </summary>
     [Category(Connection)]
     // [Description("Stores the last IP used by LiveHeX.")]
     [Description("存储LiveHeX使用的最新的IP地址。")]
     public string LatestIP { get; set; } = "192.168.1.65";
 
+    /// <summary>
+    /// Stores the last port used by LiveHeX.
+    /// 存储LiveHeX使用的最新端口。
+    /// </summary>
     [Category(Connection)]
     // [Description("Stores the last port used by LiveHeX.")]
     [Description("存储LiveHeX使用的最新端口。")]
     public string LatestPort { get; set; } = "6000";
 
+    /// <summary>
+    /// Allows LiveHeX to use USB-Botbase instead of sys-botbase.
+    /// 允许LiveHeX使用USB-Botbase而不是sys-botbase。
+    /// </summary>
     [Browsable(false)]
     [Category(Connection)]
     // [Description("Allows LiveHeX to use USB-Botbase instead of sys-botbase.")]
@@ -70,11 +106,19 @@ public class PluginSettings
 
 
     // Customization
+    /// <summary>
+    /// Allows overriding Poké Ball with "Ball" in a Showdown set.
+    /// 允许在Showdown数据中使用“Ball”来覆盖精灵球。
+    /// </summary>
     [Category(Customization)]
     // [Description("Allows overriding Poké Ball with \"Ball\" in a Showdown set.")]
     [Description("允许在Showdown数据中使用“Ball”来覆盖精灵球。")]
     public bool ForceSpecifiedBall { get; set; } = true;
 
+    /// <summary>
+    /// The priority order for what games ALM will try.
+    /// ALM 尝试使用的游戏优先顺序。
+    /// </summary>
     [Category(Customization)]
     // [Description(
     //     @"The priority order for what games ALM will try.
@@ -90,43 +134,75 @@ public class PluginSettings
     )]
     public GameVersionPriorityType GameVersionPriority { get; set; } = GameVersionPriorityType.NewestFirst;
 
+    /// <summary>
+    /// The order of GameVersions ALM will attempt to legalize from.
+    /// ALM 尝试合法化的游戏版本顺序。
+    /// </summary>
     [Category(Customization)]
     // [Description("The order of GameVersions ALM will attempt to legalize from.")]
     [Description("ALM 尝试合法化的游戏版本顺序。")]
     public List<GameVersion> PriorityOrder { get; set; } = [.. Enum.GetValues<GameVersion>().Where(GameUtil.IsValidSavedVersion).Reverse()];
 
+    /// <summary>
+    /// Adds all ribbons that are legal according to PKHeX legality.
+    /// 根据PKHeX合法性添加所有合法的缎带。
+    /// </summary>
     [Category(Customization)]
     // [Description("Adds all ribbons that are legal according to PKHeX legality.")]
     [Description("根据PKHeX合法性添加所有合法的缎带。")]
     public bool SetAllLegalRibbons { get; set; } = true;
 
+    /// <summary>
+    /// Sets all past-generation Pokémon as Battle Ready for games that support it.
+    /// 将所有过去世代的宝可梦设置为支持战斗的游戏的战斗就绪状态。
+    /// </summary>
     [Category(Customization)]
     // [Description("Sets all past-generation Pokémon as Battle Ready for games that support it.")]
     [Description("将所有过去世代的宝可梦设置为支持战斗的游戏的战斗就绪状态。")]
     public bool SetBattleVersion { get; set; } = true;
 
+    /// <summary>
+    /// Attempts to choose a matching Poké Ball based on Pokémon color.
+    /// 尝试根据宝可梦的颜色选择匹配的精灵球。
+    /// </summary>
     [Category(Customization)]
     // [Description("Attempts to choose a matching Poké Ball based on Pokémon color.")]
     [Description("尝试根据宝可梦的颜色选择匹配的精灵球。")]
     public bool SetMatchingBalls { get; set; } = true;
 
     // 生成的宝可梦等级都是100级的原因
+    /// <summary>
+    /// Force Showdown sets with level 50 to level 100.
+    /// 将等级为50的Showdown数据强制调整为等级100。
+    /// </summary>
     [Category(Customization)]
     // [Description("Force Showdown sets with level 50 to level 100")]
     [Description("将等级为50的Showdown数据强制调整为等级100")]
     public bool ForceLevel100for50 { get; set; } = true;
 
+    /// <summary>
+    /// Export format for ALM Showdown Template.
+    /// 以ALM Showdown 模板为导出格式。
+    /// </summary>
     [Category(Customization)]
     // [Description("Export format for ALM Showdown Template")]
     [Description("以ALM Showdown 模板为导出格式")]
     public BattleTemplateDisplayStyle ExportFormat { get; set; } = BattleTemplateDisplayStyle.Showdown;
 
     // Legality
+    /// <summary>
+    /// Global timeout per Pokémon being generated (in seconds).
+    /// 生成每只宝可梦的全局超时时间（以秒为单位）。
+    /// </summary>
     [Category(Legality)]
     // [Description("Global timeout per Pokémon being generated (in seconds)")]
     [Description("生成每只宝可梦的全局超时时间（以秒为单位）")]
     public int Timeout { get; set; } = 15;
 
+    /// <summary>
+    /// Defines the order in which Pokémon encounters are prioritized.
+    /// 定义宝可梦遭遇的优先顺序。
+    /// </summary>
     [Category(Legality)]
     // [Description("Defines the order in which Pokémon encounters are prioritized")]
     [Description("定义宝可梦遭遇的优先顺序")]
@@ -139,54 +215,94 @@ public class PluginSettings
         EncounterTypeGroup.Mystery,
     ];
 
+    /// <summary>
+    /// Produces an Easter Egg Pokémon if the provided set is illegal.
+    /// 如果提供的数据不合法，则生成一个彩蛋宝可梦。
+    /// </summary>
     [Category(Legality)]
     // [Description("Produces an Easter Egg Pokémon if the provided set is illegal.")]
     [Description("如果提供的数据不合法，则生成一个彩蛋宝可梦。")]
     public bool EnableEasterEggs { get; set; }
 
     // Living Dex
+    /// <summary>
+    /// Generate all forms of the Pokémon. Note that some generations may not have enough box space for all forms.
+    /// 生成宝可梦的所有形态。请注意，某些世代可能没有足够的盒子空间来容纳所有形态。
+    /// </summary>
     [Category(LivingDex)]
     // [Description("Generate all forms of the Pokémon. Note that some generations may not have enough box space for all forms.")]
     [Description("生成宝可梦的所有形态。请注意，某些世代可能没有足够的盒子空间来容纳所有形态。")]
     public bool IncludeForms { get; set; }
 
+    /// <summary>
+    /// Try to generate the shiny version of the Pokémon if possible.
+    /// 如果可能，尝试生成宝可梦的闪光版本。
+    /// </summary>
     [Category(LivingDex)]
     // [Description("Try to generate the shiny version of the Pokémon if possible.")]
     [Description("如果可能，尝试生成宝可梦的闪光版本。")]
     public bool SetShiny { get; set; }
 
+    /// <summary>
+    /// Try to generate the alpha version of the Pokémon if possible.
+    /// 如果可能，尝试生成头目宝可梦。
+    /// </summary>
     [Category(LivingDex)]
     // [Description("Try to generate the alpha version of the Pokémon if possible.")]
     [Description("如果可能，尝试生成头目宝可梦。")]
     public bool SetAlpha { get; set; }
 
+    /// <summary>
+    /// Generate Transfer Living Dex destination game.
+    /// 生成传输生活图鉴目标游戏。
+    /// </summary>
     [Category(TransferDex)]
     // [Description("Generate Transfer Living Dex destination game")]
     [Description("生成传输生活图鉴目标游戏")]
     public GameVersion TransferVersion { get; set; } = Latest.Version;
 
     // Miscellaneous
+    /// <summary>
+    /// Used for "Generate Smogon Sets". If set to true, ALM will ask for approval for each set before attempting to generate it.
+    /// 用于“生成Smogon数据”。如果设置为true，ALM将在尝试生成每个数据之前请求批准。
+    /// </summary>
     [Category(Miscellaneous)]
     // [Description("Used for \"Generate Smogon Sets\". If set to true, ALM will ask for approval for each set before attempting to generate it.")]
     [Description("用于“生成Smogon数据”。如果设置为true，ALM将在尝试生成每个数据之前请求批准。")]
     public bool PromptForSmogonImport { get; set; }
 
+    /// <summary>
+    /// Sets markings on the Pokémon based on IVs.
+    /// 根据IV设置宝可梦的标记。
+    /// </summary>
     [Category(Miscellaneous)]
     // [Description("Sets markings on the Pokémon based on IVs.")]
     [Description("根据IV设置宝可梦的标记。")]
     public bool UseMarkings { get; set; } = true;
 
+    /// <summary>
+    /// Sets IVs of 31 to blue and 30 to red if enabled. Otherwise, sets IVs of 31 to blue and 0 to red.
+    /// 如果启用，则将31的IV设置为蓝色，30的IV设置为红色。否则，将31的IV设置为蓝色，0的IV设置为红色。
+    /// </summary>
     [Category(Miscellaneous)]
     // [Description("Sets IVs of 31 to blue and 30 to red if enabled. Otherwise, sets IVs of 31 to blue and 0 to red.")]
     [Description("如果启用，则将31的IV设置为蓝色，30的IV设置为红色。否则，将31的IV设置为蓝色，0的IV设置为红色。")]
     public bool UseCompetitiveMarkings { get; set; } = true;
 
+    /// <summary>
+    /// Sets the types to use when generating a random team of Pokémon.
+    /// 设置生成随机宝可梦队伍时使用的类型。
+    /// </summary>
     [Category(Miscellaneous)]
     // [Description("Sets the types to use when generating a random team of Pokémon.")]
     [Description("设置生成随机宝可梦队伍时使用的类型。")]
     public MoveType[] RandomTypes { get; set; } = [];
 
     // Development
+    /// <summary>
+    /// If enabled, ignores version mismatch warnings until the next PKHeX.Core release. Also bypasses Switch connection checks.
+    /// 如果启用，则忽略版本不匹配警告，直到下一个PKHeX.Core版本发布。还绕过Switch连接检查。
+    /// </summary>
     [Category(Development)]
     // [Description("If enabled, ignores version mismatch warnings until the next PKHeX.Core release. Also bypasses Switch connection checks.")]
     [Description("如果启用，则忽略版本不匹配警告，直到下一个PKHeX.Core版本发布。还绕过Switch连接检查。")]
@@ -195,6 +311,10 @@ public class PluginSettings
     [Browsable(false)]
     public string LatestAllowedVersion { get; set; } = "0.0.0.0";
 
+    /// <summary>
+    /// Saves the current configuration to the almconfig.json file.
+    /// 保存当前配置到 almconfig.json 文件。
+    /// </summary>
     public void Save()
     {
         string output = JsonSerializer.Serialize(this, CachedJsonSerializerOptions);

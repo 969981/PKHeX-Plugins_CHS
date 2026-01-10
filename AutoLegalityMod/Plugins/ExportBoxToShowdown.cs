@@ -6,6 +6,10 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to export box data to ALM Showdown Template.
+/// 导出盒子数据到 ALM Showdown 模板的插件。
+/// </summary>
 public class ExportBoxToShowdown : AutoModPlugin
 {
     // public override string Name => "Export Box to ALM Showdown Template";

@@ -5,6 +5,10 @@ using PKHeX.Core.Enhancements;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to facilitate interactions between PKHeX and PKSM Bank.
+/// 促进 PKHeX 和 PKSM 银行之间交互的插件。
+/// </summary>
 public class PKSMBankPlugin : AutoModPlugin
 {
     // public override string Name => "PKSM Bank Tools";
@@ -37,6 +41,10 @@ public class PKSMBankPlugin : AutoModPlugin
         ctrl.Image = Resources.flagbrew;
     }
 
+    /// <summary>
+    /// Exports PKSM bank data to a folder.
+    /// 将 PKSM 银行数据导出到文件夹。
+    /// </summary>
     private static void Export()
     {
         if (!WinFormsUtil.OpenSAVPKMDialog([".bnk"], out var path))
@@ -53,6 +61,10 @@ public class PKSMBankPlugin : AutoModPlugin
         WinFormsUtil.Alert("银行已导出！", $"转储了 {count} 只宝可梦！");
     }
 
+    /// <summary>
+    /// Imports data from a folder into a PKSM bank.
+    /// 将文件夹中的数据导入到 PKSM 银行。
+    /// </summary>
     private static void Import()
     {
         using var fbd = new FolderBrowserDialog();

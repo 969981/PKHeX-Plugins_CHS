@@ -7,11 +7,13 @@
 public enum SwitchStick
 {
     /// <summary>
+    /// Left Stick.
     /// 左摇杆
     /// </summary>
     LEFT,
-        
+
     /// <summary>
+    /// Right Stick.
     /// 右摇杆
     /// </summary>
     RIGHT,

@@ -8,15 +8,45 @@ using System.Threading;
 
 namespace PKHeX.Core.Injection;
 
+/// <summary>
+/// Represents a request to read memory, optionally dumping to a file or handling via callback.
+/// 表示读取内存的请求，可选择转储到文件或通过回调处理。
+/// </summary>
+/// <param name="IsCallback">Whether to handle data via callback. / 是否通过回调处理数据。</param>
+/// <param name="FileName">The filename to dump data to (optional). / 要将数据转储到的文件名（可选）。</param>
 public record ReadMemRequest(bool IsCallback = true, string? FileName = null);
+
+/// <summary>
+/// Event arguments for when data is ready.
+/// 数据就绪时的事件参数。
+/// </summary>
+/// <param name="Seq">The sequence number of the request. / 请求的序列号。</param>
+/// <param name="Data">The received data. / 接收到的数据。</param>
 public record DataReadyEventArgs(uint Seq, byte[] Data);
+
+/// <summary>
+/// Event arguments for when information is ready.
+/// 信息就绪时的事件参数。
+/// </summary>
+/// <param name="Info">The information string. / 信息字符串。</param>
 public record InfoReadyEventArgs(string Info);
 
+/// <summary>
+/// Represents a waiting data request with its handler.
+/// 表示带有处理程序的等待数据请求。
+/// </summary>
+/// <param name="Data">The buffer to store received data. / 用于存储接收数据的缓冲区。</param>
+/// <param name="Handler">The handler to execute when data is ready. / 数据就绪时要执行的处理程序。</param>
+/// <param name="Arguments">Optional arguments for the handler. / 处理程序的可选参数。</param>
 public record DataReadyWaiting(byte[] Data, DataReadyWaiting.DataHandler Handler, object? Arguments)
 {
     public delegate void DataHandler(object dataArguments);
 }
 
+/// <summary>
+/// Client for communicating with the NTR debugger on the 3DS.
+/// 用于与 3DS 上的 NTR 调试器进行通信的客户端。
+/// </summary>
 public sealed class NTR
 {
     private string _host = "192.168.1.106";
@@ -47,6 +77,10 @@ public sealed class NTR
     public int PID = -1;
     private uint _currentSeq;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="NTR"/> class.
+    /// 初始化 <see cref="NTR"/> 类的新实例。
+    /// </summary>
     public NTR()
     {
         DataReady += HandleDataReady;
@@ -65,14 +99,45 @@ public sealed class NTR
 
     private static string ByteToHex(byte[] datBuf) => datBuf.Aggregate("", (current, b) => current + (b.ToString("X2") + " "));
 
+    /// <summary>
+    /// Adds a request to the waiting queue for data retrieval.
+    /// 将请求添加到等待队列以进行数据检索。
+    /// </summary>
+    /// <param name="newkey">The sequence number key. / 序列号键。</param>
+    /// <param name="newvalue">The waiting data object. / 等待的数据对象。</param>
     public void AddWaitingForData(uint newkey, DataReadyWaiting newvalue) => _waitingForData.Add(newkey, newvalue);
 
+    /// <summary>
+    /// Sends a request to list running processes.
+    /// 发送列出正在运行进程的请求。
+    /// </summary>
     public void ListProcess() => SendEmptyPacket(5);
 
+    /// <summary>
+    /// Reads memory from a specific address.
+    /// 从特定地址读取内存。
+    /// </summary>
+    /// <param name="addr">The memory address to start reading from. / 开始读取的内存地址。</param>
+    /// <param name="size">The number of bytes to read. / 要读取的字节数。</param>
+    /// <param name="pid">The process ID. / 进程 ID。</param>
+    /// <returns>The sequence number of the request. / 请求的序列号。</returns>
     public uint Data(uint addr, uint size = 0x100, int pid = -1) => SendReadMemPacket(addr, size, (uint)pid);
 
+    /// <summary>
+    /// Writes data to a specific memory address.
+    /// 将数据写入特定内存地址。
+    /// </summary>
+    /// <param name="addr">The memory address to write to. / 要写入的内存地址。</param>
+    /// <param name="buf">The data buffer to write. / 要写入的数据缓冲区。</param>
+    /// <param name="pid">The process ID. / 进程 ID。</param>
     public void Write(uint addr, ReadOnlySpan<byte> buf, int pid = -1) => SendWriteMemPacket(addr, (uint)pid, buf);
 
+    /// <summary>
+    /// Connects to the NTR server at the specified host and port.
+    /// 连接到指定主机和端口的 NTR 服务器。
+    /// </summary>
+    /// <param name="host">The hostname or IP address. / 主机名或 IP 地址。</param>
+    /// <param name="port">The port number. / 端口号。</param>
     public void Connect(string host, int port)
     {
         SetServer(host, port);
@@ -241,6 +306,11 @@ public sealed class NTR
         }
     }
 
+    /// <summary>
+    /// Disconnects from the NTR server.
+    /// 断开与 NTR 服务器的连接。
+    /// </summary>
+    /// <param name="waitPacketThread">Whether to wait for the packet receiving thread to finish. / 是否等待数据包接收线程完成。</param>
     public void Disconnect(bool waitPacketThread = true)
     {
         try

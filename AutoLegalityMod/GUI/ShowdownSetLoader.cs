@@ -10,7 +10,8 @@ using PKHeX.Core.Enhancements;
 namespace AutoModPlugins;
 
 /// <summary>
-/// Logic that loads a <see cref="ShowdownSet"/>
+/// Logic that loads a <see cref="ShowdownSet"/>.
+/// 加载 <see cref="ShowdownSet"/> 的逻辑。
 /// </summary>
 public static class ShowdownSetLoader
 {
@@ -20,6 +21,7 @@ public static class ShowdownSetLoader
 
     /// <summary>
     /// Imports <see cref="ShowdownSet"/> list(s) originating from a concatenated list.
+    /// 从连接列表导入 <see cref="ShowdownSet"/> 列表。
     /// </summary>
     /// <param name="source">Text containing <see cref="ShowdownSet"/> data</param>
     public static void Import(string source)
@@ -39,6 +41,7 @@ public static class ShowdownSetLoader
 
     /// <summary>
     /// Imports <see cref="ShowdownSet"/> list(s).
+    /// 导入 <see cref="ShowdownSet"/> 列表。
     /// </summary>
     /// <param name="sets">Text containing <see cref="ShowdownSet"/> data</param>
     public static void Import(IEnumerable<string> sets)
@@ -48,7 +51,8 @@ public static class ShowdownSetLoader
     }
 
     /// <summary>
-    /// Import Showdown Sets and alert user of any messages intended
+    /// Import Showdown Sets and alert user of any messages intended.
+    /// 导入 Showdown Set 并提示用户任何预期消息。
     /// </summary>
     /// <param name="sets">Data to be loaded</param>
     /// <param name="skipDialog">Prevents creating dialog messages</param>
@@ -70,6 +74,10 @@ public static class ShowdownSetLoader
             WinFormsUtil.Alert(message);
     }
 
+    /// <summary>
+    /// Imports a single set to tabs.
+    /// 将单个 Set 导入到标签页。
+    /// </summary>
     private static AutoModErrorCode ImportSetToTabs(ShowdownSet set, bool skipDialog = false)
     {
         var regen = new RegenTemplate(set, SaveFileEditor.SAV.Generation);
@@ -152,7 +160,8 @@ public static class ShowdownSetLoader
     }
 
     /// <summary>
-    /// Function that generates legal PKM objects from ShowdownSets and views them/sets them in boxes
+    /// Function that generates legal PKM objects from ShowdownSets and views them/sets them in boxes.
+    /// 从 ShowdownSets 生成合法的 PKM 对象并查看/设置到盒子中的函数。
     /// </summary>
     /// <param name="sets">A list of ShowdownSet(s) that need to be generated</param>
     /// <param name="replace">A boolean that determines if current Pokémon will be replaced or not</param>
@@ -220,6 +229,10 @@ public static class ShowdownSetLoader
         return AutoModErrorCode.None;
     }
 
+    /// <summary>
+    /// Sets API legality settings.
+    /// 设置 API 合法性设置。
+    /// </summary>
     public static void SetAPILegalitySettings(PluginSettings settings)
     {
         APILegality.UseTrainerData = settings.UseTrainerFolder;

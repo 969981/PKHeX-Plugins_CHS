@@ -7,6 +7,10 @@ using System.Windows.Forms;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to generate a Transfer Living Dex.
+/// 生成传输活体图鉴的插件。
+/// </summary>
 public class TransferLivingDex : AutoModPlugin
 {
     // public override string Name => "Transfer Living Dex";
@@ -22,6 +26,12 @@ public class TransferLivingDex : AutoModPlugin
         modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to generate the Transfer Living Dex.
+    /// 生成传输活体图鉴的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void GenTLivingDex(object? sender, EventArgs e)
     {
         // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"Generate a Transfer Dex for {_settings.TransferVersion}?");

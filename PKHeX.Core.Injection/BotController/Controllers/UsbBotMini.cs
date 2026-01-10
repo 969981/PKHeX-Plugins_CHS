@@ -9,6 +9,10 @@ using static System.Buffers.Binary.BinaryPrimitives;
 
 namespace PKHeX.Core.Injection;
 
+/// <summary>
+/// A miniature bot controller interacting via USB, supporting NX protocol.
+/// 通过 USB 交互的微型机器人控制器，支持 NX 协议。
+/// </summary>
 public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
 {
     private const int MaximumTransferSize = 468; // byte limitation of USB-Botbase over Android for ACNHMS, assumed same here.
@@ -48,6 +52,7 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
 
     /// <summary>
     /// Soft connect USB reader and writer, no persistent connection will be active due to limitations of USB-Botbase.
+    /// 软连接 USB 读取器和写入器，由于 USB-Botbase 的限制，不会有持久连接处于活动状态。
     /// </summary>
     public void Connect()
     {
@@ -114,6 +119,10 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         }
     }
 
+    /// <summary>
+    /// Disconnects the USB device.
+    /// 断开 USB 设备连接。
+    /// </summary>
     public void Disconnect()
     {
         lock (_sync)
@@ -133,20 +142,53 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         }
     }
 
+    /// <summary>
+    /// Reads bytes from the heap default.
+    /// 默认从堆读取字节。
+    /// </summary>
     public Span<byte> ReadBytes(ulong offset, int length) => ReadBytesUSB(offset, length, RWMethod.Heap);
 
+    /// <summary>
+    /// Writes bytes to the heap default.
+    /// 默认向堆写入字节。
+    /// </summary>
     public void WriteBytes(ReadOnlySpan<byte> data, ulong offset) => WriteBytesUSB(data, offset, RWMethod.Heap);
 
+    /// <summary>
+    /// Reads bytes from main memory.
+    /// 从主内存读取字节。
+    /// </summary>
     public byte[] ReadBytesMain(ulong offset, int length) => ReadBytesUSB(offset, length, RWMethod.Main);
 
+    /// <summary>
+    /// Writes bytes to main memory.
+    /// 向主内存写入字节。
+    /// </summary>
     public void WriteBytesMain(ReadOnlySpan<byte> data, ulong offset) => WriteBytesUSB(data, offset, RWMethod.Main);
 
+    /// <summary>
+    /// Reads bytes from absolute memory address.
+    /// 从绝对内存地址读取字节。
+    /// </summary>
     public byte[] ReadBytesAbsolute(ulong offset, int length) => ReadBytesUSB(offset, length, RWMethod.Absolute);
 
+    /// <summary>
+    /// Writes bytes to absolute memory address.
+    /// 向绝对内存地址写入字节。
+    /// </summary>
     public void WriteBytesAbsolute(ReadOnlySpan<byte> data, ulong offset) => WriteBytesUSB(data, offset, RWMethod.Absolute);
 
+    /// <summary>
+    /// Reads multiple absolute memory ranges.
+    /// 读取多个绝对内存范围。
+    /// </summary>
     public byte[] ReadBytesAbsoluteMulti(Dictionary<ulong, int> offsets) => ReadAbsoluteMultiUSB(offsets);
 
+    /// <summary>
+    /// Gets the heap base address.
+    /// 获取堆基地址。
+    /// </summary>
+    /// <returns>The heap base address. / 堆基地址。</returns>
     public ulong GetHeapBase()
     {
         var cmd = SwitchCommand.GetHeapBase();
@@ -156,6 +198,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return ReadUInt64LittleEndian(buffer);
     }
 
+    /// <summary>
+    /// Gets the current Title ID.
+    /// 获取当前 Title ID。
+    /// </summary>
+    /// <returns>The Title ID string. / Title ID 字符串。</returns>
     public string GetTitleID()
     {
         SendInternal(SwitchCommand.GetTitleID(false));
@@ -163,6 +210,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return ReadUInt64LittleEndian(baseBytes).ToString("X16").Trim();
     }
 
+    /// <summary>
+    /// Gets the botbase version.
+    /// 获取 botbase 版本。
+    /// </summary>
+    /// <returns>The version string. / 版本字符串。</returns>
     public string GetBotbaseVersion()
     {
         SendInternal(SwitchCommand.GetBotbaseVersion(false));
@@ -170,6 +222,12 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return Encoding.UTF8.GetString(baseBytes).Trim('\0');
     }
 
+    /// <summary>
+    /// Gets specific game information.
+    /// 获取特定游戏信息。
+    /// </summary>
+    /// <param name="info">The info key to retrieve. / 要检索的信息键。</param>
+    /// <returns>The info value. / 信息值。</returns>
     public string GetGameInfo(string info)
     {
         SendInternal(SwitchCommand.GetGameInfo(info, false));
@@ -177,6 +235,12 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return Encoding.UTF8.GetString(baseBytes).Trim('\0');
     }
 
+    /// <summary>
+    /// Checks if a program is running.
+    /// 检查程序是否正在运行。
+    /// </summary>
+    /// <param name="pid">The process ID. / 进程 ID。</param>
+    /// <returns>True if running, false otherwise. / 如果正在运行则为 true，否则为 false。</returns>
     public bool IsProgramRunning(ulong pid)
     {
         SendInternal(SwitchCommand.IsProgramRunning(pid, false));
@@ -222,6 +286,12 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return l;
     }
 
+    /// <summary>
+    /// Reads data into the buffer.
+    /// 将数据读取到缓冲区中。
+    /// </summary>
+    /// <param name="buffer">The buffer to store read data. / 用于存储读取数据的缓冲区。</param>
+    /// <returns>The number of bytes read. / 读取的字节数。</returns>
     public int Read(byte[] buffer)
     {
         lock (_sync)
@@ -230,6 +300,14 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         }
     }
 
+    /// <summary>
+    /// Reads bytes via USB from a specific offset using a specified method.
+    /// 使用指定方法通过 USB 从特定偏移量读取字节。
+    /// </summary>
+    /// <param name="offset">The memory offset. / 内存偏移量。</param>
+    /// <param name="length">The length of bytes to read. / 要读取的字节长度。</param>
+    /// <param name="method">The read method (Heap, Main, Absolute). / 读取方法（堆、主内存、绝对地址）。</param>
+    /// <returns>The read data. / 读取的数据。</returns>
     public byte[] ReadBytesUSB(ulong offset, int length, RWMethod method)
     {
         lock (_sync)
@@ -247,6 +325,12 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         }
     }
 
+    /// <summary>
+    /// Reads multiple absolute memory ranges via USB.
+    /// 通过 USB 读取多个绝对内存范围。
+    /// </summary>
+    /// <param name="offsets">A dictionary of offsets and their lengths. / 偏移量及其长度的字典。</param>
+    /// <returns>The combined read data. / 合并的读取数据。</returns>
     public byte[] ReadAbsoluteMultiUSB(Dictionary<ulong, int> offsets)
     {
         lock (_sync)
@@ -288,6 +372,13 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return buffer;
     }
 
+    /// <summary>
+    /// Writes bytes via USB to a specific offset using a specified method.
+    /// 使用指定方法通过 USB 将字节写入特定偏移量。
+    /// </summary>
+    /// <param name="data">The data to write. / 要写入的数据。</param>
+    /// <param name="offset">The memory offset. / 内存偏移量。</param>
+    /// <param name="method">The write method. / 写入方法。</param>
     public void WriteBytesUSB(ReadOnlySpan<byte> data, ulong offset, RWMethod method)
     {
         if (data.Length > MaximumTransferSize)
@@ -300,6 +391,13 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         }
     }
 
+    /// <summary>
+    /// Writes small chunks of bytes via USB (helper method).
+    /// 通过 USB 写入小块字节（辅助方法）。
+    /// </summary>
+    /// <param name="data">The data to write. / 要写入的数据。</param>
+    /// <param name="offset">The memory offset. / 内存偏移量。</param>
+    /// <param name="method">The write method. / 写入方法。</param>
     public void WriteSmall(ReadOnlySpan<byte> data, ulong offset, RWMethod method)
     {
         lock (_sync)

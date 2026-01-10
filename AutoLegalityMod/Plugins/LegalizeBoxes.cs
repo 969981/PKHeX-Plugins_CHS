@@ -7,6 +7,10 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to legalize Pokémon in boxes.
+/// 合法化盒子中宝可梦的插件。
+/// </summary>
 public class LegalizeBoxes : AutoModPlugin
 {
     // public override string Name => "Legalize Active Pokemon";
@@ -21,6 +25,12 @@ public class LegalizeBoxes : AutoModPlugin
         modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to legalize Pokémon. Supports modifying current box or all boxes based on modifier keys.
+    /// 合法化宝可梦的事件处理程序。支持根据修饰键修改当前盒子或所有盒子。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void Legalize(object? sender, EventArgs e)
     {
         try

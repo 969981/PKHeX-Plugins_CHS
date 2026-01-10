@@ -5,6 +5,10 @@ using PKHeX.Core.Enhancements;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to generate Pokémon sets from a URL (Showdown/PokePaste).
+/// 从 URL (Showdown/PokePaste) 生成宝可梦组的插件。
+/// </summary>
 public class URLGenning : AutoModPlugin
 {
     // public override string Name => "Generate from URL";
@@ -19,6 +23,12 @@ public class URLGenning : AutoModPlugin
         modmenu.DropDownItems.Add(ctrl);
     }
 
+    /// <summary>
+    /// Event handler to generate sets from a URL in the clipboard.
+    /// 从剪贴板中的 URL 生成组的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private static void URLGen(object? sender, EventArgs e)
     {
         var url = Clipboard.GetText().Trim();

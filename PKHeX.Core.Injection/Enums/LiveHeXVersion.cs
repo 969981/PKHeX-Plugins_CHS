@@ -1,6 +1,8 @@
 ﻿namespace PKHeX.Core.Injection;
 
 /// <summary>
+/// Represents the games supported by LiveHeX and their specific patches/versions.
+/// Used to identify and match the memory layout and offsets of the corresponding version during injection or memory read/write.
 /// 表示 LiveHeX 支持的游戏及其特定补丁/版本。
 /// 用于在注入或内存读取/写入时识别并匹配对应版本的内存布局与偏移。
 /// </summary>

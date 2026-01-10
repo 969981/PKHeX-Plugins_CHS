@@ -7,6 +7,10 @@ using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to generate trainer templates for various game versions.
+/// 为各种游戏版本生成训练家模板的插件。
+/// </summary>
 public class TrainerTemplates : AutoModPlugin
 {
     // public override string Name => "Generate Trainer Templates";
@@ -22,6 +26,12 @@ public class TrainerTemplates : AutoModPlugin
         ctrl.Name = "Menu_TrainerTemplates";
         modmenu.DropDownItems.Add(ctrl);
     }
+    /// <summary>
+    /// Event handler to create trainer templates.
+    /// 创建训练家模板的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void CreateTrainerTemplates(object? sender, EventArgs e)
     {
         if (!Directory.Exists(TrainerPath))

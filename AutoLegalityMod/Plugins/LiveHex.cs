@@ -5,6 +5,10 @@ using PKHeX.Core.Injection;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to open the LiveHeX UI.
+/// 打开 LiveHeX 界面的插件。
+/// </summary>
 public class LiveHeX : AutoModPlugin
 {
     // public override string Name => "Open LiveHeX";
@@ -40,6 +44,10 @@ public class LiveHeX : AutoModPlugin
         modmenu.DropDownItems.Add(c1);
     }
 
+    /// <summary>
+    /// Notification handler when a save file is loaded. Closes existing LiveHeX windows if not compatible or needed.
+    /// 加载存档文件时的通知处理程序。如果不兼容或不需要，则关闭现有的 LiveHeX 窗口。
+    /// </summary>
     public override void NotifySaveLoaded()
     {
         if (SaveFileEditor.SAV is SAV8SWSH)

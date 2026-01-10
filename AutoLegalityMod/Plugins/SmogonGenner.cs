@@ -6,11 +6,19 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
+/// <summary>
+/// Plugin to generate Smogon sets for the active Pokémon.
+/// 为当前宝可梦生成 Smogon 招式组的插件。
+/// </summary>
 public class SmogonGenner : AutoModPlugin
 {
     // public override string Name => "Generate Smogon Sets";
     public override string Name => "生成Smogon组";
     public override int Priority => 1;
+    /// <summary>
+    /// Whether to prompt the user before importing each set.
+    /// 是否在导入每个招式组之前提示用户。
+    /// </summary>
     public static bool PromptForImport { get; set; }
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -24,12 +32,23 @@ public class SmogonGenner : AutoModPlugin
         ctrl.Click += SmogonGenning;
     }
 
+    /// <summary>
+    /// Event handler to generate Smogon sets.
+    /// 生成 Smogon 招式组的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
     private void SmogonGenning(object? sender, EventArgs e)
     {
         var rough = PKMEditor.PreparePKM();
         GenSmogonSets(rough);
     }
 
+    /// <summary>
+    /// Generates Smogon sets based on the provided Pokémon data.
+    /// 根据提供的宝可梦数据生成 Smogon 招式组。
+    /// </summary>
+    /// <param name="rough">The base Pokémon data. / 基础宝可梦数据。</param>
     private static void GenSmogonSets(PKM rough)
     {
         SmogonSetGenerator info;

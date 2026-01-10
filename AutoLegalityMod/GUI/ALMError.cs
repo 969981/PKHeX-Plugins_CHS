@@ -5,8 +5,18 @@ using System.Windows.Forms;
 
 namespace AutoModPlugins.GUI;
 
+/// <summary>
+/// Error display form.
+/// 错误显示窗体。
+/// </summary>
 public partial class ALMError : Form
 {
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ALMError"/> class.
+    /// 初始化 <see cref="ALMError"/> 类的新实例。
+    /// </summary>
+    /// <param name="error_txt">Error text to display</param>
+    /// <param name="buttons">Button text array</param>
     public ALMError(string error_txt, string[] buttons)
     {
         if (buttons.Length > 4)
