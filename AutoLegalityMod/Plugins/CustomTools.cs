@@ -20,23 +20,68 @@ public class CustomTools : AutoModPlugin
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
         // 创建父菜单项
-        var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.settings };
+        var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.autolegalitymod };
         parentMenu.Name = "Menu_CustomTools";
 
         // 添加子菜单：箱子自ID替换
-        var otReplaceMenu = new ToolStripMenuItem("箱子自ID替换") { Image = Resources.settings };
+        var otReplaceMenu = new ToolStripMenuItem("箱子自ID替换") { Image = Resources.exportboxtoshowdown };
         otReplaceMenu.Click += ReplaceAllOT;
         otReplaceMenu.Name = "Menu_BoxOTReplace";
         parentMenu.DropDownItems.Add(otReplaceMenu);
 
         // 添加子菜单：箱子训练家垃圾字节清除
-        var clearTrashMenu = new ToolStripMenuItem("箱子训练家垃圾字节清除") { Image = Resources.settings };
+        var clearTrashMenu = new ToolStripMenuItem("箱子训练家垃圾字节清除") { Image = Resources.upload };
         clearTrashMenu.Click += ClearAllTrainerTrash;
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
         parentMenu.DropDownItems.Add(clearTrashMenu);
 
+        // 添加子菜单：箱子批量合法化
+        var legalizeMenu = new ToolStripMenuItem("箱子批量合法化") { Image = Resources.legalizeboxes };
+        legalizeMenu.Click += LegalizeAllBoxes;
+        legalizeMenu.Name = "Menu_LegalizeAllBoxes";
+        parentMenu.DropDownItems.Add(legalizeMenu);
+
         // 将父菜单添加到主菜单
         modmenu.DropDownItems.Add(parentMenu);
+    }
+
+    /// <summary>
+    /// Event handler to legalize all boxes.
+    /// 批量合法化所有盒子的事件处理程序。
+    /// </summary>
+    /// <param name="sender">Event sender. / 事件发送者。</param>
+    /// <param name="e">Event arguments. / 事件参数。</param>
+    private void LegalizeAllBoxes(object? sender, EventArgs e)
+    {
+        var sav = SaveFileEditor.SAV;
+        if (sav == null)
+        {
+            WinFormsUtil.Alert("没有打开的存档文件！");
+            return;
+        }
+
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
+            "是否尝试合法化所有盒子中的非法宝可梦？\n\n" +
+            "此操作将会：\n" +
+            "1. 跳过已经合法的宝可梦\n" +
+            "2. 尝试生成非法宝可梦的合法版本\n" +
+            "3. 如果合法化失败，保持原样\n" +
+            "4. 如果合法化成功，替换原始宝可梦");
+
+        if (confirmResult != DialogResult.Yes)
+            return;
+
+        int count = sav.LegalizeBoxes();
+
+        if (count <= 0)
+        {
+            WinFormsUtil.Alert("没有宝可梦被合法化。\n可能是所有宝可梦原本就是合法的，或者无法为非法宝可梦生成合法数据。");
+        }
+        else
+        {
+            SaveFileEditor.ReloadSlots();
+            WinFormsUtil.Alert($"批量合法化完成！\n成功合法化了 {count} 只宝可梦。");
+        }
     }
 
     /// <summary>
