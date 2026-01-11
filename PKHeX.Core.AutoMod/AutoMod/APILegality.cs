@@ -16,8 +16,8 @@ public static class APILegality
     /// <summary>
     /// Settings
     /// </summary>
-    
-   /// <summary>
+
+    /// <summary>
     /// 是否使用存档中的训练家数据（如 TID/SID/昵称 等）来生成 Pokémon。
     /// </summary>
     public static bool UseTrainerData { get; set; } = true;
@@ -117,7 +117,7 @@ public static class APILegality
     /// <param name="set">Showdown set object</param>
     /// <param name="satisfied">If the final result is legal or not</param>
     /// <param name="ogenc">Original encounter to prioritize, if available</param>
-    
+
     /// <summary>
     /// 主方法：根据给定模板生成并合法化一个 <see cref="PKM"/>。
     /// </summary>
@@ -284,7 +284,7 @@ public static class APILegality
         satisfied = LegalizationResult.Failed;
         return last ?? template;
     }
-    
+
     /// <summary>
     /// 从遭遇中创建基本的 <see cref="PKM"/>（包含一些特例处理，如 Jirachi 的语言调整 与 Wurmple 的演化分支）。
     /// </summary>
@@ -312,7 +312,7 @@ public static class APILegality
 
         return basepkm;
     }
-    
+
     /// <summary>
     /// 获取所有可能匹配的遭遇序列（包含不同形态的额外尝试）。
     /// </summary>
@@ -395,8 +395,8 @@ public static class APILegality
     /// <param name="batchEdit">Whether settings currently allow batch commands</param>
     /// <param name="set">Set information to be used to filter the game list</param>
     /// <returns>List of filtered games to check encounters for</returns>
-    
-    
+
+
     /// <summary>
     /// 过滤可用于生成的游戏版本列表，基于模板、目标版本与优先设置。
     /// </summary>
@@ -413,7 +413,7 @@ public static class APILegality
         var versionlist = GameUtil.GetVersionsWithinRange(template, template.Generation);
         GameVersion[] gamelist = APILegality.GameVersionPriority switch
         {
-            GameVersionPriorityType.NativeOnly => [..GetPairedVersions(destVer, versionlist).OrderByDescending(j=>j==destVer)],
+            GameVersionPriorityType.NativeOnly => [.. GetPairedVersions(destVer, versionlist).OrderByDescending(j => j == destVer)],
             GameVersionPriorityType.PriorityOrder => [.. PriorityOrder.Where(z => versionlist.Contains(z))],
             _ => [.. versionlist.OrderByDescending(z => z).ToArray()]
         };
@@ -470,11 +470,11 @@ public static class APILegality
             gamelist = filter.Comparer switch
             {
                 InstructionComparer.IsEqual => result,
-                InstructionComparer.IsNotEqual  => [.. GameUtil.GameVersions.Where(z => !result.Contains(z))],
+                InstructionComparer.IsNotEqual => [.. GameUtil.GameVersions.Where(z => !result.Contains(z))],
                 InstructionComparer.IsGreaterThan => [.. GameUtil.GameVersions.Where(z => result.Any(g => z > g))],
                 InstructionComparer.IsGreaterThanOrEqual => [.. GameUtil.GameVersions.Where(z => result.Any(g => z >= g))],
                 InstructionComparer.IsLessThan => [.. GameUtil.GameVersions.Where(z => result.Any(g => z < g))],
-                InstructionComparer.IsLessThanOrEqual  => [.. GameUtil.GameVersions.Where(z => result.Any(g => z <= g))],
+                InstructionComparer.IsLessThanOrEqual => [.. GameUtil.GameVersions.Where(z => result.Any(g => z <= g))],
                 _ => result,
             };
             return gamelist.Length != 0;
@@ -501,7 +501,7 @@ public static class APILegality
     /// Grab a trainer from trainer database with mutated language
     /// </summary>
     /// <returns>ITrainerInfo of the trainer details</returns>
-    
+
     /// <summary>
     /// 从 RegenSet / 存档或默认来源获取并返回用于生成的训练家信息（可能会按语言变体修改）。
     /// </summary>
@@ -523,7 +523,7 @@ public static class APILegality
         if (AllowTrainerOverride && regen is { HasTrainerSettings: true, Trainer: not null })
             return regen.Trainer.MutateLanguage(mutate, ver);
 
-        return UseTrainerData ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(mutate, ver) : TrainerSettings.DefaultFallback(ver, regen.Extra.Language??(LanguageID)dest.Language);
+        return UseTrainerData ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(mutate, ver) : TrainerSettings.DefaultFallback(ver, regen.Extra.Language ?? (LanguageID)dest.Language);
     }
 
     /// <summary>
@@ -662,7 +662,7 @@ public static class APILegality
             return false;
 
         // Further shiny filtering if set is regen template
-        if (set is RegenTemplate { Regen: { HasExtraSettings: true } regen} && enc.Generation != 9)
+        if (set is RegenTemplate { Regen: { HasExtraSettings: true } regen } && enc.Generation != 9)
         {
             var shinytype = regen.Extra.ShinyType;
             if (shinytype == Shiny.AlwaysStar && enc.Shiny == Shiny.AlwaysSquare)
@@ -678,7 +678,7 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">pkm to check</param>
     /// <param name="enc">enc to check</param>
-    
+
     /// <summary>
     /// 检查是否在 PreSetPIDIV 已设置了 PID/IV（某些遭遇会在 PreSet 阶段处理 PID/IV）。
     /// </summary>
@@ -812,6 +812,31 @@ public static class APILegality
         if (t.GetHyperTrainMinLevel(history, pk.Context) > pk.CurrentLevel)
             return;
 
+        // Try setting IVs to 31 directly if requested and legal before resorting to Hyper Training
+        Span<int> ivs = stackalloc int[6];
+        pk.GetIVs(ivs);
+        bool modified = false;
+        for (int i = 0; i < 6; i++)
+        {
+            if (set.IVs[i] != 31 || ivs[i] == 31)
+                continue;
+
+            var old = ivs[i];
+            ivs[i] = 31;
+            pk.SetIVs(ivs);
+            if (new LegalityAnalysis(pk).Valid)
+            {
+                modified = true;
+                continue;
+            }
+
+            ivs[i] = old;
+            pk.SetIVs(ivs);
+        }
+
+        if (modified)
+            pk.RefreshChecksum();
+
         t.HyperTrain(pk, set.IVs, criteria);
 
         // Handle special cases here for ultrabeasts
@@ -860,7 +885,7 @@ public static class APILegality
     /// Set forms of specific species to form 0 since they cannot have a form while boxed
     /// </summary>
     /// <param name="pk">Pokémon passed to the method</param>
-    
+
     /// <summary>
     /// 在将 Pokémon 装箱（box）时，针对无法有形态的物种将形态强制为 0。
     /// </summary>
@@ -889,7 +914,7 @@ public static class APILegality
     /// <param name="pk">pkm distributed as an egg</param>
     /// <param name="enc">encounter detail</param>
     /// <param name="tr">save file</param>
-    
+
     /// <summary>
     /// 处理蛋类遭遇（例如某些事件会以蛋形式分发），将蛋强制孵化并设置相关属性。
     /// </summary>
@@ -917,7 +942,7 @@ public static class APILegality
     /// <summary>
     /// Set IV Values for the Pokémon
     /// </summary>
-    
+
     /// <summary>
     /// 根据传入的 set 与 PID/IV 方法设置 IV（以及必要时的 PID/EC 相关处理）。
     /// </summary>
@@ -1013,7 +1038,7 @@ public static class APILegality
     /// Set Ganbaru Values after IVs are fully set
     /// </summary>
     /// <param name="pk">PKM to set GVs on</param>
-    
+
     /// <summary>
     /// 为实现了 IGanbaru 的 PKM 设置建议的 Ganbaru 值（GVs）。
     /// </summary>
@@ -1033,7 +1058,7 @@ public static class APILegality
     /// <param name="enc">Raid encounter encounterable</param>
     /// <param name="set">Set to pass in requested IVs</param>
     /// <param name="criteria"></param>
-    
+
     /// <summary>
     /// 为 Tera 及其它 raid/遭遇的 PKM 预先设置 PID/IV（使用特定 RNG/种子策略以匹配遭遇规则）。
     /// </summary>
@@ -1082,7 +1107,7 @@ public static class APILegality
         {
             enc3.SetFromIVsUnown((PK3)pk, criteria);
         }
-        
+
     }
 
     private static void FindTeraPIDIV<T>(PK9 pk, T enc, IBattleTemplate set, EncounterCriteria criteria) where T : ITeraRaid9, IEncounterTemplate
@@ -1220,7 +1245,7 @@ public static class APILegality
     /// <param name="shiny">Shinytype requested</param>
     /// <param name="flawless">number of flawless ivs</param>
     /// <param name="fixedseed">Optional fixed RNG seed</param>
-    
+
     /// <summary>
     /// 使用 XOROSHIRO128 算法为野生（Gen8）遭遇寻找满足要求的 PID/IV（支持固定/随机种子）。
     /// </summary>
@@ -1342,7 +1367,7 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">Pokémon</param>
     /// <param name="enc"></param>
-    
+
     /// <summary>
     /// 计算并设置正确的 MetLevel（来源等级），在需要时降低 MetLevel 以使招式合法。
     /// </summary>
@@ -1389,7 +1414,7 @@ public static class APILegality
     /// </summary>
     /// <param name="pk">Pokémon to edit</param>
     /// <param name="enc">Encounter the <see cref="pk"/> originated rom</param>
-    
+
     /// <summary>
     /// 处理若干边缘情况（如空昵称、特定世代的区域修正、Vivillon 图案等）。
     /// </summary>
@@ -1427,7 +1452,7 @@ public static class APILegality
     /// Fix region locked VCs for PK7s
     /// </summary>
     /// <param name="pk7">PK7 to fix</param>
-    
+
     /// <summary>
     /// 修复 VC（Virtual Console）平台上因语言/地区导致的 Vivillon 图案地区信息。
     /// </summary>
@@ -1448,7 +1473,7 @@ public static class APILegality
     /// <summary>
     /// Handle search criteria for very specific encounters.
     /// </summary>
-    
+
     /// <summary>
     /// 处理特定遭遇的搜索准则（例如强制随机性或 Unown 的形态映射）。
     /// </summary>
@@ -1470,7 +1495,7 @@ public static class APILegality
                 Revise(criteria, def: criteria.IV_DEF, spe: criteria.IV_SPE),
             (int)Species.Pyukumuku when criteria is { IV_DEF: 0, IV_SPD: 0 } && set.Ability == (int)Ability.InnardsOut =>
                 Revise(criteria, def: criteria.IV_DEF, spd: criteria.IV_SPD),
-            (int)Species.Unown when enc.Generation is 4 => criteria with { Form = (sbyte)set.Form},
+            (int)Species.Unown when enc.Generation is 4 => criteria with { Form = (sbyte)set.Form },
             _ => Revise(criteria, atk: criteria.IV_ATK == 0 ? (sbyte)0 : (sbyte)-1, spe: criteria.IV_SPE == 0 ? (sbyte)0 : (sbyte)-1),
         };
     }
@@ -1479,7 +1504,7 @@ public static class APILegality
         sbyte hp = -1, sbyte atk = -1, sbyte def = -1, sbyte spa = -1, sbyte spd = -1, sbyte spe = -1)
         => enc with
         {
-            IV_HP  = hp,
+            IV_HP = hp,
             IV_ATK = atk,
             IV_DEF = def,
             IV_SPA = spa,
@@ -1491,7 +1516,7 @@ public static class APILegality
     /// Handle edge case Vivillon legality if the Trainer Data region is invalid
     /// </summary>
     /// <param name="pk">pkm to fix</param>
-    
+
     /// <summary>
     /// 如果 Vivillon 的 Trainer Data 区域无效，则尝试基于形态修正该 Pokémon 的区域/主机信息。
     /// </summary>
@@ -1516,9 +1541,9 @@ public static class APILegality
         // 5: JP
         // 7, 14: USA
         // else: EUR
-        5       => (0, 0, 001),
+        5 => (0, 0, 001),
         7 or 14 => (1, 0, 049),
-        _       => (2, 0, 105),
+        _ => (2, 0, 105),
     };
 
     private static (byte ConsoleRegion, byte Region, byte Country) GetVivillonRegion(LanguageID language) => language switch
@@ -1532,7 +1557,7 @@ public static class APILegality
     /// <summary>
     /// Wrapper function for GetLegalFromTemplate but with a Timeout
     /// </summary>
-    
+
     /// <summary>
     /// 带超时包装的同步调用入口，调用 GetLegalFromTemplate 并在超时后返回超时状态。
     /// </summary>
@@ -1573,7 +1598,7 @@ public static class APILegality
     /// </summary>
     public static AsyncLegalizationResult AsyncGetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set) =>
         GetLegalFromTemplateTimeoutAsync(dest, template, set).ConfigureAwait(false).GetAwaiter().GetResult();
-    
+
     /// <summary>
     /// 异步调用版本：在给定超时时间内运行 GetLegalFromTemplate，并在取消时返回 Timeout 状态。
     /// </summary>
@@ -1613,7 +1638,7 @@ public static class APILegality
     /// <summary>
     /// Async Related actions for global timer.
     /// </summary>
-    
+
     /// <summary>
     /// 异步合法化结果记录，包含生成的 PKM 与最终状态。
     /// </summary>
@@ -1652,7 +1677,7 @@ public static class APILegality
     /// <returns>
     /// A <see cref="PKM"/> instance representing the generated egg, or a template if generation failed.
     /// </returns>
-    
+
     /// <summary>
     /// 基于提供的 ShowdownSet 与训练家信息生成一个合法的蛋（RegenTemplate 场景）。
     /// </summary>
@@ -1688,7 +1713,7 @@ public static class APILegality
             raw.IsEgg = true;
             raw.SetEggMoves(set, enc);
             raw.CurrentFriendship = (byte)EggStateLegality.GetMinimumEggHatchCycles(raw);
-            
+
             // if egg wasn't originally obtained by OT => Link Trade, else => None
             if (raw.Format >= 4)
             {
