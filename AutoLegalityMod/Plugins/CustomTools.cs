@@ -1208,7 +1208,7 @@ public class CustomTools : AutoModPlugin
     private static void ApplyCompletionistStatus(PKM pk)
     {
         // 1. Backup original values for safety
-        var origFriendship = pk.CurrentFriendship;
+        var origOTFriendship = pk.OriginalTrainerFriendship;
         var origHTFriendship = pk.HandlingTrainerFriendship;
 
         // Backup Affection (try different possible names)
@@ -1230,7 +1230,7 @@ public class CustomTools : AutoModPlugin
         }
 
         // 2. Apply max values
-        pk.CurrentFriendship = 255;
+        pk.OriginalTrainerFriendship = 255;
         if (pk.Format >= 3) // Handling Trainer Friendship usually only for Gen 3+
         {
             try { pk.HandlingTrainerFriendship = 255; } catch { /* ignore */ }
@@ -1249,7 +1249,7 @@ public class CustomTools : AutoModPlugin
         if (!la.Valid)
         {
             // Check if failure is due to friendship (common for Frustration)
-            pk.CurrentFriendship = origFriendship;
+            pk.OriginalTrainerFriendship = origOTFriendship;
             pk.HandlingTrainerFriendship = origHTFriendship;
 
             // Re-validate. If still invalid, then maybe contest stats caused it?
