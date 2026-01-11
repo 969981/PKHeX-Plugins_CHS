@@ -15,7 +15,7 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">PKM whose gender needs to be toggled</param>
     /// <param name="set">Showdown Set for Gender reference</param>
-    
+
     /// <summary>
     /// 快速修正性别字段：按照模板应用指定性别并执行合规性检测，
     /// 若存在 PID 与性别不匹配的合规性问题则尝试切换性别；若仍非法则设置为合理默认性别。
@@ -44,7 +44,7 @@ public static class ShowdownEdits
     /// <param name="pk">The <see cref="PKM"/> to modify.</param>
     /// <param name="set">The <see cref="IBattleTemplate"/> containing the desired nature information.</param>
     /// <param name="enc">The <see cref="IEncounterTemplate"/> providing encounter details for legality checks.</param>
-    
+
     /// <summary>
     /// 根据模板与遭遇信息设置性格（Nature）。
     /// 处理 Toxtricity 的特殊形态需求、中性性格的限制，以及对非第 3/4 世代的合规性回滚检测。
@@ -101,7 +101,7 @@ public static class ShowdownEdits
     /// <param name="pk">The <see cref="PKM"/> to modify.</param>
     /// <param name="set">The <see cref="IBattleTemplate"/> containing the desired ability information.</param>
     /// <param name="preference">The <see cref="AbilityPermission"/> indicating the preferred ability slot.</param>
-    
+
     /// <summary>
     /// 根据模板与偏好设置调整特性（Ability）。
     /// 处理隐藏特性、特性序号选择，以及转移/世代相关的特例逻辑以尽量匹配模板特性需求。
@@ -147,8 +147,8 @@ public static class ShowdownEdits
     /// <param name="form">Form to apply</param>
     /// <param name="enc">Encounter detail</param>
     /// <param name="lang">Language to apply</param>
-    
-    
+
+
     /// <summary>
     /// 设置物种、形态与等级并处理昵称与语言等相关字段（有助于处理进化/前置进化场景）。
     /// 包括对形态道具、Toxtricity 性格约束、能力、初始经验以及昵称本地化与过滤的处理。
@@ -169,7 +169,7 @@ public static class ShowdownEdits
         var UnownFormSet = pk.Species == (ushort)Species.Unown && enc.Generation is 3 or 4;
         if (evolutionRequired)
             pk.Species = set.Species;
-            
+
         if (formchange && !UnownFormSet)
             pk.Form = form;
         if (enc.Version is GameVersion.BD or GameVersion.SP && pk.Species == (ushort)Species.Unown)
@@ -264,8 +264,8 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Template to grab the set gender</param>
-    
-    
+
+
     /// <summary>
     /// 应用模板中指定的性别（如存在），否则选择合理默认性别。
     /// </summary>
@@ -282,8 +282,8 @@ public static class ShowdownEdits
     /// <param name="pkm">PKM to modify</param>
     /// <param name="enc">Base encounter</param>
     /// <returns>boolean indicating if the gender is valid</returns>
-    
-    
+
+
     /// <summary>
     /// 验证当前 PKM 的性别是否有效（包含 PID 校验及与遭遇的双性->固定性别进化兼容性检查）。
     /// </summary>
@@ -306,7 +306,7 @@ public static class ShowdownEdits
     /// <param name="pkm">pkm to modify</param>
     /// <param name="original">original species (encounter)</param>
     /// <returns>boolean indicating validaity</returns>
-    
+
     /// <summary>
     /// 辅助函数：检查从双性（bigender）进化到固定性别是否与原始遭遇种类匹配。
     /// </summary>
@@ -328,8 +328,8 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pkm">PKM to modify</param>
     /// <returns>boolean indicating validity</returns>
-    
-    
+
+
     /// <summary>
     /// 检查是否存在 PID 与性别不匹配的特殊合法性情况（例如 Shedinja、Azurill 的某些传送/版本约束）。
     /// </summary>
@@ -350,7 +350,7 @@ public static class ShowdownEdits
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Showdown Set to refer</param>
     /// <param name="enc">Encounter to reference</param>
-    
+
     /// <summary>
     /// 为指定的 PKM 设置招式（Moves），同时在必要时基于合规性建议替换无效招式或设置重学招式。
     /// 适用于 ALM 流程，确保招式在生成后通过合规性检测。
@@ -363,9 +363,11 @@ public static class ShowdownEdits
         // If no moves are requested, just keep the encounter moves
         if (set.Moves[0] != 0)
             pk.SetMoves(set.Moves, Legal.IsPPUpAvailable(pk));
-        
+
         var la = new LegalityAnalysis(pk);
-        if (enc is IEncounter9a or WA9 && set.Moves.Count(z=>z != 0) < 4)
+        
+        //         if (enc is IEncounter9a or WA9 && set.Moves.Count(z=>z != 0) < 4)
+        if (set.Moves.Count(z => z != 0) < 4)
         {
             Span<ushort> suggmoves = stackalloc ushort[4];
             la.GetSuggestedCurrentMoves(suggmoves);
@@ -419,7 +421,7 @@ public static class ShowdownEdits
     public static void SetEggMoves(this PKM pk, IBattleTemplate set, IEncounterTemplate enc)
     {
         var moverequests = set.Moves.Where(z => !pk.Moves.Contains(z) && z != 0).ToList();
-        var moves = pk.Moves.Where(z=> z != 0 ).ToList();
+        var moves = pk.Moves.Where(z => z != 0).ToList();
         var voltTackle = moverequests.Contains((ushort)Move.VoltTackle) && pk.Species == (ushort)Species.Pichu;
         moverequests.Remove((ushort)Move.VoltTackle);
         for (int i = 0; i < moverequests.Count; i++)
@@ -465,7 +467,7 @@ public static class ShowdownEdits
     /// <param name="pk">PKM to modify</param>
     /// <param name="set">Showdown Set to refer</param>
     /// <param name="enc">Encounter to reference</param>
-    
+
     /// <summary>
     /// 为指定 PKM 应用 EV 值与觉醒类数值。
     /// 对于觉醒（Awakened）类型的 PKM 使用专门的设置函数；对于 GB（第1/2 代）格式在未指定 EV 时应用最大 EV。
@@ -493,7 +495,7 @@ public static class ShowdownEdits
     /// Set encounter trade IVs for a specific encounter trade
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
-    
+
     /// <summary>
     /// 为特定遭遇交易设置 IV：保证至少若干完美 IV（minFlawless）。
     /// </summary>
@@ -508,7 +510,7 @@ public static class ShowdownEdits
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
     /// <param name="set">IBattleset to grab the item</param>
-    
+
     /// <summary>
     /// 基于模板设置持有物品并进行合理性检查（包括形态相关道具修正与道具合法性限制）。
     /// 若道具在所属世代非法或不允许则移除道具。
@@ -527,7 +529,7 @@ public static class ShowdownEdits
     /// Fix invalid form items
     /// </summary>
     /// <param name="pk">Pokemon to modify</param>
-    
+
     /// <summary>
     /// 修复因形态/道具不匹配导致的道具与形态冲突。
     /// 处理 Arceus/Silvally/Genesect 的形态道具映射、Giratina/Dialga/Palkia 的特定形态道具，及 Ogerpon 的形态道具分配。
@@ -585,7 +587,7 @@ public static class ShowdownEdits
         3 => MoveType.Rock,
         _ => (MoveType)TeraTypeUtil.OverrideNone,
     };
-    
+
     /// <summary>
     /// 根据 BD/SP 中 Unown 的形态返回对应的 MetLocation（用于设置 MetLocation）。
     /// </summary>
