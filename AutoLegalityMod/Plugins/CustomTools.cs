@@ -53,6 +53,12 @@ public class CustomTools : AutoModPlugin
         relearnMenu.Name = "Menu_SetAllRelearnMovesBoxes";
         parentMenu.DropDownItems.Add(relearnMenu);
 
+        // 添加子菜单：箱子批量设置完美状态 (全缎带/亲密度/华丽属性)
+        var completionistMenu = new ToolStripMenuItem("箱子批量设置完美状态") { Image = Resources.autolegalitymod };
+        completionistMenu.Click += SetCompletionistStatusBoxes;
+        completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
+        parentMenu.DropDownItems.Add(completionistMenu);
+
         // 将父菜单添加到主菜单
         modmenu.DropDownItems.Add(parentMenu);
     }
@@ -1144,6 +1150,161 @@ public class CustomTools : AutoModPlugin
         }
 
         propTrash.SetValue(pk, trash);
+    }
+
+    /// <summary>
+    /// Event handler to set "Completionist" status (Max Ribbons, Friendship, Affection, Contest Stats) for all boxes.
+    /// 批量设置所有盒子宝可梦为“完美”状态（缎带、亲密度、友好度、华丽大赛属性均拉满或合规）。
+    /// </summary>
+    private void SetCompletionistStatusBoxes(object? sender, EventArgs e)
+    {
+        var sav = SaveFileEditor.SAV;
+        if (sav == null)
+        {
+            WinFormsUtil.Alert("没有打开的存档文件！");
+            return;
+        }
+
+        // var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
+        //     "是否为所有盒子中的宝可梦批量设置“完美状态”？\n\n" +
+        //     "此操作将会尝试执行以下操作：\n" +
+        //     "1. 亲密度与友好度 (Friendship/Affection) 设为 255 (若导致非法则回滚)\n" +
+        //     "2. 华丽大赛属性 (Contest Stats) 设为 255 (若导致非法则回滚)\n" +
+        //     "3. 自动添加所有合规的缎带与标记 (Ribbons/Marks)\n" +
+        //     "4. 回复所有 HP/PP 并刷新状态");
+        //
+        // if (confirmResult != DialogResult.Yes)
+        //     return;
+
+        int count = 0;
+        for (int i = 0; i < sav.BoxCount; i++)
+        {
+            var data = sav.GetBoxData(i);
+            bool modified = false;
+            for (int j = 0; j < data.Length; j++)
+            {
+                var pk = data[j];
+                if (pk.Species == 0) continue;
+
+                ApplyCompletionistStatus(pk);
+                count++;
+                modified = true;
+            }
+            if (modified)
+                sav.SetBoxData(data, i);
+        }
+
+        if (count > 0)
+        {
+            SaveFileEditor.ReloadSlots();
+            WinFormsUtil.Alert($"批量设置完成！已处理 {count} 只宝可梦。");
+        }
+    }
+
+    /// <summary>
+    /// Applies completionist status to a single PKM.
+    /// 为单只宝可梦应用完美状态。
+    /// </summary>
+    private static void ApplyCompletionistStatus(PKM pk)
+    {
+        // 1. Backup original values for safety
+        var origFriendship = pk.CurrentFriendship;
+        var origHTFriendship = pk.HandlingTrainerFriendship;
+
+        // Backup Affection (try different possible names)
+        string[] affectionProps = { "Affection", "AmieAffection" };
+        string chosenAffectionProp = affectionProps.FirstOrDefault(p => pk.GetType().GetProperty(p) != null) ?? "Affection";
+        var origAffection = GetPropertyValue(pk, chosenAffectionProp) ?? (byte)0;
+
+        // Backup Contest Stats
+        string[] contestProps = { "Cool", "Beauty", "Cute", "Smart", "Tough", "Sheen" };
+        string[] contestPropsAlt = { "ContestCool", "ContestBeauty", "ContestCute", "ContestSmart", "ContestTough", "ContestSheen" };
+
+        bool useAltContest = pk.GetType().GetProperty("ContestCool") != null;
+        string[] activeContestProps = useAltContest ? contestPropsAlt : contestProps;
+
+        var origContest = new byte[6];
+        for (int i = 0; i < 6; i++)
+        {
+            origContest[i] = (byte)(GetPropertyValue(pk, activeContestProps[i]) ?? (byte)0);
+        }
+
+        // 2. Apply max values
+        pk.CurrentFriendship = 255;
+        if (pk.Format >= 3) // Handling Trainer Friendship usually only for Gen 3+
+        {
+            try { pk.HandlingTrainerFriendship = 255; } catch { /* ignore */ }
+        }
+
+        if (chosenAffectionProp != null)
+            SetPropertyValue(pk, chosenAffectionProp, (byte)255);
+
+        for (int i = 0; i < 6; i++)
+        {
+            SetPropertyValue(pk, activeContestProps[i], (byte)255);
+        }
+
+        // 3. Validate Legality for Friendship/Contest (Try-and-Revert)
+        var la = new LegalityAnalysis(pk);
+        if (!la.Valid)
+        {
+            // Check if failure is due to friendship (common for Frustration)
+            pk.CurrentFriendship = origFriendship;
+            pk.HandlingTrainerFriendship = origHTFriendship;
+
+            // Re-validate. If still invalid, then maybe contest stats caused it?
+            la = new LegalityAnalysis(pk);
+            if (!la.Valid)
+            {
+                SetPropertyValue(pk, chosenAffectionProp, origAffection);
+                for (int i = 0; i < 6; i++)
+                {
+                    SetPropertyValue(pk, activeContestProps[i], origContest[i]);
+                }
+            }
+        }
+
+        // 4. Set Suggested Ribbons (using ALM logic)
+        var set = new ShowdownSet(pk);
+        var enc = la.EncounterMatch;
+        if (enc != null)
+        {
+            pk.SetSuggestedRibbons(set, enc, true);
+        }
+
+        // 5. Finalize
+        pk.Heal();
+    }
+
+    /// <summary>
+    /// Safely sets a property value via reflection.
+    /// 通过反射安全地设置属性值。
+    /// </summary>
+    private static void SetPropertyValue(object obj, string? propName, object value)
+    {
+        if (propName == null) return;
+        var prop = obj.GetType().GetProperty(propName);
+        if (prop == null || !prop.CanWrite) return;
+        try
+        {
+            var type = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+            var convertedValue = Convert.ChangeType(value, type);
+            prop.SetValue(obj, convertedValue);
+        }
+        catch { /* ignore */ }
+    }
+
+    /// <summary>
+    /// Safely gets a property value via reflection.
+    /// 通过反射安全地获取属性值。
+    /// </summary>
+    private static object? GetPropertyValue(object obj, string? propName)
+    {
+        if (propName == null) return null;
+        var prop = obj.GetType().GetProperty(propName);
+        if (prop == null || !prop.CanRead) return null;
+        try { return prop.GetValue(obj); }
+        catch { return null; }
     }
 
     /// <summary>
