@@ -59,6 +59,12 @@ public class CustomTools : AutoModPlugin
         completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
         parentMenu.DropDownItems.Add(completionistMenu);
 
+        // 添加子菜单：箱子批量设置智能努力值与性格
+        var smartStatMenu = new ToolStripMenuItem("箱子批量设置智能努力值与性格") { Image = Resources.autolegalitymod };
+        smartStatMenu.Click += SetSmartEVsNatureBoxes;
+        smartStatMenu.Name = "Menu_SetSmartEVsNature";
+        parentMenu.DropDownItems.Add(smartStatMenu);
+
         // 将父菜单添加到主菜单
         modmenu.DropDownItems.Add(parentMenu);
     }
@@ -1277,6 +1283,175 @@ public class CustomTools : AutoModPlugin
     }
 
     /// <summary>
+    /// Event handler to apply smart EV spreads and Natures to all boxes based on species base stats.
+    /// 为所有盒子中的宝可梦批量设置智能努力值与性格（基于种族值优势）。
+    /// </summary>
+    private void SetSmartEVsNatureBoxes(object? sender, EventArgs e)
+    {
+        var sav = SaveFileEditor.SAV;
+        if (sav == null)
+        {
+            WinFormsUtil.Alert("没有打开的存档文件！");
+            return;
+        }
+
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
+            "是否为所有盒子中的宝可梦批量设置“智能努力值与性格”？\n\n" +
+            "系统将根据每只宝可梦的种族值自动判断其定位：\n" +
+            "1. 物理/特殊速攻手：分配攻击与速度，对应性格/薄荷\n" +
+            "2. 空间队手：低速宝可梦将分配 HP 与攻击，设置 0 速度个体，-速度性格\n" +
+            "3. 坦克/盾牌：分配 HP 与双防，对应性格/薄荷\n\n" +
+            "注意：此操作会覆盖现有的努力值与性格！");
+
+        if (confirmResult != DialogResult.Yes)
+            return;
+
+        int count = 0;
+        for (int i = 0; i < sav.BoxCount; i++)
+        {
+            var data = sav.GetBoxData(i);
+            bool modified = false;
+            for (int j = 0; j < data.Length; j++)
+            {
+                var pk = data[j];
+                if (pk.Species == 0) continue;
+
+                ApplySmartEVsNature(pk);
+                count++;
+                modified = true;
+            }
+            if (modified)
+                sav.SetBoxData(data, i);
+        }
+
+        if (count > 0)
+        {
+            SaveFileEditor.ReloadSlots();
+            WinFormsUtil.Alert($"智能分配完成！已处理 {count} 只宝可梦。");
+        }
+    }
+
+    /// <summary>
+    /// Applies smart EV/Nature assignment to a single PKM.
+    /// 为单只宝可梦应用智能努力值与性格分配。
+    /// </summary>
+    private static void ApplySmartEVsNature(PKM pk)
+    {
+        var archetype = GetArchetype(pk);
+        ApplyArchetype(pk, archetype);
+        pk.Heal();
+    }
+
+    /// <summary>
+    /// Detects the best archetype for a Pokémon based on its base stats.
+    /// 根据种族值检测宝可梦的最佳角色定位。
+    /// </summary>
+    private static Archetype GetArchetype(PKM pk)
+    {
+        var pi = pk.PersonalInfo;
+        int hp = pi.HP;
+        int atk = pi.ATK;
+        int def = pi.DEF;
+        int spa = pi.SPA;
+        int spd = pi.SPD;
+        int spe = pi.SPE;
+
+        // Trick Room threshold: Speed < 60
+        bool isSlow = spe < 60;
+
+        if (isSlow)
+        {
+            if (atk > spa + 15) return Archetype.TrickRoomPhysical;
+            if (spa > atk + 15) return Archetype.TrickRoomSpecial;
+        }
+
+        // Sweepers threshold: Speed >= 60 and offensive stat > 80
+        if (spe >= 60)
+        {
+            if (atk > spa + 30 && atk > 80) return Archetype.PhysicalSweeper;
+            if (spa > atk + 30 && spa > 80) return Archetype.SpecialSweeper;
+
+            // Mixed Sweeper: Both offensive stats are high and close to each other
+            if (Math.Abs(atk - spa) <= 25 && atk > 85 && spa > 85) return Archetype.MixedSweeper;
+        }
+
+        // Tanks/Walls: High defensive stats or HP
+        if (hp > 80 || def > 80 || spd > 80)
+        {
+            if (def > spd + 15) return Archetype.PhysicalTank;
+            if (spd > def + 15) return Archetype.SpecialTank;
+
+            // Balanced Defensive
+            if (hp > 80) return Archetype.Balanced;
+        }
+
+        return Archetype.Balanced;
+    }
+
+    /// <summary>
+    /// Applies the archetype template (EVs and Nature/StatNature) to the Pokémon.
+    /// 将角色原型的模板（努力值和性格/能力性格）应用到宝可梦。
+    /// </summary>
+    private static void ApplyArchetype(PKM pk, Archetype type)
+    {
+        Span<int> evs = stackalloc int[6];
+        for (int i = 0; i < 6; i++) evs[i] = 0;
+
+        Nature nature = Nature.Serious;
+
+        switch (type)
+        {
+            case Archetype.PhysicalSweeper:
+                evs[1] = 252; evs[3] = 252; evs[5] = 4; // Atk, Spe, SpD
+                nature = Nature.Jolly;
+                break;
+            case Archetype.SpecialSweeper:
+                evs[4] = 252; evs[3] = 252; evs[5] = 4; // SpA, Spe, SpD
+                nature = Nature.Timid;
+                break;
+            case Archetype.TrickRoomPhysical:
+                evs[0] = 252; evs[1] = 252; evs[2] = 4; // HP, Atk, Def
+                nature = Nature.Brave;
+                pk.IV_SPE = 0;
+                break;
+            case Archetype.TrickRoomSpecial:
+                evs[0] = 252; evs[4] = 252; evs[5] = 4; // HP, SpA, SpD
+                nature = Nature.Quiet;
+                pk.IV_SPE = 0;
+                break;
+            case Archetype.PhysicalTank:
+                evs[0] = 252; evs[2] = 252; evs[5] = 4; // HP, Def, SpD
+                nature = Nature.Impish;
+                break;
+            case Archetype.SpecialTank:
+                evs[0] = 252; evs[5] = 252; evs[2] = 4; // HP, SpD, Def
+                nature = Nature.Careful;
+                break;
+            case Archetype.MixedSweeper:
+                evs[1] = 128; evs[4] = 128; evs[3] = 252; // Atk, SpA, Spe
+                nature = Nature.Hasty;
+                break;
+            case Archetype.Balanced:
+            default:
+                evs[0] = 252; evs[2] = 128; evs[5] = 128; // HP, Def, SpD
+                nature = Nature.Serious;
+                break;
+        }
+
+        pk.SetEVs(evs);
+
+        if (pk.Format >= 8)
+        {
+            pk.StatNature = nature;
+            pk.Nature = nature;
+        }
+        else
+        {
+            pk.Nature = nature;
+        }
+    }
+
+    /// <summary>
     /// Safely sets a property value via reflection.
     /// 通过反射安全地设置属性值。
     /// </summary>
@@ -1305,6 +1480,22 @@ public class CustomTools : AutoModPlugin
         if (prop == null || !prop.CanRead) return null;
         try { return prop.GetValue(obj); }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// Archetypes for smart EV/Nature assignment.
+    /// 智能努力值/性格分配的角色原型。
+    /// </summary>
+    private enum Archetype
+    {
+        PhysicalSweeper,
+        SpecialSweeper,
+        PhysicalTank,
+        SpecialTank,
+        TrickRoomPhysical,
+        TrickRoomSpecial,
+        MixedSweeper,
+        Balanced
     }
 
     /// <summary>
