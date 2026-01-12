@@ -5,6 +5,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("AutoModTests")]
 
 namespace AutoModPlugins;
 
@@ -1335,7 +1338,7 @@ public class CustomTools : AutoModPlugin
     /// Applies smart EV/Nature assignment to a single PKM.
     /// 为单只宝可梦应用智能努力值与性格分配。
     /// </summary>
-    private static void ApplySmartEVsNature(PKM pk)
+    internal static void ApplySmartEVsNature(PKM pk)
     {
         var archetype = GetArchetype(pk);
         ApplyArchetype(pk, archetype);
@@ -1346,7 +1349,7 @@ public class CustomTools : AutoModPlugin
     /// Detects the best archetype for a Pokémon based on its base stats.
     /// 根据种族值检测宝可梦的最佳角色定位。
     /// </summary>
-    private static Archetype GetArchetype(PKM pk)
+    internal static Archetype GetArchetype(PKM pk)
     {
         var pi = pk.PersonalInfo;
         int hp = pi.HP;
@@ -1356,33 +1359,32 @@ public class CustomTools : AutoModPlugin
         int spd = pi.SPD;
         int spe = pi.SPE;
 
-        // Trick Room threshold: Speed < 60
-        bool isSlow = spe < 60;
+        // 1. Extreme Tanks (Prioritize over Sweepers for very high defensive stats)
+        if (def > 120 && def > spd + 15) return Archetype.PhysicalTank;
+        if (spd > 120 && spd > def + 15) return Archetype.SpecialTank;
 
+        // 2. Trick Room threshold: Speed < 60
+        bool isSlow = spe < 60;
         if (isSlow)
         {
             if (atk > spa + 15) return Archetype.TrickRoomPhysical;
             if (spa > atk + 15) return Archetype.TrickRoomSpecial;
+            // Fall through for balanced slow mons
         }
 
-        // Sweepers threshold: Speed >= 60 and offensive stat > 80
-        if (spe >= 60)
-        {
-            if (atk > spa + 30 && atk > 80) return Archetype.PhysicalSweeper;
-            if (spa > atk + 30 && spa > 80) return Archetype.SpecialSweeper;
+        // 3. Mixed Sweepers (Both offensive stats high and very close)
+        if (atk > 90 && spa > 90 && Math.Abs(atk - spa) <= 10) return Archetype.MixedSweeper;
 
-            // Mixed Sweeper: Both offensive stats are high and close to each other
-            if (Math.Abs(atk - spa) <= 25 && atk > 85 && spa > 85) return Archetype.MixedSweeper;
-        }
+        // 4. General Sweepers (Speed or very high single offensive stat)
+        if (atk > spa + 15 && (spe >= 70 || atk > 100)) return Archetype.PhysicalSweeper;
+        if (spa > atk + 15 && (spe >= 70 || spa > 100)) return Archetype.SpecialSweeper;
 
-        // Tanks/Walls: High defensive stats or HP
+        // 5. Standard Tanks/Walls
         if (hp > 80 || def > 80 || spd > 80)
         {
             if (def > spd + 15) return Archetype.PhysicalTank;
             if (spd > def + 15) return Archetype.SpecialTank;
-
-            // Balanced Defensive
-            if (hp > 80) return Archetype.Balanced;
+            return Archetype.Balanced; // If defensive but no clear bias
         }
 
         return Archetype.Balanced;
@@ -1392,62 +1394,87 @@ public class CustomTools : AutoModPlugin
     /// Applies the archetype template (EVs and Nature/StatNature) to the Pokémon.
     /// 将角色原型的模板（努力值和性格/能力性格）应用到宝可梦。
     /// </summary>
-    private static void ApplyArchetype(PKM pk, Archetype type)
+    internal static void ApplyArchetype(PKM pk, Archetype type)
     {
+        // 1. Reset EVs
+        Span<int> allZero = stackalloc int[6];
+        for (int i = 0; i < 6; i++) allZero[i] = 0;
+        pk.SetEVs(allZero);
+
         Span<int> evs = stackalloc int[6];
         for (int i = 0; i < 6; i++) evs[i] = 0;
 
-        Nature nature = Nature.Serious;
+        Nature targetNature = Nature.Serious;
+        bool isTrickRoom = false;
 
         switch (type)
         {
             case Archetype.PhysicalSweeper:
                 evs[1] = 252; evs[3] = 252; evs[5] = 4; // Atk, Spe, SpD
-                nature = Nature.Jolly;
+                targetNature = Nature.Jolly;
                 break;
             case Archetype.SpecialSweeper:
                 evs[4] = 252; evs[3] = 252; evs[5] = 4; // SpA, Spe, SpD
-                nature = Nature.Timid;
+                targetNature = Nature.Timid;
                 break;
             case Archetype.TrickRoomPhysical:
                 evs[0] = 252; evs[1] = 252; evs[2] = 4; // HP, Atk, Def
-                nature = Nature.Brave;
-                pk.IV_SPE = 0;
+                targetNature = Nature.Brave;
+                isTrickRoom = true;
                 break;
             case Archetype.TrickRoomSpecial:
                 evs[0] = 252; evs[4] = 252; evs[5] = 4; // HP, SpA, SpD
-                nature = Nature.Quiet;
-                pk.IV_SPE = 0;
+                targetNature = Nature.Quiet;
+                isTrickRoom = true;
                 break;
             case Archetype.PhysicalTank:
                 evs[0] = 252; evs[2] = 252; evs[5] = 4; // HP, Def, SpD
-                nature = Nature.Impish;
+                targetNature = Nature.Impish;
                 break;
             case Archetype.SpecialTank:
                 evs[0] = 252; evs[5] = 252; evs[2] = 4; // HP, SpD, Def
-                nature = Nature.Careful;
+                targetNature = Nature.Careful;
                 break;
             case Archetype.MixedSweeper:
                 evs[1] = 128; evs[4] = 128; evs[3] = 252; // Atk, SpA, Spe
-                nature = Nature.Hasty;
+                targetNature = Nature.Hasty;
                 break;
             case Archetype.Balanced:
             default:
                 evs[0] = 252; evs[2] = 128; evs[5] = 128; // HP, Def, SpD
-                nature = Nature.Serious;
+                targetNature = Nature.Serious;
                 break;
         }
 
         pk.SetEVs(evs);
 
+        // 2. Trick Room IV adjustment
+        if (isTrickRoom)
+        {
+            int origIV = pk.IV_SPE;
+            pk.IV_SPE = 0;
+            if (!new LegalityAnalysis(pk).Valid)
+                pk.IV_SPE = origIV; // Revert if illegal (e.g. Gen 3/4 PID-IV link)
+        }
+
+        // 3. Nature / StatNature adjustment (Legality-First)
+        Nature origNature = (Nature)pk.Nature;
+
         if (pk.Format >= 8)
         {
-            pk.StatNature = nature;
-            pk.Nature = nature;
+            pk.Nature = targetNature;
+            pk.StatNature = targetNature;
+            if (!new LegalityAnalysis(pk).Valid)
+            {
+                pk.Nature = origNature; // Revert original Nature (aesthetic), but keep StatNature
+                pk.StatNature = targetNature;
+            }
         }
         else
         {
-            pk.Nature = nature;
+            pk.Nature = targetNature;
+            if (!new LegalityAnalysis(pk).Valid)
+                pk.Nature = origNature; // Revert if illegal (Gen 3/4 PID-Nature link)
         }
     }
 
@@ -1486,7 +1513,7 @@ public class CustomTools : AutoModPlugin
     /// Archetypes for smart EV/Nature assignment.
     /// 智能努力值/性格分配的角色原型。
     /// </summary>
-    private enum Archetype
+    public enum Archetype
     {
         PhysicalSweeper,
         SpecialSweeper,

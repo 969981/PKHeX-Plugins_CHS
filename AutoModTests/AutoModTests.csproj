@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
@@ -15,10 +16,13 @@
     <ItemGroup>
       <Reference Include="PKHeX.Core">
         <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Core.dll</HintPath>
+        <Private>true</Private>
+        <CopyLocal>true</CopyLocal>
       </Reference>
     </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PKHeX.Core.AutoMod\PKHeX.Core.AutoMod.csproj" />
     <ProjectReference Include="..\PKHeX.Core.Enhancements\PKHeX.Core.Enhancements.csproj" />
+    <ProjectReference Include="..\AutoLegalityMod\AutoModPlugins.csproj" />
   </ItemGroup>
 </Project>
