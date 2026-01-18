@@ -34,6 +34,7 @@ public static class Legalizer
     /// <returns>Legalized PKM (hopefully legal)</returns>
     public static PKM Legalize(this ITrainerInfo tr, PKM pk, LegalityAnalysis? la = null)
     {
+        // var set = new ShowdownSet(pk);
         // Use RegenTemplate to preserve Alpha status and other extended properties (Ball, Shiny type, etc.)
         // RegenSet(PKM) constructor properly captures IAlphaReadOnly.IsAlpha for PLA/ZA games
         var set = new RegenTemplate(pk, pk.Format);
@@ -50,6 +51,7 @@ public static class Legalizer
     /// <returns>Legalized PKM (hopefully legal)</returns>
     public static async Task<PKM> LegalizeAsync(this ITrainerInfo tr, PKM pk)
     {
+        //         var set = new ShowdownSet(pk);
         // Use RegenTemplate to preserve Alpha status and other extended properties
         var set = new RegenTemplate(pk, pk.Format);
         var almres = await tr.GetLegalFromSetAsync(set);
