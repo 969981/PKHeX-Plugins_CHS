@@ -1,0 +1,596 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+
+namespace AutoModPlugins;
+
+public partial class CustomTools
+{
+    private void ReplaceAllOT(object? sender, EventArgs e)
+    {
+        var sav = SaveFileEditor.SAV;
+        if (sav == null)
+        {
+            WinFormsUtil.Alert("没有打开的存档文件！");
+            return;
+        }
+
+        var result = WinFormsUtil.Prompt(MessageBoxButtons.YesNoCancel,
+            "是否使用trainers文件夹中的训练家信息？\n\n" +
+            "是：从trainers文件夹读取同版本对最新的宝可梦文件\n" +
+            "否：使用当前存档的训练家信息\n" +
+            "取消：取消操作");
+
+        if (result == DialogResult.Cancel)
+            return;
+
+        bool useTrainerFolder = (result == DialogResult.Yes);
+
+        var trainerDataResult = GetTrainerData(sav, useTrainerFolder);
+
+        if (trainerDataResult.Data == null)
+        {
+            WinFormsUtil.Alert("无法获取训练家数据！");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(trainerDataResult.Warning))
+        {
+            var warningResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
+                trainerDataResult.Warning + "\n\n是否继续？");
+
+            if (warningResult != DialogResult.Yes)
+                return;
+        }
+
+        var trainerData = trainerDataResult.Data;
+        var versionInfo = GetVersionPairInfo(sav.Version);
+        var sourceInfo = useTrainerFolder ? $"trainers文件夹 ({trainerDataResult.SourceVersion})" : "当前存档";
+
+        var trainerInfo = $"训练家信息：\n\n" +
+                         $"OT: {trainerData.OT}\n" +
+                         $"TID: {trainerData.TID16:D5}\n" +
+                         $"SID: {trainerData.SID16:D5}\n" +
+                         $"性别: {(trainerData.Gender == 0 ? "男" : "女")}\n" +
+                         $"语言: {GetLanguageName(trainerData.Language)}\n" +
+                         $"存档版本: {versionInfo}\n" +
+                         $"数据来源: {sourceInfo}\n\n" +
+                         "是否继续进行自ID替换？\n\n" +
+                         "此操作将会：\n" +
+                         "1. 优先保持宝可梦的原始版本（同版本对内）\n" +
+                         "2. 清除同版本对非HOME配信的追踪码\n" +
+                         "3. 跳过不同版本对的宝可梦\n" +
+                         "4. 只替换合法的宝可梦";
+
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, trainerInfo);
+
+        if (confirmResult != DialogResult.Yes)
+            return;
+
+        var (successCount, totalCount) = ReplaceAllPokemonOT(sav, trainerData);
+
+        SaveFileEditor.ReloadSlots();
+
+        WinFormsUtil.Alert($"自ID替换完成！\n成功替换了 {successCount}/{totalCount} 只宝可梦。");
+    }
+
+    private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
+    {
+        int successCount = 0;
+        int totalCount = 0;
+
+        System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
+
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
+            {
+                var pk = sav.GetBoxSlotAtIndex(box, slot);
+                if (pk.Species == 0 || !pk.ChecksumValid)
+                    continue;
+
+                totalCount++;
+
+                var replaced = TryReplaceOT(pk, trainerData, sav);
+                if (replaced != null)
+                {
+                    sav.SetBoxSlotAtIndex(replaced, box, slot);
+                    successCount++;
+                }
+            }
+        }
+
+        return (successCount, totalCount);
+    }
+
+    private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
+    {
+        if (pk.Generation != pk.Format)
+        {
+            System.Diagnostics.Debug.WriteLine($"跳过不同世代的宝可梦: {pk.Species} (Gen {pk.Generation} != Format {pk.Format})");
+            return null;
+        }
+
+        bool canClearTracker = CanClearHomeTracker(pk, sav);
+
+        if (pk is IHomeTrack ht && ht.HasTracker && !canClearTracker)
+        {
+            System.Diagnostics.Debug.WriteLine($"跳过HOME配信的宝可梦: {pk.Species}");
+            return null;
+        }
+
+        if (IsSameVersionPair(pk, sav))
+        {
+            var result = TryReplaceKeepVersion(pk, trainerData, sav, canClearTracker);
+            if (result != null)
+            {
+                System.Diagnostics.Debug.WriteLine($"成功替换（保持版本）: {pk.Species} - {pk.Version}");
+                return result;
+            }
+        }
+
+        var resultWithVersion = TryReplaceWithVersion(pk, trainerData, sav, canClearTracker);
+        if (resultWithVersion != null)
+        {
+            System.Diagnostics.Debug.WriteLine($"成功替换（改变版本）: {pk.Species} - {pk.Version} -> {sav.Version}");
+            return resultWithVersion;
+        }
+
+        System.Diagnostics.Debug.WriteLine($"替换失败，保持原样: {pk.Species}");
+        return null;
+    }
+
+    private static bool CanClearHomeTracker(PKM pk, SaveFile sav)
+    {
+        if (!IsSameVersionPair(pk, sav))
+            return false;
+
+        if (IsHomeSpecialDistribution(pk))
+            return false;
+
+        return true;
+    }
+
+    private static bool IsSameVersionPair(PKM pk, SaveFile sav)
+    {
+        var pkVersion = pk.Version;
+        var savVersion = sav.Version;
+
+        if ((pkVersion is GameVersion.SW or GameVersion.SH) && (savVersion is GameVersion.SW or GameVersion.SH)) return true;
+        if ((pkVersion is GameVersion.BD or GameVersion.SP) && (savVersion is GameVersion.BD or GameVersion.SP)) return true;
+        if (pkVersion == GameVersion.PLA && savVersion == GameVersion.PLA) return true;
+        if ((pkVersion is GameVersion.GP or GameVersion.GE) && (savVersion is GameVersion.GP or GameVersion.GE)) return true;
+        if ((pkVersion is GameVersion.SL or GameVersion.VL) && (savVersion is GameVersion.SL or GameVersion.VL)) return true;
+        if (pkVersion == GameVersion.ZA && savVersion == GameVersion.ZA) return true;
+
+        return false;
+    }
+
+    private static bool IsPreSwitchGeneration(SaveFile sav)
+    {
+        return sav.Generation < 7 || (sav.Generation == 7 && sav.Version is not (GameVersion.GP or GameVersion.GE));
+    }
+
+    private static bool IsHomeSpecialDistribution(PKM pk)
+    {
+        if (pk is not IHomeTrack ht || !ht.HasTracker)
+            return false;
+
+        if (pk.Species == (int)Species.Magearna && pk.MetLocation == 30018)
+        {
+            if (pk.Version is GameVersion.SW or GameVersion.SH)
+                return false;
+            return true;
+        }
+
+        if ((pk.Species == (int)Species.Meloetta && pk.IsShiny) || pk.MetLocation == 40078) return true;
+        if ((pk.Species == (int)Species.Keldeo && pk.IsShiny) || pk.MetLocation == 40086) return true;
+        if ((pk.Species == (int)Species.Manaphy && pk.IsShiny) || pk.MetLocation == 40086) return true;
+        if ((pk.Species == (int)Species.Enamorus && pk.IsShiny) || pk.MetLocation == 40086) return true;
+
+        return false;
+    }
+
+    private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
+    {
+        var clone = pk.Clone();
+
+        if (clearTracker && clone is IHomeTrack ht)
+        {
+            ht.Tracker = 0;
+            System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
+        }
+
+        ApplyTrainerInfo(clone, trainerData);
+
+        bool isMysteryGift = clone.FatefulEncounter;
+        if (!isMysteryGift)
+        {
+            clone.Language = trainerData.Language;
+        }
+
+        clone.Version = sav.Version;
+
+        if (!pk.IsNicknamed)
+            clone.ClearNickname();
+
+        clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
+
+        ClearHandlerInfo(clone);
+        ResetHandlerMemories(clone);
+
+        if (pk.IsShiny)
+        {
+            clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
+        }
+
+        clone.RefreshChecksum();
+
+        var la = new LegalityAnalysis(clone);
+        if (la.Valid)
+        {
+            return clone;
+        }
+
+        return null;
+    }
+
+    private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
+    {
+        var clone = pk.Clone();
+
+        if (clearTracker && clone is IHomeTrack ht)
+        {
+            ht.Tracker = 0;
+            System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
+        }
+
+        ApplyTrainerInfo(clone, trainerData);
+
+        bool isMysteryGift = clone.FatefulEncounter;
+        if (!isMysteryGift)
+        {
+            clone.Language = trainerData.Language;
+        }
+
+        if (!pk.IsNicknamed)
+            clone.ClearNickname();
+
+        clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
+
+        ClearHandlerInfo(clone);
+        ResetHandlerMemories(clone);
+
+        if (pk.IsShiny)
+        {
+            clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
+        }
+
+        clone.RefreshChecksum();
+
+        var la = new LegalityAnalysis(clone);
+        if (la.Valid)
+        {
+            return clone;
+        }
+
+        return null;
+    }
+
+    private static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
+    {
+        return pk.OriginalTrainerName == sav.OT &&
+               pk.TID16 == sav.TID16 &&
+               pk.SID16 == sav.SID16;
+    }
+
+    private static void ClearHandlerInfo(PKM clone)
+    {
+        if (clone is not IHandlerUpdate)
+            return;
+
+        var t = clone.GetType();
+
+        var propName = t.GetProperty("HandlerName");
+        if (propName != null && propName.CanWrite)
+            propName.SetValue(clone, string.Empty);
+
+        var propGender = t.GetProperty("HandlerGender");
+        if (propGender != null && propGender.CanWrite)
+        {
+            var genderValue = Convert.ChangeType(0, propGender.PropertyType);
+            propGender.SetValue(clone, genderValue);
+        }
+    }
+
+    private static void ResetHandlerMemories(PKM clone)
+    {
+        var t = clone.GetType();
+
+        var propHTMemory = t.GetProperty("HandlerMemory");
+        if (propHTMemory != null && propHTMemory.CanWrite)
+            propHTMemory.SetValue(clone, Convert.ChangeType(0, propHTMemory.PropertyType));
+
+        var propHTIntensity = t.GetProperty("HandlerMemoryIntensity");
+        if (propHTIntensity != null && propHTIntensity.CanWrite)
+            propHTIntensity.SetValue(clone, Convert.ChangeType(0, propHTIntensity.PropertyType));
+
+        var propHTFeeling = t.GetProperty("HandlerMemoryFeeling");
+        if (propHTFeeling != null && propHTFeeling.CanWrite)
+            propHTFeeling.SetValue(clone, Convert.ChangeType(0, propHTFeeling.PropertyType));
+
+        var propHTTextVar = t.GetProperty("HandlerMemoryVariable");
+        if (propHTTextVar != null && propHTTextVar.CanWrite)
+            propHTTextVar.SetValue(clone, Convert.ChangeType(0, propHTTextVar.PropertyType));
+
+        var propHTFriendship = t.GetProperty("HandlerFriendship");
+        if (propHTFriendship != null && propHTFriendship.CanWrite)
+            propHTFriendship.SetValue(clone, Convert.ChangeType(0, propHTFriendship.PropertyType));
+
+        var propHTAffection = t.GetProperty("HandlerAffection");
+        if (propHTAffection != null && propHTAffection.CanWrite)
+            propHTAffection.SetValue(clone, Convert.ChangeType(0, propHTAffection.PropertyType));
+
+        var propHTLanguage = t.GetProperty("HandlerLanguage");
+        if (propHTLanguage != null && propHTLanguage.CanWrite)
+            propHTLanguage.SetValue(clone, Convert.ChangeType(0, propHTLanguage.PropertyType));
+
+        var propHT_Memory = t.GetProperty("HT_Memory");
+        if (propHT_Memory != null && propHT_Memory.CanWrite)
+            propHT_Memory.SetValue(clone, Convert.ChangeType(0, propHT_Memory.PropertyType));
+
+        var propHT_Intensity = t.GetProperty("HT_Intensity");
+        if (propHT_Intensity != null && propHT_Intensity.CanWrite)
+            propHT_Intensity.SetValue(clone, Convert.ChangeType(0, propHT_Intensity.PropertyType));
+
+        var propHT_Feeling = t.GetProperty("HT_Feeling");
+        if (propHT_Feeling != null && propHT_Feeling.CanWrite)
+            propHT_Feeling.SetValue(clone, Convert.ChangeType(0, propHT_Feeling.PropertyType));
+
+        var propHT_TextVar = t.GetProperty("HT_TextVar");
+        if (propHT_TextVar != null && propHT_TextVar.CanWrite)
+            propHT_TextVar.SetValue(clone, Convert.ChangeType(0, propHT_TextVar.PropertyType));
+
+        var propHT_Friendship = t.GetProperty("HT_Friendship");
+        if (propHT_Friendship != null && propHT_Friendship.CanWrite)
+            propHT_Friendship.SetValue(clone, Convert.ChangeType(0, propHT_Friendship.PropertyType));
+
+        var propHT_Affection = t.GetProperty("HT_Affection");
+        if (propHT_Affection != null && propHT_Affection.CanWrite)
+            propHT_Affection.SetValue(clone, Convert.ChangeType(0, propHT_Affection.PropertyType));
+
+        var propHT_Language = t.GetProperty("HT_Language");
+        if (propHT_Language != null && propHT_Language.CanWrite)
+            propHT_Language.SetValue(clone, Convert.ChangeType(0, propHT_Language.PropertyType));
+    }
+
+    private static TrainerDataResult GetTrainerData(SaveFile sav, bool useTrainerFolder)
+    {
+        if (useTrainerFolder)
+        {
+            return GetTrainerDataFromFolder(sav);
+        }
+        else
+        {
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+    }
+
+    private static TrainerData GetTrainerDataFromSave(SaveFile sav)
+    {
+        return new TrainerData
+        {
+            OT = sav.OT,
+            TID16 = sav.TID16,
+            SID16 = sav.SID16,
+            Gender = sav.Gender,
+            Language = sav.Language
+        };
+    }
+
+    private static TrainerDataResult GetTrainerDataFromFolder(SaveFile sav)
+    {
+        var trainersPath = Path.Combine(Directory.GetCurrentDirectory(), "trainers");
+        System.Diagnostics.Debug.WriteLine($"查找trainers文件夹: {trainersPath}");
+
+        if (!Directory.Exists(trainersPath))
+        {
+            System.Diagnostics.Debug.WriteLine($"trainers文件夹不存在，使用存档数据");
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+
+        var extension = GetFileExtensionForGeneration(sav);
+        if (string.IsNullOrEmpty(extension))
+        {
+            System.Diagnostics.Debug.WriteLine($"无法确定文件扩展名，使用存档数据");
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+
+        System.Diagnostics.Debug.WriteLine($"查找文件扩展名: *.{extension}");
+        var files = Directory.GetFiles(trainersPath, $"*.{extension}", SearchOption.AllDirectories);
+        System.Diagnostics.Debug.WriteLine($"找到 {files.Length} 个 .{extension} 文件");
+
+        if (files.Length == 0)
+        {
+            if (IsPreSwitchGeneration(sav))
+            {
+                var warning = $"⚠️ 重要提示 ⚠️\n\n" +
+                            $"当前存档是Switch前世代游戏（{GetVersionPairInfo(sav.Version)}）。\n\n" +
+                            $"未在trainers文件夹中找到 .{extension} 文件。\n\n" +
+                            $"请提供对应游戏的宝可梦文件（.{extension}格式）到trainers文件夹，\n" +
+                            $"以便正确读取训练家信息。\n\n" +
+                            $"现在将使用当前存档的训练家信息继续操作。";
+
+                return new TrainerDataResult
+                {
+                    Data = GetTrainerDataFromSave(sav),
+                    SourceVersion = sav.Version.ToString(),
+                    Warning = warning
+                };
+            }
+
+            System.Diagnostics.Debug.WriteLine($"未找到 .{extension} 文件，使用存档数据");
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+
+        var latestFile = files
+            .Select(f => new FileInfo(f))
+            .OrderByDescending(f => f.LastWriteTime)
+            .FirstOrDefault();
+
+        if (latestFile == null)
+        {
+            System.Diagnostics.Debug.WriteLine($"无法获取最新文件，使用存档数据");
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+
+        System.Diagnostics.Debug.WriteLine($"选择最新文件: {latestFile.Name} ({latestFile.LastWriteTime})");
+
+        try
+        {
+            var data = File.ReadAllBytes(latestFile.FullName);
+            System.Diagnostics.Debug.WriteLine($"读取文件字节数: {data.Length}");
+
+            var pk = EntityFormat.GetFromBytes(data, prefer: EntityContext.None);
+
+            if (pk == null)
+            {
+                System.Diagnostics.Debug.WriteLine($"无法解析文件: {latestFile.Name}，使用存档数据");
+                return new TrainerDataResult
+                {
+                    Data = GetTrainerDataFromSave(sav),
+                    SourceVersion = sav.Version.ToString()
+                };
+            }
+
+            System.Diagnostics.Debug.WriteLine($"成功解析文件: {latestFile.Name}");
+            System.Diagnostics.Debug.WriteLine($"宝可梦信息: Species={pk.Species}, Version={pk.Version}, OT={pk.OriginalTrainerName}, TID={pk.TID16}, SID={pk.SID16}, Language={pk.Language}, Gender={pk.OriginalTrainerGender}");
+
+            string? warning = null;
+            if (!IsSameVersionPair(pk, sav))
+            {
+                warning = $"⚠️ 版本不匹配警告 ⚠️\n\n" +
+                         $"当前存档版本: {GetVersionPairInfo(sav.Version)}\n" +
+                         $"trainers文件中的宝可梦版本: {GetVersionPairInfo(pk.Version)}\n\n" +
+                         $"建议提供与存档相同版本对的宝可梦文件，\n" +
+                         $"以确保最佳的替换效果。\n\n" +
+                         $"使用不同版本对的训练家信息可能导致：\n" +
+                         $"1. 部分宝可梦无法成功替换\n" +
+                         $"2. 宝可梦的来源版本会被改变";
+            }
+            else if (IsPreSwitchGeneration(sav))
+            {
+                warning = $"ℹ️ 提示 ℹ️\n\n" +
+                         $"当前使用的是Switch前世代游戏（{GetVersionPairInfo(sav.Version)}）的训练家信息。\n\n" +
+                         $"宝可梦的来源版本将保持为原始版本（同版本对内）。";
+            }
+
+            var trainerData = new TrainerData
+            {
+                OT = pk.OriginalTrainerName,
+                TID16 = pk.TID16,
+                SID16 = pk.SID16,
+                Gender = pk.OriginalTrainerGender,
+                Language = pk.Language
+            };
+
+            System.Diagnostics.Debug.WriteLine($"从文件读取训练家数据成功: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}");
+
+            return new TrainerDataResult
+            {
+                Data = trainerData,
+                SourceVersion = pk.Version.ToString(),
+                Warning = warning
+            };
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"读取文件失败: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"异常堆栈: {ex.StackTrace}");
+            return new TrainerDataResult
+            {
+                Data = GetTrainerDataFromSave(sav),
+                SourceVersion = sav.Version.ToString()
+            };
+        }
+    }
+
+    private static string GetFileExtensionForGeneration(SaveFile sav)
+    {
+        return sav.Generation switch
+        {
+            1 => "pk1",
+            2 => "pk2",
+            3 => "pk3",
+            4 => "pk4",
+            5 => "pk5",
+            6 => "pk6",
+            7 => sav.Version switch
+            {
+                GameVersion.GP or GameVersion.GE or GameVersion.GO => "pb7",
+                _ => "pk7"
+            },
+            8 => sav.Version switch
+            {
+                GameVersion.PLA => "pa8",
+                GameVersion.BD or GameVersion.SP => "pb8",
+                _ => "pk8"
+            },
+            9 => sav.Version switch
+            {
+                GameVersion.ZA => "pa9",
+                _ => "pk9"
+            },
+            _ => string.Empty
+        };
+    }
+
+    private static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
+    {
+        pk.OriginalTrainerName = trainerData.OT;
+        pk.TID16 = trainerData.TID16;
+        pk.SID16 = trainerData.SID16;
+        pk.OriginalTrainerGender = (byte)trainerData.Gender;
+
+        ClearOTTrash(pk, trainerData.OT);
+    }
+
+    private class TrainerData
+    {
+        public string OT { get; set; } = string.Empty;
+        public ushort TID16 { get; set; }
+        public ushort SID16 { get; set; }
+        public int Gender { get; set; }
+        public int Language { get; set; }
+    }
+
+    private class TrainerDataResult
+    {
+        public TrainerData? Data { get; set; }
+        public string SourceVersion { get; set; } = string.Empty;
+        public string? Warning { get; set; }
+    }
+}
