@@ -1,0 +1,106 @@
+# Fix Alpha Status Preservation in Batch Legalization
+
+## Problem Description
+
+When using the "箱子批量合法化" (Batch Legalize Boxes) feature in the 梦想佳小工具, Alpha (头目) Pokémon from ZA and LA games are incorrectly converted to regular Pokémon. The Alpha status should be preserved during legalization.
+
+## Root Cause Analysis
+
+The issue is in [Legalizer.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/Legalizer.cs#L35-L41):
+
+```csharp
+public static PKM Legalize(this ITrainerInfo tr, PKM pk, LegalityAnalysis? la = null)
+{
+    var set = new ShowdownSet(pk); // ❌ Problem: ShowdownSet doesn't capture Alpha status
+    var almres = tr.GetLegalFromSet(set, pk, la?.EncounterOriginal);
+    // ...
+}
+```
+
+The `ShowdownSet` class does not capture or preserve the Alpha status. However, the [RegenTemplate(PKM pk)](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Regeneration/RegenTemplate.cs#101-115) constructor does:
+
+```csharp
+public RegenTemplate(PKM pk, byte gen = Latest.Generation) : this(new ShowdownSet(pk), gen)
+{
+    // ...
+    Regen = new RegenSet(pk);  // ✅ This captures Alpha status
+    // ...
+}
+```
+
+And in [RegenSet.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Regeneration/RegenSet.cs#L63-L81):
+
+```csharp
+public RegenSet(PKM pk) : this([], pk.Format)
+{
+    // ...
+    if (pk is IAlphaReadOnly { IsAlpha: true })
+        Extra.Alpha = true;  // ✅ Alpha status is captured here
+    // ...
+}
+```
+
+---
+
+## Proposed Changes
+
+### Core
+
+#### [MODIFY] [Legalizer.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/Legalizer.cs)
+
+Change the [Legalize](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/Legalizer.cs#17-27) method to use [RegenTemplate(pk)](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Regeneration/RegenTemplate.cs#101-115) instead of `ShowdownSet(pk)`:
+
+```diff
+ public static PKM Legalize(this ITrainerInfo tr, PKM pk, LegalityAnalysis? la = null)
+ {
+-    var set = new ShowdownSet(pk); //Regen Template may carry illegal traits, Use basic Showdown set to revert to a legal template.
++    var set = new RegenTemplate(pk, pk.Format); // Use RegenTemplate to preserve Alpha status and other extended properties
+     var almres = tr.GetLegalFromSet(set, pk, la?.EncounterOriginal); //keep the current pkm as template
+     var result = almres.Status;
+     return result == LegalizationResult.VersionMismatch ? throw new MissingMethodException("PKHeX and Plugins have a version mismatch") : almres.Created;
+ }
+```
+
+Also update the async version:
+
+```diff
+ public static async Task<PKM> LegalizeAsync(this ITrainerInfo tr, PKM pk)
+ {
+-    var set = new ShowdownSet(pk);
++    var set = new RegenTemplate(pk, pk.Format); // Use RegenTemplate to preserve Alpha status
+     var almres = await tr.GetLegalFromSetAsync(set);
+     // ...
+ }
+```
+
+---
+
+## Verification Plan
+
+### Automated Tests
+
+1. **Run existing legality tests** to ensure the change doesn't break existing functionality:
+   ```powershell
+   cd e:\Github\Pokemon\SaveEditor\PKHeX-Plugins-santacrab2
+   dotnet test AutoModTests --filter "FullyQualifiedName~LegalityTests"
+   ```
+
+2. **Consider adding a specific Alpha preservation test** (optional enhancement) - would require Alpha test PKM files in the test data folder.
+
+### Manual Verification
+
+1. Open PKHeX with the plugin loaded
+2. Load a PLA or ZA save file that contains Alpha Pokémon
+3. Make an Alpha Pokémon slightly illegal (e.g., by modifying a trait)
+4. Use "梦想佳小工具" → "箱子批量合法化"
+5. Verify that the legalized Pokémon still has the Alpha status (IsAlpha = true)
+
+
+
+我找到了问题的根本原因：
+
+问题根源：在 Legalizer.Legalize() 方法中使用了 new ShowdownSet(pk)，而 ShowdownSet 类不会保存 Alpha 状态。当合法化工具重新生成宝可梦时，Alpha 信息丢失了。
+
+解决方案：改用 new RegenTemplate(pk, pk.Format)，因为 RegenTemplate(PKM pk) 构造函数会通过 RegenSet(pk) 正确捕获并保留 Alpha 状态。
+
+请查看实现计划，如果同意我会开始修改代码。

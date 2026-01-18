@@ -34,7 +34,9 @@ public static class Legalizer
     /// <returns>Legalized PKM (hopefully legal)</returns>
     public static PKM Legalize(this ITrainerInfo tr, PKM pk, LegalityAnalysis? la = null)
     {
-        var set = new ShowdownSet(pk); //Regen Template may carry illegal traits, Use basic Showdown set to revert to a legal template.
+        // Use RegenTemplate to preserve Alpha status and other extended properties (Ball, Shiny type, etc.)
+        // RegenSet(PKM) constructor properly captures IAlphaReadOnly.IsAlpha for PLA/ZA games
+        var set = new RegenTemplate(pk, pk.Format);
         var almres = tr.GetLegalFromSet(set, pk, la?.EncounterOriginal); //keep the current pkm as template
         var result = almres.Status;
         return result == LegalizationResult.VersionMismatch ? throw new MissingMethodException("PKHeX and Plugins have a version mismatch") : almres.Created;
@@ -48,7 +50,8 @@ public static class Legalizer
     /// <returns>Legalized PKM (hopefully legal)</returns>
     public static async Task<PKM> LegalizeAsync(this ITrainerInfo tr, PKM pk)
     {
-        var set = new ShowdownSet(pk);
+        // Use RegenTemplate to preserve Alpha status and other extended properties
+        var set = new RegenTemplate(pk, pk.Format);
         var almres = await tr.GetLegalFromSetAsync(set);
         var result = almres.Status;
         return result == LegalizationResult.VersionMismatch ? throw new MissingMethodException("PKHeX and Plugins have a version mismatch") : almres.Created;
