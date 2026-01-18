@@ -92,6 +92,93 @@ Jolly Nature
         pkm.IsEgg.Should().BeTrue("Result should be an egg");
     }
 
+    [Fact]
+    public static void VerifyComplexEgg_SWSH()
+    {
+        var game = GameVersion.SW;
+        // User provided set with batch attributes
+        var txt = @"
+Egg(Bulbasaur) (M)
+Level: 1
+.DynamaxLevel=5
+Shiny: Yes
+Ball: Poké Ball
+Ability: Overgrow
+Hardy Nature
+IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
+EVs: 0 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe
+Language: ChineseS
+.CurrentFriendship=255
+.MetDate=20260118";
+
+        VerifyEggForGame(game, txt);
+    }
+
+    [Fact]
+    public static void VerifyComplexEgg_SV()
+    {
+        var game = GameVersion.SL;
+        // Batch attributes with irrelevant DynamaxLevel for SV
+        var txt = @"
+Egg(Sprigatito) (M)
+Level: 1
+.DynamaxLevel=5
+Shiny: Yes
+Ball: Poké Ball
+Ability: Overgrow
+Hardy Nature
+IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
+EVs: 0 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe
+Language: ChineseS
+.CurrentFriendship=255
+.MetDate=20260118";
+
+        VerifyEggForGame(game, txt);
+    }
+
+    [Fact]
+    public static void VerifyComplexEgg_BDSP()
+    {
+        var game = GameVersion.BD;
+        // Batch attributes with irrelevant DynamaxLevel for BDSP
+        var txt = @"
+Egg(Turtwig) (M)
+Level: 1
+.DynamaxLevel=5
+Shiny: Yes
+Ball: Poké Ball
+Ability: Overgrow
+Hardy Nature
+IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
+EVs: 0 HP / 0 Atk / 0 Def / 0 SpA / 0 SpD / 0 Spe
+Language: ChineseS
+.CurrentFriendship=255
+.MetDate=20260118";
+
+        VerifyEggForGame(game, txt);
+    }
+
+    private static void VerifyEggForGame(GameVersion game, string txt)
+    {
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        var sav = BlankSaveFile.Get(game, "ALM");
+        TrainerSettings.Register(sav);
+
+        var trainer = TrainerSettings.GetSavedTrainerData(game);
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var set = new ShowdownSet(txt);
+        var pkm = sav.GenerateEgg(new RegenTemplate(set), out var almres);
+        
+        APILegality.EnableDevMode = dev;
+
+        var la = new LegalityAnalysis(pkm);
+        la.Valid.Should().BeTrue("Egg should be legal");
+        pkm.IsEgg.Should().BeTrue("Result should be an egg");
+    }
+
     private static void VerifyLegal(GameVersion game, string txt)
     {
         var dev = APILegality.EnableDevMode;
