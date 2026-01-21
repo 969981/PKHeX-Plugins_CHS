@@ -109,3 +109,38 @@ Egg: Yes               (必填 - 触发蛋生成)
 - 招式3
 - 招式4
 ```
+
+
+
+
+---
+
+```md
+问题已修复！
+
+根本原因：APILegality.cs 中的蛋生成触发逻辑只检查 rs.Regen.Extra.Egg（对应 Egg: Yes 语法），完全忽略了批量指令中的 .IsEgg=True。
+
+修复内容：
+
+csharp
+// 修改前
+if (set is RegenTemplate rs && rs.Regen.Extra.Egg)
+// 修改后
+bool isEggRequest = set is RegenTemplate rs && 
+    (rs.Regen.Extra.Egg || rs.Regen.Batch.Instructions.Any(
+        i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)));
+测试结果：
+
+IsEggBatchCommand ✅ 通过
+EggYesSyntax ✅ 通过
+现在两种语法都能正确触发蛋生成：
+
+Egg: Yes
+.IsEgg=True
+APILegality.cs
+Open
+
+```
+
+
+

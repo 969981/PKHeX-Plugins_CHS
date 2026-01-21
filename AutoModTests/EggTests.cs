@@ -253,4 +253,87 @@ public static class EggTests
 
         Debug.WriteLine("Egg: Yes syntax test passed!");
     }
+
+    /// <summary>
+    /// Comprehensive test for all egg syntax variations to verify each generates a valid legal egg in Gen 9.
+    /// 综合测试所有蛋语法变体，验证每种都能在 Gen 9 中生成合法的蛋。
+    /// </summary>
+    [Fact]
+    public static void AllEggSyntaxVariations()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // All test cases provided by user
+        var testCases = new (string Name, string Text)[]
+        {
+            ("Nickname with .IsEgg=True only", 
+             "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nCareful Nature\n- Tackle\n- Growl\n.IsEgg=True"),
+            
+            ("Nickname with Egg: Yes only", 
+             "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nEgg: Yes\nCareful Nature\n- Tackle\n- Growl"),
+            
+            ("Nickname with both Egg: Yes and .IsEgg=True", 
+             "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nEgg: Yes\nCareful Nature\n- Tackle\n- Growl\n.IsEgg=True"),
+            
+            ("Clean with Egg: Yes", 
+             "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\nEgg: Yes"),
+            
+            ("Clean with .IsEgg=True", 
+             "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\n.IsEgg=True"),
+            
+            ("Clean with both", 
+             "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\nEgg: Yes\n.IsEgg=True"),
+        };
+
+        var results = new List<(string Name, bool Success, bool IsEgg, bool IsLegal, string Error)>();
+
+        foreach (var (name, text) in testCases)
+        {
+            try
+            {
+                Debug.WriteLine($"\n=== Testing: {name} ===");
+                Debug.WriteLine($"Input:\n{text}\n");
+
+                var set = new ShowdownSet(text);
+                var regen = new RegenTemplate(set);
+
+                // Check parsing
+                bool hasExtraEgg = regen.Regen.Extra.Egg;
+                bool hasBatchEgg = regen.Regen.Batch.Instructions.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase));
+                Debug.WriteLine($"Parsed: Extra.Egg={hasExtraEgg}, Batch.IsEgg={hasBatchEgg}");
+
+                // Generate using standard API
+                var template = EntityBlank.GetBlank(sav);
+                template.ApplySetDetails(regen);
+                var result = sav.GetLegalFromTemplateTimeout(template, regen);
+
+                bool isEgg = result.Created.IsEgg;
+                bool isLegal = new LegalityAnalysis(result.Created).Valid;
+                bool success = result.Status == LegalizationResult.Regenerated && isEgg && isLegal;
+
+                Debug.WriteLine($"Result: Status={result.Status}, IsEgg={isEgg}, IsLegal={isLegal}");
+                results.Add((name, success, isEgg, isLegal, ""));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Exception: {ex.Message}");
+                results.Add((name, false, false, false, ex.Message));
+            }
+        }
+
+        // Summary
+        Debug.WriteLine("\n=== SUMMARY ===");
+        foreach (var r in results)
+        {
+            var status = r.Success ? "✅ PASS" : "❌ FAIL";
+            Debug.WriteLine($"{status} | {r.Name} | IsEgg={r.IsEgg}, Legal={r.IsLegal} {(r.Error != "" ? $"| Error: {r.Error}" : "")}");
+        }
+
+        // Assert all passed
+        results.Should().AllSatisfy(r => 
+        {
+            r.Success.Should().BeTrue($"'{r.Name}' should generate a valid legal egg");
+        });
+    }
 }
