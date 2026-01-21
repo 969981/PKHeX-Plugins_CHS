@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
 using PKHeX.Core;
@@ -57,10 +58,22 @@ public class LivingDex : AutoModPlugin
         _ = Task.Run(() => PollingLoop(t));
 
         var dex = await Task.Run(() => egg ? sav.GenerateLivingEggDex(sav.Personal) : sav.GenerateLivingDex(sav.Personal));
+        var dexList = dex.ToList();
         List<PKM> extra = [];
         t.Close();
-        int generated = IngestToBoxes(sav, dex, extra);
+        
+        // Check if no eggs were generated
+        if (dexList.Count == 0)
+        {
+            WinFormsUtil.Alert(egg ? "蛋图鉴生成失败，没有生成任何蛋！" : "活体图鉴生成失败，没有生成任何宝可梦！",
+                "请检查存档版本是否支持生成。");
+            return;
+        }
+        
+        int generated = IngestToBoxes(sav, dexList, extra);
         System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {generated} entries.");
+        WinFormsUtil.Alert($"生成完成！共生成 {generated} 只{(egg ? "蛋" : "宝可梦")}。",
+            extra.Count > 0 ? $"多余: {extra.Count} 只无法放入盒子" : "");
         SaveFileEditor.ReloadSlots();
         if (extra.Count == 0)
             return;
