@@ -678,16 +678,62 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
         var pklist = new ConcurrentBag<PKM>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation ,sav.Version, lang: (LanguageID)sav.Language) : sav;
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation, sav.Version, fallback: sav, lang: (LanguageID)sav.Language) : sav;
+
+        // Get species names in the save file's language for proper localization
+        // 使用存档语言获取物种名称以正确本地化
+        var langId = (LanguageID)sav.Language;
+        var langCode = langId switch
+        {
+            LanguageID.Japanese => "ja",
+            LanguageID.English => "en",
+            LanguageID.French => "fr",
+            LanguageID.Italian => "it",
+            LanguageID.German => "de",
+            LanguageID.Spanish => "es",
+            LanguageID.Korean => "ko",
+            LanguageID.ChineseS => "zh",
+            LanguageID.ChineseT => "zh2",
+            _ => "en"
+        };
+        var speciesNames = GameInfo.GetStrings(langCode).specieslist;
+
+        // Reset tracking count for progress bar
+        // 重置跟踪计数以支持进度条
+        TrackingCount = 0;
+
         Parallel.For(1, personal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {
             var s = (Species)id;
             if (!personal.IsSpeciesInGame((ushort)s))
+            {
+                TrackingCount++;
                 return;
-            var pk = tr.GenerateEgg(new RegenTemplate(new ShowdownSet(s.ToString())), out var result);
-            if (result != LegalizationResult.Regenerated)
-                return;
-            pklist.Add(pk);
+            }
+
+            try
+            {
+                // Use the species name in the save's language, not English
+                // 使用存档语言的物种名称，而非英文
+                var speciesName = speciesNames[(ushort)s];
+                if (string.IsNullOrEmpty(speciesName))
+                    speciesName = s.ToString(); // Fallback to English if not found
+
+                var showdownText = $"{speciesName}\nLevel: 1\nEgg: Yes";
+                var pk = tr.GenerateEgg(new RegenTemplate(new ShowdownSet(showdownText)), out var result);
+                if (result == LegalizationResult.Regenerated && pk.IsEgg)
+                {
+                    pklist.Add(pk);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Failed to generate egg for {s}: {ex.Message}");
+            }
+            finally
+            {
+                TrackingCount++;
+            }
         });
         return pklist.OrderBy(z => z.Species);
     }
