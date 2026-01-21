@@ -680,24 +680,6 @@ public static class ModLogic
         var pklist = new ConcurrentBag<PKM>();
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation, sav.Version, fallback: sav, lang: (LanguageID)sav.Language) : sav;
 
-        // Get species names in the save file's language for proper localization
-        // 使用存档语言获取物种名称以正确本地化
-        var langId = (LanguageID)sav.Language;
-        var langCode = langId switch
-        {
-            LanguageID.Japanese => "ja",
-            LanguageID.English => "en",
-            LanguageID.French => "fr",
-            LanguageID.Italian => "it",
-            LanguageID.German => "de",
-            LanguageID.Spanish => "es",
-            LanguageID.Korean => "ko",
-            LanguageID.ChineseS => "zh",
-            LanguageID.ChineseT => "zh2",
-            _ => "en"
-        };
-        var speciesNames = GameInfo.GetStrings(langCode).specieslist;
-
         // Reset tracking count for progress bar
         // 重置跟踪计数以支持进度条
         TrackingCount = 0;
@@ -713,13 +695,11 @@ public static class ModLogic
 
             try
             {
-                // Use the species name in the save's language, not English
-                // 使用存档语言的物种名称，而非英文
-                var speciesName = speciesNames[(ushort)s];
-                if (string.IsNullOrEmpty(speciesName))
-                    speciesName = s.ToString(); // Fallback to English if not found
-
-                var showdownText = $"{speciesName}\nLevel: 1\nEgg: Yes";
+                // ShowdownSet only parses English species names
+                // The generated egg will inherit language from trainer info (tr)
+                // ShowdownSet 只能解析英文物种名
+                // 生成的蛋会从训练家信息 (tr) 继承语言
+                var showdownText = $"{s}\nLevel: 1\nEgg: Yes";
                 var pk = tr.GenerateEgg(new RegenTemplate(new ShowdownSet(showdownText)), out var result);
                 if (result == LegalizationResult.Regenerated && pk.IsEgg)
                 {

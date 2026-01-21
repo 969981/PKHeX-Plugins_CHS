@@ -353,4 +353,37 @@ public static class EggTests
             r.Success.Should().BeTrue($"'{r.Name}' should generate a valid legal egg");
         });
     }
+
+    /// <summary>
+    /// Test that living egg dex generation uses the save file's language.
+    /// 测试活体蛋图鉴生成使用存档语言。
+    /// </summary>
+    [Theory]
+    [InlineData(LanguageID.Japanese)]
+    [InlineData(LanguageID.English)]
+    [InlineData(LanguageID.ChineseS)]
+    [InlineData(LanguageID.ChineseT)]
+    public static void LivingEggDexLanguage(LanguageID lang)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        // Set the save file's language
+        sav.Language = (int)lang;
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        Debug.WriteLine($"Testing egg generation for language: {lang}");
+
+        // Generate just one egg to test language
+        var personal = sav.Personal;
+        var eggs = sav.GenerateLivingEggDex(personal).Take(5).ToArray();
+
+        eggs.Should().NotBeEmpty($"Should generate at least one egg for {lang}");
+
+        foreach (var egg in eggs)
+        {
+            egg.IsEgg.Should().BeTrue("Generated PKM should be an egg");
+            egg.Language.Should().Be((int)lang, $"Egg language should match save ({lang})");
+            new LegalityAnalysis(egg).Valid.Should().BeTrue($"Generated egg should be legal for {lang}");
+            Debug.WriteLine($"  {egg.Species}: {SpeciesName.GetSpeciesName(egg.Species, (int)lang)} - IsEgg={egg.IsEgg}, Valid={new LegalityAnalysis(egg).Valid}");
+        }
+    }
 }
