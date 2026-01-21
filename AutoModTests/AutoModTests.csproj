@@ -25,4 +25,9 @@
     <ProjectReference Include="..\PKHeX.Core.Enhancements\PKHeX.Core.Enhancements.csproj" />
     <ProjectReference Include="..\AutoLegalityMod\AutoModPlugins.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="ShowdownSets\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 </Project>

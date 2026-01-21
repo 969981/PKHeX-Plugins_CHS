@@ -56,6 +56,9 @@ public static class EggTests
                     if (almres is LegalizationResult.Regenerated && la.Valid)
                     {
                         Debug.WriteLine("Valid");
+                        var dump = new ShowdownSet(created);
+                        Debug.WriteLine($"Generated Egg Showdown:{Environment.NewLine}{dump.Text}");
+                        Debug.WriteLine($"Legality Report:{Environment.NewLine}{la.Report()}");
                         result.Legal.Add(set);
                     }
                     else

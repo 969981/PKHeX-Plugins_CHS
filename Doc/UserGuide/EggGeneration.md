@@ -155,3 +155,56 @@ AutoMod **不需要** 模拟完整的遗传链（即不需要先生成父代 A �
 
 ### 单元测试验证
 `AutoModTests/EggTests.cs` 就是专门用来验证这一逻辑的。它加载大量的 Showdown Sets（`Egg Tests/pk*.txt`），强制通过 `GenerateEgg` 路径生成，并断言结果合法。这保证了哪怕是跨世代迁移的蛋逻辑也能保持正确。
+
+---
+
+## 4. Showdown 导入语法 (Regen Syntax)
+
+要让 AutoMod 生成一个蛋，你需要在 Showdown 文本中添加一行特定的指令。这些指令不属于标准 Showdown 语法，但在 AutoMod (RegenTemplate) 中会被识别和解析。
+
+### 触发蛋生成
+最关键的指令是 `Egg: Yes`。这告诉 AutoMod 不要生成野生的宝可梦，而是去尝试匹配“蛋遭遇”。
+
+```text
+Pichu
+Level: 1
+Egg: Yes
+Moves:
+- Volt Tackle
+```
+
+### 其他常用 Regen 指令
+在使用蛋生成时，通常还会配合以下指令指定更多细节：
+
+| 指令 | 示例 | 说明 |
+| :--- | :--- | :--- |
+| **Egg** | `Egg: Yes` | **必填**。指定生成目标为蛋。 |
+| **Ball** | `Ball: Luxury Ball` | 指定遗传下来的球种。 |
+| **Shiny** | `Shiny: Star` / `Square` | 指定星闪或方闪（仅 Gen 8+ 有效）。常规异色可用标准 Showdown 的 `Shiny: Yes`。 |
+| **Language** | `Language: Japanese` | 指定生成的语言（影响昵称和某些异国判定）。 |
+| **Alpha** | `Alpha: Yes` | 指定生成头目 (Alpha) 宝可梦（仅 PLA 有效）。 |
+
+### 完整示例：遗传伏特攻击的皮丘
+
+```text
+Pichu @ Light Ball
+Level: 1
+Shiny: Star
+Ball: Fast Ball
+Nature: Jolly
+Egg: Yes
+Moves:
+- Volt Tackle
+- Fake Out
+- Thunder Punch
+- Encore
+```
+
+当导入这段文本时，AutoMod 会：
+1.  识别 `Egg: Yes`，进入 `GenerateEgg` 流程。
+2.  搜索 Pichu 的蛋遭遇。
+3.  应用 `Fast Ball` (速度球)。
+4.  设置 `Shiny: Star` (方块闪)。
+5.  通过 `SetEggMoves` 逻辑，识别 `Volt Tackle` 是皮丘的特殊遗传技（需携带电珠，虽然 AutoMod 内部自动处理逻辑，但写上道具是个好习惯）。
+6.  生成一只合法的 1 级皮丘蛋。
+

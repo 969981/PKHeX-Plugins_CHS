@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using System.Threading;
@@ -44,6 +45,11 @@ public static class TestUtil
     /// <returns>The full path to the requested test folder. / 请求的测试文件夹的完整路径。</returns>
     public static string GetTestFolder(string name)
     {
+        // Check if the folder exists in the current execution directory (e.g. TempBuild)
+        var local = Path.Combine(AppContext.BaseDirectory, name);
+        if (Directory.Exists(local))
+            return local;
+
         var folder = Directory.GetCurrentDirectory();
         while (!folder.EndsWith(nameof(AutoModTests)))
         {
