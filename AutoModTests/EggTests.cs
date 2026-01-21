@@ -192,4 +192,65 @@ public static class EggTests
 
         Debug.WriteLine("Round-trip test passed!");
     }
+
+    /// <summary>
+    /// Test that .IsEgg=True batch command triggers egg generation (previously only Egg: Yes worked).
+    /// 测试 .IsEgg=True 批量命令能正确触发蛋生成（之前只有 Egg: Yes 有效）。
+    /// </summary>
+    [Fact]
+    public static void IsEggBatchCommand()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Test with .IsEgg=True batch command
+        var showdownText = "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\n.IsEgg=True";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        // Verify parsing
+        regen.Regen.Batch.Instructions.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue == "True")
+            .Should().BeTrue("Batch should contain IsEgg=True instruction");
+
+        // Generate using the standard API path (not direct GenerateEgg call)
+        var template = EntityBlank.GetBlank(sav);
+        template.ApplySetDetails(regen);
+        var result = sav.GetLegalFromTemplateTimeout(template, regen);
+
+        result.Status.Should().Be(LegalizationResult.Regenerated, ".IsEgg=True should trigger egg generation");
+        result.Created.IsEgg.Should().BeTrue("Generated PKM should be an egg");
+        new LegalityAnalysis(result.Created).Valid.Should().BeTrue("Generated egg should be legal");
+
+        Debug.WriteLine(".IsEgg=True batch command test passed!");
+    }
+
+    /// <summary>
+    /// Test that Egg: Yes syntax triggers egg generation.
+    /// 测试 Egg: Yes 语法能正确触发蛋生成。
+    /// </summary>
+    [Fact]
+    public static void EggYesSyntax()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Test with Egg: Yes syntax
+        var showdownText = "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\nEgg: Yes";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        // Verify parsing
+        regen.Regen.Extra.Egg.Should().BeTrue("Extra.Egg should be set by 'Egg: Yes'");
+
+        // Generate using the standard API path
+        var template = EntityBlank.GetBlank(sav);
+        template.ApplySetDetails(regen);
+        var result = sav.GetLegalFromTemplateTimeout(template, regen);
+
+        result.Status.Should().Be(LegalizationResult.Regenerated, "Egg: Yes should trigger egg generation");
+        result.Created.IsEgg.Should().BeTrue("Generated PKM should be an egg");
+        new LegalityAnalysis(result.Created).Valid.Should().BeTrue("Generated egg should be legal");
+
+        Debug.WriteLine("Egg: Yes syntax test passed!");
+    }
 }

@@ -1576,8 +1576,11 @@ public static class APILegality
                     return new(template, LegalizationResult.VersionMismatch);
                 PKM? res;
                 LegalizationResult s;
-                if (set is RegenTemplate rs && rs.Regen.Extra.Egg)
-                    res = dest.GenerateEgg(rs, out s);
+                // Check both Extra.Egg property AND batch instructions for .IsEgg=True
+                bool isEggRequest = set is RegenTemplate rs && 
+                    (rs.Regen.Extra.Egg || rs.Regen.Batch.Instructions.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)));
+                if (isEggRequest)
+                    res = dest.GenerateEgg((RegenTemplate)set, out s);
                 else
                     res = dest.GetLegalFromTemplate(template, set, out s, enc);
                 return new AsyncLegalizationResult(res, s);
