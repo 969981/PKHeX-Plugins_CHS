@@ -1,0 +1,91 @@
+# Real-time Living Dex Box Writing
+
+## Problem Description
+
+当前活体图鉴/蛋图鉴生成时，Pokemon 在进度条期间不会实时写入盒子。用户无法看到生成进度的实际效果，只有在整个生成完成后才会一次性写入所有 Pokemon。
+
+## User Requirements
+
+1. **实时写入**: 生成一只 Pokemon 就立即写入盒子一只，UI 实时刷新
+2. **盒子溢出处理**: 当盒子满了时，提示用户选择是停止还是保存到文件夹
+3. **文档**: 创建功能说明文档
+4. **单元测试**: 验证功能正确性
+
+---
+
+## Proposed Changes
+
+### PKHeX.Core.AutoMod - ModLogic.cs
+
+#### [MODIFY] [ModLogic.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/Enhancements/ModLogic.cs)
+
+添加新版本的 [GenerateLivingDex](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/Enhancements/ModLogic.cs#88-153) 和 [GenerateLivingEggDex](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/Enhancements/ModLogic.cs#670-720)，支持回调函数进行实时写入：
+
+```csharp
+// 新增带回调的重载
+public static IEnumerable<PKM> GenerateLivingEggDexWithCallback(
+    this ITrainerInfo sav, 
+    IPersonalTable personal, 
+    Action<PKM> onPokemonGenerated)
+```
+
+---
+
+### AutoLegalityMod - LivingDex.cs
+
+#### [MODIFY] [LivingDex.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Plugins/LivingDex.cs)
+
+修改 [GenLivingDex](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Plugins/LivingDex.cs#37-93) 方法以支持实时盒子写入：
+
+1. 替换 batch 生成为回调模式
+2. 在回调中实时调用 `sav.SetBoxSlotAtIndex()` 写入 Pokemon
+3. 每写入一只就调用 `SaveFileEditor.ReloadSlots()` 刷新 UI
+4. 检测盒子是否满，满时弹出选择对话框
+
+---
+
+### Documentation
+
+#### [NEW] [RealtimeBoxWriting.md](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/Doc/UserGuide/RealtimeBoxWriting.md)
+
+记录实时写入功能的使用说明和技术细节。
+
+---
+
+## Verification Plan
+
+### Automated Tests
+
+在 [EggTests.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoModTests/EggTests.cs) 中添加测试验证：
+- 回调函数被正确调用
+- 生成的 Pokemon 数量正确
+- 溢出处理逻辑正确
+
+### Manual Verification
+
+1. 打开朱紫存档
+2. Alt+点击生成蛋图鉴
+3. 观察盒子中 Pokemon 是否实时出现
+4. 验证溢出时是否弹出选择对话框
+
+
+
+```md
+我已创建实时盒子写入功能的实现计划，请审阅：
+
+核心变更：
+
+ModLogic.cs - 添加 GenerateLivingEggDexWithCallback() 方法，支持每生成一只 Pokemon 就调用回调函数
+LivingDex.cs - 修改为实时写入模式：
+生成一只立即写入盒子
+每次写入后刷新 UI
+盒子满时弹出选择对话框（停止/保存到文件夹）
+文档 - 创建 RealtimeBoxWriting.md
+单元测试 - 验证回调和溢出处理
+是否批准此计划？
+
+
+```
+
+
+

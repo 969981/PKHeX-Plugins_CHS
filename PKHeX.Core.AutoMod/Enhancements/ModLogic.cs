@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -678,11 +679,21 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
         var pklist = new ConcurrentBag<PKM>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Generation, sav.Version, fallback: sav, lang: (LanguageID)sav.Language) : sav;
-
+        
+        // For egg generation, always use the save file's trainer info directly
+        // to ensure compatibility with the current save context
+        // 生成蛋时，始终直接使用存档的训练家信息以确保与当前存档上下文兼容
+        var tr = sav;
+        
+        int successCount = 0;
+        int failCount = 0;
+        
         // Reset tracking count for progress bar
         // 重置跟踪计数以支持进度条
         TrackingCount = 0;
+
+        Debug.WriteLine($"Starting egg dex generation for Gen{sav.Generation} {sav.Version}, Language={sav.Language}");
+        Debug.WriteLine($"MaxSpeciesID: {personal.MaxSpeciesID}");
 
         Parallel.For(1, personal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {
@@ -704,17 +715,28 @@ public static class ModLogic
                 if (result == LegalizationResult.Regenerated && pk.IsEgg)
                 {
                     pklist.Add(pk);
+                    Interlocked.Increment(ref successCount);
+                }
+                else
+                {
+                    Interlocked.Increment(ref failCount);
+                    if (failCount <= 10) // Only log first 10 failures to avoid spam
+                        Debug.WriteLine($"Failed to generate egg for {s}: result={result}, IsEgg={pk?.IsEgg}");
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to generate egg for {s}: {ex.Message}");
+                Interlocked.Increment(ref failCount);
+                if (failCount <= 10) // Only log first 10 failures
+                    Debug.WriteLine($"Exception generating egg for {s}: {ex.Message}");
             }
             finally
             {
                 TrackingCount++;
             }
         });
+        
+        Debug.WriteLine($"Egg dex generation complete: {successCount} success, {failCount} failures, {pklist.Count} eggs in bag");
         return pklist.OrderBy(z => z.Species);
     }
 }
