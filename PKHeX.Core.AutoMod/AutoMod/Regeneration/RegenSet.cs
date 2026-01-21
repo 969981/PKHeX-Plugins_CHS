@@ -72,8 +72,6 @@ public sealed class RegenSet
         Extra.ShinyType = pk.ShinyXor == 0 ? Shiny.AlwaysSquare : pk.IsShiny ? Shiny.AlwaysStar : Shiny.Never;
         if (pk is IAlphaReadOnly { IsAlpha: true })
             Extra.Alpha = true;
-        if (pk.IsEgg)
-            Extra.Egg = true;
         HasExtraSettings = true;
         var tr = new SimpleTrainerInfo(pk.Version) { OT = pk.OriginalTrainerName, TID16 = pk.TID16, SID16 = pk.SID16, Gender = pk.OriginalTrainerGender };
         Trainer = tr;
@@ -94,6 +92,8 @@ public sealed class RegenSet
         modified.Add($".MetLevel={pk.MetLevel}");
         if (pk is IFormArgument { FormArgument: not 0 } fa)
             modified.Add($".FormArgument={fa.FormArgument}");
+        if (pk.IsEgg)
+            modified.Add(".IsEgg=True");
         if (modified.Count > 0)
             Batch = new StringInstructionSet(modified.ToArray().AsSpan());
     }

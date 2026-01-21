@@ -152,8 +152,8 @@ public static class EggTests
     public record FailedTest(ShowdownSet Set, LegalityAnalysis Result);
 
     /// <summary>
-    /// Round-trip test: Generate an egg, export its Showdown text (with Egg: Yes), re-import, and verify it's still an egg.
-    /// 往返测试：生成蛋 -> 导出 Showdown（包含 Egg: Yes）-> 重新导入 -> 验证仍为蛋。
+    /// Round-trip test: Generate an egg, export its Showdown text (with .IsEgg=True), re-import, and verify it's still an egg.
+    /// 往返测试：生成蛋 -> 导出 Showdown（包含 .IsEgg=True）-> 重新导入 -> 验证仍为蛋。
     /// </summary>
     [Fact]
     public static void EggRoundTrip()
@@ -171,16 +171,18 @@ public static class EggTests
         egg.IsEgg.Should().BeTrue("Generated PKM should be an egg");
         new LegalityAnalysis(egg).Valid.Should().BeTrue("Generated egg should be legal");
 
-        // Step 2: Export using RegenTemplate (which includes Egg: Yes)
+        // Step 2: Export using RegenTemplate (which includes .IsEgg=True in batch commands)
         var exportTemplate = new RegenTemplate(egg);
         var exportedText = exportTemplate.Text;
         Debug.WriteLine($"Exported Showdown (Round-Trip):{Environment.NewLine}{exportedText}");
-        exportedText.Should().Contain("Egg: Yes", "Exported text should contain 'Egg: Yes'");
+        exportedText.Should().Contain(".IsEgg=True", "Exported text should contain '.IsEgg=True' batch command");
 
         // Step 3: Re-import from the exported text
         var reimportedSet = new ShowdownSet(exportedText);
         var reimportedRegen = new RegenTemplate(reimportedSet);
-        reimportedRegen.Regen.Extra.Egg.Should().BeTrue("Re-imported template should have Egg flag set");
+        // The .IsEgg=True is now in Batch instructions, not Extra.Egg
+        reimportedRegen.Regen.Batch.Instructions.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue == "True")
+            .Should().BeTrue("Re-imported template should have .IsEgg=True batch instruction");
 
         // Step 4: Generate again and verify
         var reimportedEgg = sav.GenerateEgg(reimportedRegen, out var reimportResult);
