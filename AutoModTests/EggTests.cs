@@ -150,4 +150,44 @@ public static class EggTests
     }
 
     public record FailedTest(ShowdownSet Set, LegalityAnalysis Result);
+
+    /// <summary>
+    /// Round-trip test: Generate an egg, export its Showdown text (with Egg: Yes), re-import, and verify it's still an egg.
+    /// 往返测试：生成蛋 -> 导出 Showdown（包含 Egg: Yes）-> 重新导入 -> 验证仍为蛋。
+    /// </summary>
+    [Fact]
+    public static void EggRoundTrip()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Step 1: Generate an egg
+        var inputSet = new ShowdownSet("Pichu\nLevel: 1");
+        var regen = new RegenTemplate(inputSet);
+        regen.Regen.Extra.Egg = true; // Force egg mode
+        var egg = sav.GenerateEgg(regen, out var result);
+        
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue("Generated PKM should be an egg");
+        new LegalityAnalysis(egg).Valid.Should().BeTrue("Generated egg should be legal");
+
+        // Step 2: Export using RegenTemplate (which includes Egg: Yes)
+        var exportTemplate = new RegenTemplate(egg);
+        var exportedText = exportTemplate.Text;
+        Debug.WriteLine($"Exported Showdown (Round-Trip):{Environment.NewLine}{exportedText}");
+        exportedText.Should().Contain("Egg: Yes", "Exported text should contain 'Egg: Yes'");
+
+        // Step 3: Re-import from the exported text
+        var reimportedSet = new ShowdownSet(exportedText);
+        var reimportedRegen = new RegenTemplate(reimportedSet);
+        reimportedRegen.Regen.Extra.Egg.Should().BeTrue("Re-imported template should have Egg flag set");
+
+        // Step 4: Generate again and verify
+        var reimportedEgg = sav.GenerateEgg(reimportedRegen, out var reimportResult);
+        reimportResult.Should().Be(LegalizationResult.Regenerated, "Re-import egg generation should succeed");
+        reimportedEgg.IsEgg.Should().BeTrue("Re-imported PKM should be an egg");
+        new LegalityAnalysis(reimportedEgg).Valid.Should().BeTrue("Re-imported egg should be legal");
+
+        Debug.WriteLine("Round-trip test passed!");
+    }
 }
