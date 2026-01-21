@@ -256,7 +256,9 @@ public static class EggTests
 
     /// <summary>
     /// Comprehensive test for all egg syntax variations to verify each generates a valid legal egg in Gen 9.
+    /// Saves generated eggs as PK9 files to TestResults/Eggs directory.
     /// 综合测试所有蛋语法变体，验证每种都能在 Gen 9 中生成合法的蛋。
+    /// 将生成的蛋保存为 PK9 文件到 TestResults/Eggs 目录。
     /// </summary>
     [Fact]
     public static void AllEggSyntaxVariations()
@@ -264,32 +266,38 @@ public static class EggTests
         var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
         RecentTrainerCache.SetRecentTrainer(sav);
 
+        // Create output directory
+        var outputDir = Path.Combine(Directory.GetCurrentDirectory(), "TestResults", "Eggs");
+        Directory.CreateDirectory(outputDir);
+        Debug.WriteLine($"Output directory: {outputDir}");
+
         // All test cases provided by user
-        var testCases = new (string Name, string Text)[]
+        var testCases = new (string Name, string FileName, string Text)[]
         {
-            ("Nickname with .IsEgg=True only", 
+            ("Nickname with .IsEgg=True only", "01_Nickname_IsEggTrue",
              "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nCareful Nature\n- Tackle\n- Growl\n.IsEgg=True"),
             
-            ("Nickname with Egg: Yes only", 
+            ("Nickname with Egg: Yes only", "02_Nickname_EggYes",
              "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nEgg: Yes\nCareful Nature\n- Tackle\n- Growl"),
             
-            ("Nickname with both Egg: Yes and .IsEgg=True", 
+            ("Nickname with both Egg: Yes and .IsEgg=True", "03_Nickname_Both",
              "蛋 (Bulbasaur) (F)\nAbility: Overgrow\nLevel: 1\nFriendship: 0\nTera Type: Poison\nEgg: Yes\nCareful Nature\n- Tackle\n- Growl\n.IsEgg=True"),
             
-            ("Clean with Egg: Yes", 
+            ("Clean with Egg: Yes", "04_Clean_EggYes",
              "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\nEgg: Yes"),
             
-            ("Clean with .IsEgg=True", 
+            ("Clean with .IsEgg=True", "05_Clean_IsEggTrue",
              "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\n.IsEgg=True"),
             
-            ("Clean with both", 
+            ("Clean with both", "06_Clean_Both",
              "Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nCareful Nature\nEgg: Yes\n.IsEgg=True"),
         };
 
-        var results = new List<(string Name, bool Success, bool IsEgg, bool IsLegal, string Error)>();
+        var results = new List<(string Name, bool Success, bool IsEgg, bool IsLegal, string FilePath, string Error)>();
 
-        foreach (var (name, text) in testCases)
+        for (int i = 0; i < testCases.Length; i++)
         {
+            var (name, fileName, text) = testCases[i];
             try
             {
                 Debug.WriteLine($"\n=== Testing: {name} ===");
@@ -309,21 +317,30 @@ public static class EggTests
                 var result = sav.GetLegalFromTemplateTimeout(template, regen);
 
                 bool isEgg = result.Created.IsEgg;
-                bool isLegal = new LegalityAnalysis(result.Created).Valid;
+                var la = new LegalityAnalysis(result.Created);
+                bool isLegal = la.Valid;
                 bool success = result.Status == LegalizationResult.Regenerated && isEgg && isLegal;
 
                 Debug.WriteLine($"Result: Status={result.Status}, IsEgg={isEgg}, IsLegal={isLegal}");
-                results.Add((name, success, isEgg, isLegal, ""));
+                Debug.WriteLine($"Legality Report:\n{la.Report()}");
+
+                // Save PK9 file
+                var filePath = Path.Combine(outputDir, $"{fileName}.pk9");
+                File.WriteAllBytes(filePath, result.Created.DecryptedPartyData);
+                Debug.WriteLine($"Saved: {filePath}");
+
+                results.Add((name, success, isEgg, isLegal, filePath, ""));
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Exception: {ex.Message}");
-                results.Add((name, false, false, false, ex.Message));
+                results.Add((name, false, false, false, "", ex.Message));
             }
         }
 
         // Summary
         Debug.WriteLine("\n=== SUMMARY ===");
+        Debug.WriteLine($"Output directory: {outputDir}");
         foreach (var r in results)
         {
             var status = r.Success ? "✅ PASS" : "❌ FAIL";
