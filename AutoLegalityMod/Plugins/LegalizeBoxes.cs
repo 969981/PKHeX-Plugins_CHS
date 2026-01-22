@@ -13,15 +13,14 @@ namespace AutoModPlugins;
 /// </summary>
 public class LegalizeBoxes : AutoModPlugin
 {
-    // public override string Name => "Legalize Active Pokemon";
-    public override string Name => "合法化当前宝可梦";
+    public override string Name => "Legalize Active Pokemon";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
         var ctrl = new ToolStripMenuItem(Name) { Image = Resources.legalizeboxes };
         ctrl.Click += Legalize;
-        ctrl.Name = "Menu_LeaglizeBoxes";
+        ctrl.Name = "Menu_LegalizeBoxes";
         modmenu.DropDownItems.Add(ctrl);
     }
 
@@ -54,12 +53,8 @@ public class LegalizeBoxes : AutoModPlugin
         }
         catch (MissingMethodException)
         {
-            // var errorstr = "The PKHeX-Plugins version does not match the PKHeX version.\nRefer to the Wiki for how to fix this error.\n\n"
-            //                + $"The current ALM Version is {ALMVersion.Versions.AlmVersionCurrent}\n"
-            //                + $"The current PKHeX Version is {ALMVersion.Versions.CoreVersionCurrent}";
-            var errorstr = "PKHeX版本与PKHeX-Plugins版本不匹配。\n请参考Wiki以了解如何解决此错误。\n\n"
-                           + $"当前ALM版本为 {ALMVersion.Versions.AlmVersionCurrent}\n"
-                           + $"当前PKHeX版本为 {ALMVersion.Versions.CoreVersionCurrent}";
+            var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("ALM_Error_Mismatch", "The PKHeX-Plugins version does not match the PKHeX version.\nRefer to the Wiki for how to fix this error.\n\nThe current ALM Version is {0}\nThe current PKHeX Version is {1}");
+            var errorstr = string.Format(msg, ALMVersion.Versions.AlmVersionCurrent, ALMVersion.Versions.CoreVersionCurrent);
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -82,14 +77,13 @@ public class LegalizeBoxes : AutoModPlugin
         var count = sav.LegalizeBox(sav.CurrentBox);
         if (count <= 0) // failed to modify anything, let the user know.
         {
-            // WinFormsUtil.Alert("Unable to legalize any of the Pokémon in the Current Box");
-            WinFormsUtil.Alert("无法合法化当前盒子中的任何宝可梦");
+            WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoCurrent", "Unable to legalize any of the Pokémon in the Current Box"));
             return;
         }
 
         SaveFileEditor.ReloadSlots();
-        // WinFormsUtil.Alert($"Legalized {count} Pokémon in Current Box!");
-        WinFormsUtil.Alert($"已合法化当前盒子中的 {count} 只宝可梦！");
+        var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_CountCurrent", "Legalized {0} Pokémon in Current Box!");
+        WinFormsUtil.Alert(string.Format(msg, count));
     }
 
     private void LegalizeAllBoxes()
@@ -98,14 +92,13 @@ public class LegalizeBoxes : AutoModPlugin
         var count = sav.LegalizeBoxes();
         if (count <= 0) // failed to modify anything, let the user know.
         {
-            // WinFormsUtil.Alert("Unable to legalize any of the Pokémon in All Boxes");
-            WinFormsUtil.Alert("无法合法化所有盒子中的任何宝可梦");
+            WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoAll", "Unable to legalize any of the Pokémon in All Boxes"));
             return;
         }
 
         SaveFileEditor.ReloadSlots();
-        // WinFormsUtil.Alert($"Legalized {count} Pokémon across all boxes!");
-        WinFormsUtil.Alert($"已合法化所有盒子中的 {count} 只宝可梦！");
+        var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_CountAll", "Legalized {0} Pokémon across all boxes!");
+        WinFormsUtil.Alert(string.Format(msg, count));
     }
 
     private void LegalizeActive()
@@ -125,12 +118,7 @@ public class LegalizeBoxes : AutoModPlugin
         la = new LegalityAnalysis(result);
         if (!la.Valid)
         {
-            // const string errorstr = "Unable to make the Active Pokemon legal!\n\n"
-            //                         + "No legal Pokémon matches the provided traits.\n\n"
-            //                         + "Visit the Wiki to learn how to import Showdown Sets.";
-            const string errorstr = "无法使当前宝可梦合法！\n\n"
-                                    + "没有合法的宝可梦与提供的特征相匹配。\n\n"
-                                    + "访问Wiki以了解如何导入Showdown套装。";
+            var errorstr = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Error_Unable", "Unable to make the Active Pokemon legal!\n\nNo legal Pokémon matches the provided traits.\n\nVisit the Wiki to learn how to import Showdown Sets.");
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -148,7 +136,6 @@ public class LegalizeBoxes : AutoModPlugin
         }
 
         PKMEditor.PopulateFields(result);
-        // WinFormsUtil.Alert("Legalized Active Pokemon!");
-        WinFormsUtil.Alert("已合法化当前宝可梦！");
+        WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_Success", "Legalized Active Pokemon!"));
     }
 }

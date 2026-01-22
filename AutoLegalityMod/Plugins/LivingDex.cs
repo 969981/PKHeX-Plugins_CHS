@@ -18,8 +18,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    // public override string Name => "Generate Living Dex";
-    public override string Name => "生成活体图鉴";
+    public override string Name => "Generate Living Dex";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -42,8 +41,8 @@ public class LivingDex : AutoModPlugin
     /// <param name="e">Event arguments. / 事件参数。</param>
     private async void GenLivingDex(object? sender, EventArgs e)
     {
-        // var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Generate a Living Dex?");
-        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "生成活体图鉴？\n(按住Alt键以生成蛋图鉴)");
+        var promptMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Prompt_Gen", "Generate a Living Dex?\n(Hold Alt to generate an Egg Living Dex)");
+        var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, promptMsg);
         if (prompt != DialogResult.Yes)
             return;
         bool egg = new Keyboard().AltKeyDown;
@@ -65,21 +64,32 @@ public class LivingDex : AutoModPlugin
         // Check if no eggs were generated
         if (dexList.Count == 0)
         {
-            WinFormsUtil.Alert(egg ? "蛋图鉴生成失败，没有生成任何蛋！" : "活体图鉴生成失败，没有生成任何宝可梦！",
-                "请检查存档版本是否支持生成。");
+            if (egg)
+                WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_FailEgg", "Failed to generate Egg Living Dex, no eggs generated!"));
+            else
+                WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Fail", "Failed to generate Living Dex, no Pokemon generated!"));
             return;
         }
         
         int generated = IngestToBoxes(sav, dexList, extra);
         System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {generated} entries.");
-        WinFormsUtil.Alert($"生成完成！共生成 {generated} 只{(egg ? "蛋" : "宝可梦")}。",
-            extra.Count > 0 ? $"多余: {extra.Count} 只无法放入盒子" : "");
+        
+        var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
+        alertMsg = string.Format(alertMsg, generated, egg ? "Eggs" : "Pokemon");
+        
+        if (extra.Count > 0)
+            alertMsg += $"\n({extra.Count} extra)";
+            
+        WinFormsUtil.Alert(alertMsg);
+        
         SaveFileEditor.ReloadSlots();
         if (extra.Count == 0)
             return;
 
-        // prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "This Living Dex does not fit in all boxes. Save the extra to a folder?");
-        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, $"此活体图鉴无法放入所有盒子。将多余的部分保存到文件夹？\n(共有{extra.Count}个宝可梦)");
+        var promptExtra = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Prompt_SaveExtra", "This Living Dex does not fit in all boxes. Save the extra to a folder?\n({0} extra Pokemon)");
+        promptExtra = string.Format(promptExtra, extra.Count);
+        
+        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, promptExtra);
         if (prompt != DialogResult.Yes)
             return;
 

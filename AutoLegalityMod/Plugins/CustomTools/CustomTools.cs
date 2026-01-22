@@ -14,64 +14,64 @@ namespace AutoModPlugins;
 /// </summary>
 public partial class CustomTools : AutoModPlugin
 {
-    public override string Name => "梦想佳小工具";
+    public override string Name => "Custom Tools";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
-        // 创建父菜单项
+        // Create parent menu item
         var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.autolegalitymod };
         parentMenu.Name = "Menu_CustomTools";
 
-        // 添加子菜单：箱子自ID替换
-        var otReplaceMenu = new ToolStripMenuItem("箱子自ID替换") { Image = Resources.exportboxtoshowdown };
+        // Add sub-menu: Box OT Replacement
+        var otReplaceMenu = new ToolStripMenuItem("Box OT Replacement") { Image = Resources.exportboxtoshowdown };
         otReplaceMenu.Click += ReplaceAllOT;
         otReplaceMenu.Name = "Menu_BoxOTReplace";
         parentMenu.DropDownItems.Add(otReplaceMenu);
 
-        // 添加子菜单：箱子训练家垃圾字节清除
-        var clearTrashMenu = new ToolStripMenuItem("箱子训练家垃圾字节清除") { Image = Resources.upload };
+        // Add sub-menu: Clear Box Trainer Trash
+        var clearTrashMenu = new ToolStripMenuItem("Clear Box Trainer Trash") { Image = Resources.upload };
         clearTrashMenu.Click += ClearAllTrainerTrash;
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
         parentMenu.DropDownItems.Add(clearTrashMenu);
 
-        // 添加子菜单：箱子批量合法化
-        var legalizeMenu = new ToolStripMenuItem("箱子批量合法化") { Image = Resources.legalizeboxes };
+        // Add sub-menu: Legalize All Boxes
+        var legalizeMenu = new ToolStripMenuItem("Legalize All Boxes") { Image = Resources.legalizeboxes };
         legalizeMenu.Click += LegalizeAllBoxes;
         legalizeMenu.Name = "Menu_LegalizeAllBoxes";
         parentMenu.DropDownItems.Add(legalizeMenu);
 
-        // 添加子菜单：箱子批量添加全合规缎带
-        var ribbonsMenu = new ToolStripMenuItem("箱子批量添加全合规缎带") { Image = Resources.livingdex };
+        // Add sub-menu: Set All Legal Ribbons for Boxes
+        var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.livingdex };
         ribbonsMenu.Click += SetAllRibbonsBoxes;
         ribbonsMenu.Name = "Menu_SetAllRibbonsBoxes";
         parentMenu.DropDownItems.Add(ribbonsMenu);
 
-        // 添加子菜单：箱子批量设置全合规重学技能
-        var relearnMenu = new ToolStripMenuItem("箱子批量设置全合规重学技能") { Image = Resources.exportboxtoshowdown };
+        // Add sub-menu: Set All Legal Relearn Moves for Boxes
+        var relearnMenu = new ToolStripMenuItem("Set All Legal Relearn Moves for Boxes") { Image = Resources.exportboxtoshowdown };
         relearnMenu.Click += SetAllRelearnMovesBoxes;
         relearnMenu.Name = "Menu_SetAllRelearnMovesBoxes";
         parentMenu.DropDownItems.Add(relearnMenu);
 
-        // 添加子菜单：箱子批量设置完美状态 (全缎带/亲密度/华丽属性)
-        var completionistMenu = new ToolStripMenuItem("箱子批量设置完美状态") { Image = Resources.autolegalitymod };
+        // Add sub-menu: Set Completionist Status for Boxes
+        var completionistMenu = new ToolStripMenuItem("Set Completionist Status for Boxes") { Image = Resources.autolegalitymod };
         completionistMenu.Click += SetCompletionistStatusBoxes;
         completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
         parentMenu.DropDownItems.Add(completionistMenu);
 
-        // 添加子菜单：箱子批量设置智能努力值与性格
-        var smartStatMenu = new ToolStripMenuItem("箱子批量设置智能努力值与性格") { Image = Resources.autolegalitymod };
+        // Add sub-menu: Set Smart EVs & Nature for Boxes
+        var smartStatMenu = new ToolStripMenuItem("Set Smart EVs & Nature for Boxes") { Image = Resources.autolegalitymod };
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
         parentMenu.DropDownItems.Add(smartStatMenu);
 
-        // 添加子菜单：箱子批量随机相遇日期
-        var randDateMenu = new ToolStripMenuItem("箱子批量随机相遇日期") { Image = Resources.autolegalitymod };
+        // Add sub-menu: Randomize Met Date for Boxes
+        var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.autolegalitymod };
         randDateMenu.Click += RandomizeMetDateBoxes;
         randDateMenu.Name = "Menu_RandomizeMetDateBoxes";
         parentMenu.DropDownItems.Add(randDateMenu);
 
-        // 将父菜单添加到主菜单
+        // Add parent menu to main menu
         modmenu.DropDownItems.Add(parentMenu);
     }
 }

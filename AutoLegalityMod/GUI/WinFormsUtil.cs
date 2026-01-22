@@ -57,13 +57,17 @@ public static class WinFormsUtil
     public static ALMError ALMErrorMismatch(AssemblyVersions versions)
     {
         // ReSharper disable once SuspiciousTypeConversion.Global
-        var msg =
+        var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("ALM_Error_Mismatch",
             "Version mismatch between ALM and PKHeX.\n\n"
             + $"Current ALM version: {versions.AlmVersionCurrent}\n"
             + $"Current PKHeX version: {versions.CoreVersionCurrent}\n\n"
-            + "Click the \"Wiki\" button to learn how to fix this error.";
+            + "Click the \"Wiki\" button to learn how to fix this error.");
 
-        return new ALMError(msg, ["Wiki", "Cancel"]);
+        msg = string.Format(msg, versions.AlmVersionCurrent, versions.CoreVersionCurrent);
+
+        var wiki = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("Commons_Wiki", "Wiki");
+        var cancel = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("Commons_Cancel", "Cancel");
+        return new ALMError(msg, [wiki, cancel]);
     }
 
     /// <summary>
@@ -73,7 +77,11 @@ public static class WinFormsUtil
     public static ALMError ALMErrorBasic(string msg, bool updateButton = false)
     {
         SystemSounds.Hand.Play();
-        return new ALMError(msg, [updateButton ? "Update" : "Wiki", "Cancel"]);
+        var btn = updateButton
+            ? WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("Commons_Update", "Update")
+            : WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("Commons_Wiki", "Wiki");
+        var cancel = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("Commons_Cancel", "Cancel");
+        return new ALMError(msg, [btn, cancel]);
     }
 
     /// <summary>
@@ -87,13 +95,14 @@ public static class WinFormsUtil
     {
         string supported = string.Join(";", Extensions.Select(s => $"*.{s}").Concat(["*.pkm"]));
         using var ofd = new OpenFileDialog();
-        ofd.Filter = "All Files|*.*"
-                     + $"|Supported Files (*.*)|main;*.bin;{supported};*.bak"
+        var filter = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("FileDialog_Filter", 
+                     "All Files|*.*"
+                     + "|Supported Files (*.*)|main;*.bin;{0};*.bak"
                      + "|Save Files (*.sav)|main"
-                     + "|Decrypted PKM File (*.pkm)|"
-                     + supported
+                     + "|Decrypted PKM File (*.pkm)|{0}"
                      + "|Binary File|*.bin"
-                     + "|Backup File|*.bak";
+                     + "|Backup File|*.bak");
+        ofd.Filter = string.Format(filter, supported);
         if (ofd.ShowDialog() != DialogResult.OK)
         {
             path = null;

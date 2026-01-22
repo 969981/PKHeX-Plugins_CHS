@@ -11,8 +11,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LiveHeX : AutoModPlugin
 {
-    // public override string Name => "Open LiveHeX";
-    public override string Name => "打开 LiveHeX";
+    public override string Name => "Open LiveHeX";
     public override int Priority => 1;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
@@ -23,8 +22,7 @@ public class LiveHeX : AutoModPlugin
             var sav = SaveFileEditor.SAV;
             if (!RamOffsets.IsLiveHeXSupported(sav))
             {
-                // WinFormsUtil.Error("Must have a 3DS or Switch main line game save file currently loaded.");
-                WinFormsUtil.Error("当前必须加载3DS或Switch主线游戏存档文件。");
+                WinFormsUtil.Error(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LiveHeX_Error_SaveType", "Must have a 3DS or Switch main line game save file currently loaded."));
                 return;
             }
 
