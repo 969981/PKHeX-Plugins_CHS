@@ -24,6 +24,7 @@ public sealed class LPPointer : InjectionBase
         ZA_v102,
         ZA_v103,
         ZA_v200,
+        ZA_v201,
         SV_v101,
         SV_v110,
         SV_v120,
@@ -95,6 +96,16 @@ public sealed class LPPointer : InjectionBase
 
     /// <summary>ZA (Legends: ZA) trainer data block size (bytes). / ZA（Legends: ZA）训练师数据块大小（字节）。</summary>
     private const int ZA_MYSTATUS_BLOCK_SIZE = 0x78;
+    public static readonly BlockData[] Blocks_ZA_v201 =
+    [
+        Get(0xE3E89BD1, "[[main+610A710]+A0]+40", "MyStatus", "Trainer Data"), 
+        Get(0x21C9BD44, "[[main+610A710]+D0]+40", "KItem", "Items"),
+        Get(0x4F35D0DD, "[[main+610A710]+38]+40", "KMoney", "Money", SCTypeCode.UInt32),
+        Get(0x2D87BE5C, "[[[main+610A710]+68]+40]", "Zukan", "Pokedex"),
+        Get(0x1D7EE369, "[main+610F5A0]", "KTicketPointsZARoyaleInfinite", "ZA Royale Ticket Points", SCTypeCode.UInt32, RWMethod.Main), //Thank you Anubis
+        Get(0x0235471C, "[[main+610A710]+160]+50", "KHyperspaceSurveyPoints", "Hyperspace Survey Points", SCTypeCode.UInt32),//Thank you Anubis
+        Get(0xBE007476, "[[[main+610A710]+150]+40]", "KDonuts", "Donuts")//Thank you Anubis
+    ];
     public static readonly BlockData[] Blocks_ZA_v200 =
     [
         Get(0xE3E89BD1, "[[main+6105710]+A0]+40", "MyStatus", "Trainer Data"),
@@ -266,11 +277,12 @@ public sealed class LPPointer : InjectionBase
     /// </summary>
     public static readonly Dictionary<LiveHeXVersion, BlockData[]> SCBlocks = new()
     {
-        {ZA_v200, Blocks_ZA_v200 },
-        {ZA_v103, Blocks_ZA_v103 },
-        {ZA_v102, Blocks_ZA_v102 },
-        {ZA_v101, Blocks_ZA_v101 },
-        {SV_v400, Blocks_SV_v300 },
+        { ZA_v201, Blocks_ZA_v201 },
+        { ZA_v200, Blocks_ZA_v200 },
+        { ZA_v103, Blocks_ZA_v103 },
+        { ZA_v102, Blocks_ZA_v102 },
+        { ZA_v101, Blocks_ZA_v101 },
+        { SV_v400, Blocks_SV_v300 },
         { SV_v301, Blocks_SV_v300 },
         { SV_v300, Blocks_SV_v300 },
         { SV_v202, Blocks_SV_v202 },
@@ -313,6 +325,7 @@ public sealed class LPPointer : InjectionBase
     /// <returns>Returns pointer expression string, or empty string if not found. / 返回指针表达式字符串，找不到则返回空字符串。</returns>
     private static string GetB1S1Pointer(LiveHeXVersion lv) => lv switch
     {
+        ZA_v201 => "[[[main+610A710]+B0]+978]", //Future version placeholder
         ZA_v200 => "[[[main+6105710]+B0]+978]",
         ZA_v103 => "[[[main+5F0E250]+B0]+978]",
         ZA_v102 => "[[[main+5F0C250]+B0]+978]",
@@ -340,6 +353,7 @@ public sealed class LPPointer : InjectionBase
     /// <returns>Returns pointer expression string, or empty string if not found. / 返回指针表达式字符串，找不到则返回空字符串。</returns>
     public static string GetSaveBlockPointer(LiveHeXVersion lv) => lv switch
     {
+        ZA_v201 => "[[main+610DB40]+30]",
         ZA_v200 => "[[main+6105670]+30]",
         ZA_v103 => "[[main+5F0E1B0]+30]",
         ZA_v102 => "[[main+5F0C1B0]+30]",
