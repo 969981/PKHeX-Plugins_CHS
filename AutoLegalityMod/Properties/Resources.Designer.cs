@@ -291,11 +291,22 @@ namespace AutoModPlugins.Properties
         ///LiveHeXUI.L_Box=Box:
         ///LiveHeXUI.B_ReadSlot=Read from Sl [rest of string was truncated]&quot;;.
         /// </summary>
-        internal static string almlang_zh
+        internal static string almlang_zh_Hans
         {
             get
             {
-                return ResourceManager.GetString("almlang_zh", resourceCulture);
+                return ResourceManager.GetString("almlang_zh-Hans", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to ALMSettings=自動合法插件設置.
+        /// </summary>
+        internal static string almlang_zh_Hant
+        {
+            get
+            {
+                return ResourceManager.GetString("almlang_zh-Hant", resourceCulture);
             }
         }
 
