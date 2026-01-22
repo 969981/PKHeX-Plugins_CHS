@@ -1,0 +1,241 @@
+# Convert All Pokémon to Eggs Feature
+
+为梦想家小工具（Custom Tools）添加新功能：将当前存档中所有宝可梦批量转换为合法的蛋。
+
+## User Review Required
+
+> [!IMPORTANT]
+> 以下游戏版本**不支持蛋**，需要排除：
+> - **PLA (传说阿尔宙斯)** - 没有繁殖系统
+> - **ZA (传说 Z-A)** - 没有繁殖系统  
+> - **GP/GE (Let's Go 皮卡丘/伊布)** - 没有繁殖系统
+
+> [!WARNING]
+> **进化后的宝可梦会还原为最初形态**
+> 例如：喷火龙 → 小火龙蛋，快龙 → 迷你龙蛋
+
+---
+
+## Proposed Changes
+
+### CustomTools Plugin
+
+#### [NEW] [CustomTools.ConvertToEgg.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Plugins/CustomTools/CustomTools.ConvertToEgg.cs)
+
+新增转换蛋功能的核心逻辑：
+
+```csharp
+public partial class CustomTools
+{
+    /// <summary>
+    /// Convert all Pokémon in boxes to legal eggs.
+    /// 将所有盒子中的宝可梦转换为合法的蛋。
+    /// </summary>
+    private void ConvertAllToEggs(object? sender, EventArgs e)
+    {
+        var sav = SaveFileEditor.SAV;
+        
+        // 1. 检查游戏版本是否支持蛋
+        if (IsNoEggGame(sav.Version))
+        {
+            WinFormsUtil.Alert("当前存档的游戏版本不支持蛋！\n" +
+                "PLA（传说阿尔宙斯）、ZA（传说Z-A）、去皮去伊（Let's Go）没有繁殖系统。");
+            return;
+        }
+        
+        // 2. 用户确认
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo,
+            "是否将所有盒子中的宝可梦转换为蛋？\n\n" +
+            "此操作将会：\n" +
+            "1. 将进化后的宝可梦还原为最初形态的蛋\n" +
+            "2. 跳过不能生蛋的宝可梦（神兽、传说等）\n" +
+            "3. 保留原有宝可梦的异色/球种（如果可能）");
+            
+        if (confirmResult != DialogResult.Yes)
+            return;
+            
+        // 3. 执行转换
+        int convertedCount = 0;
+        int skippedCount = 0;
+        
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            var boxData = sav.GetBoxData(box);
+            bool modified = false;
+            
+            for (int slot = 0; slot < boxData.Count; slot++)
+            {
+                var pk = boxData[slot];
+                if (pk.Species == 0)
+                    continue;
+                    
+                // 尝试转换为蛋
+                var egg = TryConvertToEgg(sav, pk, out bool canConvert);
+                if (canConvert && egg != null)
+                {
+                    boxData[slot] = egg;
+                    convertedCount++;
+                    modified = true;
+                }
+                else
+                {
+                    skippedCount++;
+                }
+            }
+            
+            if (modified)
+                sav.SetBoxData(boxData, box);
+        }
+        
+        SaveFileEditor.ReloadSlots();
+        WinFormsUtil.Alert($"转换完成！\n" +
+            $"成功转换：{convertedCount} 只\n" +
+            $"无法转换（保持原样）：{skippedCount} 只");
+    }
+    
+    /// <summary>
+    /// Check if the game version does not support eggs.
+    /// 检查游戏版本是否不支持蛋。
+    /// </summary>
+    private static bool IsNoEggGame(GameVersion version)
+    {
+        return version is GameVersion.PLA 
+            or GameVersion.ZA 
+            or GameVersion.GP 
+            or GameVersion.GE;
+    }
+    
+    /// <summary>
+    /// Try to convert a PKM to its base form egg.
+    /// 尝试将宝可梦转换为最初形态的蛋。
+    /// </summary>
+    private static PKM? TryConvertToEgg(SaveFile sav, PKM pk, out bool canConvert)
+    {
+        canConvert = false;
+        
+        // 构建 Showdown 文本，尝试生成蛋
+        var speciesName = GameInfo.GetStrings("en").specieslist[pk.Species];
+        var showdownText = $"{speciesName}\nLevel: 1";
+        
+        // 尝试保留球种
+        var ballName = GameInfo.GetStrings("en").balllist[pk.Ball];
+        if (!string.IsNullOrEmpty(ballName))
+            showdownText += $"\nBall: {ballName}";
+            
+        // 尝试保留异色
+        if (pk.IsShiny)
+            showdownText += "\nShiny: Yes";
+        
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+        
+        var egg = sav.GenerateEgg(regen, out var result);
+        
+        if (result == LegalizationResult.Regenerated && egg.IsEgg)
+        {
+            canConvert = true;
+            return egg;
+        }
+        
+        return null;
+    }
+}
+```
+
+---
+
+#### [MODIFY] [CustomTools.cs](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Plugins/CustomTools/CustomTools.cs)
+
+添加菜单项：
+
+```diff
++ // Add sub-menu: Convert All to Eggs
++ var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.livingdex };
++ convertToEggMenu.Click += ConvertAllToEggs;
++ convertToEggMenu.Name = "Menu_ConvertAllToEggs";
++ parentMenu.DropDownItems.Add(convertToEggMenu);
+```
+
+---
+
+### Localization
+
+#### [MODIFY] [almlang_en.txt](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Resources/text/almlang_en.txt)
+
+```text
+Menu_ConvertAllToEggs=Convert All to Eggs
+```
+
+#### [MODIFY] [almlang_zh-Hans.txt](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Resources/text/almlang_zh-Hans.txt)
+
+```text
+Menu_ConvertAllToEggs=全部转换为蛋
+```
+
+#### [MODIFY] [almlang_zh-Hant.txt](file:///e:/Github/Pokemon/SaveEditor/PKHeX-Plugins-santacrab2/AutoLegalityMod/Resources/text/almlang_zh-Hant.txt)
+
+```text
+Menu_ConvertAllToEggs=全部轉換為蛋
+```
+
+---
+
+## Verification Plan
+
+### Automated Tests
+
+在 `AutoModTests` 中添加新测试文件：
+
+#### [NEW] ConvertToEggTests.cs
+
+```csharp
+[Theory]
+[InlineData(GameVersion.SL)]  // SV - 支持蛋
+[InlineData(GameVersion.SW)]  // SWSH - 支持蛋
+[InlineData(GameVersion.BD)]  // BDSP - 支持蛋
+public static void ConvertToEgg_EvolvedPokemon_ReturnsBaseFormEgg(GameVersion game)
+{
+    var sav = BlankSaveFile.Get(game.Context, "ALMUT");
+    // 测试喷火龙能否转换为小火龙蛋
+    // 测试快龙能否转换为迷你龙蛋
+}
+
+[Theory]
+[InlineData(GameVersion.PLA)]  // 不支持蛋
+[InlineData(GameVersion.GP)]   // 不支持蛋
+public static void IsNoEggGame_ReturnsTrue(GameVersion game)
+{
+    // 测试不支持蛋的游戏版本判断
+}
+
+[Fact]
+public static void ConvertToEgg_LegendaryPokemon_ReturnsNull()
+{
+    // 测试神兽/传说宝可梦无法转换
+}
+```
+
+**运行命令**:
+```powershell
+cd e:\Github\Pokemon\SaveEditor\PKHeX-Plugins-santacrab2
+dotnet test AutoModTests --filter "FullyQualifiedName~ConvertToEggTests"
+```
+
+### Manual Verification
+
+1. **编译项目**
+   ```powershell
+   cd e:\Github\Pokemon\SaveEditor\PKHeX-Plugins-santacrab2
+   dotnet build
+   ```
+
+2. **在 PKHeX 中测试**（需要用户手动测试）
+   - 打开 PKHeX 并加载朱/紫存档
+   - 在盒子中放置一些进化后的宝可梦（如喷火龙、快龙）
+   - 在盒子中放置一些不能生蛋的宝可梦（如超梦、固拉多）
+   - 点击 **工具 → 梦想家小工具 → 全部转换为蛋**
+   - 验证：
+     - 喷火龙变成小火龙蛋
+     - 快龙变成迷你龙蛋
+     - 超梦等神兽保持不变
+   - 可选：打开 PLA 存档，确认菜单点击后显示"不支持"提示

@@ -61,6 +61,7 @@ Main.Menu_SetAllRelearnMovesBoxes=Set All Legal Relearn Moves for Boxes
 Main.Menu_SetCompletionistStatusBoxes=Set Completionist Status for Boxes
 Main.Menu_SetSmartEVsNature=Set Smart EVs & Nature for Boxes
 Main.Menu_RandomizeMetDateBoxes=Randomize Met Date for Boxes
+Main.Menu_ConvertAllToEggs=Convert All to Eggs
 Main.Menu_LegalizeBoxes=Legalize Active Pokemon
 URLGenning_Error_Obtain=An error occurred while trying to obtain the contents of the URL. The exact error is as follows: {0}
 URLGenning_Error_Invalid=The data inside the URL are not valid Showdown Sets

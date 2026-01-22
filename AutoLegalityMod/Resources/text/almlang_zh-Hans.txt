@@ -62,6 +62,7 @@ Main.Menu_SetAllRelearnMovesBoxes=箱子批量设置全合规重学技能
 Main.Menu_SetCompletionistStatusBoxes=箱子批量设置完美状态
 Main.Menu_SetSmartEVsNature=箱子批量设置智能努力值与性格
 Main.Menu_RandomizeMetDateBoxes=箱子批量随机相遇日期
+Main.Menu_ConvertAllToEggs=箱子批量转换为蛋
 URLGenning_Error_Obtain=尝试获取URL内容时发生错误。具体错误如下：{0}
 URLGenning_Error_Invalid=URL中的数据不是有效的Showdown组
 URLGenning_Error_Unsupported=提供的URL不来自受支持的网站。

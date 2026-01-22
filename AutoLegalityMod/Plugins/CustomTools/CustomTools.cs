@@ -71,6 +71,12 @@ public partial class CustomTools : AutoModPlugin
         randDateMenu.Name = "Menu_RandomizeMetDateBoxes";
         parentMenu.DropDownItems.Add(randDateMenu);
 
+        // Add sub-menu: Convert All to Eggs
+        var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.livingdex };
+        convertToEggMenu.Click += ConvertAllToEggs;
+        convertToEggMenu.Name = "Menu_ConvertAllToEggs";
+        parentMenu.DropDownItems.Add(convertToEggMenu);
+
         // Add parent menu to main menu
         modmenu.DropDownItems.Add(parentMenu);
     }
