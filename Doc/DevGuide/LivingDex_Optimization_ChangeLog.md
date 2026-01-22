@@ -213,33 +213,92 @@ if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
 template.ApplySetDetails(set);
 ```
 
-### 4.3 优化分析
+### 4.4 完整方法对比 (Complete Method Comparison)
 
-| 步骤 |原本开销 | 优化后开销 | 收益 |
-|---|---|---|---|
-| 文本生成 | ShowdownSet.Text (反射+I/O) | 0 | **100%** |
-| 属性修改 | 字符串拼接 (+) | 属性赋值 | **100%** |
-| 文本解析 | ShowdownSet (正则解析) | 0 | **100%** |
+#### 修改前 (Before)
 
-**性能收益**: 
-- 每只宝可梦节省约 **1.5ms**。
-- 对于 2000 只全生成，总计节省 **~3 秒**。
+```csharp
+private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
+{
+    // ... (属性设置逻辑) ...
+    
+    // ⚠️ 瓶颈: 字符串拼接与重解析
+    var setText = new ShowdownSet(blank).Text.Split('\r')[0];
+    if (species == (ushort)Zygarde && form == 2) setText += "-C";
+    if (species == (ushort)Zygarde && form == 3) setText += "-50%-C";
+    if (shiny) setText += Environment.NewLine + "Shiny: Yes";
+    if (alpha) setText += Environment.NewLine + "Alpha: Yes";
+
+    var sset = new ShowdownSet(setText);     // 反序列化
+    var set = new RegenTemplate(sset);       // 创建模板
+    
+    // ... (合法化逻辑) ...
+}
+```
+
+#### 修改后 (After)
+
+```csharp
+private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
+{
+    // ... (属性设置逻辑) ...
+
+    // ✅ 优化: 直接对象构造
+    if (species == (ushort)Zygarde) { /* 处理 Zygarde 形态映射 */ }
+    
+    var set = new RegenTemplate(blank, tr.Generation) { Nickname = string.Empty };
+    
+    // 直接设置属性，无需字符串操作
+    if (shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form))
+    {
+        set.Shiny = true;
+        set.Regen.Extra.ShinyType = Shiny.Always;
+    }
+    
+    if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
+    {
+        set.Regen.Extra.Alpha = true;
+    }
+    
+    // ... (合法化逻辑) ...
+}
+```
+
+### 4.5 单元测试验证 (Unit Test Verification)
+
+我们在 `AutoModTests/PerformanceSimulation.cs` 中添加了以下测试以验证逻辑正确性与性能：
+
+```csharp
+[Fact]
+public void VerifyShowdownSetOptimizationCorrectness()
+{
+    var blank = EntityBlank.GetBlank(8, GameVersion.SW);
+    blank.Species = 25; // Pikachu
+    
+    // 方案 1: 旧字符串方法
+    var setText = new ShowdownSet(blank).Text + "\nShiny: Yes";
+    var set1 = new RegenTemplate(new ShowdownSet(setText));
+
+    // 方案 2: 新对象方法
+    var set2 = new RegenTemplate(blank, 8);
+    set2.Shiny = true;
+    set2.Regen.Extra.ShinyType = Shiny.Always;
+
+    // 验证结果一致性
+    Assert.Equal(set1.Shiny, set2.Shiny);
+    Assert.Equal(set1.Regen.Extra.ShinyType, set2.Regen.Extra.ShinyType);
+}
+```
 
 ---
 
-## 5. 改动点详解 (Combined Change Analysis)
+## 5. 总结 (Summary)
 
-| # | 改动位置 | 修改前 | 修改后 | 说明 |
-|---|----------|--------|--------|------|
-| 1 | 数据结构 | `ConcurrentBag<PKM>` | `ConcurrentDictionary<(ushort,byte,int), PKM>` | 支持 O(1) 哈希查找 |
-| 2 | formarg 类型 | `uint` | `int` | 匹配元组 key 类型 |
-| 3 | 重复检查 | `pklist.Any(x => ...)` | `pklist.TryAdd(key, pk)` | O(N) → O(1) |
-| 4 | 代码顺序 | 先检查后设置 FormArg | 先设置 FormArg 后检查 | 确保 key 正确 |
-| 5 | 返回值 | `pklist.OrderBy(...)` | `pklist.Values.OrderBy(...)` | 获取字典值集合 |
+本次优化共实施了两项主要改进：
+1. **O(1) 重复检查**: `ConcurrentDictionary` 替代 `ConcurrentBag` (130x 加速)。
+2. **跳过字符串解析**: 直接操作 `RegenTemplate` 对象 (每只节省 ~1.5ms)。
 
----
-
-## 5. 改动思路 (Rationale)
+两者结合，预计能显著提升 Living Dex 生成速度，并消除大规模生成时的卡顿。
 
 ### 5.1 为什么选择 ConcurrentDictionary？
 

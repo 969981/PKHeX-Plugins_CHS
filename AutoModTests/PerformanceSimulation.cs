@@ -144,7 +144,36 @@ namespace AutoModTests
             _output.WriteLine($"New (Direct Obj): {newTime} ms");
             _output.WriteLine($"Speedup: {(oldTime == 0 ? 0 : oldTime / (double)Math.Max(1, newTime)):F2}x");
             
+            
             Assert.True(newTime < oldTime, "Optimization should be faster");
+        }
+
+        /// <summary>
+        /// Validation: Verify that the optimized object construction produces the same results as string parsing.
+        /// 验证：验证优化的对象构造产生与字符串解析相同的结果。
+        /// </summary>
+        [Fact]
+        public void VerifyShowdownSetOptimizationCorrectness()
+        {
+            var blank = EntityBlank.GetBlank(8, GameVersion.SW); // Gen 8
+            blank.Species = 25; // Pikachu
+            
+            // Method 1: Old String Approach
+            var setText = new ShowdownSet(blank).Text;
+            setText += Environment.NewLine + "Shiny: Yes";
+            var sset1 = new ShowdownSet(setText);
+            var set1 = new RegenTemplate(sset1);
+
+            // Method 2: New Object Approach
+            var set2 = new RegenTemplate(blank, 8);
+            set2.Shiny = true;
+            set2.Regen.Extra.ShinyType = Shiny.Always;
+
+            // Verify
+            Assert.Equal(set1.Shiny, set2.Shiny);
+            Assert.Equal(set1.Regen.Extra.ShinyType, set2.Regen.Extra.ShinyType);
+            
+            _output.WriteLine("Correctness verification passed: Optimized approach yields equivalent Shiny settings.");
         }
     }
 }
