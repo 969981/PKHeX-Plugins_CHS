@@ -1,8 +1,8 @@
 
 Add-Type -AssemblyName System.Drawing
 
-$SourceDir = "$PSScriptRoot\AutoLegalityMod\Resources\img_source"
-$TargetDir = "$PSScriptRoot\AutoLegalityMod\Resources\img"
+$SourceDir = Resolve-Path "$PSScriptRoot\..\img_source"
+$TargetDir = Resolve-Path "$PSScriptRoot\..\img"
 
 Write-Host "Source: $SourceDir"
 Write-Host "Target: $TargetDir"
@@ -16,7 +16,7 @@ if (-not (Test-Path $TargetDir)) {
     New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 }
 
-$Files = Get-ChildItem -Path $SourceDir -Filter "icon_*.png"
+$Files = Get-ChildItem -Path $SourceDir -Filter "*.png"
 
 foreach ($File in $Files) {
     try {
