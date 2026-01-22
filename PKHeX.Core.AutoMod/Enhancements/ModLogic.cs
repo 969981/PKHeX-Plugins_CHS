@@ -97,7 +97,7 @@ public static class ModLogic
     /// <returns>Consumable list of newly generated <see cref="PKM"/> data. 新生成的 <see cref="PKM"/> 数据的可消费列表。</returns>
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
-        var pklist = new ConcurrentBag<PKM>();
+        var pklist = new ConcurrentDictionary<(ushort, byte, int), PKM>();
         // Use trainer data with proper language and fallback settings
         // 使用包含适当语言和回退设置的训练家数据
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
@@ -116,7 +116,7 @@ public static class ModLogic
                 num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
             if (s == (ushort)Alcremie)
                 num_forms = (byte)(num_forms * 6);
-            uint formarg = 0;
+            int formarg = 0;
             byte acform = 0;
             for (byte f = 0; f < num_forms; f++)
             {
@@ -138,18 +138,23 @@ public static class ModLogic
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsLordForm(s, form, context) || FormInfo.IsBattleOnlyForm(s, form, generation) || FormInfo.IsFusedForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
                 var pk = AddPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form && x.Species != 869))
+                if (pk is null)
+                    continue;
+                
+                if (s == (ushort)Alcremie)
+                    pk.ChangeFormArgument((uint)formarg);
+
+                // Use TryAdd for O(1) check and insert
+                var key = (pk.Species, pk.Form, s == (ushort)Alcremie ? formarg : 0);
+                if (!pklist.TryAdd(key, pk))
                     continue;
 
-                if (s == (ushort)Alcremie)
-                    pk.ChangeFormArgument(formarg);
-                pklist.Add(pk);
                 if (!cfg.IncludeForms)
                     break;
             }
             TrackingCount++;
         });
-        return pklist.OrderBy(z => z.Species);
+        return pklist.Values.OrderBy(z => z.Species);
     }
     
     /// <summary>
@@ -184,7 +189,7 @@ public static class ModLogic
         var context = cfg.TransferVersion.Context;
         var generation = cfg.TransferVersion.Generation;
 
-        ConcurrentBag<PKM> pklist = [];
+        var pklist = new ConcurrentDictionary<(ushort, byte), PKM>();
         // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Generation ,src.Version, lang: (LanguageID)src.Language) : src;
         
@@ -206,15 +211,17 @@ public static class ModLogic
                     continue;
                 var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
                 var pk = AddPKM(src, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form))
+                if (pk is null)
                     continue;
 
-                pklist.Add(pk);
+                if (!pklist.TryAdd((pk.Species, pk.Form), pk))
+                    continue;
+
                 if (!cfg.IncludeForms)
                     break;
             }
         });
-        return pklist.OrderBy(z => z.Species);
+        return pklist.Values.OrderBy(z => z.Species);
     }
 
     /// <summary>
