@@ -93,3 +93,19 @@ if (!pklist.TryAdd(key, pk))
 - **ConcurrentBag** 只有在**不需要检查重复**、单纯是"丢进去再拿出来"的场景下才是最佳选择（如对象池）。
 - 一旦涉及**"检查是否存在" (Existence Check)**，必须使用 **HashSet** (非线程安全) 或 **ConcurrentDictionary** (线程安全)。
 - 在 Living Dex 生成这种重读读写写的场景下，**O(1) 的字典查找是唯一的性能合理解**。
+
+## 6. 代码演示 (Code Demo)
+
+我们为您创建了专门的单元测试来演示两者的用法和性能差异。
+
+**文件**: `AutoModTests/CollectionDemoTests.cs`
+
+包含三个测试：
+1. `ConcurrentBag_Usage_Demo`: 展示基本用法。
+2. `ConcurrentDictionary_Usage_Demo`: 展示 Key-Value 用法。
+3. `Performance_Comparison_DuplicateCheck`: 运行实时比较，直观展示 N=10000 时的巨大性能鸿沟。
+
+您可以运行以下命令亲自体验：
+```powershell
+dotnet test --filter "CollectionDemoTests" --logger "console;verbosity=detailed"
+```
