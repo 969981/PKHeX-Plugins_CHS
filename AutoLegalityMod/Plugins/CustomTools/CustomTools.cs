@@ -24,13 +24,13 @@ public partial class CustomTools : AutoModPlugin
         parentMenu.Name = "Menu_CustomTools";
 
         // Add sub-menu: Box OT Replacement
-        var otReplaceMenu = new ToolStripMenuItem("Box OT Replacement") { Image = Resources.exportboxtoshowdown };
+        var otReplaceMenu = new ToolStripMenuItem("Box OT Replacement") { Image = Resources.icon_ot_replace };
         otReplaceMenu.Click += ReplaceAllOT;
         otReplaceMenu.Name = "Menu_BoxOTReplace";
         parentMenu.DropDownItems.Add(otReplaceMenu);
 
         // Add sub-menu: Clear Box Trainer Trash
-        var clearTrashMenu = new ToolStripMenuItem("Clear Box Trainer Trash") { Image = Resources.upload };
+        var clearTrashMenu = new ToolStripMenuItem("Clear Box Trainer Trash") { Image = Resources.icon_clear_trash };
         clearTrashMenu.Click += ClearAllTrainerTrash;
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
         parentMenu.DropDownItems.Add(clearTrashMenu);
@@ -42,31 +42,31 @@ public partial class CustomTools : AutoModPlugin
         parentMenu.DropDownItems.Add(legalizeMenu);
 
         // Add sub-menu: Set All Legal Ribbons for Boxes
-        var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.livingdex };
+        var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.icon_ribbons };
         ribbonsMenu.Click += SetAllRibbonsBoxes;
         ribbonsMenu.Name = "Menu_SetAllRibbonsBoxes";
         parentMenu.DropDownItems.Add(ribbonsMenu);
 
         // Add sub-menu: Set All Legal Relearn Moves for Boxes
-        var relearnMenu = new ToolStripMenuItem("Set All Legal Relearn Moves for Boxes") { Image = Resources.exportboxtoshowdown };
+        var relearnMenu = new ToolStripMenuItem("Set All Legal Relearn Moves for Boxes") { Image = Resources.icon_relearn_moves };
         relearnMenu.Click += SetAllRelearnMovesBoxes;
         relearnMenu.Name = "Menu_SetAllRelearnMovesBoxes";
         parentMenu.DropDownItems.Add(relearnMenu);
 
         // Add sub-menu: Set Completionist Status for Boxes
-        var completionistMenu = new ToolStripMenuItem("Set Completionist Status for Boxes") { Image = Resources.autolegalitymod };
+        var completionistMenu = new ToolStripMenuItem("Set Completionist Status for Boxes") { Image = Resources.livingdex };
         completionistMenu.Click += SetCompletionistStatusBoxes;
         completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
         parentMenu.DropDownItems.Add(completionistMenu);
 
         // Add sub-menu: Set Smart EVs & Nature for Boxes
-        var smartStatMenu = new ToolStripMenuItem("Set Smart EVs & Nature for Boxes") { Image = Resources.autolegalitymod };
+        var smartStatMenu = new ToolStripMenuItem("Set Smart EVs & Nature for Boxes") { Image = Resources.icon_smart_evs };
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
         parentMenu.DropDownItems.Add(smartStatMenu);
 
         // Add sub-menu: Randomize Met Date for Boxes
-        var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.autolegalitymod };
+        var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.icon_random_date };
         randDateMenu.Click += RandomizeMetDateBoxes;
         randDateMenu.Name = "Menu_RandomizeMetDateBoxes";
         parentMenu.DropDownItems.Add(randDateMenu);

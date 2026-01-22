@@ -13,15 +13,14 @@ namespace AutoModPlugins;
 /// </summary>
 public class TrainerTemplates : AutoModPlugin
 {
-    // public override string Name => "Generate Trainer Templates";
-    public override string Name => "生成训练师模板";
+    public override string Name => "Generate Trainer Templates";
     public override int Priority => 2;
     private static readonly string ProcessPath = Environment.ProcessPath ?? string.Empty;
     private static readonly string TrainerPath = Path.Combine(Path.GetDirectoryName(ProcessPath) ?? string.Empty, "trainers");
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
-        var ctrl = new ToolStripMenuItem(Name) { Image = Resources.settings };
+        var ctrl = new ToolStripMenuItem(Name) { Image = Resources.icon_trainer_template };
         ctrl.Click += CreateTrainerTemplates;
         ctrl.Name = "Menu_TrainerTemplates";
         modmenu.DropDownItems.Add(ctrl);
