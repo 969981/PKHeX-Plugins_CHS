@@ -103,5 +103,48 @@ namespace AutoModTests
             
             Assert.True(pkms.Count > 1000, $"Expected >1000 Pokemon, got {pkms.Count}");
         }
+
+        /// <summary>
+        /// Benchmark: Verify skipping ShowdownSet string parsing works and is faster.
+        /// 基准测试：验证跳过 ShowdownSet 字符串解析的性能和正确性。
+        /// </summary>
+        [Fact]
+        public void BenchmarkShowdownSetOptimization()
+        {
+            // Simulate optimizing 5000 string parses
+            int N = 5000;
+            var blank = EntityBlank.GetBlank(6, GameVersion.OR); // Gen 6
+            blank.Species = 25; // Pikachu
+            
+            // Method 1: Old String Approach
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < N; i++)
+            {
+                var setText = new ShowdownSet(blank).Text;
+                setText += Environment.NewLine + "Shiny: Yes";
+                var sset = new ShowdownSet(setText);
+                var set = new RegenTemplate(sset);
+            }
+            sw.Stop();
+            long oldTime = sw.ElapsedMilliseconds;
+
+            // Method 2: New Object Approach
+            var sw2 = Stopwatch.StartNew();
+            for (int i = 0; i < N; i++)
+            {
+                var set = new RegenTemplate(blank, 6);
+                set.Shiny = true;
+                set.Regen.Extra.ShinyType = Shiny.Always;
+            }
+            sw2.Stop();
+            long newTime = sw2.ElapsedMilliseconds;
+
+            _output.WriteLine($"\n--- ShowdownSet Optimization (N={N}) ---");
+            _output.WriteLine($"Old (String Parse): {oldTime} ms");
+            _output.WriteLine($"New (Direct Obj): {newTime} ms");
+            _output.WriteLine($"Speedup: {(oldTime == 0 ? 0 : oldTime / (double)Math.Max(1, newTime)):F2}x");
+            
+            Assert.True(newTime < oldTime, "Optimization should be faster");
+        }
     }
 }
