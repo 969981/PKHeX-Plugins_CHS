@@ -1,12 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using PKHeX.Core;
 using static PKHeX.Core.Species;
 
 namespace PKHeX.Core.AutoMod;
@@ -100,8 +98,9 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
         var pklist = new ConcurrentBag<PKM>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
-            
+        // Use trainer data with proper language and fallback settings
+        // 使用包含适当语言和回退设置的训练家数据
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
         TrackingCount = 0;
@@ -117,7 +116,7 @@ public static class ModLogic
                 num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
             if (s == (ushort)Alcremie)
                 num_forms = (byte)(num_forms * 6);
-            int formarg = 0;
+            uint formarg = 0;
             byte acform = 0;
             for (byte f = 0; f < num_forms; f++)
             {
@@ -139,23 +138,18 @@ public static class ModLogic
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsLordForm(s, form, context) || FormInfo.IsBattleOnlyForm(s, form, generation) || FormInfo.IsFusedForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
                 var pk = AddPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null)
+                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form && x.Species != 869))
                     continue;
-                
+
                 if (s == (ushort)Alcremie)
-                    pk.ChangeFormArgument((uint)formarg);
-
-                // Use TryAdd for O(1) check and insert
-                var key = (pk.Species, pk.Form, s == (ushort)Alcremie ? formarg : 0);
-                if (!pklist.TryAdd(key, pk))
-                    continue;
-
+                    pk.ChangeFormArgument(formarg);
+                pklist.Add(pk);
                 if (!cfg.IncludeForms)
                     break;
             }
             TrackingCount++;
         });
-        return pklist.Values.OrderBy(z => z.Species);
+        return pklist.OrderBy(z => z.Species);
     }
     
     /// <summary>
@@ -190,7 +184,7 @@ public static class ModLogic
         var context = cfg.TransferVersion.Context;
         var generation = cfg.TransferVersion.Generation;
 
-        var pklist = new ConcurrentDictionary<(ushort, byte), PKM>();
+        ConcurrentBag<PKM> pklist = [];
         // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Generation ,src.Version, lang: (LanguageID)src.Language) : src;
         
@@ -212,17 +206,15 @@ public static class ModLogic
                     continue;
                 var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
                 var pk = AddPKM(src, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null)
+                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form))
                     continue;
 
-                if (!pklist.TryAdd((pk.Species, pk.Form), pk))
-                    continue;
-
+                pklist.Add(pk);
                 if (!cfg.IncludeForms)
                     break;
             }
         });
-        return pklist.Values.OrderBy(z => z.Species);
+        return pklist.OrderBy(z => z.Species);
     }
 
     /// <summary>
@@ -375,43 +367,24 @@ public static class ModLogic
         if (blank is { Species: (ushort)Keldeo, Form: 1 })
             blank.Move1 = (ushort)Move.SecretSword;
 
-        if (blank.GetIsFormInvalid(tr.Generation, tr.Context, blank.Form))
+        if (blank.GetIsFormInvalid(tr.Generation,tr.Context, blank.Form))
             return null;
 
-        // === 优化: 直接构造 RegenTemplate，避免字符串拼接和重新解析 ===
-        // Optimization: Directly construct RegenTemplate, avoiding string concatenation and re-parsing
-        
-        // Handle special Zygarde form names
-        // 处理基格尔德特殊形态名称
-        if (species == (ushort)Zygarde)
-        {
-            blank.Form = form switch
-            {
-                2 => 4, // Complete form with Cell ability
-                3 => 2, // 50%-Cell form
-                _ => form
-            };
-        }
-        
-        // Create RegenTemplate directly from PKM (this still uses ShowdownSet internally but only once)
-        // 直接从 PKM 创建 RegenTemplate（内部仍会使用 ShowdownSet，但只进行一次）
-        var set = new RegenTemplate(blank, tr.Generation) { Nickname = string.Empty };
-        
-        // Directly set Shiny and Alpha on Regen.Extra, bypassing string parsing
-        // 直接设置 Shiny 和 Alpha 属性，跳过字符串解析
-        if (shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form))
-        {
-            set.Shiny = true;
-            set.Regen.Extra.ShinyType = Shiny.Always;
-        }
-        
+        var setText = new ShowdownSet(blank).Text.Split('\r')[0];
+        if (species == (ushort)Zygarde && form == 2)
+            setText += "-C";
+        if (species == (ushort)Zygarde && form == 3)
+            setText += "-50%-C";
+        if ((shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form)) || (shiny && tr.Generation != 6 && blank.Species != (ushort)Vivillon && blank.Form != 18))
+            setText += Environment.NewLine + "Shiny: Yes";
+
         // Alpha tag only for PLA/ZA and if the template supports it
         // 头目标识仅适用于 PLA/ZA 且模板支持它
         if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
-        {
-            set.Regen.Extra.Alpha = true;
-        }
-        
+            setText += Environment.NewLine + "Alpha: Yes";
+
+        var sset = new ShowdownSet(setText);
+        var set = new RegenTemplate(sset) { Nickname = string.Empty };
         template.ApplySetDetails(set);
 
         var t = template.Clone();
@@ -422,19 +395,12 @@ public static class ModLogic
         if (success == LegalizationResult.Regenerated)
             return pk;
 
-        // Retry with simplified set (remove extra details)
-        // 使用简化的配置重试（移除额外细节）
-        var simpleSet = new RegenTemplate(new ShowdownSet(blank), tr.Generation) { Nickname = string.Empty };
-        if (shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form))
-        {
-            simpleSet.Shiny = true;
-            simpleSet.Regen.Extra.ShinyType = Shiny.Always;
-        }
-        
-        template.ApplySetDetails(simpleSet);
+        sset = new ShowdownSet(setText.Split('\r')[0]);
+        set = new RegenTemplate(sset) { Nickname = string.Empty };
+        template.ApplySetDetails(set);
 
         t = template.Clone();
-        almres = tr.TryAPIConvert(simpleSet, t);
+        almres = tr.TryAPIConvert(set, t);
         pk = almres.Created;
         success = almres.Status;
         if (pk.Species is (ushort)Gholdengo)
