@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using PKHeX.Core;
 using static PKHeX.Core.Species;
 
 namespace PKHeX.Core.AutoMod;
@@ -100,7 +102,29 @@ public static class ModLogic
         var pklist = new ConcurrentDictionary<(ushort, byte, int), PKM>();
         // Use trainer data with proper language and fallback settings
         // 使用包含适当语言和回退设置的训练家数据
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
+        int savLang = 2; // Default English
+        try {
+            var pLang = sav.GetType().GetProperty("Language");
+            if (pLang != null) savLang = (int)Convert.ChangeType(pLang.GetValue(sav), typeof(int));
+        } catch {}
+
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)savLang) : sav;
+        
+        // Fix: Ensure trainer language and OT is valid. If invalid, fallback to save file.
+        // Use reflection to verify properties to avoid visibility/interface compilation issues.
+        int trLang = 0;
+        string trOT = null;
+        try {
+            var pLang = tr.GetType().GetProperty("Language");
+            if (pLang != null) trLang = (int)Convert.ChangeType(pLang.GetValue(tr), typeof(int));
+            
+            var pOT = tr.GetType().GetProperty("OT");
+            if (pOT != null) trOT = (string)Convert.ChangeType(pOT.GetValue(tr), typeof(string));
+        } catch {}
+        
+        if (trLang == 0 || string.IsNullOrEmpty(trOT))
+            tr = sav;
+            
         var context = sav.Context;
         var generation = sav.Generation;
         TrackingCount = 0;
@@ -299,7 +323,9 @@ public static class ModLogic
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
     private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
     {
-        if (sav.GetRandomEncounter(species, form, shiny, alpha, out var pk) && pk is { Species: not 0 })
+        // Use tr (fixed trainer data) instead of sav for encounter generation
+        // tr has been validated to have proper Language/OT values
+        if (tr.GetRandomEncounter(species, form, shiny, alpha, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
             return pk;
