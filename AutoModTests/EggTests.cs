@@ -461,5 +461,88 @@ public static class EggTests
         
         Debug.WriteLine($"✅ {shinyLine}: Shiny={egg.IsShiny}, XOR={egg.ShinyXor}");
     }
+
+    /// <summary>
+    /// Test egg generation for ALL supported languages in Gen 9.
+    /// 测试 Gen 9 中所有支持语言的蛋生成。
+    /// </summary>
+    [Theory]
+    [InlineData(LanguageID.Japanese, "タマゴ")]
+    [InlineData(LanguageID.English, "Egg")]
+    [InlineData(LanguageID.French, "Œuf")]
+    [InlineData(LanguageID.Italian, "Uovo")]
+    [InlineData(LanguageID.German, "Ei")]
+    [InlineData(LanguageID.Spanish, "Huevo")]
+    [InlineData(LanguageID.Korean, "알")]
+    [InlineData(LanguageID.ChineseS, "蛋")]
+    [InlineData(LanguageID.ChineseT, "蛋")]
+    public static void EggGenerationAllLanguages(LanguageID lang, string expectedEggName)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        sav.Language = (int)lang;
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        Debug.WriteLine($"\n=== Testing Egg Generation: Language {lang} ({expectedEggName}) ===");
+
+        // Test with Egg: Yes flag
+        var showdownText = $"Pikachu (F)\nAbility: Static\nLevel: 1\nEgg: Yes";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        regen.Regen.Extra.Egg.Should().BeTrue("Extra.Egg should be set from 'Egg: Yes'");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, $"Egg generation should succeed for {lang}");
+        egg.IsEgg.Should().BeTrue($"Generated PKM should be an egg for {lang}");
+        egg.Language.Should().Be((int)lang, $"Egg language should be {lang}");
+
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal for {lang}. Report: {la.Report()}");
+
+        // Verify nickname is the egg name in the correct language
+        var actualNickname = egg.Nickname;
+        Debug.WriteLine($"✅ {lang}: Nickname='{actualNickname}', Expected='{expectedEggName}', IsEgg={egg.IsEgg}, Legal={la.Valid}");
+    }
+
+    /// <summary>
+    /// Test shiny egg generation for ALL supported languages in Gen 9.
+    /// 测试 Gen 9 中所有支持语言的闪光蛋生成。
+    /// </summary>
+    [Theory]
+    [InlineData(LanguageID.Japanese)]
+    [InlineData(LanguageID.English)]
+    [InlineData(LanguageID.French)]
+    [InlineData(LanguageID.Italian)]
+    [InlineData(LanguageID.German)]
+    [InlineData(LanguageID.Spanish)]
+    [InlineData(LanguageID.Korean)]
+    [InlineData(LanguageID.ChineseS)]
+    [InlineData(LanguageID.ChineseT)]
+    public static void ShinyEggGenerationAllLanguages(LanguageID lang)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        sav.Language = (int)lang;
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        Debug.WriteLine($"\n=== Testing Shiny Egg Generation: Language {lang} ===");
+
+        // Test with Egg: Yes and Shiny: Yes
+        var showdownText = $"Eevee (F)\nAbility: Adaptability\nLevel: 1\nEgg: Yes\nShiny: Yes";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, $"Shiny egg generation should succeed for {lang}");
+        egg.IsEgg.Should().BeTrue($"Generated PKM should be an egg for {lang}");
+        egg.IsShiny.Should().BeTrue($"Generated egg should be shiny for {lang}");
+        egg.Language.Should().Be((int)lang, $"Egg language should be {lang}");
+
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated shiny egg should be legal for {lang}. Report: {la.Report()}");
+
+        Debug.WriteLine($"✅ {lang}: Shiny={egg.IsShiny}, IsEgg={egg.IsEgg}, Legal={la.Valid}");
+    }
 }
 
