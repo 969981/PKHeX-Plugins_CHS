@@ -3,6 +3,7 @@ Ability: Bulletproof
 Bashful Nature
 IVs: 29 HP / 24 Def / 18 Spe
 Ball: Poke Ball
+Egg: Yes
 OT: Manu
 OTGender: Male
 TID: 44510
@@ -16,6 +17,7 @@ Ability: Magician
 Lonely Nature
 IVs: 26 Def / 20 SpA / 6 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Manu
 OTGender: Male
@@ -30,6 +32,7 @@ Ability: Protean
 Lonely Nature
 IVs: 30 HP / 25 SpA / 14 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Male
@@ -44,6 +47,7 @@ Ability: Unburden
 Mild Nature
 IVs: 25 Atk / 6 Def / 21 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Yes
 OT: Manu
 OTGender: Male
@@ -58,6 +62,7 @@ Ability: Speed Boost
 Bold Nature
 IVs: 20 HP / 10 Atk / 2 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: No
 OT: Manu
 OTGender: Male
@@ -72,6 +77,7 @@ Ability: Damp
 Calm Nature
 IVs: 6 HP / 6 Atk / 27 SpA
 Ball: Poke Ball
+Egg: Yes
 OT: Manu
 OTGender: Male
 TID: 44510

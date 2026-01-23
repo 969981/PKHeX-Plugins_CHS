@@ -3,6 +3,7 @@ Ability: Overgrow
 Docile Nature
 IVs: 20 Atk / 30 SpD / 20 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Yes
 OT: Manu
 OTGender: Male
@@ -16,6 +17,7 @@ Ability: Blaze
 Relaxed Nature
 IVs: 5 Atk / 13 Def / 23 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Male
@@ -30,6 +32,7 @@ Ability: Torrent
 Timid Nature
 IVs: 26 HP / 24 Def / 21 SpA
 Ball: Poke Ball
+Egg: Yes
 OT: Manu
 OTGender: Male
 TID: 44510
@@ -42,6 +45,7 @@ Ability: Overgrow
 Bold Nature
 IVs: 14 SpA / 7 SpD / 19 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: No
 OT: Manu
 OTGender: Male
@@ -58,6 +62,7 @@ Friendship: 0
 Calm Nature
 IVs: 19 Atk / 21 SpA / 18 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Manu
 OTGender: Male
@@ -72,6 +77,7 @@ Ability: Torrent
 Rash Nature
 IVs: 28 Atk / 13 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Male

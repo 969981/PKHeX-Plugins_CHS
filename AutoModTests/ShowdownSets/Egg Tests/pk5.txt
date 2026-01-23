@@ -3,6 +3,7 @@ Ability: Overgrow
 Timid Nature
 IVs: 21 Atk / 5 SpA / 2 SpD
 Ball: Poke Ball
+Egg: Yes
 OT: Manu
 OTGender: Female
 TID: 44510
@@ -16,6 +17,7 @@ Level: 1
 Bashful Nature
 IVs: 27 HP / 11 Def / 23 SpA
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Manu
 OTGender: Female
@@ -30,6 +32,7 @@ Level: 1
 Naughty Nature
 IVs: 8 HP / 17 SpA / 16 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Female
@@ -44,6 +47,7 @@ Level: 1
 Quiet Nature
 IVs: 0 HP / 27 Def / 2 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Yes
 OT: Manu
 OTGender: Female

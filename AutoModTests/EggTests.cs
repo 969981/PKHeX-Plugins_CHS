@@ -386,4 +386,80 @@ public static class EggTests
             Debug.WriteLine($"  {egg.Species}: {SpeciesName.GetSpeciesName(egg.Species, (int)lang)} - IsEgg={egg.IsEgg}, Valid={new LegalityAnalysis(egg).Valid}");
         }
     }
+
+    /// <summary>
+    /// Comprehensive test for shiny egg generation across all supported generations and languages.
+    /// 全面测试所有支持的世代和语言的闪光蛋生成。
+    /// </summary>
+    [Theory]
+    [InlineData(EntityContext.Gen3, GameVersion.E, LanguageID.English)]
+    [InlineData(EntityContext.Gen4, GameVersion.Pt, LanguageID.Japanese)]
+    [InlineData(EntityContext.Gen5, GameVersion.B2, LanguageID.English)]
+    [InlineData(EntityContext.Gen6, GameVersion.OR, LanguageID.ChineseS)]
+    [InlineData(EntityContext.Gen7, GameVersion.US, LanguageID.ChineseT)]
+    [InlineData(EntityContext.Gen8, GameVersion.SW, LanguageID.English)]
+    [InlineData(EntityContext.Gen8b, GameVersion.BD, LanguageID.Japanese)]
+    [InlineData(EntityContext.Gen9, GameVersion.SL, LanguageID.ChineseS)]
+    public static void ShinyEggAllGenerationsAllLanguages(EntityContext context, GameVersion version, LanguageID lang)
+    {
+        var sav = BlankSaveFile.Get(context, "ALMUT");
+        sav.Language = (int)lang;
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        Debug.WriteLine($"\n=== Testing Shiny Egg: Gen {context}, Version {version}, Language {lang} ===");
+
+        // Test with explicit Egg: Yes and Shiny: Yes
+        var showdownText = $"Bulbasaur (F)\nAbility: Overgrow\nLevel: 1\nEgg: Yes\nShiny: Yes";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        // Verify parsing
+        regen.Regen.Extra.Egg.Should().BeTrue("Extra.Egg should be set");
+        regen.Shiny.Should().BeTrue("Shiny should be set");
+
+        // Generate egg
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, $"Egg generation should succeed for {context}");
+        egg.IsEgg.Should().BeTrue($"Generated PKM should be an egg for {context}");
+        egg.IsShiny.Should().BeTrue($"Generated egg should be shiny for {context}");
+        egg.Language.Should().Be((int)lang, $"Egg language should match {lang}");
+
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated shiny egg should be legal for {context}. Report: {la.Report()}");
+
+        Debug.WriteLine($"✅ Success: {SpeciesName.GetSpeciesName(egg.Species, (int)lang)} - Shiny={egg.IsShiny}, Legal={la.Valid}");
+    }
+
+    /// <summary>
+    /// Test all shiny types (Star, Square, Yes) for eggs.
+    /// 测试蛋的所有闪光类型（星闪、方闪、普通闪）。
+    /// </summary>
+    [Theory]
+    [InlineData("Shiny: Star")]
+    [InlineData("Shiny: Square")]
+    [InlineData("Shiny: Yes")]
+    public static void ShinyEggTypes(string shinyLine)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        var showdownText = $"Pichu (F)\nAbility: Static\nLevel: 1\nEgg: Yes\n{shinyLine}";
+        var set = new ShowdownSet(showdownText);
+        var regen = new RegenTemplate(set);
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, $"{shinyLine} egg should generate");
+        egg.IsEgg.Should().BeTrue("Should be an egg");
+        egg.IsShiny.Should().BeTrue($"Egg with '{shinyLine}' should be shiny");
+        new LegalityAnalysis(egg).Valid.Should().BeTrue("Shiny egg should be legal");
+
+        // Check shiny type
+        if (shinyLine.Contains("Square"))
+            egg.ShinyXor.Should().Be(0, "Square shiny should have XOR 0");
+        
+        Debug.WriteLine($"✅ {shinyLine}: Shiny={egg.IsShiny}, XOR={egg.ShinyXor}");
+    }
 }
+

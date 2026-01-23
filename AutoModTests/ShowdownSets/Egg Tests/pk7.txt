@@ -3,6 +3,7 @@ Ability: Long Reach
 Naughty Nature
 IVs: 7 HP / 0 Def / 10 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Female
@@ -17,6 +18,7 @@ Ability: Blaze
 Relaxed Nature
 IVs: 18 Atk / 5 Def / 24 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Manu
 OTGender: Female
@@ -31,6 +33,7 @@ Ability: Liquid Voice
 Hardy Nature
 IVs: 4 HP / 2 Def / 26 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Yes
 OT: Manu
 OTGender: Female
@@ -45,6 +48,7 @@ Ability: Skill Link
 Bold Nature
 IVs: 13 Def
 Ball: Poke Ball
+Egg: Yes
 Shiny: No
 OT: Manu
 OTGender: Female

@@ -1,5 +1,6 @@
 EGG (Bulbasaur) (M)
 Level: 5
+Egg: Yes
 Shiny: Yes
 OT: Manu
 OTGender: Male
@@ -10,6 +11,7 @@ TID: 12345
 
 EGG (Charmander) (M)
 Level: 5
+Egg: Yes
 IVs: 5 HP / 14 Atk / 3 Def / 9 SpA / 9 SpD / 2 Spe
 OT: Manu
 OTGender: Male
@@ -20,6 +22,7 @@ TID: 12345
 
 EGG (Squirtle) (F)
 Level: 5
+Egg: Yes
 OT: Manu
 Shiny: Yes
 OTGender: Male
@@ -30,6 +33,7 @@ TID: 12345
 
 EGG (Chikorita) (F)
 Level: 5
+Egg: Yes
 IVs: 10 HP / 12 Def / 0 SpA / 0 SpD / 3 Spe
 OT: Manu
 OTGender: Male
@@ -40,6 +44,7 @@ TID: 12345
 
 EGG (Cyndaquil) (M)
 Level: 5
+Egg: Yes
 OT: Manu
 Shiny: Yes
 OTGender: Male
@@ -50,6 +55,7 @@ TID: 12345
 
 EGG (Totodile) (F)
 Level: 5
+Egg: Yes
 IVs: 14 HP / 3 Def / 6 SpA / 6 SpD / 9 Spe
 OT: Manu
 OTGender: Male

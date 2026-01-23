@@ -4,6 +4,7 @@ Tera Type: Grass
 Jolly Nature
 IVs: 11 Atk / 1 SpA / 25 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: No
 OT: Manu
 OTGender: Female
@@ -20,6 +21,7 @@ Tera Type: Fire
 Timid Nature
 IVs: 6 Atk / 27 SpD / 21 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Manu
 OTGender: Female
@@ -38,6 +40,7 @@ Tera Type: Water
 Gentle Nature
 IVs: 22 Atk / 25 Def / 24 SpA
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Female

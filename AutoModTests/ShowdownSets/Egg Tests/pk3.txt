@@ -3,6 +3,7 @@ Ability: Overgrow
 Sassy Nature
 IVs: 21 Atk / 9 SpA / 1 Spe
 Ball: Poke Ball
+Egg: Yes
 Shiny: Star
 OT: Ｍａｎｕ
 OTGender: Male
@@ -18,6 +19,7 @@ Level: 5
 Rash Nature
 IVs: 1 HP / 16 Atk / 20 SpA
 Ball: Poke Ball
+Egg: Yes
 Shiny: Square
 OT: Manu
 OTGender: Male
@@ -33,6 +35,7 @@ Level: 5
 Relaxed Nature
 IVs: 27 HP / 18 Atk
 Ball: Poke Ball
+Egg: Yes
 OT: Ｍａｎｕ
 OTGender: Male
 TID: 44510
@@ -47,6 +50,7 @@ Level: 5
 Timid Nature
 IVs: 1 HP / 22 Atk / 9 SpD
 Ball: Poke Ball
+Egg: Yes
 Shiny: Yes
 OT: Ｍａｎｕ
 OTGender: Male
@@ -61,6 +65,7 @@ Ability: Blaze
 Rash Nature
 IVs: 4 Atk / 23 Def / 21 SpA
 Ball: Poke Ball
+Egg: Yes
 Shiny: No
 OT: Ｍａｎｕ
 OTGender: Male
@@ -75,6 +80,7 @@ Ability: Torrent
 Level: 5
 IVs: 2 Atk / 28 SpA
 Ball: Poke Ball
+Egg: Yes
 OT: Ｍａｎｕ
 OTGender: Male
 TID: 44510
