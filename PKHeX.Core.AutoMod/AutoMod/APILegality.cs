@@ -1749,6 +1749,16 @@ public static class APILegality
 
             raw.SetSuggestedBall(enc, SetMatchingBalls, ForceSpecifiedBall, set.Regen.Extra.Ball);
 
+            var st = set.Regen.Extra.ShinyType;
+            if (raw.IsShiny && st is Shiny.AlwaysSquare or Shiny.AlwaysStar)
+            {
+                var xor = raw.ShinyXor;
+                if (st == Shiny.AlwaysSquare && xor != 0)
+                    raw.PID = SimpleEdits.GetShinyPID(raw.TID16, raw.SID16, raw.PID, 0);
+                else if (st == Shiny.AlwaysStar && xor == 0)
+                    raw.PID = SimpleEdits.GetShinyPID(raw.TID16, raw.SID16, raw.PID, 1);
+            }
+
             if (new LegalityAnalysis(raw).Valid)
             {
                 result = LegalizationResult.Regenerated;

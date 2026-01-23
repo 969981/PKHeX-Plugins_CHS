@@ -80,3 +80,37 @@ Shiny: Star
 | `Egg: Yes` 标志 | 缺失 | 已添加 |
 | 单元测试 | 部分通过 | 全部通过 |
 | 闪光蛋支持 | 未验证 | 已验证 (8 世代 + 3 闪光类型) |
+
+---
+
+## 6. 核心逻辑修复 (Core Logic Fix)
+
+### 6.1 问题：闪光类型强制失效 (Shiny Type Enforcement Failure)
+
+在修复测试文件后，发现即使指定了 `Shiny: Square`，生成的蛋有时仍为星闪 (Star Shiny) 或随机闪光，未能严格遵守请求。这是因为 `GenerateEgg` 方法在生成 PID 时未强制检查 `ShinyXor` 值。
+
+### 6.2 修复代码 (Code Fix)
+
+**文件**: `PKHeX.Core.AutoMod\AutoMod\APILegality.cs`
+**方法**: `GenerateEgg`
+
+添加了以下逻辑，在合法性检查前强制修正 PID 以匹配请求的闪光类型：
+
+```csharp
+var st = set.Regen.Extra.ShinyType;
+if (raw.IsShiny && st is Shiny.AlwaysSquare or Shiny.AlwaysStar)
+{
+    var xor = raw.ShinyXor;
+    if (st == Shiny.AlwaysSquare && xor != 0)
+        raw.PID = SimpleEdits.GetShinyPID(raw.TID16, raw.SID16, raw.PID, 0); // Force Square (XOR 0)
+    else if (st == Shiny.AlwaysStar && xor == 0)
+        raw.PID = SimpleEdits.GetShinyPID(raw.TID16, raw.SID16, raw.PID, 1); // Force Star (XOR != 0)
+}
+```
+
+### 6.3 验证结果
+
+再次运行 `ShinyEggTypes` 测试：
+- `Shiny: Square` -> 生成的蛋 `ShinyXor` 为 0 (Pass)
+- `Shiny: Star` -> 生成的蛋 `ShinyXor` 不为 0 (Pass)
+- `Shiny: Yes` -> 生成的蛋为任意闪光 (Pass)
