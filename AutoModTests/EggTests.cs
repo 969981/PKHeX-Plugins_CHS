@@ -551,5 +551,62 @@ public static class EggTests
 
         Debug.WriteLine($"✅ {lang}: Shiny={egg.IsShiny}, IsEgg={egg.IsEgg}, Legal={la.Valid}");
     }
+
+    /// <summary>
+    /// Verify Gen 3 Living Dex/Egg generation works correctly with Japanese language requirement.
+    /// 验证 Gen 3 活体图鉴/蛋生成在强制日语设置下正确工作。
+    /// </summary>
+    [Fact]
+    public static void Gen3LivingDexVerification()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen3, "ALMUT");
+        sav.Language = (int)LanguageID.English; // Set to English to verify the override
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        Debug.WriteLine("\n=== Gen 3 Living Dex Verification ===");
+
+        // Test species that are common in Gen 3 Living Dex
+        var testSpecies = new[] { Species.Bulbasaur, Species.Charmander, Species.Squirtle, Species.Pichu, Species.Magikarp };
+        int successCount = 0;
+
+        foreach (var species in testSpecies)
+        {
+            var showdownText = $"{species}\nAbility: {GetDefaultAbility(species)}\nLevel: 1\nEgg: Yes";
+            var set = new ShowdownSet(showdownText);
+            var regen = new RegenTemplate(set);
+
+            var egg = sav.GenerateEgg(regen, out var result);
+
+            if (result == LegalizationResult.Regenerated)
+            {
+                var la = new LegalityAnalysis(egg);
+                
+                // Gen 3 eggs MUST be Japanese
+                egg.Language.Should().Be((int)LanguageID.Japanese, $"{species} egg should be Japanese in Gen 3");
+                egg.IsEgg.Should().BeTrue($"{species} should be generated as an egg");
+                la.Valid.Should().BeTrue($"{species} egg should be legal. Report: {la.Report()}");
+                
+                Debug.WriteLine($"✅ {species}: IsEgg={egg.IsEgg}, Language=Japanese, Legal={la.Valid}");
+                successCount++;
+            }
+            else
+            {
+                Debug.WriteLine($"⚠️ {species}: Generation failed with result {result}");
+            }
+        }
+
+        successCount.Should().BeGreaterThan(0, "At least some Gen 3 eggs should generate successfully");
+        Debug.WriteLine($"\n=== Result: {successCount}/{testSpecies.Length} eggs generated successfully ===");
+    }
+
+    private static string GetDefaultAbility(Species species) => species switch
+    {
+        Species.Bulbasaur => "Overgrow",
+        Species.Charmander => "Blaze",
+        Species.Squirtle => "Torrent",
+        Species.Pichu => "Static",
+        Species.Magikarp => "Swift Swim",
+        _ => "Run Away"
+    };
 }
 

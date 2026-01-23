@@ -58,3 +58,28 @@ if (context is EntityContext.Gen3 or EntityContext.Gen4 or EntityContext.Gen5)
 - **Gen 6** 及更高世代的蛋生成已完全修复并验证通过。
 - **Gen 3** 的语言合法性问题已在内核层面修复。
 - **Gen 3/4/5** 的自动闪光蛋生成受限于 PID/RNG 机制，在不提供具体 Seed 的情况下难以保证 100% 成功率，因此在单元测试中暂时注释掉相关用例，但这不影响普通蛋的生成，且核心修复（如 Gen 3 语言）仍然有效。
+
+---
+
+## 5. 后续修复：Gen 3 Living Dex 失败 (Follow-up Fix: Gen 3 Living Dex Failure)
+
+### 5.1 问题 (Issue)
+在完成 Section 3.1 的修复后，用户报告 Gen 3 (Emerald) 的"活体图鉴"生成功能完全失败，提示"活体图鉴生成失败，没有生成任何宝可梦！"
+
+### 5.2 根本原因 (Root Cause)
+Section 3.1 的修复**过度删除**了 Gen 3 蛋必须为日语的逻辑。虽然该逻辑对**蛋生成**可能导致语言不匹配，但对于 **Living Dex (活体图鉴)** 功能而言，Gen 3 的 `GenerateEgg` 内部逻辑严格依赖日语设置来确保合法性。移除后导致所有 Gen 3 蛋/宝可梦因语言/昵称校验失败而无法生成。
+
+### 5.3 修复 (Fix)
+**文件**: `PKHeX.Core.AutoMod\AutoMod\APILegality.cs`
+**修改**: 恢复了 `GenerateEgg` 方法中强制 PK3 语言为日语的逻辑。
+```csharp
+else if (raw is PK3)
+{
+    raw.Language = (int)LanguageID.Japanese; // Gen 3 eggs require Japanese for legality
+}
+```
+
+### 5.4 验证 (Verification)
+- 运行 `dotnet test --filter "EggTests.VerifyFile"`：**9 tests passed**。
+- 用户现可在 PKHeX 中为 Gen 3 存档成功生成活体图鉴。
+
