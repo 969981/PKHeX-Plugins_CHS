@@ -1727,10 +1727,10 @@ public static class APILegality
                     : LocationEdits.GetNoneLocation(raw);
                 raw.MetLocation = loc;
             }
-            else if (raw is PK3)
-            {
-                raw.Language = (int)LanguageID.Japanese; // japanese;
-            }
+            // else if (raw is PK3)
+            // {
+            //    raw.Language = (int)LanguageID.Japanese; // japanese;
+            // }
             if (raw is PB8)
                 raw.NicknameTrash.Clear();
             raw.IsNicknamed = EggStateLegality.IsNicknameFlagSet(raw);
