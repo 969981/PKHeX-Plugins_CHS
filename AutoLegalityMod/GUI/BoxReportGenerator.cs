@@ -8,6 +8,7 @@ using System.Text;
 using PdfSharpCore.Drawing;
 using PdfSharpCore.Pdf;
 using PKHeX.Core;
+using PKHeX.Drawing.Misc;
 using PKHeX.Drawing.PokeSprite;
 
 namespace AutoModPlugins.GUI;
@@ -315,15 +316,16 @@ public class BoxReportGenerator
         {
             sb.AppendLine();
             sb.AppendLine("### 招式");
-            sb.AppendLine("| # | 招式 | PP |");
-            sb.AppendLine("|---|------|-----|");
+            sb.AppendLine("| # | 招式 | 属性 | PP |");
+            sb.AppendLine("|---|------|------|-----|");
             for (int i = 0; i < entry.Moves.Length; i++)
             {
                 var move = entry.Moves[i];
                 if (move.MoveId != 0)
                 {
                     var ppUpMark = move.PPUps > 0 ? $" (+{move.PPUps})" : "";
-                    sb.AppendLine($"| {i + 1} | {move.Name} | {move.CurrentPP}/{move.MaxPP}{ppUpMark} |");
+                    var typeName = !string.IsNullOrEmpty(move.TypeName) ? move.TypeName : "-";
+                    sb.AppendLine($"| {i + 1} | {move.Name} | {typeName} | {move.CurrentPP}/{move.MaxPP}{ppUpMark} |");
                 }
             }
         }
@@ -405,24 +407,29 @@ public class BoxReportGenerator
             sb.AppendLine();
             var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
             sb.AppendLine($"### 合法性: {legalText}");
-            if (_options.VerboseLegalityReport)
+            if (_options.VerboseLegalityReport || !entry.IsLegal)
             {
-                // Show full legality report when verbose mode is enabled
+                // Show detailed legality report
                 if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
                 {
+                    sb.AppendLine();
+                    sb.AppendLine("<details>");
+                    sb.AppendLine("<summary>点击展开详细报告 / Click to expand details</summary>");
+                    sb.AppendLine();
                     sb.AppendLine("```");
-                    sb.AppendLine(entry.LegalityReportVerbose);
+                    // Format the legality report for better readability
+                    var lines = entry.LegalityReportVerbose.Split('\n');
+                    foreach (var line in lines)
+                    {
+                        var trimmed = line.Trim();
+                        if (!string.IsNullOrEmpty(trimmed))
+                        {
+                            sb.AppendLine(trimmed);
+                        }
+                    }
                     sb.AppendLine("```");
-                }
-            }
-            else if (!entry.IsLegal)
-            {
-                // In simple mode, only show report for illegal Pokémon
-                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
-                {
-                    sb.AppendLine("```");
-                    sb.AppendLine(entry.LegalityReportVerbose);
-                    sb.AppendLine("```");
+                    sb.AppendLine();
+                    sb.AppendLine("</details>");
                 }
             }
         }
@@ -521,6 +528,26 @@ public class BoxReportGenerator
                 catch { }
             }
 
+            // Draw ball icon below sprite
+            if (entry.BallIcon != null)
+            {
+                try
+                {
+                    g.DrawImage(entry.BallIcon, spriteX, spriteY + spriteSize - 16, 16, 16);
+                }
+                catch { }
+            }
+
+            // Draw held item icon below sprite (next to ball)
+            if (entry.HeldItemIcon != null)
+            {
+                try
+                {
+                    g.DrawImage(entry.HeldItemIcon, spriteX + 20, spriteY + spriteSize - 16, 16, 16);
+                }
+                catch { }
+            }
+
             // Draw info
             int textX = _options.IncludeSprite ? x + spriteSize + 20 : x + 10;
             int textY = y + 10;
@@ -529,7 +556,28 @@ public class BoxReportGenerator
             var alphaMark = entry.IsAlpha ? " α" : "";
             g.DrawString($"{entry.SpeciesName}{shinyMark}{alphaMark}", normalFont, Brushes.Black, textX, textY);
             textY += 20;
-            g.DrawString($"Lv.{entry.Level} {entry.Gender} | {entry.Type1Name}", smallFont, Brushes.DarkGray, textX, textY);
+
+            // Draw type icons
+            int typeIconX = textX;
+            if (entry.Type1Icon != null)
+            {
+                try
+                {
+                    g.DrawImage(entry.Type1Icon, typeIconX, textY - 2, 32, 14);
+                    typeIconX += 36;
+                }
+                catch { }
+            }
+            if (entry.Type2Icon != null)
+            {
+                try
+                {
+                    g.DrawImage(entry.Type2Icon, typeIconX, textY - 2, 32, 14);
+                    typeIconX += 36;
+                }
+                catch { }
+            }
+            g.DrawString($"Lv.{entry.Level} {entry.Gender}", smallFont, Brushes.DarkGray, typeIconX + 5, textY);
             textY += 16;
 
             if (_options.IncludeBasicInfo)
@@ -597,17 +645,37 @@ public class BoxReportGenerator
     /// </summary>
     private static string GetCjkFontName()
     {
-        // Try to find a suitable CJK font
-        var preferredFonts = new[] { "Microsoft YaHei", "SimHei", "SimSun", "NSimSun", "Arial Unicode MS", "Segoe UI" };
-        var installedFonts = System.Drawing.FontFamily.Families.Select(f => f.Name).ToHashSet();
+        // Try to find a suitable CJK font - prefer SimHei as it's a TTF file
+        var fontsPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
 
-        foreach (var font in preferredFonts)
+        // Check for TTF fonts first (they work better with PdfSharpCore)
+        string[] preferredTtfFonts = ["simhei.ttf", "msyh.ttf", "simsun.ttf", "simkai.ttf"];
+        foreach (var font in preferredTtfFonts)
+        {
+            if (File.Exists(Path.Combine(fontsPath, font)))
+            {
+                return font switch
+                {
+                    "simhei.ttf" => "SimHei",
+                    "msyh.ttf" => "Microsoft YaHei",
+                    "simsun.ttf" => "SimSun",
+                    "simkai.ttf" => "KaiTi",
+                    _ => "SimHei"
+                };
+            }
+        }
+
+        // Fallback to checking installed font families
+        var installedFonts = System.Drawing.FontFamily.Families.Select(f => f.Name).ToHashSet();
+        string[] fallbackFonts = ["SimHei", "Microsoft YaHei", "SimSun", "Arial Unicode MS", "Arial"];
+
+        foreach (var font in fallbackFonts)
         {
             if (installedFonts.Contains(font))
                 return font;
         }
 
-        return "Arial"; // Fallback
+        return "SimHei"; // Default
     }
 
     /// <summary>
@@ -630,11 +698,13 @@ public class BoxReportGenerator
         page.Size = PdfSharpCore.PageSize.A4;
         var gfx = XGraphics.FromPdfPage(page);
 
+        // Use a font that's known to work well with CJK characters
         var fontName = GetCjkFontName();
-        var titleFont = new XFont(fontName, 18, XFontStyle.Bold);
-        var headingFont = new XFont(fontName, 12, XFontStyle.Bold);
-        var normalFont = new XFont(fontName, 10, XFontStyle.Regular);
-        var smallFont = new XFont("Microsoft YaHei", 8, XFontStyle.Regular);
+        var fontOptions = new XPdfFontOptions(PdfSharpCore.Pdf.PdfFontEncoding.Unicode);
+        var titleFont = new XFont(fontName, 18, XFontStyle.Bold, fontOptions);
+        var headingFont = new XFont(fontName, 12, XFontStyle.Bold, fontOptions);
+        var normalFont = new XFont(fontName, 10, XFontStyle.Regular, fontOptions);
+        var smallFont = new XFont(fontName, 8, XFontStyle.Regular, fontOptions);
 
         double yPos = 40;
         double leftMargin = 40;
@@ -789,7 +859,8 @@ public class BoxReportGenerator
         {
             var moveTexts = entry.Moves.Where(m => m.MoveId != 0).Select(m => {
                 var pp = m.PPUps > 0 ? $"{m.CurrentPP}/{m.MaxPP}(+{m.PPUps})" : $"{m.CurrentPP}/{m.MaxPP}";
-                return $"{m.Name} PP:{pp}";
+                var typePart = !string.IsNullOrEmpty(m.TypeName) ? $"[{m.TypeName}]" : "";
+                return $"{m.Name}{typePart} PP:{pp}";
             });
             gfx.DrawString($"招式: {string.Join(" | ", moveTexts)}", smallFont, XBrushes.Black, new XPoint(x, y));
             y += 14;
@@ -1169,7 +1240,8 @@ public class BoxReportGenerator
                 if (move.MoveId != 0)
                 {
                     var ppUpMark = move.PPUps > 0 ? $" (+{move.PPUps})" : "";
-                    sb.AppendLine(CreateDocxParagraph($"  {i + 1}. {move.Name} - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}"));
+                    var typePart = !string.IsNullOrEmpty(move.TypeName) ? $" [{move.TypeName}]" : "";
+                    sb.AppendLine(CreateDocxParagraph($"  {i + 1}. {move.Name}{typePart} - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}"));
                 }
             }
         }
@@ -1326,44 +1398,221 @@ public class BoxReportGenerator
 /// </summary>
 internal class CjkFontResolver : PdfSharpCore.Fonts.IFontResolver
 {
-    public string DefaultFontName => "Microsoft YaHei";
+    private static readonly Dictionary<string, byte[]?> _fontCache = [];
+    private static readonly object _cacheLock = new();
+    private static string? _defaultFontPath;
+
+    public string DefaultFontName => "SimHei";
 
     public byte[]? GetFont(string faceName)
     {
-        // Try to load font from Windows fonts directory
-        var fontsPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        var fontFile = faceName.ToLowerInvariant() switch
-        {
-            "microsoft yahei" or "微软雅黑" => Path.Combine(fontsPath, "msyh.ttc"),
-            "microsoft yahei bold" => Path.Combine(fontsPath, "msyhbd.ttc"),
-            "simhei" or "黑体" => Path.Combine(fontsPath, "simhei.ttf"),
-            "simsun" or "宋体" => Path.Combine(fontsPath, "simsun.ttc"),
-            "arial" => Path.Combine(fontsPath, "arial.ttf"),
-            "arial bold" => Path.Combine(fontsPath, "arialbd.ttf"),
-            _ => Path.Combine(fontsPath, "msyh.ttc") // Default to Microsoft YaHei
-        };
+        var normalizedName = faceName.ToLowerInvariant().Trim();
 
-        if (File.Exists(fontFile))
+        lock (_cacheLock)
         {
-            return File.ReadAllBytes(fontFile);
+            if (_fontCache.TryGetValue(normalizedName, out var cachedFont))
+                return cachedFont;
         }
 
-        // Fallback to Arial
-        var arialPath = Path.Combine(fontsPath, "arial.ttf");
-        if (File.Exists(arialPath))
+        var fontData = LoadFontData(normalizedName);
+
+        lock (_cacheLock)
         {
-            return File.ReadAllBytes(arialPath);
+            _fontCache[normalizedName] = fontData;
+        }
+
+        return fontData;
+    }
+
+    private static byte[]? LoadFontData(string faceName)
+    {
+        var fontsPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+
+        // Try to find the default font first (a TTF file that works reliably)
+        if (_defaultFontPath == null)
+        {
+            // Find a suitable TTF font (not TTC) for CJK support
+            string[] ttfFonts = ["simhei.ttf", "msyh.ttf", "simsun.ttf", "simkai.ttf", "arial.ttf"];
+            foreach (var font in ttfFonts)
+            {
+                var path = Path.Combine(fontsPath, font);
+                if (File.Exists(path))
+                {
+                    _defaultFontPath = path;
+                    break;
+                }
+            }
+            // If no TTF found, try TTC with extraction
+            if (_defaultFontPath == null)
+            {
+                var msyhPath = Path.Combine(fontsPath, "msyh.ttc");
+                if (File.Exists(msyhPath))
+                    _defaultFontPath = msyhPath;
+            }
+        }
+
+        // Direct font file mapping - prefer TTF files
+        var fontFile = faceName switch
+        {
+            var n when n.Contains("simhei") || n.Contains("黑体") => "simhei.ttf",
+            var n when n.Contains("simsun") || n.Contains("宋体") => "simsun.ttf",
+            var n when n.Contains("simkai") || n.Contains("楷体") => "simkai.ttf",
+            var n when n.Contains("simfang") || n.Contains("仿宋") => "simfang.ttf",
+            var n when n.Contains("microsoft yahei") || n.Contains("微软雅黑") => "msyh.ttf",
+            var n when n.Contains("arial") => "arial.ttf",
+            _ => null
+        };
+
+        if (fontFile != null)
+        {
+            var fullPath = Path.Combine(fontsPath, fontFile);
+            if (File.Exists(fullPath))
+            {
+                try
+                {
+                    return File.ReadAllBytes(fullPath);
+                }
+                catch { }
+            }
+        }
+
+        // Try TTC version if TTF not found
+        var ttcFile = fontFile?.Replace(".ttf", ".ttc");
+        if (ttcFile != null)
+        {
+            var ttcPath = Path.Combine(fontsPath, ttcFile);
+            if (File.Exists(ttcPath))
+            {
+                try
+                {
+                    var ttcData = File.ReadAllBytes(ttcPath);
+                    var extracted = ExtractFontFromTtc(ttcData, 0);
+                    if (extracted != null)
+                        return extracted;
+                }
+                catch { }
+            }
+        }
+
+        // Use default font as fallback
+        if (_defaultFontPath != null && File.Exists(_defaultFontPath))
+        {
+            try
+            {
+                var data = File.ReadAllBytes(_defaultFontPath);
+                if (_defaultFontPath.EndsWith(".ttc", StringComparison.OrdinalIgnoreCase))
+                    return ExtractFontFromTtc(data, 0) ?? data;
+                return data;
+            }
+            catch { }
         }
 
         return null;
     }
 
+    /// <summary>
+    /// Extracts a font from a TTC file by index.
+    /// 从 TTC 文件中按索引提取字体。
+    /// </summary>
+    private static byte[]? ExtractFontFromTtc(byte[] ttcData, int fontIndex)
+    {
+        try
+        {
+            if (ttcData.Length < 16)
+                return null;
+
+            // Verify TTC header
+            if (ttcData[0] != 't' || ttcData[1] != 't' || ttcData[2] != 'c' || ttcData[3] != 'f')
+                return ttcData; // Not a TTC file
+
+            // Read number of fonts
+            int numFonts = (ttcData[8] << 24) | (ttcData[9] << 16) | (ttcData[10] << 8) | ttcData[11];
+            if (fontIndex >= numFonts || fontIndex < 0)
+                return null;
+
+            // Read font offset
+            int offsetPos = 12 + fontIndex * 4;
+            if (offsetPos + 4 > ttcData.Length)
+                return null;
+
+            int fontOffset = (ttcData[offsetPos] << 24) | (ttcData[offsetPos + 1] << 16) |
+                             (ttcData[offsetPos + 2] << 8) | ttcData[offsetPos + 3];
+
+            if (fontOffset >= ttcData.Length)
+                return null;
+
+            // Read number of tables
+            if (fontOffset + 6 > ttcData.Length)
+                return null;
+
+            int numTables = (ttcData[fontOffset + 4] << 8) | ttcData[fontOffset + 5];
+            if (numTables <= 0 || numTables > 100)
+                return null;
+
+            // Find the end of all table data
+            int headerLen = 12 + numTables * 16;
+            int maxEnd = 0;
+
+            for (int i = 0; i < numTables; i++)
+            {
+                int recordOffset = fontOffset + 12 + i * 16;
+                if (recordOffset + 16 > ttcData.Length)
+                    return null;
+
+                int tableOffset = (ttcData[recordOffset + 8] << 24) | (ttcData[recordOffset + 9] << 16) |
+                                  (ttcData[recordOffset + 10] << 8) | ttcData[recordOffset + 11];
+                int tableLen = (ttcData[recordOffset + 12] << 24) | (ttcData[recordOffset + 13] << 16) |
+                               (ttcData[recordOffset + 14] << 8) | ttcData[recordOffset + 15];
+
+                // Align to 4-byte boundary
+                int alignedLen = (tableLen + 3) & ~3;
+                int tableEnd = tableOffset + alignedLen;
+                if (tableEnd > maxEnd)
+                    maxEnd = tableEnd;
+            }
+
+            // Create standalone TTF
+            int dataSize = maxEnd;
+            var result = new byte[dataSize];
+
+            // Copy header
+            Array.Copy(ttcData, fontOffset, result, 0, headerLen);
+
+            // Copy all tables and adjust offsets
+            for (int i = 0; i < numTables; i++)
+            {
+                int recordOffset = 12 + i * 16;
+                int origRecordOffset = fontOffset + 12 + i * 16;
+
+                int tableOffset = (ttcData[origRecordOffset + 8] << 24) | (ttcData[origRecordOffset + 9] << 16) |
+                                  (ttcData[origRecordOffset + 10] << 8) | ttcData[origRecordOffset + 11];
+                int tableLen = (ttcData[origRecordOffset + 12] << 24) | (ttcData[origRecordOffset + 13] << 16) |
+                               (ttcData[origRecordOffset + 14] << 8) | ttcData[origRecordOffset + 15];
+
+                // Copy table data
+                if (tableOffset + tableLen <= ttcData.Length && tableOffset < result.Length)
+                {
+                    int copyLen = Math.Min(tableLen, result.Length - tableOffset);
+                    if (copyLen > 0)
+                        Array.Copy(ttcData, tableOffset, result, tableOffset, copyLen);
+                }
+            }
+
+            return result;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public PdfSharpCore.Fonts.FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic)
     {
-        var faceName = familyName;
-        if (isBold)
+        // Always return the default font for CJK text
+        var faceName = familyName.Trim();
+        if (isBold && !faceName.Contains("Bold", StringComparison.OrdinalIgnoreCase))
             faceName += " Bold";
-        if (isItalic)
+        if (isItalic && !faceName.Contains("Italic", StringComparison.OrdinalIgnoreCase))
             faceName += " Italic";
 
         return new PdfSharpCore.Fonts.FontResolverInfo(faceName);
@@ -1596,6 +1845,9 @@ public class PokemonReportEntry
     /// <summary>Ribbon names / 缎带名称列表</summary>
     public List<string>? Ribbons { get; set; }
 
+    /// <summary>Ribbon detailed info list / 缎带详细信息列表</summary>
+    public List<RibbonInfo>? RibbonInfos { get; set; }
+
     /// <summary>Ribbon count / 缎带数量</summary>
     public int RibbonCount { get; set; }
 
@@ -1612,7 +1864,7 @@ public class PokemonReportEntry
     /// <summary>Legality report text (legacy) / 合法性报告文本</summary>
     public string LegalityReport { get; set; } = "";
 
-    // Sprites
+    // Sprites and Icons
     /// <summary>Sprite file path / 精灵图片路径</summary>
     public string SpritePath { get; set; } = "";
 
@@ -1621,4 +1873,19 @@ public class PokemonReportEntry
 
     /// <summary>Sprite image in memory / 内存中的精灵图片</summary>
     public Bitmap? SpriteImage { get; set; }
+
+    /// <summary>Type 1 icon image / 主属性图标</summary>
+    public Bitmap? Type1Icon { get; set; }
+
+    /// <summary>Type 2 icon image / 副属性图标</summary>
+    public Bitmap? Type2Icon { get; set; }
+
+    /// <summary>Ball icon image / 精灵球图标</summary>
+    public Bitmap? BallIcon { get; set; }
+
+    /// <summary>Held item icon image / 持有物图标</summary>
+    public Bitmap? HeldItemIcon { get; set; }
+
+    /// <summary>Alpha icon image / 头目图标</summary>
+    public Bitmap? AlphaIcon { get; set; }
 }

@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using PKHeX.Core;
+using PKHeX.Drawing.Misc;
+using PKHeX.Drawing.PokeSprite;
 
 namespace AutoModPlugins.GUI;
 
@@ -170,6 +172,9 @@ public class ReportDataCollector
         // Ribbons
         CollectRibbonData(pk, entry);
 
+        // Icons
+        CollectIconData(pk, entry);
+
         // Legality
         var la = new LegalityAnalysis(pk);
         entry.IsLegal = la.Valid;
@@ -179,14 +184,41 @@ public class ReportDataCollector
         return entry;
     }
 
+    private void CollectIconData(PKM pk, PokemonReportEntry entry)
+    {
+        try
+        {
+            // Type icons
+            entry.Type1Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type1);
+            if (!string.IsNullOrEmpty(entry.Type2Name))
+            {
+                entry.Type2Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type2);
+            }
+
+            // Ball icon
+            entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
+
+            // Held item icon
+            if (entry.HeldItemId > 0)
+            {
+                entry.HeldItemIcon = SpriteUtil.GetItemSprite(entry.HeldItemId);
+            }
+        }
+        catch
+        {
+            // Ignore icon loading errors
+        }
+    }
+
     private void CollectMoveData(PKM pk, PokemonReportEntry entry)
     {
+        var context = pk.Context;
         entry.Moves =
         [
-            new MoveInfo { MoveId = pk.Move1, Name = GetMoveName(pk.Move1), CurrentPP = pk.Move1_PP, MaxPP = pk.GetMovePP(pk.Move1, pk.Move1_PPUps), PPUps = pk.Move1_PPUps },
-            new MoveInfo { MoveId = pk.Move2, Name = GetMoveName(pk.Move2), CurrentPP = pk.Move2_PP, MaxPP = pk.GetMovePP(pk.Move2, pk.Move2_PPUps), PPUps = pk.Move2_PPUps },
-            new MoveInfo { MoveId = pk.Move3, Name = GetMoveName(pk.Move3), CurrentPP = pk.Move3_PP, MaxPP = pk.GetMovePP(pk.Move3, pk.Move3_PPUps), PPUps = pk.Move3_PPUps },
-            new MoveInfo { MoveId = pk.Move4, Name = GetMoveName(pk.Move4), CurrentPP = pk.Move4_PP, MaxPP = pk.GetMovePP(pk.Move4, pk.Move4_PPUps), PPUps = pk.Move4_PPUps },
+            CreateMoveInfo(pk.Move1, pk.Move1_PP, pk.GetMovePP(pk.Move1, pk.Move1_PPUps), pk.Move1_PPUps, context),
+            CreateMoveInfo(pk.Move2, pk.Move2_PP, pk.GetMovePP(pk.Move2, pk.Move2_PPUps), pk.Move2_PPUps, context),
+            CreateMoveInfo(pk.Move3, pk.Move3_PP, pk.GetMovePP(pk.Move3, pk.Move3_PPUps), pk.Move3_PPUps, context),
+            CreateMoveInfo(pk.Move4, pk.Move4_PP, pk.GetMovePP(pk.Move4, pk.Move4_PPUps), pk.Move4_PPUps, context),
         ];
 
         // Relearn moves (if available)
@@ -197,6 +229,34 @@ public class ReportDataCollector
             GetMoveName(pk.RelearnMove3),
             GetMoveName(pk.RelearnMove4),
         ];
+    }
+
+    private MoveInfo CreateMoveInfo(ushort moveId, int currentPP, int maxPP, int ppUps, EntityContext context)
+    {
+        var info = new MoveInfo
+        {
+            MoveId = moveId,
+            Name = GetMoveName(moveId),
+            CurrentPP = currentPP,
+            MaxPP = maxPP,
+            PPUps = ppUps
+        };
+
+        // Get move type from PKHeX.Core.MoveInfo
+        if (moveId > 0)
+        {
+            var moveType = PKHeX.Core.MoveInfo.GetType(moveId, context);
+            info.TypeId = moveType;
+            info.TypeName = moveType < _strings.types.Length ? _strings.types[moveType] : "";
+            // Get move type icon
+            try
+            {
+                info.TypeIcon = TypeSpriteUtil.GetTypeSpriteIconSmall(moveType);
+            }
+            catch { }
+        }
+
+        return info;
     }
 
     private void CollectBaseStats(PKM pk, PokemonReportEntry entry)
@@ -310,15 +370,43 @@ public class ReportDataCollector
         if (pk is IRibbonIndex ribbonIndex)
         {
             var ribbons = new List<string>();
+            var ribbonInfos = new List<RibbonInfo>();
+
             for (var i = (RibbonIndex)0; i < RibbonIndex.MAX_COUNT; i++)
             {
                 if (ribbonIndex.GetRibbon((int)i))
                 {
-                    // Use the enum name as ribbon name
-                    ribbons.Add(i.ToString());
+                    var ribbonInfo = new RibbonInfo
+                    {
+                        Index = i,
+                        PropertyName = $"Ribbon{i}"
+                    };
+
+                    // Get localized ribbon name using RibbonStrings
+                    if (_strings.Ribbons.GetNameSafe(ribbonInfo.PropertyName, out var localizedName))
+                    {
+                        ribbonInfo.Name = localizedName;
+                        ribbons.Add(localizedName);
+                    }
+                    else
+                    {
+                        // Fallback to enum name if localized name not found
+                        ribbonInfo.Name = i.ToString();
+                        ribbons.Add(i.ToString());
+                    }
+
+                    // Get ribbon icon
+                    try
+                    {
+                        ribbonInfo.Icon = RibbonSpriteUtil.GetRibbonSprite(i);
+                    }
+                    catch { }
+
+                    ribbonInfos.Add(ribbonInfo);
                 }
             }
             entry.Ribbons = ribbons;
+            entry.RibbonInfos = ribbonInfos;
             entry.RibbonCount = ribbons.Count;
         }
     }
@@ -417,11 +505,38 @@ public class ReportSummary
 /// </summary>
 public class MoveInfo
 {
+    /// <summary>Move ID / 招式ID</summary>
     public ushort MoveId { get; set; }
+
+    /// <summary>Move name / 招式名称</summary>
     public string Name { get; set; } = "";
+
+    /// <summary>Move type ID / 招式属性ID</summary>
+    public byte TypeId { get; set; }
+
+    /// <summary>Move type name / 招式属性名称</summary>
+    public string TypeName { get; set; } = "";
+
+    /// <summary>Move type icon / 招式属性图标</summary>
+    public System.Drawing.Bitmap? TypeIcon { get; set; }
+
+    /// <summary>Current PP / 当前PP</summary>
     public int CurrentPP { get; set; }
+
+    /// <summary>Max PP / 最大PP</summary>
     public int MaxPP { get; set; }
+
+    /// <summary>PP Ups applied / PP增强次数</summary>
     public int PPUps { get; set; }
+
+    /// <summary>Move category (0=Status, 1=Physical, 2=Special) / 招式分类</summary>
+    public byte Category { get; set; }
+
+    /// <summary>Move power (0 for status moves) / 招式威力</summary>
+    public byte Power { get; set; }
+
+    /// <summary>Move accuracy (0 for always-hit moves) / 命中率</summary>
+    public byte Accuracy { get; set; }
 }
 
 /// <summary>
@@ -452,4 +567,23 @@ public class ContestStatSet
     public byte Smart { get; set; }
     public byte Tough { get; set; }
     public byte Sheen { get; set; }
+}
+
+/// <summary>
+/// Ribbon information for reports.
+/// 报告用缎带信息。
+/// </summary>
+public class RibbonInfo
+{
+    /// <summary>Ribbon index / 缎带索引</summary>
+    public RibbonIndex Index { get; set; }
+
+    /// <summary>Ribbon property name / 缎带属性名</summary>
+    public string PropertyName { get; set; } = "";
+
+    /// <summary>Localized ribbon name / 本地化缎带名称</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Ribbon icon / 缎带图标</summary>
+    public System.Drawing.Bitmap? Icon { get; set; }
 }
