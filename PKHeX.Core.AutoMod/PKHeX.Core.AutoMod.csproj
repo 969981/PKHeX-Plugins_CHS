@@ -2,12 +2,13 @@
 <!--  <ItemGroup>-->
 <!--    <PackageReference Include="PKHeX.Core" Version="25.11.7" />-->
 <!--  </ItemGroup>-->
-    <ItemGroup>
+  <ItemGroup>
         <Folder Include="deps\" />
     </ItemGroup>
     <ItemGroup>
-        <Reference Include="PKHeX.Core">
+        <!-- <Reference Include="PKHeX.Core">
             <HintPath>deps\PKHeX.Core.dll</HintPath>
-        </Reference>
-    </ItemGroup>
+        </Reference> -->
+        <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" />
+  </ItemGroup>
 </Project>
