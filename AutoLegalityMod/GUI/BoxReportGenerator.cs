@@ -219,7 +219,7 @@ public class BoxReportGenerator
             sb.AppendLine();
             sb.AppendLine($"| 项目 | 值 |");
             sb.AppendLine($"|------|-----|");
-            sb.AppendLine($"| **训练家** | {summary.TrainerName} |");
+            sb.AppendLine($"| **训练家** | {summary.TrainerName} ({summary.TrainerGender}) |");
             sb.AppendLine($"| **TID/SID** | {summary.TID16} / {summary.SID16} |");
             if (summary.TrainerTID7 > 0)
                 sb.AppendLine($"| **完整ID** | {summary.TrainerTID7} / {summary.TrainerSID7} |");
@@ -526,7 +526,7 @@ public class BoxReportGenerator
 
         if (summary != null && _options.IncludeSummary)
         {
-            g.DrawString($"训练家: {summary.TrainerName} | 版本: {summary.GameVersion}", normalFont, Brushes.DarkBlue, 10, yPos);
+            g.DrawString($"训练家: {summary.TrainerName} ({summary.TrainerGender}) | 版本: {summary.GameVersion}", normalFont, Brushes.DarkBlue, 10, yPos);
             yPos += 22;
             g.DrawString($"总数: {summary.TotalCount} | 闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}", normalFont, Brushes.Gray, 10, yPos);
             yPos += 22;
@@ -820,7 +820,7 @@ public class BoxReportGenerator
         {
             gfx.DrawString("存档摘要", headingFont, XBrushes.DarkBlue, new XPoint(leftMargin, yPos));
             yPos += 18;
-            gfx.DrawString($"训练家: {summary.TrainerName} | TID/SID: {summary.TID16}/{summary.SID16}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+            gfx.DrawString($"训练家: {summary.TrainerName} ({summary.TrainerGender}) | TID/SID: {summary.TID16}/{summary.SID16}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
             yPos += lineHeight;
             if (summary.TrainerTID7 > 0)
             {
@@ -1073,21 +1073,63 @@ public class BoxReportGenerator
             else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
                 parts.Add($"身高/体重: {entry.HeightScalar}/{entry.WeightScalar}");
 
-            if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
-            {
-                parts.Add(entry.HasTeraTypeOverride
-                    ? $"太晶: {entry.TeraTypeOriginalName}→{entry.TeraTypeCurrentName}"
-                    : $"太晶: {entry.TeraTypeCurrentName}");
-            }
-            if (entry.DynamaxLevel > 0)
-            {
-                parts.Add($"极巨Lv.{entry.DynamaxLevel}");
-                if (entry.CanGigantamax) parts.Add("超极巨");
-            }
-            if (entry.IsAlpha) parts.Add("头目(Alpha)");
             if (parts.Count > 0)
             {
                 gfx.DrawString(string.Join(" | ", parts), smallFont, XBrushes.Purple, new XPoint(x, y));
+                y += 12;
+            }
+
+            // Tera type with icons (SV)
+            if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+            {
+                double teraX = x;
+                gfx.DrawString("太晶: ", smallFont, XBrushes.Purple, new XPoint(teraX, y));
+                teraX += gfx.MeasureString("太晶: ", smallFont).Width;
+
+                if (entry.HasTeraTypeOverride && entry.TeraTypeOriginalIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.TeraTypeOriginalIcon.Save(ms, ImageFormat.Png);
+                        ms.Seek(0, SeekOrigin.Begin);
+                        var teraOrigImg = XImage.FromStream(() => ms);
+                        gfx.DrawImage(teraOrigImg, teraX, y - 6, 24, 12);
+                        teraX += 26;
+                    }
+                    catch { }
+                    gfx.DrawString($"{entry.TeraTypeOriginalName} → ", smallFont, XBrushes.Purple, new XPoint(teraX, y));
+                    teraX += gfx.MeasureString($"{entry.TeraTypeOriginalName} → ", smallFont).Width;
+                }
+
+                if (entry.TeraTypeCurrentIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.TeraTypeCurrentIcon.Save(ms, ImageFormat.Png);
+                        ms.Seek(0, SeekOrigin.Begin);
+                        var teraCurrImg = XImage.FromStream(() => ms);
+                        gfx.DrawImage(teraCurrImg, teraX, y - 6, 24, 12);
+                        teraX += 26;
+                    }
+                    catch { }
+                }
+                gfx.DrawString(entry.TeraTypeCurrentName, smallFont, XBrushes.Purple, new XPoint(teraX, y));
+                y += 12;
+            }
+
+            // Other game-specific
+            var otherParts = new List<string>();
+            if (entry.DynamaxLevel > 0)
+            {
+                otherParts.Add($"极巨Lv.{entry.DynamaxLevel}");
+                if (entry.CanGigantamax) otherParts.Add("超极巨");
+            }
+            if (entry.IsAlpha) otherParts.Add("头目(Alpha)");
+            if (otherParts.Count > 0)
+            {
+                gfx.DrawString(string.Join(" | ", otherParts), smallFont, XBrushes.Purple, new XPoint(x, y));
                 y += 12;
             }
         }
@@ -1106,29 +1148,37 @@ public class BoxReportGenerator
         // Ribbons with icons
         if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
-            gfx.DrawString($"缎带({entry.RibbonCount}): ", smallFont, XBrushes.DarkOrange, new XPoint(x, y));
-            double ribbonX = x + gfx.MeasureString($"缎带({entry.RibbonCount}): ", smallFont).Width;
+            var ribbonLabel = $"缎带({entry.RibbonCount}): ";
+            gfx.DrawString(ribbonLabel, smallFont, XBrushes.DarkOrange, new XPoint(x, y));
+            var labelWidth = gfx.MeasureString(ribbonLabel, smallFont).Width;
+            double ribbonX = x + labelWidth;
+            double ribbonLineY = y;
+            var maxX = x + width;
             foreach (var ribbon in entry.RibbonInfos)
             {
                 if (ribbon.Icon != null)
                 {
                     try
                     {
+                        if (ribbonX + 16 > maxX)
+                        {
+                            ribbonLineY += 16;
+                            ribbonX = x;
+                        }
                         using var ms = new MemoryStream();
                         ribbon.Icon.Save(ms, ImageFormat.Png);
                         ms.Seek(0, SeekOrigin.Begin);
                         var ribbonImg = XImage.FromStream(() => ms);
-                        gfx.DrawImage(ribbonImg, ribbonX, y - 8, 16, 16);
+                        gfx.DrawImage(ribbonImg, ribbonX, ribbonLineY - 8, 16, 16);
                         ribbonX += 18;
                     }
                     catch { }
                 }
             }
-            y += 14;
-            // Also list ribbon names
+            y = ribbonLineY + 14;
+            // Also list ribbon names with wrapping
             var ribbonText = string.Join(", ", entry.Ribbons!);
-            gfx.DrawString(ribbonText, smallFont, XBrushes.Gray, new XPoint(x + 20, y));
-            y += 12;
+            y = DrawWrappedText(gfx, ribbonText, smallFont, XBrushes.Gray, x + 20, y, width - 20, 12);
         }
 
         // Legality
@@ -1145,13 +1195,45 @@ public class BoxReportGenerator
                 var lines = entry.LegalityReportVerbose.Split('\n');
                 foreach (var line in lines)
                 {
-                    if (!string.IsNullOrWhiteSpace(line))
+                    var trimmed = line.Trim();
+                    if (!string.IsNullOrWhiteSpace(trimmed))
                     {
-                        gfx.DrawString(line.Trim(), smallFont, XBrushes.Gray, new XPoint(x + 20, y));
-                        y += 10;
+                        y = DrawWrappedText(gfx, trimmed, smallFont, XBrushes.Gray, x + 20, y, width - 20, 10);
                     }
                 }
             }
+        }
+
+        return y;
+    }
+
+    private static double DrawWrappedText(XGraphics gfx, string text, XFont font, XBrush brush, double x, double y, double maxWidth, double lineHeight)
+    {
+        if (string.IsNullOrEmpty(text))
+            return y;
+
+        var lineBuilder = new StringBuilder();
+        foreach (var ch in text)
+        {
+            var nextLine = lineBuilder.ToString() + ch;
+            if (gfx.MeasureString(nextLine, font).Width > maxWidth && lineBuilder.Length > 0)
+            {
+                gfx.DrawString(lineBuilder.ToString(), font, brush, new XPoint(x, y));
+                y += lineHeight;
+                lineBuilder.Clear();
+                if (!char.IsWhiteSpace(ch))
+                    lineBuilder.Append(ch);
+            }
+            else
+            {
+                lineBuilder.Append(ch);
+            }
+        }
+
+        if (lineBuilder.Length > 0)
+        {
+            gfx.DrawString(lineBuilder.ToString(), font, brush, new XPoint(x, y));
+            y += lineHeight;
         }
 
         return y;
@@ -1293,6 +1375,31 @@ public class BoxReportGenerator
                         }
                         catch { }
                     }
+                }
+            }
+
+            // Tera type icons (SV)
+            if (_options.IncludeGameSpecific)
+            {
+                if (entry.TeraTypeOriginalIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.TeraTypeOriginalIcon.Save(ms, ImageFormat.Png);
+                        images[$"tera_orig_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                    }
+                    catch { }
+                }
+                if (entry.TeraTypeCurrentIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.TeraTypeCurrentIcon.Save(ms, ImageFormat.Png);
+                        images[$"tera_curr_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                    }
+                    catch { }
                 }
             }
         }
@@ -1440,7 +1547,7 @@ public class BoxReportGenerator
         if (summary != null && _options.IncludeSummary)
         {
             sb.AppendLine(CreateDocxParagraph("存档摘要", true, 32));
-            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName}"));
+            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName} ({summary.TrainerGender})"));
             sb.AppendLine(CreateDocxParagraph($"TID/SID: {summary.TID16} / {summary.SID16}"));
             if (summary.TrainerTID7 > 0)
                 sb.AppendLine(CreateDocxParagraph($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}"));
@@ -1596,17 +1703,34 @@ public class BoxReportGenerator
 
         if (_options.IncludeGameSpecific)
         {
-            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha;
+            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
                 sb.AppendLine(CreateDocxParagraph("游戏特殊属性", true, 24));
+
+                // Size/Scale info
+                if (entry.Scale > 0)
+                    sb.AppendLine(CreateDocxParagraph($"体型 (Scale): {entry.Scale}"));
+                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                    sb.AppendLine(CreateDocxParagraph($"身高/体重: {entry.HeightScalar} / {entry.WeightScalar}"));
+
+                // Tera type with icons (SV)
                 if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
                 {
+                    sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">太晶属性: </w:t></w:r>");
+                    var teraOrigKey = $"tera_orig_{entry.Species}_{entry.PID:X8}";
+                    var teraCurrKey = $"tera_curr_{entry.Species}_{entry.PID:X8}";
                     if (entry.HasTeraTypeOverride)
-                        sb.AppendLine(CreateDocxParagraph($"太晶属性: {entry.TeraTypeOriginalName} → {entry.TeraTypeCurrentName}"));
-                    else
-                        sb.AppendLine(CreateDocxParagraph($"太晶属性: {entry.TeraTypeCurrentName}"));
+                    {
+                        if (imageIds.TryGetValue(teraOrigKey, out var teraOrigId))
+                            sb.Append(CreateDocxInlineImage(teraOrigId, 32, 14));
+                        sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeOriginalName} → </w:t></w:r>");
+                    }
+                    if (imageIds.TryGetValue(teraCurrKey, out var teraCurrId))
+                        sb.Append(CreateDocxInlineImage(teraCurrId, 32, 14));
+                    sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeCurrentName}</w:t></w:r></w:p>");
                 }
+
                 if (entry.DynamaxLevel > 0)
                 {
                     sb.AppendLine(CreateDocxParagraph($"极巨化等级: {entry.DynamaxLevel}"));
@@ -2215,6 +2339,12 @@ public class PokemonReportEntry
 
     /// <summary>Has Tera type override / 是否有太晶属性修正</summary>
     public bool HasTeraTypeOverride { get; set; }
+
+    /// <summary>Original Tera type icon / 原始太晶属性图标</summary>
+    public Bitmap? TeraTypeOriginalIcon { get; set; }
+
+    /// <summary>Current Tera type icon / 当前太晶属性图标</summary>
+    public Bitmap? TeraTypeCurrentIcon { get; set; }
 
     /// <summary>Dynamax level (SwSh) / 极巨化等级</summary>
     public byte DynamaxLevel { get; set; }

@@ -31,6 +31,7 @@ public class ReportDataCollector
         var summary = new ReportSummary
         {
             TrainerName = sav.OT,
+            TrainerGender = sav.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },
             TID16 = sav.TID16,
             SID16 = sav.SID16,
             GameVersion = GameInfo.GetVersionName(sav.Version),
@@ -193,6 +194,16 @@ public class ReportDataCollector
             if (!string.IsNullOrEmpty(entry.Type2Name))
             {
                 entry.Type2Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type2);
+            }
+
+            // Tera type icons (SV)
+            if (entry.TeraTypeOriginal > 0)
+            {
+                entry.TeraTypeOriginalIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeOriginal);
+            }
+            if (entry.TeraTypeCurrent > 0)
+            {
+                entry.TeraTypeCurrentIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeCurrent);
             }
 
             // Ball icon
@@ -481,6 +492,7 @@ public class ReportDataCollector
 public class ReportSummary
 {
     public string TrainerName { get; set; } = "";
+    public string TrainerGender { get; set; } = "-";
     public ushort TID16 { get; set; }
     public ushort SID16 { get; set; }
     public uint TrainerTID7 { get; set; }
