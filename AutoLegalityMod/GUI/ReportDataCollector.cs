@@ -271,7 +271,7 @@ public class ReportDataCollector
             SPD = pi.SPD,
             SPE = pi.SPE
         };
-        entry.BST = pi.GetBaseStatTotal();
+        entry.BST = pi.HP + pi.ATK + pi.DEF + pi.SPA + pi.SPD + pi.SPE;
 
         // Types
         entry.Type1 = pi.Type1;
@@ -586,4 +586,7 @@ public class RibbonInfo
 
     /// <summary>Ribbon icon / 缎带图标</summary>
     public System.Drawing.Bitmap? Icon { get; set; }
+
+    /// <summary>Relative path to saved icon file / 图标文件的相对路径</summary>
+    public string? IconPath { get; set; }
 }

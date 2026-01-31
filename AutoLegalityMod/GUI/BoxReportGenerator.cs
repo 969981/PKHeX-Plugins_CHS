@@ -134,6 +134,38 @@ public class BoxReportGenerator
             {
                 // Ignore sprite errors
             }
+
+            // Save held item icon
+            if (entry.HeldItemIcon != null && entry.HeldItemId > 0)
+            {
+                try
+                {
+                    var itemPath = Path.Combine(_assetsFolder, $"item_{entry.HeldItemId}.png");
+                    if (!File.Exists(itemPath))
+                        entry.HeldItemIcon.Save(itemPath, ImageFormat.Png);
+                    entry.HeldItemIconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"item_{entry.HeldItemId}.png");
+                }
+                catch { }
+            }
+
+            // Save ribbon icons
+            if (entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
+            {
+                foreach (var ribbon in entry.RibbonInfos)
+                {
+                    if (ribbon.Icon != null)
+                    {
+                        try
+                        {
+                            var ribbonPath = Path.Combine(_assetsFolder, $"ribbon_{ribbon.Index}.png");
+                            if (!File.Exists(ribbonPath))
+                                ribbon.Icon.Save(ribbonPath, ImageFormat.Png);
+                            ribbon.IconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"ribbon_{ribbon.Index}.png");
+                        }
+                        catch { }
+                    }
+                }
+            }
         }
 
         // Set legacy fields for compatibility
@@ -289,7 +321,12 @@ public class BoxReportGenerator
 
             sb.AppendLine($"- **特性**: {entry.Ability}");
             if (!string.IsNullOrEmpty(entry.HeldItem))
-                sb.AppendLine($"- **携带物**: {entry.HeldItem}");
+            {
+                if (!string.IsNullOrEmpty(entry.HeldItemIconPath))
+                    sb.AppendLine($"- **携带物**: ![item]({entry.HeldItemIconPath.Replace('\\', '/')}) {entry.HeldItem}");
+                else
+                    sb.AppendLine($"- **携带物**: {entry.HeldItem}");
+            }
             sb.AppendLine($"- **精灵球**: {entry.Ball}");
 
             // Stats - separate lines format
@@ -345,11 +382,17 @@ public class BoxReportGenerator
         // Game-specific info
         if (_options.IncludeGameSpecific)
         {
-            var hasGameSpecific = entry.TeraTypeCurrent > 0 || entry.DynamaxLevel > 0 || entry.IsAlpha;
+            var hasGameSpecific = entry.TeraTypeCurrent > 0 || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
                 sb.AppendLine();
                 sb.AppendLine("### 游戏特殊属性");
+
+                // Size/Scale info
+                if (entry.Scale > 0)
+                    sb.AppendLine($"- **体型 (Scale)**: {entry.Scale}");
+                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                    sb.AppendLine($"- **身高/体重标量**: {entry.HeightScalar} / {entry.WeightScalar}");
 
                 // Tera Type (SV)
                 if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
@@ -391,13 +434,18 @@ public class BoxReportGenerator
         }
 
         // Ribbons
-        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
             sb.AppendLine();
             sb.AppendLine($"### 缎带 ({entry.RibbonCount})");
-            sb.AppendLine(string.Join(", ", entry.Ribbons.Take(20)));
-            if (entry.Ribbons.Count > 20)
-                sb.AppendLine($"... 还有 {entry.Ribbons.Count - 20} 个");
+            // Display ribbon icons if paths available
+            var ribbonIcons = entry.RibbonInfos
+                .Where(r => !string.IsNullOrEmpty(r.IconPath))
+                .Select(r => $"![{r.Name}]({r.IconPath!.Replace('\\', '/')})");
+            if (ribbonIcons.Any())
+                sb.AppendLine(string.Join(" ", ribbonIcons));
+            // Also list names
+            sb.AppendLine(string.Join(", ", entry.Ribbons!));
         }
 
 
@@ -619,7 +667,7 @@ public class BoxReportGenerator
                 g.DrawString($"缎带({entry.RibbonCount}): ", tinyFont, Brushes.DarkOrange, lineX, textY);
                 lineX += 50;
                 int ribbonShown = 0;
-                foreach (var ribbon in entry.RibbonInfos.Take(6))
+                foreach (var ribbon in entry.RibbonInfos.Take(12))
                 {
                     if (ribbon.Icon != null)
                     {
@@ -633,12 +681,26 @@ public class BoxReportGenerator
                 textY += 16;
             }
 
-            // Game-specific info
-            if (_options.IncludeGameSpecific && !string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+            // Game-specific info (Size/Scale)
+            if (_options.IncludeGameSpecific)
             {
-                var teraStr = entry.HasTeraTypeOverride ? $"太晶: {entry.TeraTypeOriginalName}→{entry.TeraTypeCurrentName}" : $"太晶: {entry.TeraTypeCurrentName}";
-                g.DrawString(teraStr, tinyFont, Brushes.Purple, textX, textY);
-                textY += 12;
+                if (entry.Scale > 0)
+                {
+                    g.DrawString($"体型: {entry.Scale}", tinyFont, Brushes.DarkCyan, textX, textY);
+                    textY += 12;
+                }
+                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                {
+                    g.DrawString($"身高/体重: {entry.HeightScalar}/{entry.WeightScalar}", tinyFont, Brushes.DarkCyan, textX, textY);
+                    textY += 12;
+                }
+
+                if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+                {
+                    var teraStr = entry.HasTeraTypeOverride ? $"太晶: {entry.TeraTypeOriginalName}→{entry.TeraTypeCurrentName}" : $"太晶: {entry.TeraTypeCurrentName}";
+                    g.DrawString(teraStr, tinyFont, Brushes.Purple, textX, textY);
+                    textY += 12;
+                }
             }
 
             // Additional info
@@ -1005,6 +1067,12 @@ public class BoxReportGenerator
         if (_options.IncludeGameSpecific)
         {
             var parts = new List<string>();
+            // Size/Scale info
+            if (entry.Scale > 0)
+                parts.Add($"体型: {entry.Scale}");
+            else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                parts.Add($"身高/体重: {entry.HeightScalar}/{entry.WeightScalar}");
+
             if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
             {
                 parts.Add(entry.HasTeraTypeOverride
@@ -1040,8 +1108,7 @@ public class BoxReportGenerator
         {
             gfx.DrawString($"缎带({entry.RibbonCount}): ", smallFont, XBrushes.DarkOrange, new XPoint(x, y));
             double ribbonX = x + gfx.MeasureString($"缎带({entry.RibbonCount}): ", smallFont).Width;
-            int ribbonShown = 0;
-            foreach (var ribbon in entry.RibbonInfos.Take(8))
+            foreach (var ribbon in entry.RibbonInfos)
             {
                 if (ribbon.Icon != null)
                 {
@@ -1053,19 +1120,13 @@ public class BoxReportGenerator
                         var ribbonImg = XImage.FromStream(() => ms);
                         gfx.DrawImage(ribbonImg, ribbonX, y - 8, 16, 16);
                         ribbonX += 18;
-                        ribbonShown++;
                     }
                     catch { }
                 }
             }
-            if (entry.RibbonCount > ribbonShown)
-            {
-                gfx.DrawString($"+{entry.RibbonCount - ribbonShown}", smallFont, XBrushes.DarkOrange, new XPoint(ribbonX, y));
-            }
             y += 14;
-            // Also list some ribbon names on next line
-            var ribbonText = string.Join(", ", entry.Ribbons!.Take(8));
-            if (entry.Ribbons.Count > 8) ribbonText += $"... (+{entry.Ribbons.Count - 8})";
+            // Also list ribbon names
+            var ribbonText = string.Join(", ", entry.Ribbons!);
             gfx.DrawString(ribbonText, smallFont, XBrushes.Gray, new XPoint(x + 20, y));
             y += 12;
         }
@@ -1219,7 +1280,7 @@ public class BoxReportGenerator
             if (_options.IncludeRibbons && entry.RibbonInfos != null)
             {
                 int ribbonIdx = 0;
-                foreach (var ribbon in entry.RibbonInfos.Take(8))
+                foreach (var ribbon in entry.RibbonInfos)
                 {
                     if (ribbon.Icon != null)
                     {
@@ -1577,7 +1638,7 @@ public class BoxReportGenerator
             // Add ribbon icons in a row (18x18 for inline display)
             sb.Append("<w:p>");
             int ribbonIdx = 0;
-            foreach (var ribbon in entry.RibbonInfos.Take(8))
+            foreach (var ribbon in entry.RibbonInfos)
             {
                 var ribbonKey = $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}";
                 if (imageIds.TryGetValue(ribbonKey, out var ribbonRId))
@@ -1586,15 +1647,9 @@ public class BoxReportGenerator
                 }
                 ribbonIdx++;
             }
-            if (entry.RibbonCount > 8)
-            {
-                sb.Append($"<w:r><w:t xml:space=\"preserve\"> +{entry.RibbonCount - 8}</w:t></w:r>");
-            }
             sb.AppendLine("</w:p>");
             // List ribbon names
-            sb.AppendLine(CreateDocxParagraph(string.Join(", ", entry.Ribbons!.Take(20))));
-            if (entry.Ribbons.Count > 20)
-                sb.AppendLine(CreateDocxParagraph($"... 还有 {entry.Ribbons.Count - 20} 个"));
+            sb.AppendLine(CreateDocxParagraph(string.Join(", ", entry.Ribbons!)));
         }
 
         if (_options.IncludeLegalityReport)
@@ -2111,6 +2166,9 @@ public class PokemonReportEntry
 
     /// <summary>Held item ID / 携带道具ID</summary>
     public int HeldItemId { get; set; }
+
+    /// <summary>Relative path to held item icon / 携带道具图标相对路径</summary>
+    public string? HeldItemIconPath { get; set; }
 
     /// <summary>Ball name / 精灵球名称</summary>
     public string Ball { get; set; } = "";
