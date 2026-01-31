@@ -445,9 +445,9 @@ public class BoxReportGenerator
     /// </summary>
     private void GeneratePNG(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
-        // Card dimensions
-        const int cardWidth = 400;
-        const int cardHeight = 200;
+        // Card dimensions - increased height for more info
+        const int cardWidth = 420;
+        const int cardHeight = 240;
         const int spriteSize = 68;
         const int columns = 3;
         int rows = (entries.Count + columns - 1) / columns;
@@ -598,11 +598,51 @@ public class BoxReportGenerator
 
             if (_options.IncludeMoves && entry.Moves != null)
             {
-                var moveNames = entry.Moves.Where(m => m.MoveId != 0).Select(m => m.Name);
-                var movesStr = string.Join(", ", moveNames);
-                if (movesStr.Length > 35) movesStr = movesStr[..32] + "...";
-                g.DrawString($"招式: {movesStr}", smallFont, Brushes.Black, textX, textY);
+                // Draw moves with type icons
+                int moveX = textX;
+                foreach (var move in entry.Moves.Where(m => m.MoveId != 0).Take(4))
+                {
+                    // Draw move type icon if available
+                    if (move.TypeIcon != null)
+                    {
+                        try
+                        {
+                            g.DrawImage(move.TypeIcon, moveX, textY, 16, 10);
+                            moveX += 18;
+                        }
+                        catch { }
+                    }
+                    // Draw move name
+                    var moveText = move.Name.Length > 6 ? move.Name[..5] + ".." : move.Name;
+                    g.DrawString(moveText, smallFont, Brushes.Black, moveX, textY - 2);
+                    moveX += 55;
+                }
                 textY += 14;
+            }
+
+            // Draw ribbons if enabled and has ribbons
+            if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
+            {
+                int ribbonX = textX;
+                int ribbonCount = 0;
+                foreach (var ribbon in entry.RibbonInfos.Take(8)) // Show up to 8 ribbon icons
+                {
+                    if (ribbon.Icon != null)
+                    {
+                        try
+                        {
+                            g.DrawImage(ribbon.Icon, ribbonX, textY, 16, 16);
+                            ribbonX += 18;
+                            ribbonCount++;
+                        }
+                        catch { }
+                    }
+                }
+                if (entry.RibbonCount > ribbonCount)
+                {
+                    g.DrawString($"+{entry.RibbonCount - ribbonCount}", smallFont, Brushes.DarkOrange, ribbonX, textY);
+                }
+                textY += 18;
             }
 
             // Game-specific icons
@@ -982,21 +1022,86 @@ public class BoxReportGenerator
     /// </summary>
     private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
-        // Collect images for embedding
+        // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons
         var images = new Dictionary<string, byte[]>();
-        if (_options.IncludeSprite)
+
+        foreach (var entry in entries)
         {
-            foreach (var entry in entries)
+            // Sprite
+            if (_options.IncludeSprite && entry.SpriteImage != null)
             {
-                if (entry.SpriteImage != null)
+                try
                 {
-                    try
+                    using var ms = new MemoryStream();
+                    entry.SpriteImage.Save(ms, ImageFormat.Png);
+                    images[$"sprite_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                }
+                catch { }
+            }
+
+            // Type icons
+            if (entry.Type1Icon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.Type1Icon.Save(ms, ImageFormat.Png);
+                    images[$"type1_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                }
+                catch { }
+            }
+            if (entry.Type2Icon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.Type2Icon.Save(ms, ImageFormat.Png);
+                    images[$"type2_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                }
+                catch { }
+            }
+
+            // Ball icon
+            if (entry.BallIcon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.BallIcon.Save(ms, ImageFormat.Png);
+                    images[$"ball_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                }
+                catch { }
+            }
+
+            // Held item icon
+            if (entry.HeldItemIcon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.HeldItemIcon.Save(ms, ImageFormat.Png);
+                    images[$"item_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                }
+                catch { }
+            }
+
+            // Ribbon icons
+            if (_options.IncludeRibbons && entry.RibbonInfos != null)
+            {
+                int ribbonIdx = 0;
+                foreach (var ribbon in entry.RibbonInfos.Take(8))
+                {
+                    if (ribbon.Icon != null)
                     {
-                        using var ms = new MemoryStream();
-                        entry.SpriteImage.Save(ms, ImageFormat.Png);
-                        images[$"sprite_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                        try
+                        {
+                            using var ms = new MemoryStream();
+                            ribbon.Icon.Save(ms, ImageFormat.Png);
+                            images[$"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}"] = ms.ToArray();
+                            ribbonIdx++;
+                        }
+                        catch { }
                     }
-                    catch { }
                 }
             }
         }
@@ -1184,10 +1289,10 @@ public class BoxReportGenerator
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
 
         // Add sprite image if available
-        var imageKey = $"sprite_{entry.Species}_{entry.PID:X8}";
-        if (_options.IncludeSprite && imageIds.TryGetValue(imageKey, out var rId))
+        var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
+        if (_options.IncludeSprite && imageIds.TryGetValue(spriteKey, out var spriteRId))
         {
-            sb.AppendLine(CreateDocxImageParagraph(rId, 68, 68));
+            sb.AppendLine(CreateDocxImageParagraph(spriteRId, 68, 68));
         }
 
         sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
@@ -1198,10 +1303,25 @@ public class BoxReportGenerator
         if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
             sb.AppendLine(CreateDocxParagraph($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}"));
 
-        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name)
-            ? $"{entry.Type1Name} / {entry.Type2Name}"
-            : entry.Type1Name;
-        sb.AppendLine(CreateDocxParagraph($"属性: {typeDisplay}"));
+        // Type with icons
+        sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">属性: </w:t></w:r>");
+        var type1Key = $"type1_{entry.Species}_{entry.PID:X8}";
+        if (imageIds.TryGetValue(type1Key, out var type1RId))
+        {
+            sb.Append(CreateDocxInlineImage(type1RId, 32, 14));
+        }
+        sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type1Name}</w:t></w:r>");
+        if (!string.IsNullOrEmpty(entry.Type2Name))
+        {
+            var type2Key = $"type2_{entry.Species}_{entry.PID:X8}";
+            if (imageIds.TryGetValue(type2Key, out var type2RId))
+            {
+                sb.Append($"<w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>");
+                sb.Append(CreateDocxInlineImage(type2RId, 32, 14));
+            }
+            sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type2Name}</w:t></w:r>");
+        }
+        sb.AppendLine("</w:p>");
 
         if (_options.IncludeBasicInfo)
         {
@@ -1214,9 +1334,27 @@ public class BoxReportGenerator
                 sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature}"));
 
             sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
+
+            // Held item with icon
             if (!string.IsNullOrEmpty(entry.HeldItem))
-                sb.AppendLine(CreateDocxParagraph($"携带物: {entry.HeldItem}"));
-            sb.AppendLine(CreateDocxParagraph($"精灵球: {entry.Ball}"));
+            {
+                sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">携带物: </w:t></w:r>");
+                var itemKey = $"item_{entry.Species}_{entry.PID:X8}";
+                if (imageIds.TryGetValue(itemKey, out var itemRId))
+                {
+                    sb.Append(CreateDocxInlineImage(itemRId, 24, 24));
+                }
+                sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.HeldItem}</w:t></w:r></w:p>");
+            }
+
+            // Ball with icon
+            sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">精灵球: </w:t></w:r>");
+            var ballKey = $"ball_{entry.Species}_{entry.PID:X8}";
+            if (imageIds.TryGetValue(ballKey, out var ballRId))
+            {
+                sb.Append(CreateDocxInlineImage(ballRId, 24, 24));
+            }
+            sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Ball}</w:t></w:r></w:p>");
 
             // Stats - separate lines format
             if (entry.BaseStats != null && entry.ActualStats != null)
@@ -1295,10 +1433,28 @@ public class BoxReportGenerator
                 sb.AppendLine(CreateDocxParagraph("命中注定: 是"));
         }
 
-        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
             sb.AppendLine(CreateDocxParagraph($"缎带 ({entry.RibbonCount})", true, 24));
-            sb.AppendLine(CreateDocxParagraph(string.Join(", ", entry.Ribbons.Take(20))));
+            // Add ribbon icons in a row
+            sb.Append("<w:p>");
+            int ribbonIdx = 0;
+            foreach (var ribbon in entry.RibbonInfos.Take(8))
+            {
+                var ribbonKey = $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}";
+                if (imageIds.TryGetValue(ribbonKey, out var ribbonRId))
+                {
+                    sb.Append(CreateDocxInlineImage(ribbonRId, 24, 24));
+                }
+                ribbonIdx++;
+            }
+            if (entry.RibbonCount > 8)
+            {
+                sb.Append($"<w:r><w:t xml:space=\"preserve\"> +{entry.RibbonCount - 8}</w:t></w:r>");
+            }
+            sb.AppendLine("</w:p>");
+            // List ribbon names
+            sb.AppendLine(CreateDocxParagraph(string.Join(", ", entry.Ribbons!.Take(20))));
             if (entry.Ribbons.Count > 20)
                 sb.AppendLine(CreateDocxParagraph($"... 还有 {entry.Ribbons.Count - 20} 个"));
         }
@@ -1367,6 +1523,48 @@ public class BoxReportGenerator
                     </w:drawing>
                 </w:r>
             </w:p>
+            """;
+    }
+
+    /// <summary>
+    /// Creates an inline image element for embedding within a paragraph.
+    /// 创建内联图片元素用于嵌入段落中。
+    /// </summary>
+    private static string CreateDocxInlineImage(int rId, int widthPx, int heightPx)
+    {
+        long widthEmu = widthPx * 9525;
+        long heightEmu = heightPx * 9525;
+
+        return $"""
+            <w:r>
+                <w:drawing>
+                    <wp:inline distT="0" distB="0" distL="0" distR="0">
+                        <wp:extent cx="{widthEmu}" cy="{heightEmu}"/>
+                        <wp:docPr id="{rId}" name="Icon {rId}"/>
+                        <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                            <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                    <pic:nvPicPr>
+                                        <pic:cNvPr id="{rId}" name="icon.png"/>
+                                        <pic:cNvPicPr/>
+                                    </pic:nvPicPr>
+                                    <pic:blipFill>
+                                        <a:blip r:embed="rId{rId}"/>
+                                        <a:stretch><a:fillRect/></a:stretch>
+                                    </pic:blipFill>
+                                    <pic:spPr>
+                                        <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="{widthEmu}" cy="{heightEmu}"/>
+                                        </a:xfrm>
+                                        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                                    </pic:spPr>
+                                </pic:pic>
+                            </a:graphicData>
+                        </a:graphic>
+                    </wp:inline>
+                </w:drawing>
+            </w:r>
             """;
     }
 
