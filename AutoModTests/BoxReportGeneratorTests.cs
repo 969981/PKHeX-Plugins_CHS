@@ -61,6 +61,7 @@ public class BoxReportGeneratorTests
         options.IncludeGameSpecific.Should().BeTrue();
         options.IncludeLocationInfo.Should().BeTrue();
         options.IncludeRibbons.Should().BeFalse();
+        options.IncludeRelearnMoves.Should().BeFalse();
         options.VerboseLegalityReport.Should().BeFalse();
         options.ExportMarkdown.Should().BeTrue();
         options.ExportPNG.Should().BeFalse();

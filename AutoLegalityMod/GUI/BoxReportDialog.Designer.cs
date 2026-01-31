@@ -115,6 +115,7 @@ partial class BoxReportDialog
         GB_Content.Controls.Add(CHK_GameSpecific);
         GB_Content.Controls.Add(CHK_AdditionalInfo);
         GB_Content.Controls.Add(CHK_Ribbons);
+        GB_Content.Controls.Add(CHK_RelearnMoves);
         GB_Content.Controls.Add(CHK_Legality);
         GB_Content.Controls.Add(CHK_Sprite);
         GB_Content.Controls.Add(CHK_Moves);
@@ -220,16 +221,27 @@ partial class BoxReportDialog
         CHK_Ribbons.Text = "缎带";
         CHK_Ribbons.UseVisualStyleBackColor = true;
         // 
+        // CHK_RelearnMoves
+        // 
+        CHK_RelearnMoves = new System.Windows.Forms.CheckBox();
+        CHK_RelearnMoves.AutoSize = true;
+        CHK_RelearnMoves.Location = new System.Drawing.Point(280, 74);
+        CHK_RelearnMoves.Name = "CHK_RelearnMoves";
+        CHK_RelearnMoves.Size = new System.Drawing.Size(75, 21);
+        CHK_RelearnMoves.TabIndex = 9;
+        CHK_RelearnMoves.Text = "回忆技能";
+        CHK_RelearnMoves.UseVisualStyleBackColor = true;
+        // 
         // CHK_Legality
         // 
         CHK_Legality.AutoSize = true;
         CHK_Legality.Checked = true;
         CHK_Legality.CheckState = System.Windows.Forms.CheckState.Checked;
-        CHK_Legality.Location = new System.Drawing.Point(280, 48);
+        CHK_Legality.Location = new System.Drawing.Point(370, 48);
         CHK_Legality.Name = "CHK_Legality";
-        CHK_Legality.Size = new System.Drawing.Size(99, 21);
+        CHK_Legality.Size = new System.Drawing.Size(87, 21);
         CHK_Legality.TabIndex = 8;
-        CHK_Legality.Text = "合法性报告";
+        CHK_Legality.Text = "合法性";
         CHK_Legality.UseVisualStyleBackColor = true;
         // 
         // GB_Legality
@@ -429,6 +441,7 @@ partial class BoxReportDialog
     private System.Windows.Forms.CheckBox CHK_GameSpecific;
     private System.Windows.Forms.CheckBox CHK_AdditionalInfo;
     private System.Windows.Forms.CheckBox CHK_Ribbons;
+    private System.Windows.Forms.CheckBox CHK_RelearnMoves;
     private System.Windows.Forms.CheckBox CHK_Legality;
     private System.Windows.Forms.CheckBox CHK_Sprite;
     private System.Windows.Forms.CheckBox CHK_Moves;

@@ -163,6 +163,7 @@ public partial class BoxReportDialog : Form
             IncludeAdditionalInfo = CHK_AdditionalInfo.Checked,
             IncludeGameSpecific = CHK_GameSpecific.Checked,
             IncludeRibbons = CHK_Ribbons.Checked,
+            IncludeRelearnMoves = CHK_RelearnMoves.Checked,
             IncludeLegalityReport = CHK_Legality.Checked,
             VerboseLegalityReport = RB_LegalityVerbose.Checked,
 
@@ -213,6 +214,9 @@ public class BoxReportOptions
 
     /// <summary>Include ribbons / 包含缎带</summary>
     public bool IncludeRibbons { get; set; }
+
+    /// <summary>Include relearn moves / 包含回忆技能</summary>
+    public bool IncludeRelearnMoves { get; set; }
 
     /// <summary>Include legality report / 包含合法性报告</summary>
     public bool IncludeLegalityReport { get; set; } = true;

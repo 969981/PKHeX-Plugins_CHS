@@ -328,6 +328,18 @@ public class BoxReportGenerator
             }
         }
 
+        // Relearn moves
+        if (_options.IncludeRelearnMoves && entry.RelearnMoves != null)
+        {
+            var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
+            if (validRelearns.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("### 回忆技能");
+                sb.AppendLine(string.Join(", ", validRelearns));
+            }
+        }
+
         // Game-specific info
         if (_options.IncludeGameSpecific)
         {
@@ -580,11 +592,36 @@ public class BoxReportGenerator
     }
 
     /// <summary>
+    /// Gets a font name that supports CJK characters.
+    /// 获取支持中日韩字符的字体名称。
+    /// </summary>
+    private static string GetCjkFontName()
+    {
+        // Try to find a suitable CJK font
+        var preferredFonts = new[] { "Microsoft YaHei", "SimHei", "SimSun", "NSimSun", "Arial Unicode MS", "Segoe UI" };
+        var installedFonts = System.Drawing.FontFamily.Families.Select(f => f.Name).ToHashSet();
+
+        foreach (var font in preferredFonts)
+        {
+            if (installedFonts.Contains(font))
+                return font;
+        }
+
+        return "Arial"; // Fallback
+    }
+
+    /// <summary>
     /// Generates a native text-based PDF using PdfSharpCore.
     /// 使用 PdfSharpCore 生成原生文本 PDF。
     /// </summary>
     private void GenerateNativePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
+        // Configure font resolver for CJK support
+        if (PdfSharpCore.Fonts.GlobalFontSettings.FontResolver == null)
+        {
+            PdfSharpCore.Fonts.GlobalFontSettings.FontResolver = new CjkFontResolver();
+        }
+
         var document = new PdfDocument();
         document.Info.Title = "宝可梦盒子报告 (Pokémon Box Report)";
         document.Info.Author = "PKHeX DreamHome Plugin";
@@ -593,9 +630,10 @@ public class BoxReportGenerator
         page.Size = PdfSharpCore.PageSize.A4;
         var gfx = XGraphics.FromPdfPage(page);
 
-        var titleFont = new XFont("Microsoft YaHei", 18, XFontStyle.Bold);
-        var headingFont = new XFont("Microsoft YaHei", 12, XFontStyle.Bold);
-        var normalFont = new XFont("Microsoft YaHei", 10, XFontStyle.Regular);
+        var fontName = GetCjkFontName();
+        var titleFont = new XFont(fontName, 18, XFontStyle.Bold);
+        var headingFont = new XFont(fontName, 12, XFontStyle.Bold);
+        var normalFont = new XFont(fontName, 10, XFontStyle.Regular);
         var smallFont = new XFont("Microsoft YaHei", 8, XFontStyle.Regular);
 
         double yPos = 40;
@@ -755,6 +793,17 @@ public class BoxReportGenerator
             });
             gfx.DrawString($"招式: {string.Join(" | ", moveTexts)}", smallFont, XBrushes.Black, new XPoint(x, y));
             y += 14;
+        }
+
+        // Relearn moves
+        if (_options.IncludeRelearnMoves && entry.RelearnMoves != null)
+        {
+            var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
+            if (validRelearns.Count > 0)
+            {
+                gfx.DrawString($"回忆: {string.Join(", ", validRelearns)}", smallFont, XBrushes.DarkCyan, new XPoint(x, y));
+                y += 12;
+            }
         }
 
         // Game-specific
@@ -1125,6 +1174,17 @@ public class BoxReportGenerator
             }
         }
 
+        // Relearn moves
+        if (_options.IncludeRelearnMoves && entry.RelearnMoves != null)
+        {
+            var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
+            if (validRelearns.Count > 0)
+            {
+                sb.AppendLine(CreateDocxParagraph("回忆技能", true, 24));
+                sb.AppendLine(CreateDocxParagraph(string.Join(", ", validRelearns)));
+            }
+        }
+
         if (_options.IncludeGameSpecific)
         {
             var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha;
@@ -1257,6 +1317,56 @@ public class BoxReportGenerator
             10 => "zh-Hant",
             _ => "en"
         };
+    }
+}
+
+/// <summary>
+/// Font resolver for CJK (Chinese/Japanese/Korean) character support in PDF.
+/// PDF 中日韩字符支持的字体解析器。
+/// </summary>
+internal class CjkFontResolver : PdfSharpCore.Fonts.IFontResolver
+{
+    public string DefaultFontName => "Microsoft YaHei";
+
+    public byte[]? GetFont(string faceName)
+    {
+        // Try to load font from Windows fonts directory
+        var fontsPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        var fontFile = faceName.ToLowerInvariant() switch
+        {
+            "microsoft yahei" or "微软雅黑" => Path.Combine(fontsPath, "msyh.ttc"),
+            "microsoft yahei bold" => Path.Combine(fontsPath, "msyhbd.ttc"),
+            "simhei" or "黑体" => Path.Combine(fontsPath, "simhei.ttf"),
+            "simsun" or "宋体" => Path.Combine(fontsPath, "simsun.ttc"),
+            "arial" => Path.Combine(fontsPath, "arial.ttf"),
+            "arial bold" => Path.Combine(fontsPath, "arialbd.ttf"),
+            _ => Path.Combine(fontsPath, "msyh.ttc") // Default to Microsoft YaHei
+        };
+
+        if (File.Exists(fontFile))
+        {
+            return File.ReadAllBytes(fontFile);
+        }
+
+        // Fallback to Arial
+        var arialPath = Path.Combine(fontsPath, "arial.ttf");
+        if (File.Exists(arialPath))
+        {
+            return File.ReadAllBytes(arialPath);
+        }
+
+        return null;
+    }
+
+    public PdfSharpCore.Fonts.FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic)
+    {
+        var faceName = familyName;
+        if (isBold)
+            faceName += " Bold";
+        if (isItalic)
+            faceName += " Italic";
+
+        return new PdfSharpCore.Fonts.FontResolverInfo(faceName);
     }
 }
 
