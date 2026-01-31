@@ -851,9 +851,44 @@ public class BoxReportGenerator
             y += 12;
         }
 
-        // Type
-        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name) ? $"{entry.Type1Name} / {entry.Type2Name}" : entry.Type1Name;
-        gfx.DrawString($"属性: {typeDisplay}", smallFont, XBrushes.Black, new XPoint(textStartX, y));
+        // Type with icons
+        double typeX = textStartX;
+        gfx.DrawString("属性: ", smallFont, XBrushes.Black, new XPoint(typeX, y));
+        typeX += gfx.MeasureString("属性: ", smallFont).Width;
+        if (entry.Type1Icon != null)
+        {
+            try
+            {
+                using var ms = new MemoryStream();
+                entry.Type1Icon.Save(ms, ImageFormat.Png);
+                ms.Seek(0, SeekOrigin.Begin);
+                var typeImg = XImage.FromStream(() => ms);
+                gfx.DrawImage(typeImg, typeX, y - 8, 28, 12);
+                typeX += 30;
+            }
+            catch { }
+        }
+        gfx.DrawString(entry.Type1Name, smallFont, XBrushes.Black, new XPoint(typeX, y));
+        typeX += gfx.MeasureString(entry.Type1Name + " ", smallFont).Width;
+        if (!string.IsNullOrEmpty(entry.Type2Name))
+        {
+            gfx.DrawString(" / ", smallFont, XBrushes.Black, new XPoint(typeX, y));
+            typeX += gfx.MeasureString(" / ", smallFont).Width;
+            if (entry.Type2Icon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.Type2Icon.Save(ms, ImageFormat.Png);
+                    ms.Seek(0, SeekOrigin.Begin);
+                    var typeImg = XImage.FromStream(() => ms);
+                    gfx.DrawImage(typeImg, typeX, y - 8, 28, 12);
+                    typeX += 30;
+                }
+                catch { }
+            }
+            gfx.DrawString(entry.Type2Name, smallFont, XBrushes.Black, new XPoint(typeX, y));
+        }
         y += 14;
 
         if (_options.IncludeBasicInfo)
@@ -867,9 +902,44 @@ public class BoxReportGenerator
             gfx.DrawString($"{natureText} | 特性: {entry.Ability}", smallFont, XBrushes.Black, new XPoint(x, y));
             y += 12;
 
-            // Items
-            var itemText = !string.IsNullOrEmpty(entry.HeldItem) ? $"携带: {entry.HeldItem} | " : "";
-            gfx.DrawString($"{itemText}精灵球: {entry.Ball}", smallFont, XBrushes.Black, new XPoint(x, y));
+            // Items with ball icon
+            double itemX = x;
+            if (!string.IsNullOrEmpty(entry.HeldItem))
+            {
+                gfx.DrawString("携带: ", smallFont, XBrushes.Black, new XPoint(itemX, y));
+                itemX += gfx.MeasureString("携带: ", smallFont).Width;
+                if (entry.HeldItemIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.HeldItemIcon.Save(ms, ImageFormat.Png);
+                        ms.Seek(0, SeekOrigin.Begin);
+                        var itemImg = XImage.FromStream(() => ms);
+                        gfx.DrawImage(itemImg, itemX, y - 8, 16, 16);
+                        itemX += 18;
+                    }
+                    catch { }
+                }
+                gfx.DrawString($"{entry.HeldItem} | ", smallFont, XBrushes.Black, new XPoint(itemX, y));
+                itemX += gfx.MeasureString($"{entry.HeldItem} | ", smallFont).Width;
+            }
+            gfx.DrawString("精灵球: ", smallFont, XBrushes.Black, new XPoint(itemX, y));
+            itemX += gfx.MeasureString("精灵球: ", smallFont).Width;
+            if (entry.BallIcon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.BallIcon.Save(ms, ImageFormat.Png);
+                    ms.Seek(0, SeekOrigin.Begin);
+                    var ballImg = XImage.FromStream(() => ms);
+                    gfx.DrawImage(ballImg, itemX, y - 8, 16, 16);
+                    itemX += 18;
+                }
+                catch { }
+            }
+            gfx.DrawString(entry.Ball, smallFont, XBrushes.Black, new XPoint(itemX, y));
             y += 14;
 
             // Stats header
@@ -891,15 +961,32 @@ public class BoxReportGenerator
             y += 14;
         }
 
-        // Moves
+        // Moves with type icons
         if (_options.IncludeMoves && entry.Moves != null)
         {
-            var moveTexts = entry.Moves.Where(m => m.MoveId != 0).Select(m => {
-                var pp = m.PPUps > 0 ? $"{m.CurrentPP}/{m.MaxPP}(+{m.PPUps})" : $"{m.CurrentPP}/{m.MaxPP}";
-                var typePart = !string.IsNullOrEmpty(m.TypeName) ? $"[{m.TypeName}]" : "";
-                return $"{m.Name}{typePart} PP:{pp}";
-            });
-            gfx.DrawString($"招式: {string.Join(" | ", moveTexts)}", smallFont, XBrushes.Black, new XPoint(x, y));
+            gfx.DrawString("招式: ", smallFont, XBrushes.Black, new XPoint(x, y));
+            double moveX = x + gfx.MeasureString("招式: ", smallFont).Width;
+            foreach (var move in entry.Moves.Where(m => m.MoveId != 0))
+            {
+                // Draw move type icon
+                if (move.TypeIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        move.TypeIcon.Save(ms, ImageFormat.Png);
+                        ms.Seek(0, SeekOrigin.Begin);
+                        var moveTypeImg = XImage.FromStream(() => ms);
+                        gfx.DrawImage(moveTypeImg, moveX, y - 6, 14, 10);
+                        moveX += 16;
+                    }
+                    catch { }
+                }
+                var pp = move.PPUps > 0 ? $"{move.CurrentPP}/{move.MaxPP}(+{move.PPUps})" : $"{move.CurrentPP}/{move.MaxPP}";
+                var moveText = $"{move.Name} PP:{pp} | ";
+                gfx.DrawString(moveText, smallFont, XBrushes.Black, new XPoint(moveX, y));
+                moveX += gfx.MeasureString(moveText, smallFont).Width;
+            }
             y += 14;
         }
 
@@ -948,12 +1035,38 @@ public class BoxReportGenerator
             y += 12;
         }
 
-        // Ribbons
-        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        // Ribbons with icons
+        if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
-            var ribbonText = string.Join(", ", entry.Ribbons.Take(10));
-            if (entry.Ribbons.Count > 10) ribbonText += $"... (+{entry.Ribbons.Count - 10})";
-            gfx.DrawString($"缎带({entry.RibbonCount}): {ribbonText}", smallFont, XBrushes.DarkOrange, new XPoint(x, y));
+            gfx.DrawString($"缎带({entry.RibbonCount}): ", smallFont, XBrushes.DarkOrange, new XPoint(x, y));
+            double ribbonX = x + gfx.MeasureString($"缎带({entry.RibbonCount}): ", smallFont).Width;
+            int ribbonShown = 0;
+            foreach (var ribbon in entry.RibbonInfos.Take(8))
+            {
+                if (ribbon.Icon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        ribbon.Icon.Save(ms, ImageFormat.Png);
+                        ms.Seek(0, SeekOrigin.Begin);
+                        var ribbonImg = XImage.FromStream(() => ms);
+                        gfx.DrawImage(ribbonImg, ribbonX, y - 8, 16, 16);
+                        ribbonX += 18;
+                        ribbonShown++;
+                    }
+                    catch { }
+                }
+            }
+            if (entry.RibbonCount > ribbonShown)
+            {
+                gfx.DrawString($"+{entry.RibbonCount - ribbonShown}", smallFont, XBrushes.DarkOrange, new XPoint(ribbonX, y));
+            }
+            y += 14;
+            // Also list some ribbon names on next line
+            var ribbonText = string.Join(", ", entry.Ribbons!.Take(8));
+            if (entry.Ribbons.Count > 8) ribbonText += $"... (+{entry.Ribbons.Count - 8})";
+            gfx.DrawString(ribbonText, smallFont, XBrushes.Gray, new XPoint(x + 20, y));
             y += 12;
         }
 
@@ -965,9 +1078,10 @@ public class BoxReportGenerator
             gfx.DrawString($"合法性: {legalText}", smallFont, legalBrush, new XPoint(x, y));
             y += 12;
 
-            if (_options.VerboseLegalityReport && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
+            // Show full legality report like DOCX does
+            if ((_options.VerboseLegalityReport || !entry.IsLegal) && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
             {
-                var lines = entry.LegalityReportVerbose.Split('\n').Take(5);
+                var lines = entry.LegalityReportVerbose.Split('\n');
                 foreach (var line in lines)
                 {
                     if (!string.IsNullOrWhiteSpace(line))
@@ -1019,7 +1133,7 @@ public class BoxReportGenerator
     /// </summary>
     private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
-        // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons
+        // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons, move type icons
         var images = new Dictionary<string, byte[]>();
 
         foreach (var entry in entries)
@@ -1080,6 +1194,25 @@ public class BoxReportGenerator
                     images[$"item_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
                 }
                 catch { }
+            }
+
+            // Move type icons
+            if (_options.IncludeMoves && entry.Moves != null)
+            {
+                for (int i = 0; i < entry.Moves.Length; i++)
+                {
+                    var move = entry.Moves[i];
+                    if (move.MoveId != 0 && move.TypeIcon != null)
+                    {
+                        try
+                        {
+                            using var ms = new MemoryStream();
+                            move.TypeIcon.Save(ms, ImageFormat.Png);
+                            images[$"movetype_{entry.Species}_{entry.PID:X8}_{i}"] = ms.ToArray();
+                        }
+                        catch { }
+                    }
+                }
             }
 
             // Ribbon icons
@@ -1286,11 +1419,11 @@ public class BoxReportGenerator
         var alphaMark = entry.IsAlpha ? " α" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
 
-        // Add sprite image if available
+        // Add sprite image if available (56x56 is a good size for DOCX)
         var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
         if (_options.IncludeSprite && imageIds.TryGetValue(spriteKey, out var spriteRId))
         {
-            sb.AppendLine(CreateDocxImageParagraph(spriteRId, 68, 68));
+            sb.AppendLine(CreateDocxImageParagraph(spriteRId, 56, 56));
         }
 
         sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
@@ -1301,12 +1434,12 @@ public class BoxReportGenerator
         if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
             sb.AppendLine(CreateDocxParagraph($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}"));
 
-        // Type with icons
+        // Type with icons (type icons are typically 32x16 aspect ratio)
         sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">属性: </w:t></w:r>");
         var type1Key = $"type1_{entry.Species}_{entry.PID:X8}";
         if (imageIds.TryGetValue(type1Key, out var type1RId))
         {
-            sb.Append(CreateDocxInlineImage(type1RId, 32, 14));
+            sb.Append(CreateDocxInlineImage(type1RId, 36, 16));
         }
         sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type1Name}</w:t></w:r>");
         if (!string.IsNullOrEmpty(entry.Type2Name))
@@ -1315,7 +1448,7 @@ public class BoxReportGenerator
             if (imageIds.TryGetValue(type2Key, out var type2RId))
             {
                 sb.Append($"<w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>");
-                sb.Append(CreateDocxInlineImage(type2RId, 32, 14));
+                sb.Append(CreateDocxInlineImage(type2RId, 36, 16));
             }
             sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type2Name}</w:t></w:r>");
         }
@@ -1333,24 +1466,24 @@ public class BoxReportGenerator
 
             sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
 
-            // Held item with icon
+            // Held item with icon (20x20 for cleaner inline display)
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
                 sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">携带物: </w:t></w:r>");
                 var itemKey = $"item_{entry.Species}_{entry.PID:X8}";
                 if (imageIds.TryGetValue(itemKey, out var itemRId))
                 {
-                    sb.Append(CreateDocxInlineImage(itemRId, 24, 24));
+                    sb.Append(CreateDocxInlineImage(itemRId, 20, 20));
                 }
                 sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.HeldItem}</w:t></w:r></w:p>");
             }
 
-            // Ball with icon
+            // Ball with icon (20x20 for cleaner inline display)
             sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">精灵球: </w:t></w:r>");
             var ballKey = $"ball_{entry.Species}_{entry.PID:X8}";
             if (imageIds.TryGetValue(ballKey, out var ballRId))
             {
-                sb.Append(CreateDocxInlineImage(ballRId, 24, 24));
+                sb.Append(CreateDocxInlineImage(ballRId, 20, 20));
             }
             sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Ball}</w:t></w:r></w:p>");
 
@@ -1376,8 +1509,15 @@ public class BoxReportGenerator
                 if (move.MoveId != 0)
                 {
                     var ppUpMark = move.PPUps > 0 ? $" (+{move.PPUps})" : "";
-                    var typePart = !string.IsNullOrEmpty(move.TypeName) ? $" [{move.TypeName}]" : "";
-                    sb.AppendLine(CreateDocxParagraph($"  {i + 1}. {move.Name}{typePart} - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}"));
+                    // Build move line with type icon
+                    sb.Append($"<w:p><w:r><w:t xml:space=\"preserve\">  {i + 1}. </w:t></w:r>");
+                    // Add move type icon if available
+                    var moveTypeKey = $"movetype_{entry.Species}_{entry.PID:X8}_{i}";
+                    if (imageIds.TryGetValue(moveTypeKey, out var moveTypeRId))
+                    {
+                        sb.Append(CreateDocxInlineImage(moveTypeRId, 18, 12));
+                    }
+                    sb.Append($"<w:r><w:t xml:space=\"preserve\"> {move.Name} [{move.TypeName}] - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}</w:t></w:r></w:p>");
                 }
             }
         }
@@ -1434,7 +1574,7 @@ public class BoxReportGenerator
         if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
             sb.AppendLine(CreateDocxParagraph($"缎带 ({entry.RibbonCount})", true, 24));
-            // Add ribbon icons in a row
+            // Add ribbon icons in a row (18x18 for inline display)
             sb.Append("<w:p>");
             int ribbonIdx = 0;
             foreach (var ribbon in entry.RibbonInfos.Take(8))
@@ -1442,7 +1582,7 @@ public class BoxReportGenerator
                 var ribbonKey = $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}";
                 if (imageIds.TryGetValue(ribbonKey, out var ribbonRId))
                 {
-                    sb.Append(CreateDocxInlineImage(ribbonRId, 24, 24));
+                    sb.Append(CreateDocxInlineImage(ribbonRId, 18, 18));
                 }
                 ribbonIdx++;
             }
