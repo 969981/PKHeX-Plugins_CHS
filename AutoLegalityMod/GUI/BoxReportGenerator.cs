@@ -51,11 +51,21 @@ public class BoxReportGenerator
             Directory.CreateDirectory(_assetsFolder);
         }
 
-        // Collect report entries
+        // Initialize data collector
+        var collector = new ReportDataCollector(_options.LanguageId);
+
+        // Generate summary if enabled
+        ReportSummary? summary = null;
+        if (_options.IncludeSummary)
+        {
+            summary = collector.GenerateSummary(pkList, sav);
+        }
+
+        // Collect report entries with location info
         var entries = new List<PokemonReportEntry>();
         foreach (var pk in pkList)
         {
-            var entry = BuildEntry(pk);
+            var entry = BuildEntry(pk, sav, collector);
             entries.Add(entry);
         }
 
@@ -65,21 +75,21 @@ public class BoxReportGenerator
         if (_options.ExportMarkdown)
         {
             var mdPath = Path.Combine(_outputFolder, $"report_{timestamp}.md");
-            GenerateMarkdown(entries, mdPath, timestamp);
+            GenerateMarkdown(entries, mdPath, timestamp, summary);
             result.GeneratedFiles.Add(mdPath);
         }
 
         if (_options.ExportPNG)
         {
             var pngPath = Path.Combine(_outputFolder, $"report_{timestamp}.png");
-            GeneratePNG(entries, pngPath);
+            GeneratePNG(entries, pngPath, summary);
             result.GeneratedFiles.Add(pngPath);
         }
 
         if (_options.ExportPDF)
         {
             var pdfPath = Path.Combine(_outputFolder, $"report_{timestamp}.pdf");
-            GeneratePDF(entries, pdfPath);
+            GeneratePDF(entries, pdfPath, summary);
             result.GeneratedFiles.Add(pdfPath);
         }
 
@@ -90,53 +100,12 @@ public class BoxReportGenerator
     /// Builds a report entry for a single Pokémon.
     /// 为单只宝可梦构建报告条目。
     /// </summary>
-    private PokemonReportEntry BuildEntry(PKM pk)
+    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector)
     {
-        var entry = new PokemonReportEntry
-        {
-            Species = pk.Species,
-            SpeciesName = SpeciesName.GetSpeciesName(pk.Species, _options.LanguageId),
-            Nickname = pk.Nickname,
-            Level = pk.CurrentLevel,
-            IsShiny = pk.IsShiny
-        };
+        // Use collector for comprehensive data collection
+        var entry = collector.CollectPokemonData(pk, sav);
 
-        if (_options.IncludeBasicInfo)
-        {
-            entry.PID = pk.PID;
-            entry.Nature = _strings.natures[(int)pk.Nature];
-            entry.Ability = pk.Ability < _strings.abilitylist.Length ? _strings.abilitylist[pk.Ability] : $"Ability {pk.Ability}";
-            entry.Gender = pk.Gender switch { 0 => "♂", 1 => "♀", _ => "-" };
-
-            // IVs and EVs
-            entry.IVs = $"{pk.IV_HP}/{pk.IV_ATK}/{pk.IV_DEF}/{pk.IV_SPA}/{pk.IV_SPD}/{pk.IV_SPE}";
-            entry.EVs = $"{pk.EV_HP}/{pk.EV_ATK}/{pk.EV_DEF}/{pk.EV_SPA}/{pk.EV_SPD}/{pk.EV_SPE}";
-
-            // OT Info
-            entry.OT = pk.OriginalTrainerName;
-            entry.TID = pk.TID16;
-            entry.SID = pk.SID16;
-        }
-
-        if (_options.IncludeMoves)
-        {
-            entry.Moves =
-            [
-                GetMoveName(pk.Move1),
-                GetMoveName(pk.Move2),
-                GetMoveName(pk.Move3),
-                GetMoveName(pk.Move4)
-            ];
-            entry.MovePP = [pk.Move1_PP, pk.Move2_PP, pk.Move3_PP, pk.Move4_PP];
-        }
-
-        if (_options.IncludeLegalityReport)
-        {
-            var la = new LegalityAnalysis(pk);
-            entry.IsLegal = la.Valid;
-            entry.LegalityReport = la.Report(GetLanguageCode(_options.LanguageId), verbose: true);
-        }
-
+        // Handle sprite generation
         if (_options.IncludeSprite && _assetsFolder != null)
         {
             try
@@ -156,6 +125,9 @@ public class BoxReportGenerator
                 // Ignore sprite errors
             }
         }
+
+        // Set legacy fields for compatibility
+        entry.LegalityReport = _options.VerboseLegalityReport ? entry.LegalityReportVerbose : entry.LegalityReportSimple;
 
         return entry;
     }
@@ -192,96 +164,259 @@ public class BoxReportGenerator
     /// Generates a Markdown report.
     /// 生成 Markdown 报告。
     /// </summary>
-    private void GenerateMarkdown(List<PokemonReportEntry> entries, string path, string timestamp)
+    private void GenerateMarkdown(List<PokemonReportEntry> entries, string path, string timestamp, ReportSummary? summary)
     {
         var sb = new StringBuilder();
         sb.AppendLine("# 宝可梦盒子报告 (Pokémon Box Report)");
         sb.AppendLine();
-        sb.AppendLine($"生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"共 {entries.Count} 只宝可梦");
-        sb.AppendLine();
-        sb.AppendLine("---");
-        sb.AppendLine();
 
-        foreach (var entry in entries)
+        // Summary section
+        if (summary != null && _options.IncludeSummary)
         {
-            // Header with sprite
-            if (_options.IncludeSprite && !string.IsNullOrEmpty(entry.SpriteRelativePath))
+            sb.AppendLine("## 存档摘要 (Save Summary)");
+            sb.AppendLine();
+            sb.AppendLine($"| 项目 | 值 |");
+            sb.AppendLine($"|------|-----|");
+            sb.AppendLine($"| **训练家** | {summary.TrainerName} |");
+            sb.AppendLine($"| **TID/SID** | {summary.TID16} / {summary.SID16} |");
+            if (summary.TrainerTID7 > 0)
+                sb.AppendLine($"| **完整ID** | {summary.TrainerTID7} / {summary.TrainerSID7} |");
+            sb.AppendLine($"| **游戏版本** | {summary.GameVersion} |");
+            sb.AppendLine($"| **语言** | {summary.Language} |");
+            sb.AppendLine($"| **生成时间** | {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss} |");
+            sb.AppendLine();
+
+            sb.AppendLine("### 统计 (Statistics)");
+            sb.AppendLine();
+            sb.AppendLine($"- **宝可梦总数**: {summary.TotalCount}");
+            sb.AppendLine($"  - 公 (♂): {summary.MaleCount}");
+            sb.AppendLine($"  - 母 (♀): {summary.FemaleCount}");
+            sb.AppendLine($"  - 无性别: {summary.GenderlessCount}");
+            sb.AppendLine($"- **闪光 (Shiny)**: {summary.ShinyCount}");
+            sb.AppendLine($"- **合法 (Legal)**: {summary.LegalCount}");
+            sb.AppendLine($"- **非法 (Illegal)**: {summary.IllegalCount}");
+            sb.AppendLine();
+
+            if (summary.OriginGameCounts.Count > 0)
             {
-                sb.AppendLine($"![{entry.SpeciesName}]({entry.SpriteRelativePath.Replace('\\', '/')})");
+                sb.AppendLine("### 来源版本分布 (Origin Games)");
                 sb.AppendLine();
-            }
-
-            var shinyMark = entry.IsShiny ? " ★" : "";
-            sb.AppendLine($"## {entry.SpeciesName}{shinyMark} (Lv.{entry.Level})");
-
-            if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
-            {
-                sb.AppendLine($"**昵称**: {entry.Nickname}");
-            }
-
-            if (_options.IncludeBasicInfo)
-            {
-                sb.AppendLine();
-                sb.AppendLine("### 基础信息");
-                sb.AppendLine($"- **PID**: `{entry.PID:X8}`");
-                sb.AppendLine($"- **性别**: {entry.Gender}");
-                sb.AppendLine($"- **性格**: {entry.Nature}");
-                sb.AppendLine($"- **特性**: {entry.Ability}");
-                sb.AppendLine($"- **个体值 (IVs)**: {entry.IVs}");
-                sb.AppendLine($"- **努力值 (EVs)**: {entry.EVs}");
-                sb.AppendLine($"- **训练家**: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})");
-            }
-
-            if (_options.IncludeMoves && entry.Moves != null)
-            {
-                sb.AppendLine();
-                sb.AppendLine("### 招式");
-                for (int i = 0; i < entry.Moves.Length; i++)
+                foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
                 {
-                    if (entry.Moves[i] != "-")
-                    {
-                        sb.AppendLine($"- {entry.Moves[i]} (PP: {entry.MovePP?[i]})");
-                    }
+                    sb.AppendLine($"- {kvp.Key}: {kvp.Value}");
                 }
-            }
-
-            if (_options.IncludeLegalityReport)
-            {
                 sb.AppendLine();
-                var legalText = entry.IsLegal ? "✅ 合法 (Legal)" : "❌ 非法 (Illegal)";
-                sb.AppendLine($"### 合法性: {legalText}");
-                if (!entry.IsLegal && !string.IsNullOrEmpty(entry.LegalityReport))
-                {
-                    sb.AppendLine("```");
-                    sb.AppendLine(entry.LegalityReport);
-                    sb.AppendLine("```");
-                }
             }
 
+            sb.AppendLine("---");
+            sb.AppendLine();
+        }
+        else
+        {
+            sb.AppendLine($"生成时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"共 {entries.Count} 只宝可梦");
             sb.AppendLine();
             sb.AppendLine("---");
             sb.AppendLine();
+        }
+
+        // Individual entries
+        foreach (var entry in entries)
+        {
+            GenerateMarkdownEntry(sb, entry);
         }
 
         File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
     }
 
     /// <summary>
+    /// Generates Markdown content for a single Pokémon entry.
+    /// 为单只宝可梦生成 Markdown 内容。
+    /// </summary>
+    private void GenerateMarkdownEntry(StringBuilder sb, PokemonReportEntry entry)
+    {
+        // Header with sprite
+        if (_options.IncludeSprite && !string.IsNullOrEmpty(entry.SpriteRelativePath))
+        {
+            sb.AppendLine($"![{entry.SpeciesName}]({entry.SpriteRelativePath.Replace('\\', '/')})");
+            sb.AppendLine();
+        }
+
+        var shinyMark = entry.IsShiny ? " ★" : "";
+        var alphaMark = entry.IsAlpha ? " α" : "";
+        var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
+        sb.AppendLine($"## #{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})");
+
+        if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
+        {
+            sb.AppendLine($"**昵称**: {entry.Nickname}");
+        }
+
+        // Location info
+        if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
+        {
+            sb.AppendLine($"**位置**: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}");
+        }
+
+        // Type info
+        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name)
+            ? $"{entry.Type1Name} / {entry.Type2Name}"
+            : entry.Type1Name;
+        sb.AppendLine($"**属性**: {typeDisplay}");
+
+        if (_options.IncludeBasicInfo)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### 基础信息");
+            sb.AppendLine($"- **PID**: `{entry.PID:X8}`");
+            sb.AppendLine($"- **性别**: {entry.Gender}");
+
+            // Nature with mint
+            if (entry.HasMintNature)
+                sb.AppendLine($"- **性格**: {entry.Nature} → {entry.StatNature} (薄荷修正)");
+            else
+                sb.AppendLine($"- **性格**: {entry.Nature}");
+
+            sb.AppendLine($"- **特性**: {entry.Ability}");
+            if (!string.IsNullOrEmpty(entry.HeldItem))
+                sb.AppendLine($"- **携带物**: {entry.HeldItem}");
+            sb.AppendLine($"- **精灵球**: {entry.Ball}");
+
+            // Stats table
+            sb.AppendLine();
+            sb.AppendLine("| 能力 | 种族值 | 个体值 | 努力值 | 实际值 |");
+            sb.AppendLine("|------|--------|--------|--------|--------|");
+            if (entry.BaseStats != null && entry.ActualStats != null)
+            {
+                sb.AppendLine($"| HP | {entry.BaseStats.HP} | {entry.IV_HP} | {entry.EV_HP} | {entry.ActualStats.HP} |");
+                sb.AppendLine($"| 攻击 | {entry.BaseStats.ATK} | {entry.IV_ATK} | {entry.EV_ATK} | {entry.ActualStats.ATK} |");
+                sb.AppendLine($"| 防御 | {entry.BaseStats.DEF} | {entry.IV_DEF} | {entry.EV_DEF} | {entry.ActualStats.DEF} |");
+                sb.AppendLine($"| 特攻 | {entry.BaseStats.SPA} | {entry.IV_SPA} | {entry.EV_SPA} | {entry.ActualStats.SPA} |");
+                sb.AppendLine($"| 特防 | {entry.BaseStats.SPD} | {entry.IV_SPD} | {entry.EV_SPD} | {entry.ActualStats.SPD} |");
+                sb.AppendLine($"| 速度 | {entry.BaseStats.SPE} | {entry.IV_SPE} | {entry.EV_SPE} | {entry.ActualStats.SPE} |");
+            }
+            else
+            {
+                sb.AppendLine($"| - | - | {entry.IVs} | {entry.EVs} | - |");
+            }
+
+            sb.AppendLine();
+            sb.AppendLine($"- **训练家**: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})");
+        }
+
+        if (_options.IncludeMoves && entry.Moves != null)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### 招式");
+            sb.AppendLine("| # | 招式 | PP |");
+            sb.AppendLine("|---|------|-----|");
+            for (int i = 0; i < entry.Moves.Length; i++)
+            {
+                var move = entry.Moves[i];
+                if (move.MoveId != 0)
+                {
+                    var ppUpMark = move.PPUps > 0 ? $" (+{move.PPUps})" : "";
+                    sb.AppendLine($"| {i + 1} | {move.Name} | {move.CurrentPP}/{move.MaxPP}{ppUpMark} |");
+                }
+            }
+        }
+
+        // Game-specific info
+        if (_options.IncludeGameSpecific)
+        {
+            var hasGameSpecific = entry.TeraTypeCurrent > 0 || entry.DynamaxLevel > 0 || entry.IsAlpha;
+            if (hasGameSpecific)
+            {
+                sb.AppendLine();
+                sb.AppendLine("### 游戏特殊属性");
+
+                // Tera Type (SV)
+                if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+                {
+                    if (entry.HasTeraTypeOverride)
+                        sb.AppendLine($"- **太晶属性**: {entry.TeraTypeOriginalName} → {entry.TeraTypeCurrentName}");
+                    else
+                        sb.AppendLine($"- **太晶属性**: {entry.TeraTypeCurrentName}");
+                }
+
+                // Dynamax (SwSh)
+                if (entry.DynamaxLevel > 0)
+                {
+                    sb.AppendLine($"- **极巨化等级**: {entry.DynamaxLevel}");
+                    if (entry.CanGigantamax)
+                        sb.AppendLine($"- **超极巨化**: 是");
+                }
+
+                // Alpha (PLA)
+                if (entry.IsAlpha)
+                    sb.AppendLine($"- **头目 (Alpha)**: 是");
+            }
+        }
+
+        // Additional info
+        if (_options.IncludeAdditionalInfo)
+        {
+            sb.AppendLine();
+            sb.AppendLine("### 附加信息");
+            sb.AppendLine($"- **来源版本**: {entry.OriginGame}");
+            if (!string.IsNullOrEmpty(entry.MetLocation))
+                sb.AppendLine($"- **相遇地点**: {entry.MetLocation}");
+            sb.AppendLine($"- **相遇等级**: Lv.{entry.MetLevel}");
+            if (entry.MetDate.HasValue)
+                sb.AppendLine($"- **相遇日期**: {entry.MetDate.Value:yyyy/MM/dd}");
+            sb.AppendLine($"- **亲密度**: {entry.Friendship}");
+            if (entry.FatefulEncounter)
+                sb.AppendLine($"- **命中注定**: 是");
+        }
+
+        // Ribbons
+        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"### 缎带 ({entry.RibbonCount})");
+            sb.AppendLine(string.Join(", ", entry.Ribbons.Take(20)));
+            if (entry.Ribbons.Count > 20)
+                sb.AppendLine($"... 还有 {entry.Ribbons.Count - 20} 个");
+        }
+
+        // Legality
+        if (_options.IncludeLegalityReport)
+        {
+            sb.AppendLine();
+            var legalText = entry.IsLegal ? "✅ 合法 (Legal)" : "❌ 非法 (Illegal)";
+            sb.AppendLine($"### 合法性: {legalText}");
+            if (_options.VerboseLegalityReport || !entry.IsLegal)
+            {
+                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
+                {
+                    sb.AppendLine("```");
+                    sb.AppendLine(entry.LegalityReportVerbose);
+                    sb.AppendLine("```");
+                }
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine("---");
+        sb.AppendLine();
+    }
+
+    /// <summary>
     /// Generates a PNG image report.
     /// 生成 PNG 图片报告。
     /// </summary>
-    private void GeneratePNG(List<PokemonReportEntry> entries, string path)
+    private void GeneratePNG(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         // Card dimensions
         const int cardWidth = 400;
-        const int cardHeight = 180;
+        const int cardHeight = 200;
         const int spriteSize = 68;
         const int columns = 3;
         int rows = (entries.Count + columns - 1) / columns;
 
+        int headerHeight = summary != null && _options.IncludeSummary ? 150 : 60;
         int totalWidth = cardWidth * columns;
-        int totalHeight = cardHeight * rows + 60; // Extra space for header
+        int totalHeight = cardHeight * rows + headerHeight;
 
         using var bitmap = new Bitmap(totalWidth, totalHeight);
         using var g = Graphics.FromImage(bitmap);
@@ -289,12 +424,36 @@ public class BoxReportGenerator
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-        // Title
+        // Title and summary
         using var titleFont = new Font("Microsoft YaHei", 20, FontStyle.Bold);
         using var normalFont = new Font("Microsoft YaHei", 10);
         using var smallFont = new Font("Microsoft YaHei", 8);
-        g.DrawString("宝可梦盒子报告", titleFont, Brushes.Black, 10, 10);
-        g.DrawString($"共 {entries.Count} 只宝可梦 - {DateTime.Now:yyyy-MM-dd HH:mm:ss}", normalFont, Brushes.Gray, 10, 40);
+
+        int yPos = 10;
+        g.DrawString("宝可梦盒子报告", titleFont, Brushes.Black, 10, yPos);
+        yPos += 35;
+
+        if (summary != null && _options.IncludeSummary)
+        {
+            g.DrawString($"训练家: {summary.TrainerName} | 版本: {summary.GameVersion}", normalFont, Brushes.DarkBlue, 10, yPos);
+            yPos += 22;
+            g.DrawString($"总数: {summary.TotalCount} | 闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}", normalFont, Brushes.Gray, 10, yPos);
+            yPos += 22;
+            g.DrawString($"♂: {summary.MaleCount} | ♀: {summary.FemaleCount} | 无性别: {summary.GenderlessCount}", smallFont, Brushes.Gray, 10, yPos);
+            yPos += 20;
+            g.DrawString($"生成时间: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}", smallFont, Brushes.Gray, 10, yPos);
+            yPos += 25;
+
+            // Draw separator line
+            using var separatorPen = new Pen(Color.LightGray, 2);
+            g.DrawLine(separatorPen, 10, yPos, totalWidth - 10, yPos);
+            yPos += 10;
+        }
+        else
+        {
+            g.DrawString($"共 {entries.Count} 只宝可梦 - {DateTime.Now:yyyy-MM-dd HH:mm:ss}", normalFont, Brushes.Gray, 10, yPos);
+            yPos += 25;
+        }
 
         for (int i = 0; i < entries.Count; i++)
         {
@@ -302,10 +461,21 @@ public class BoxReportGenerator
             int col = i % columns;
             int row = i / columns;
             int x = col * cardWidth;
-            int y = 60 + row * cardHeight;
+            int y = headerHeight + row * cardHeight;
+
+            // Draw card background with slight gradient for shiny
+            if (entry.IsShiny)
+            {
+                using var shinyBrush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new Rectangle(x, y, cardWidth, cardHeight),
+                    Color.FromArgb(255, 255, 240),
+                    Color.FromArgb(255, 255, 200),
+                    System.Drawing.Drawing2D.LinearGradientMode.Vertical);
+                g.FillRectangle(shinyBrush, x + 1, y + 1, cardWidth - 2, cardHeight - 2);
+            }
 
             // Draw card border
-            using var pen = new Pen(Color.LightGray, 1);
+            using var pen = new Pen(entry.IsLegal ? Color.LightGray : Color.LightCoral, 1);
             g.DrawRectangle(pen, x, y, cardWidth - 1, cardHeight - 1);
 
             // Draw sprite
@@ -325,27 +495,42 @@ public class BoxReportGenerator
             int textY = y + 10;
 
             var shinyMark = entry.IsShiny ? " ★" : "";
-            g.DrawString($"{entry.SpeciesName}{shinyMark}", normalFont, Brushes.Black, textX, textY);
+            var alphaMark = entry.IsAlpha ? " α" : "";
+            g.DrawString($"{entry.SpeciesName}{shinyMark}{alphaMark}", normalFont, Brushes.Black, textX, textY);
             textY += 20;
-            g.DrawString($"Lv.{entry.Level} {entry.Gender}", smallFont, Brushes.DarkGray, textX, textY);
-            textY += 18;
+            g.DrawString($"Lv.{entry.Level} {entry.Gender} | {entry.Type1Name}", smallFont, Brushes.DarkGray, textX, textY);
+            textY += 16;
 
             if (_options.IncludeBasicInfo)
             {
-                g.DrawString($"性格: {entry.Nature}", smallFont, Brushes.Black, textX, textY);
-                textY += 16;
+                var natureDisplay = entry.HasMintNature ? $"{entry.Nature}→{entry.StatNature}" : entry.Nature;
+                g.DrawString($"性格: {natureDisplay}", smallFont, Brushes.Black, textX, textY);
+                textY += 14;
                 g.DrawString($"特性: {entry.Ability}", smallFont, Brushes.Black, textX, textY);
-                textY += 16;
+                textY += 14;
                 g.DrawString($"IVs: {entry.IVs}", smallFont, Brushes.Black, textX, textY);
-                textY += 16;
+                textY += 14;
+                if (!string.IsNullOrEmpty(entry.HeldItem))
+                {
+                    g.DrawString($"持有: {entry.HeldItem}", smallFont, Brushes.DarkOrange, textX, textY);
+                    textY += 14;
+                }
             }
 
             if (_options.IncludeMoves && entry.Moves != null)
             {
-                var movesStr = string.Join(", ", entry.Moves.Where(m => m != "-"));
+                var moveNames = entry.Moves.Where(m => m.MoveId != 0).Select(m => m.Name);
+                var movesStr = string.Join(", ", moveNames);
                 if (movesStr.Length > 35) movesStr = movesStr[..32] + "...";
                 g.DrawString($"招式: {movesStr}", smallFont, Brushes.Black, textX, textY);
-                textY += 16;
+                textY += 14;
+            }
+
+            // Game-specific icons
+            if (_options.IncludeGameSpecific && !string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+            {
+                g.DrawString($"太晶: {entry.TeraTypeCurrentName}", smallFont, Brushes.Purple, textX, textY);
+                textY += 14;
             }
 
             if (_options.IncludeLegalityReport)
@@ -368,11 +553,11 @@ public class BoxReportGenerator
     /// It generates a PNG image and embeds it in a minimal PDF wrapper.
     /// For production use with complex layouts, consider using a library like iTextSharp or PdfSharp.
     /// </remarks>
-    private void GeneratePDF(List<PokemonReportEntry> entries, string path)
+    private void GeneratePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         // First generate a PNG image
         var tempPngPath = Path.Combine(Path.GetDirectoryName(path)!, "_temp_report.png");
-        GeneratePNG(entries, tempPngPath);
+        GeneratePNG(entries, tempPngPath, summary);
 
         try
         {
@@ -483,11 +668,18 @@ public class BoxReportGenerator
 /// </summary>
 public class PokemonReportEntry
 {
+    // Basic identification
     /// <summary>Species ID / 种类ID</summary>
     public ushort Species { get; set; }
 
+    /// <summary>Form ID / 形态ID</summary>
+    public byte Form { get; set; }
+
     /// <summary>Species name / 种类名称</summary>
     public string SpeciesName { get; set; } = "";
+
+    /// <summary>Form name / 形态名称</summary>
+    public string FormName { get; set; } = "";
 
     /// <summary>Nickname / 昵称</summary>
     public string Nickname { get; set; } = "";
@@ -498,24 +690,92 @@ public class PokemonReportEntry
     /// <summary>Is shiny / 是否闪光</summary>
     public bool IsShiny { get; set; }
 
+    /// <summary>Is egg / 是否是蛋</summary>
+    public bool IsEgg { get; set; }
+
     /// <summary>Personality ID / 个性值</summary>
     public uint PID { get; set; }
 
+    /// <summary>Encryption Constant / 加密常数</summary>
+    public uint EncryptionConstant { get; set; }
+
+    // Location info
+    /// <summary>Box index (-1 if not in box) / 盒子索引</summary>
+    public int BoxIndex { get; set; } = -1;
+
+    /// <summary>Slot index (-1 if not in box) / 槽位索引</summary>
+    public int SlotIndex { get; set; } = -1;
+
+    /// <summary>Box name / 盒子名称</summary>
+    public string BoxName { get; set; } = "";
+
+    // Stats and nature
     /// <summary>Nature name / 性格名称</summary>
     public string Nature { get; set; } = "";
+
+    /// <summary>Stat nature name (after mint) / 能力性格名称(薄荷后)</summary>
+    public string StatNature { get; set; } = "";
+
+    /// <summary>Has mint nature override / 是否有薄荷修正</summary>
+    public bool HasMintNature { get; set; }
 
     /// <summary>Ability name / 特性名称</summary>
     public string Ability { get; set; } = "";
 
+    /// <summary>Ability number (1, 2, or H) / 特性编号</summary>
+    public int AbilityNumber { get; set; }
+
     /// <summary>Gender symbol / 性别符号</summary>
     public string Gender { get; set; } = "-";
 
+    /// <summary>Gender value (0=M, 1=F, 2=Genderless) / 性别值</summary>
+    public byte GenderValue { get; set; }
+
+    // IVs
+    public int IV_HP { get; set; }
+    public int IV_ATK { get; set; }
+    public int IV_DEF { get; set; }
+    public int IV_SPA { get; set; }
+    public int IV_SPD { get; set; }
+    public int IV_SPE { get; set; }
     /// <summary>Individual Values string / 个体值字符串</summary>
     public string IVs { get; set; } = "";
 
+    // EVs
+    public int EV_HP { get; set; }
+    public int EV_ATK { get; set; }
+    public int EV_DEF { get; set; }
+    public int EV_SPA { get; set; }
+    public int EV_SPD { get; set; }
+    public int EV_SPE { get; set; }
     /// <summary>Effort Values string / 努力值字符串</summary>
     public string EVs { get; set; } = "";
 
+    // Base stats
+    /// <summary>Base stat values / 种族值</summary>
+    public StatSet? BaseStats { get; set; }
+
+    /// <summary>Base stat total / 种族值总和</summary>
+    public int BST { get; set; }
+
+    // Actual stats
+    /// <summary>Actual stat values / 能力值</summary>
+    public StatSet? ActualStats { get; set; }
+
+    // Types
+    /// <summary>Primary type ID / 主属性ID</summary>
+    public int Type1 { get; set; }
+
+    /// <summary>Secondary type ID / 副属性ID</summary>
+    public int Type2 { get; set; }
+
+    /// <summary>Primary type name / 主属性名称</summary>
+    public string Type1Name { get; set; } = "";
+
+    /// <summary>Secondary type name / 副属性名称</summary>
+    public string Type2Name { get; set; } = "";
+
+    // OT Info
     /// <summary>Original Trainer name / 初训家名称</summary>
     public string OT { get; set; } = "";
 
@@ -525,18 +785,126 @@ public class PokemonReportEntry
     /// <summary>Secret ID / 里ID</summary>
     public ushort SID { get; set; }
 
-    /// <summary>Move names / 招式名称</summary>
-    public string[]? Moves { get; set; }
+    // Met info
+    /// <summary>Met level / 相遇等级</summary>
+    public int MetLevel { get; set; }
 
-    /// <summary>Move PP values / 招式PP值</summary>
-    public int[]? MovePP { get; set; }
+    /// <summary>Met location name / 相遇地点</summary>
+    public string MetLocation { get; set; } = "";
 
+    /// <summary>Egg location name / 孵化地点</summary>
+    public string EggLocation { get; set; } = "";
+
+    /// <summary>Met date / 相遇日期</summary>
+    public DateOnly? MetDate { get; set; }
+
+    /// <summary>Origin game name / 来源版本名称</summary>
+    public string OriginGame { get; set; } = "";
+
+    /// <summary>Origin game version / 来源版本</summary>
+    public GameVersion OriginGameEnum { get; set; }
+
+    // Items
+    /// <summary>Held item name / 携带道具名称</summary>
+    public string HeldItem { get; set; } = "";
+
+    /// <summary>Held item ID / 携带道具ID</summary>
+    public int HeldItemId { get; set; }
+
+    /// <summary>Ball name / 精灵球名称</summary>
+    public string Ball { get; set; } = "";
+
+    /// <summary>Ball ID / 精灵球ID</summary>
+    public int BallId { get; set; }
+
+    // Friendship
+    /// <summary>Current friendship / 当前亲密度</summary>
+    public int Friendship { get; set; }
+
+    /// <summary>Original trainer friendship / 原训练家亲密度</summary>
+    public int OriginalTrainerFriendship { get; set; }
+
+    /// <summary>Fateful encounter / 命中注定</summary>
+    public bool FatefulEncounter { get; set; }
+
+    // Language
+    /// <summary>Language ID / 语言ID</summary>
+    public int LanguageId { get; set; }
+
+    /// <summary>Language name / 语言名称</summary>
+    public string LanguageName { get; set; } = "";
+
+    // Moves
+    /// <summary>Move info array / 招式信息数组</summary>
+    public MoveInfo[]? Moves { get; set; }
+
+    /// <summary>Relearn move names / 回忆招式名称</summary>
+    public string[]? RelearnMoves { get; set; }
+
+    // Game-specific
+    /// <summary>Original Tera type (SV) / 原始太晶属性</summary>
+    public byte TeraTypeOriginal { get; set; }
+
+    /// <summary>Current Tera type (SV) / 当前太晶属性</summary>
+    public byte TeraTypeCurrent { get; set; }
+
+    /// <summary>Original Tera type name / 原始太晶属性名称</summary>
+    public string TeraTypeOriginalName { get; set; } = "";
+
+    /// <summary>Current Tera type name / 当前太晶属性名称</summary>
+    public string TeraTypeCurrentName { get; set; } = "";
+
+    /// <summary>Has Tera type override / 是否有太晶属性修正</summary>
+    public bool HasTeraTypeOverride { get; set; }
+
+    /// <summary>Dynamax level (SwSh) / 极巨化等级</summary>
+    public byte DynamaxLevel { get; set; }
+
+    /// <summary>Can Gigantamax (SwSh) / 是否能超极巨化</summary>
+    public bool CanGigantamax { get; set; }
+
+    /// <summary>Is Alpha (PLA) / 是否是头目</summary>
+    public bool IsAlpha { get; set; }
+
+    /// <summary>Scale value (SV) / 大小值</summary>
+    public byte Scale { get; set; }
+
+    /// <summary>Height scalar / 身高比例</summary>
+    public byte HeightScalar { get; set; }
+
+    /// <summary>Weight scalar / 体重比例</summary>
+    public byte WeightScalar { get; set; }
+
+    /// <summary>Affection (Gen 6-7) / 友好度</summary>
+    public int Affection { get; set; }
+
+    /// <summary>Contest stats / 华丽大赛属性</summary>
+    public ContestStatSet? ContestStats { get; set; }
+
+    /// <summary>Markings string / 标记字符串</summary>
+    public string Markings { get; set; } = "";
+
+    // Ribbons
+    /// <summary>Ribbon names / 缎带名称列表</summary>
+    public List<string>? Ribbons { get; set; }
+
+    /// <summary>Ribbon count / 缎带数量</summary>
+    public int RibbonCount { get; set; }
+
+    // Legality
     /// <summary>Is legal / 是否合法</summary>
     public bool IsLegal { get; set; }
 
-    /// <summary>Legality report text / 合法性报告文本</summary>
+    /// <summary>Simple legality report / 简约合法性报告</summary>
+    public string LegalityReportSimple { get; set; } = "";
+
+    /// <summary>Verbose legality report / 详细合法性报告</summary>
+    public string LegalityReportVerbose { get; set; } = "";
+
+    /// <summary>Legality report text (legacy) / 合法性报告文本</summary>
     public string LegalityReport { get; set; } = "";
 
+    // Sprites
     /// <summary>Sprite file path / 精灵图片路径</summary>
     public string SpritePath { get; set; } = "";
 

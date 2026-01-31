@@ -177,8 +177,12 @@ public partial class BoxReportDialog : Form
 /// </summary>
 public class BoxReportOptions
 {
+    // Content options
     /// <summary>Include basic info (PID, Nature, Ability, IVs, EVs, OT) / 包含基础信息</summary>
     public bool IncludeBasicInfo { get; set; } = true;
+
+    /// <summary>Include location info (Box name, Slot) / 包含位置信息</summary>
+    public bool IncludeLocationInfo { get; set; } = true;
 
     /// <summary>Include moves / 包含招式</summary>
     public bool IncludeMoves { get; set; } = true;
@@ -186,9 +190,25 @@ public class BoxReportOptions
     /// <summary>Include sprite images / 包含精灵图片</summary>
     public bool IncludeSprite { get; set; } = true;
 
+    /// <summary>Include additional info (Met location, Date, etc.) / 包含附加信息</summary>
+    public bool IncludeAdditionalInfo { get; set; } = true;
+
+    /// <summary>Include ribbons / 包含缎带</summary>
+    public bool IncludeRibbons { get; set; }
+
     /// <summary>Include legality report / 包含合法性报告</summary>
     public bool IncludeLegalityReport { get; set; } = true;
 
+    /// <summary>Use verbose legality report / 使用详细合法性报告</summary>
+    public bool VerboseLegalityReport { get; set; }
+
+    /// <summary>Include summary header / 包含摘要头部</summary>
+    public bool IncludeSummary { get; set; } = true;
+
+    /// <summary>Include game-specific data (Tera Type, Dynamax, etc.) / 包含游戏特殊数据</summary>
+    public bool IncludeGameSpecific { get; set; } = true;
+
+    // Export format options
     /// <summary>Export as Markdown / 导出为 Markdown</summary>
     public bool ExportMarkdown { get; set; } = true;
 
@@ -197,6 +217,9 @@ public class BoxReportOptions
 
     /// <summary>Export as PDF document / 导出为 PDF 文档</summary>
     public bool ExportPDF { get; set; }
+
+    /// <summary>Use native PDF rendering (vs image-based) / 使用原生PDF渲染</summary>
+    public bool NativePDF { get; set; }
 
     /// <summary>Language ID for localization / 本地化语言ID</summary>
     public int LanguageId { get; set; } = 9; // Default: Simplified Chinese

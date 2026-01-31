@@ -56,9 +56,16 @@ public class BoxReportGeneratorTests
         options.IncludeMoves.Should().BeTrue();
         options.IncludeSprite.Should().BeTrue();
         options.IncludeLegalityReport.Should().BeTrue();
+        options.IncludeSummary.Should().BeTrue();
+        options.IncludeAdditionalInfo.Should().BeTrue();
+        options.IncludeGameSpecific.Should().BeTrue();
+        options.IncludeLocationInfo.Should().BeTrue();
+        options.IncludeRibbons.Should().BeFalse();
+        options.VerboseLegalityReport.Should().BeFalse();
         options.ExportMarkdown.Should().BeTrue();
         options.ExportPNG.Should().BeFalse();
         options.ExportPDF.Should().BeFalse();
+        options.NativePDF.Should().BeFalse();
         options.LanguageId.Should().Be(9); // Simplified Chinese
     }
 
@@ -86,7 +93,6 @@ public class BoxReportGeneratorTests
         entry.TID.Should().Be(0);
         entry.SID.Should().Be(0);
         entry.Moves.Should().BeNull();
-        entry.MovePP.Should().BeNull();
         entry.IsLegal.Should().BeFalse();
         entry.LegalityReport.Should().BeEmpty();
         entry.SpritePath.Should().BeEmpty();
