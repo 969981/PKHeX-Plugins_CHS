@@ -314,6 +314,7 @@ public class ReportDataCollector
             {
                 if (ribbonIndex.GetRibbon((int)i))
                 {
+                    // Use the enum name as ribbon name
                     ribbons.Add(i.ToString());
                 }
             }

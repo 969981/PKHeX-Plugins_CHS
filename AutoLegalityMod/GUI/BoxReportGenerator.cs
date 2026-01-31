@@ -5,6 +5,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Text;
+using PdfSharpCore.Drawing;
+using PdfSharpCore.Pdf;
 using PKHeX.Core;
 using PKHeX.Drawing.PokeSprite;
 
@@ -275,7 +277,7 @@ public class BoxReportGenerator
         {
             sb.AppendLine();
             sb.AppendLine("### 基础信息");
-            sb.AppendLine($"- **PID**: `{entry.PID:X8}`");
+            sb.AppendLine($"- **PID**: `{entry.PID:X8}` | **EC**: `{entry.EncryptionConstant:X8}`");
             sb.AppendLine($"- **性别**: {entry.Gender}");
 
             // Nature with mint
@@ -289,22 +291,20 @@ public class BoxReportGenerator
                 sb.AppendLine($"- **携带物**: {entry.HeldItem}");
             sb.AppendLine($"- **精灵球**: {entry.Ball}");
 
-            // Stats table
+            // Stats - separate lines format
             sb.AppendLine();
-            sb.AppendLine("| 能力 | 种族值 | 个体值 | 努力值 | 实际值 |");
-            sb.AppendLine("|------|--------|--------|--------|--------|");
+            sb.AppendLine("**能力值** (HP/攻击/防御/特攻/特防/速度):");
             if (entry.BaseStats != null && entry.ActualStats != null)
             {
-                sb.AppendLine($"| HP | {entry.BaseStats.HP} | {entry.IV_HP} | {entry.EV_HP} | {entry.ActualStats.HP} |");
-                sb.AppendLine($"| 攻击 | {entry.BaseStats.ATK} | {entry.IV_ATK} | {entry.EV_ATK} | {entry.ActualStats.ATK} |");
-                sb.AppendLine($"| 防御 | {entry.BaseStats.DEF} | {entry.IV_DEF} | {entry.EV_DEF} | {entry.ActualStats.DEF} |");
-                sb.AppendLine($"| 特攻 | {entry.BaseStats.SPA} | {entry.IV_SPA} | {entry.EV_SPA} | {entry.ActualStats.SPA} |");
-                sb.AppendLine($"| 特防 | {entry.BaseStats.SPD} | {entry.IV_SPD} | {entry.EV_SPD} | {entry.ActualStats.SPD} |");
-                sb.AppendLine($"| 速度 | {entry.BaseStats.SPE} | {entry.IV_SPE} | {entry.EV_SPE} | {entry.ActualStats.SPE} |");
+                sb.AppendLine($"- **种族值**: {entry.BaseStats.HP} / {entry.BaseStats.ATK} / {entry.BaseStats.DEF} / {entry.BaseStats.SPA} / {entry.BaseStats.SPD} / {entry.BaseStats.SPE} (总计: {entry.BST})");
+                sb.AppendLine($"- **个体值**: {entry.IV_HP} / {entry.IV_ATK} / {entry.IV_DEF} / {entry.IV_SPA} / {entry.IV_SPD} / {entry.IV_SPE}");
+                sb.AppendLine($"- **努力值**: {entry.EV_HP} / {entry.EV_ATK} / {entry.EV_DEF} / {entry.EV_SPA} / {entry.EV_SPD} / {entry.EV_SPE}");
+                sb.AppendLine($"- **实际值**: {entry.ActualStats.HP} / {entry.ActualStats.ATK} / {entry.ActualStats.DEF} / {entry.ActualStats.SPA} / {entry.ActualStats.SPD} / {entry.ActualStats.SPE}");
             }
             else
             {
-                sb.AppendLine($"| - | - | {entry.IVs} | {entry.EVs} | - |");
+                sb.AppendLine($"- **个体值**: {entry.IVs}");
+                sb.AppendLine($"- **努力值**: {entry.EVs}");
             }
 
             sb.AppendLine();
@@ -386,14 +386,26 @@ public class BoxReportGenerator
                 sb.AppendLine($"... 还有 {entry.Ribbons.Count - 20} 个");
         }
 
+
         // Legality
         if (_options.IncludeLegalityReport)
         {
             sb.AppendLine();
-            var legalText = entry.IsLegal ? "✅ 合法 (Legal)" : "❌ 非法 (Illegal)";
+            var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
             sb.AppendLine($"### 合法性: {legalText}");
-            if (_options.VerboseLegalityReport || !entry.IsLegal)
+            if (_options.VerboseLegalityReport)
             {
+                // Show full legality report when verbose mode is enabled
+                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
+                {
+                    sb.AppendLine("```");
+                    sb.AppendLine(entry.LegalityReportVerbose);
+                    sb.AppendLine("```");
+                }
+            }
+            else if (!entry.IsLegal)
+            {
+                // In simple mode, only show report for illegal Pokémon
                 if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
                 {
                     sb.AppendLine("```");
@@ -555,12 +567,269 @@ public class BoxReportGenerator
     /// Generates a PDF report.
     /// 生成 PDF 报告。
     /// </summary>
-    /// <remarks>
-    /// This implementation uses a simplified approach without external PDF libraries.
-    /// It generates a PNG image and embeds it in a minimal PDF wrapper.
-    /// For production use with complex layouts, consider using a library like iTextSharp or PdfSharp.
-    /// </remarks>
     private void GeneratePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    {
+        if (_options.NativePDF)
+        {
+            GenerateNativePDF(entries, path, summary);
+        }
+        else
+        {
+            GenerateImagePDF(entries, path, summary);
+        }
+    }
+
+    /// <summary>
+    /// Generates a native text-based PDF using PdfSharpCore.
+    /// 使用 PdfSharpCore 生成原生文本 PDF。
+    /// </summary>
+    private void GenerateNativePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    {
+        var document = new PdfDocument();
+        document.Info.Title = "宝可梦盒子报告 (Pokémon Box Report)";
+        document.Info.Author = "PKHeX DreamHome Plugin";
+
+        var page = document.AddPage();
+        page.Size = PdfSharpCore.PageSize.A4;
+        var gfx = XGraphics.FromPdfPage(page);
+
+        var titleFont = new XFont("Microsoft YaHei", 18, XFontStyle.Bold);
+        var headingFont = new XFont("Microsoft YaHei", 12, XFontStyle.Bold);
+        var normalFont = new XFont("Microsoft YaHei", 10, XFontStyle.Regular);
+        var smallFont = new XFont("Microsoft YaHei", 8, XFontStyle.Regular);
+
+        double yPos = 40;
+        double leftMargin = 40;
+        double pageWidth = page.Width - 80;
+        double lineHeight = 14;
+        double pageHeight = page.Height - 60;
+
+        // Title
+        gfx.DrawString("宝可梦盒子报告 (Pokémon Box Report)", titleFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+        yPos += 30;
+
+        // Summary
+        if (summary != null && _options.IncludeSummary)
+        {
+            gfx.DrawString("存档摘要", headingFont, XBrushes.DarkBlue, new XPoint(leftMargin, yPos));
+            yPos += 18;
+            gfx.DrawString($"训练家: {summary.TrainerName} | TID/SID: {summary.TID16}/{summary.SID16}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+            yPos += lineHeight;
+            if (summary.TrainerTID7 > 0)
+            {
+                gfx.DrawString($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+                yPos += lineHeight;
+            }
+            gfx.DrawString($"游戏版本: {summary.GameVersion} | 语言: {summary.Language}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+            yPos += lineHeight;
+            gfx.DrawString($"总数: {summary.TotalCount} | ♂: {summary.MaleCount} | ♀: {summary.FemaleCount} | 无性别: {summary.GenderlessCount}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+            yPos += lineHeight;
+            gfx.DrawString($"闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+            yPos += lineHeight;
+            gfx.DrawString($"生成时间: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}", smallFont, XBrushes.Gray, new XPoint(leftMargin, yPos));
+            yPos += 20;
+
+            // Origin games
+            if (summary.OriginGameCounts.Count > 0)
+            {
+                gfx.DrawString("来源版本分布:", normalFont, XBrushes.Black, new XPoint(leftMargin, yPos));
+                yPos += lineHeight;
+                foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value).Take(5))
+                {
+                    gfx.DrawString($"  {kvp.Key}: {kvp.Value}", smallFont, XBrushes.Gray, new XPoint(leftMargin, yPos));
+                    yPos += 12;
+                }
+            }
+            yPos += 10;
+            gfx.DrawLine(XPens.LightGray, leftMargin, yPos, leftMargin + pageWidth, yPos);
+            yPos += 15;
+        }
+
+        // Entries
+        foreach (var entry in entries)
+        {
+            // Check if we need a new page
+            if (yPos > pageHeight - 150)
+            {
+                page = document.AddPage();
+                page.Size = PdfSharpCore.PageSize.A4;
+                gfx = XGraphics.FromPdfPage(page);
+                yPos = 40;
+            }
+
+            yPos = DrawPdfEntry(gfx, entry, leftMargin, yPos, pageWidth, normalFont, smallFont, headingFont);
+            yPos += 10;
+            gfx.DrawLine(XPens.LightGray, leftMargin, yPos, leftMargin + pageWidth, yPos);
+            yPos += 15;
+        }
+
+        document.Save(path);
+    }
+
+    private double DrawPdfEntry(XGraphics gfx, PokemonReportEntry entry, double x, double y, double width, XFont normalFont, XFont smallFont, XFont headingFont)
+    {
+        var shinyMark = entry.IsShiny ? " ★" : "";
+        var alphaMark = entry.IsAlpha ? " α" : "";
+        var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
+
+        // Draw sprite if available
+        double textStartX = x;
+        if (_options.IncludeSprite && entry.SpriteImage != null)
+        {
+            try
+            {
+                using var ms = new MemoryStream();
+                entry.SpriteImage.Save(ms, ImageFormat.Png);
+                ms.Seek(0, SeekOrigin.Begin);
+                var xImage = XImage.FromStream(() => ms);
+                gfx.DrawImage(xImage, x, y - 10, 50, 50);
+                textStartX = x + 60;
+            }
+            catch { }
+        }
+
+        // Name and level
+        gfx.DrawString($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", headingFont, XBrushes.Black, new XPoint(textStartX, y));
+        y += 16;
+
+        // Nickname
+        if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
+        {
+            gfx.DrawString($"昵称: {entry.Nickname}", smallFont, XBrushes.Gray, new XPoint(textStartX, y));
+            y += 12;
+        }
+
+        // Location
+        if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
+        {
+            gfx.DrawString($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}", smallFont, XBrushes.Gray, new XPoint(textStartX, y));
+            y += 12;
+        }
+
+        // Type
+        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name) ? $"{entry.Type1Name} / {entry.Type2Name}" : entry.Type1Name;
+        gfx.DrawString($"属性: {typeDisplay}", smallFont, XBrushes.Black, new XPoint(textStartX, y));
+        y += 14;
+
+        if (_options.IncludeBasicInfo)
+        {
+            // PID and EC
+            gfx.DrawString($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 12;
+
+            // Nature
+            var natureText = entry.HasMintNature ? $"性格: {entry.Nature} → {entry.StatNature} (薄荷)" : $"性格: {entry.Nature}";
+            gfx.DrawString($"{natureText} | 特性: {entry.Ability}", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 12;
+
+            // Items
+            var itemText = !string.IsNullOrEmpty(entry.HeldItem) ? $"携带: {entry.HeldItem} | " : "";
+            gfx.DrawString($"{itemText}精灵球: {entry.Ball}", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 14;
+
+            // Stats header
+            if (entry.BaseStats != null && entry.ActualStats != null)
+            {
+                gfx.DrawString("        HP    攻击   防御   特攻   特防   速度", smallFont, XBrushes.Gray, new XPoint(x, y));
+                y += 12;
+                gfx.DrawString($"种族值: {entry.BaseStats.HP,3}   {entry.BaseStats.ATK,3}   {entry.BaseStats.DEF,3}   {entry.BaseStats.SPA,3}   {entry.BaseStats.SPD,3}   {entry.BaseStats.SPE,3}", smallFont, XBrushes.Black, new XPoint(x, y));
+                y += 12;
+                gfx.DrawString($"个体值: {entry.IV_HP,3}   {entry.IV_ATK,3}   {entry.IV_DEF,3}   {entry.IV_SPA,3}   {entry.IV_SPD,3}   {entry.IV_SPE,3}", smallFont, XBrushes.Black, new XPoint(x, y));
+                y += 12;
+                gfx.DrawString($"努力值: {entry.EV_HP,3}   {entry.EV_ATK,3}   {entry.EV_DEF,3}   {entry.EV_SPA,3}   {entry.EV_SPD,3}   {entry.EV_SPE,3}", smallFont, XBrushes.Black, new XPoint(x, y));
+                y += 12;
+                gfx.DrawString($"实际值: {entry.ActualStats.HP,3}   {entry.ActualStats.ATK,3}   {entry.ActualStats.DEF,3}   {entry.ActualStats.SPA,3}   {entry.ActualStats.SPD,3}   {entry.ActualStats.SPE,3}", smallFont, XBrushes.Black, new XPoint(x, y));
+                y += 14;
+            }
+
+            gfx.DrawString($"训练家: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 14;
+        }
+
+        // Moves
+        if (_options.IncludeMoves && entry.Moves != null)
+        {
+            var moveTexts = entry.Moves.Where(m => m.MoveId != 0).Select(m => {
+                var pp = m.PPUps > 0 ? $"{m.CurrentPP}/{m.MaxPP}(+{m.PPUps})" : $"{m.CurrentPP}/{m.MaxPP}";
+                return $"{m.Name} PP:{pp}";
+            });
+            gfx.DrawString($"招式: {string.Join(" | ", moveTexts)}", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 14;
+        }
+
+        // Game-specific
+        if (_options.IncludeGameSpecific)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+            {
+                parts.Add(entry.HasTeraTypeOverride
+                    ? $"太晶: {entry.TeraTypeOriginalName}→{entry.TeraTypeCurrentName}"
+                    : $"太晶: {entry.TeraTypeCurrentName}");
+            }
+            if (entry.DynamaxLevel > 0)
+            {
+                parts.Add($"极巨Lv.{entry.DynamaxLevel}");
+                if (entry.CanGigantamax) parts.Add("超极巨");
+            }
+            if (entry.IsAlpha) parts.Add("头目(Alpha)");
+            if (parts.Count > 0)
+            {
+                gfx.DrawString(string.Join(" | ", parts), smallFont, XBrushes.Purple, new XPoint(x, y));
+                y += 12;
+            }
+        }
+
+        // Additional info
+        if (_options.IncludeAdditionalInfo)
+        {
+            gfx.DrawString($"来源: {entry.OriginGame} | 相遇: {entry.MetLocation} Lv.{entry.MetLevel}", smallFont, XBrushes.Gray, new XPoint(x, y));
+            y += 12;
+            var dateStr = entry.MetDate.HasValue ? entry.MetDate.Value.ToString("yyyy/MM/dd") : "-";
+            var fateful = entry.FatefulEncounter ? " | 命中注定" : "";
+            gfx.DrawString($"日期: {dateStr} | 亲密度: {entry.Friendship}{fateful}", smallFont, XBrushes.Gray, new XPoint(x, y));
+            y += 12;
+        }
+
+        // Ribbons
+        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        {
+            var ribbonText = string.Join(", ", entry.Ribbons.Take(10));
+            if (entry.Ribbons.Count > 10) ribbonText += $"... (+{entry.Ribbons.Count - 10})";
+            gfx.DrawString($"缎带({entry.RibbonCount}): {ribbonText}", smallFont, XBrushes.DarkOrange, new XPoint(x, y));
+            y += 12;
+        }
+
+        // Legality
+        if (_options.IncludeLegalityReport)
+        {
+            var legalBrush = entry.IsLegal ? XBrushes.Green : XBrushes.Red;
+            var legalText = entry.IsLegal ? "✓ 合法" : "✗ 非法";
+            gfx.DrawString($"合法性: {legalText}", smallFont, legalBrush, new XPoint(x, y));
+            y += 12;
+
+            if (_options.VerboseLegalityReport && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
+            {
+                var lines = entry.LegalityReportVerbose.Split('\n').Take(5);
+                foreach (var line in lines)
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        gfx.DrawString(line.Trim(), smallFont, XBrushes.Gray, new XPoint(x + 20, y));
+                        y += 10;
+                    }
+                }
+            }
+        }
+
+        return y;
+    }
+
+    /// <summary>
+    /// Generates an image-based PDF (legacy method).
+    /// 生成基于图片的 PDF（传统方法）。
+    /// </summary>
+    private void GenerateImagePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         // First generate a PNG image
         var tempPngPath = Path.Combine(Path.GetDirectoryName(path)!, "_temp_report.png");
@@ -568,83 +837,23 @@ public class BoxReportGenerator
 
         try
         {
-            // Create a minimal PDF with the image
-            using var img = Image.FromFile(tempPngPath);
-            var pdf = CreateSimplePdfWithImage(img);
-            File.WriteAllBytes(path, pdf);
+            var document = new PdfDocument();
+            var page = document.AddPage();
+
+            using var img = XImage.FromFile(tempPngPath);
+            page.Width = img.PixelWidth;
+            page.Height = img.PixelHeight;
+
+            var gfx = XGraphics.FromPdfPage(page);
+            gfx.DrawImage(img, 0, 0, page.Width, page.Height);
+
+            document.Save(path);
         }
         finally
         {
-            // Clean up temp file
             if (File.Exists(tempPngPath))
                 File.Delete(tempPngPath);
         }
-    }
-
-    /// <summary>
-    /// Creates a simple PDF containing an image.
-    /// 创建一个包含图片的简单PDF。
-    /// </summary>
-    private static byte[] CreateSimplePdfWithImage(Image img)
-    {
-        using var ms = new MemoryStream();
-
-        int width = img.Width;
-        int height = img.Height;
-
-        // Convert image to JPEG for PDF embedding
-        using var jpegMs = new MemoryStream();
-        img.Save(jpegMs, ImageFormat.Jpeg);
-        var jpegData = jpegMs.ToArray();
-
-        // Build PDF content
-        var sb = new StringBuilder();
-        sb.AppendLine("%PDF-1.4");
-
-        // Catalog
-        sb.AppendLine("1 0 obj");
-        sb.AppendLine("<< /Type /Catalog /Pages 2 0 R >>");
-        sb.AppendLine("endobj");
-
-        // Pages
-        sb.AppendLine("2 0 obj");
-        sb.AppendLine("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        sb.AppendLine("endobj");
-
-        // Page
-        sb.AppendLine("3 0 obj");
-        sb.AppendLine($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
-        sb.AppendLine("endobj");
-
-        // Content stream
-        var contentStr = $"q {width} 0 0 {height} 0 0 cm /Im0 Do Q";
-        sb.AppendLine("5 0 obj");
-        sb.AppendLine($"<< /Length {contentStr.Length} >>");
-        sb.AppendLine("stream");
-        sb.AppendLine(contentStr);
-        sb.AppendLine("endstream");
-        sb.AppendLine("endobj");
-
-        // Write header and objects
-        var headerBytes = Encoding.ASCII.GetBytes(sb.ToString());
-        ms.Write(headerBytes, 0, headerBytes.Length);
-
-        // Image XObject (binary data)
-        long obj4Start = ms.Position;
-        var obj4Header = $"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {jpegData.Length} >>\nstream\n";
-        var obj4HeaderBytes = Encoding.ASCII.GetBytes(obj4Header);
-        ms.Write(obj4HeaderBytes, 0, obj4HeaderBytes.Length);
-        ms.Write(jpegData, 0, jpegData.Length);
-        var endStream = Encoding.ASCII.GetBytes("\nendstream\nendobj\n");
-        ms.Write(endStream, 0, endStream.Length);
-
-        // Trailer (simplified)
-        long xrefStart = ms.Position;
-        var trailer = $"xref\n0 6\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xrefStart}\n%%EOF";
-        var trailerBytes = Encoding.ASCII.GetBytes(trailer);
-        ms.Write(trailerBytes, 0, trailerBytes.Length);
-
-        return ms.ToArray();
     }
 
     /// <summary>
@@ -653,16 +862,35 @@ public class BoxReportGenerator
     /// </summary>
     private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
+        // Collect images for embedding
+        var images = new Dictionary<string, byte[]>();
+        if (_options.IncludeSprite)
+        {
+            foreach (var entry in entries)
+            {
+                if (entry.SpriteImage != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.SpriteImage.Save(ms, ImageFormat.Png);
+                        images[$"sprite_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
+                    }
+                    catch { }
+                }
+            }
+        }
+
         // Generate DOCX using Open XML structure
         // DOCX is a ZIP file containing XML files
-        using var ms = new MemoryStream();
-        using (var archive = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+        using var ms2 = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(ms2, System.IO.Compression.ZipArchiveMode.Create, true))
         {
             // [Content_Types].xml
             var contentTypesEntry = archive.CreateEntry("[Content_Types].xml");
             using (var writer = new StreamWriter(contentTypesEntry.Open()))
             {
-                writer.Write(GetDocxContentTypes());
+                writer.Write(GetDocxContentTypes(images.Count > 0));
             }
 
             // _rels/.rels
@@ -676,14 +904,24 @@ public class BoxReportGenerator
             var docRelsEntry = archive.CreateEntry("word/_rels/document.xml.rels");
             using (var writer = new StreamWriter(docRelsEntry.Open()))
             {
-                writer.Write(GetDocxDocumentRels());
+                writer.Write(GetDocxDocumentRels(images));
+            }
+
+            // Add images to word/media/
+            int imgIndex = 1;
+            foreach (var kvp in images)
+            {
+                var imgEntry = archive.CreateEntry($"word/media/image{imgIndex}.png");
+                using var imgStream = imgEntry.Open();
+                imgStream.Write(kvp.Value, 0, kvp.Value.Length);
+                imgIndex++;
             }
 
             // word/document.xml - Main content
             var documentEntry = archive.CreateEntry("word/document.xml");
             using (var writer = new StreamWriter(documentEntry.Open(), Encoding.UTF8))
             {
-                writer.Write(GenerateDocxContent(entries, summary));
+                writer.Write(GenerateDocxContent(entries, summary, images));
             }
 
             // word/styles.xml
@@ -694,21 +932,23 @@ public class BoxReportGenerator
             }
         }
 
-        ms.Seek(0, SeekOrigin.Begin);
-        File.WriteAllBytes(path, ms.ToArray());
+        ms2.Seek(0, SeekOrigin.Begin);
+        File.WriteAllBytes(path, ms2.ToArray());
     }
 
-    private static string GetDocxContentTypes()
+    private static string GetDocxContentTypes(bool hasImages)
     {
-        return """
-            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-                <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-                <Default Extension="xml" ContentType="application/xml"/>
-                <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-                <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
-            </Types>
-            """;
+        var sb = new StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        sb.AppendLine("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""");
+        sb.AppendLine("""    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""");
+        sb.AppendLine("""    <Default Extension="xml" ContentType="application/xml"/>""");
+        if (hasImages)
+            sb.AppendLine("""    <Default Extension="png" ContentType="image/png"/>""");
+        sb.AppendLine("""    <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>""");
+        sb.AppendLine("""    <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>""");
+        sb.AppendLine("""</Types>""");
+        return sb.ToString();
     }
 
     private static string GetDocxRels()
@@ -721,14 +961,22 @@ public class BoxReportGenerator
             """;
     }
 
-    private static string GetDocxDocumentRels()
+    private static string GetDocxDocumentRels(Dictionary<string, byte[]> images)
     {
-        return """
-            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-            </Relationships>
-            """;
+        var sb = new StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        sb.AppendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        sb.AppendLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
+
+        int imgIndex = 1;
+        foreach (var kvp in images)
+        {
+            sb.AppendLine($"""    <Relationship Id="rId{imgIndex + 10}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{imgIndex}.png"/>""");
+            imgIndex++;
+        }
+
+        sb.AppendLine("""</Relationships>""");
+        return sb.ToString();
     }
 
     private static string GetDocxStyles()
@@ -752,11 +1000,20 @@ public class BoxReportGenerator
             """;
     }
 
-    private string GenerateDocxContent(List<PokemonReportEntry> entries, ReportSummary? summary)
+    private string GenerateDocxContent(List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, byte[]> images)
     {
+        // Build image ID mapping
+        var imageIds = new Dictionary<string, int>();
+        int imgIndex = 1;
+        foreach (var kvp in images)
+        {
+            imageIds[kvp.Key] = imgIndex + 10; // rId11, rId12, etc.
+            imgIndex++;
+        }
+
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-        sb.AppendLine("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">""");
+        sb.AppendLine("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">""");
         sb.AppendLine("<w:body>");
 
         // Title
@@ -792,7 +1049,7 @@ public class BoxReportGenerator
         // Individual entries
         foreach (var entry in entries)
         {
-            GenerateDocxEntry(sb, entry);
+            GenerateDocxEntry(sb, entry, imageIds);
         }
 
         sb.AppendLine("</w:body>");
@@ -800,11 +1057,18 @@ public class BoxReportGenerator
         return sb.ToString();
     }
 
-    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry)
+    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, Dictionary<string, int> imageIds)
     {
         var shinyMark = entry.IsShiny ? " ★" : "";
         var alphaMark = entry.IsAlpha ? " α" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
+
+        // Add sprite image if available
+        var imageKey = $"sprite_{entry.Species}_{entry.PID:X8}";
+        if (_options.IncludeSprite && imageIds.TryGetValue(imageKey, out var rId))
+        {
+            sb.AppendLine(CreateDocxImageParagraph(rId, 68, 68));
+        }
 
         sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
 
@@ -822,7 +1086,7 @@ public class BoxReportGenerator
         if (_options.IncludeBasicInfo)
         {
             sb.AppendLine(CreateDocxParagraph("基础信息", true, 24));
-            sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | 性别: {entry.Gender}"));
+            sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}"));
 
             if (entry.HasMintNature)
                 sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} (薄荷修正)"));
@@ -834,15 +1098,14 @@ public class BoxReportGenerator
                 sb.AppendLine(CreateDocxParagraph($"携带物: {entry.HeldItem}"));
             sb.AppendLine(CreateDocxParagraph($"精灵球: {entry.Ball}"));
 
+            // Stats - separate lines format
             if (entry.BaseStats != null && entry.ActualStats != null)
             {
-                sb.AppendLine(CreateDocxParagraph("能力值 (种族/个体/努力/实际):"));
-                sb.AppendLine(CreateDocxParagraph($"  HP: {entry.BaseStats.HP}/{entry.IV_HP}/{entry.EV_HP}/{entry.ActualStats.HP}"));
-                sb.AppendLine(CreateDocxParagraph($"  攻击: {entry.BaseStats.ATK}/{entry.IV_ATK}/{entry.EV_ATK}/{entry.ActualStats.ATK}"));
-                sb.AppendLine(CreateDocxParagraph($"  防御: {entry.BaseStats.DEF}/{entry.IV_DEF}/{entry.EV_DEF}/{entry.ActualStats.DEF}"));
-                sb.AppendLine(CreateDocxParagraph($"  特攻: {entry.BaseStats.SPA}/{entry.IV_SPA}/{entry.EV_SPA}/{entry.ActualStats.SPA}"));
-                sb.AppendLine(CreateDocxParagraph($"  特防: {entry.BaseStats.SPD}/{entry.IV_SPD}/{entry.EV_SPD}/{entry.ActualStats.SPD}"));
-                sb.AppendLine(CreateDocxParagraph($"  速度: {entry.BaseStats.SPE}/{entry.IV_SPE}/{entry.EV_SPE}/{entry.ActualStats.SPE}"));
+                sb.AppendLine(CreateDocxParagraph("能力值 (HP/攻击/防御/特攻/特防/速度):"));
+                sb.AppendLine(CreateDocxParagraph($"  种族值: {entry.BaseStats.HP}/{entry.BaseStats.ATK}/{entry.BaseStats.DEF}/{entry.BaseStats.SPA}/{entry.BaseStats.SPD}/{entry.BaseStats.SPE} (总计:{entry.BST})"));
+                sb.AppendLine(CreateDocxParagraph($"  个体值: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}"));
+                sb.AppendLine(CreateDocxParagraph($"  努力值: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}"));
+                sb.AppendLine(CreateDocxParagraph($"  实际值: {entry.ActualStats.HP}/{entry.ActualStats.ATK}/{entry.ActualStats.DEF}/{entry.ActualStats.SPA}/{entry.ActualStats.SPD}/{entry.ActualStats.SPE}"));
             }
 
             sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})"));
@@ -910,7 +1173,7 @@ public class BoxReportGenerator
 
         if (_options.IncludeLegalityReport)
         {
-            var legalText = entry.IsLegal ? "✅ 合法 (Legal)" : "❌ 非法 (Illegal)";
+            var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
             sb.AppendLine(CreateDocxParagraph($"合法性: {legalText}", true, 24));
             if (_options.VerboseLegalityReport || !entry.IsLegal)
             {
@@ -930,6 +1193,47 @@ public class BoxReportGenerator
             <w:p>
                 <w:pPr><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr></w:pPr>
                 <w:r><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr><w:t xml:space="preserve">{escapedText}</w:t></w:r>
+            </w:p>
+            """;
+    }
+
+    private static string CreateDocxImageParagraph(int rId, int widthPx, int heightPx)
+    {
+        // EMUs: 1 inch = 914400 EMUs, 1 pixel ≈ 9525 EMUs at 96 DPI
+        long widthEmu = widthPx * 9525;
+        long heightEmu = heightPx * 9525;
+
+        return $"""
+            <w:p>
+                <w:r>
+                    <w:drawing>
+                        <wp:inline distT="0" distB="0" distL="0" distR="0">
+                            <wp:extent cx="{widthEmu}" cy="{heightEmu}"/>
+                            <wp:docPr id="{rId}" name="Picture {rId}"/>
+                            <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                                <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                    <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                        <pic:nvPicPr>
+                                            <pic:cNvPr id="{rId}" name="sprite.png"/>
+                                            <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                            <a:blip r:embed="rId{rId}"/>
+                                            <a:stretch><a:fillRect/></a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                            <a:xfrm>
+                                                <a:off x="0" y="0"/>
+                                                <a:ext cx="{widthEmu}" cy="{heightEmu}"/>
+                                            </a:xfrm>
+                                            <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+                                        </pic:spPr>
+                                    </pic:pic>
+                                </a:graphicData>
+                            </a:graphic>
+                        </wp:inline>
+                    </w:drawing>
+                </w:r>
             </w:p>
             """;
     }
