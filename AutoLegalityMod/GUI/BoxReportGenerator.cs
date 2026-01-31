@@ -93,6 +93,13 @@ public class BoxReportGenerator
             result.GeneratedFiles.Add(pdfPath);
         }
 
+        if (_options.ExportDOCX)
+        {
+            var docxPath = Path.Combine(_outputFolder, $"report_{timestamp}.docx");
+            GenerateDOCX(entries, docxPath, summary);
+            result.GeneratedFiles.Add(docxPath);
+        }
+
         return result;
     }
 
@@ -638,6 +645,293 @@ public class BoxReportGenerator
         ms.Write(trailerBytes, 0, trailerBytes.Length);
 
         return ms.ToArray();
+    }
+
+    /// <summary>
+    /// Generates a DOCX document report using Open XML format.
+    /// 使用 Open XML 格式生成 DOCX 文档报告。
+    /// </summary>
+    private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    {
+        // Generate DOCX using Open XML structure
+        // DOCX is a ZIP file containing XML files
+        using var ms = new MemoryStream();
+        using (var archive = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            // [Content_Types].xml
+            var contentTypesEntry = archive.CreateEntry("[Content_Types].xml");
+            using (var writer = new StreamWriter(contentTypesEntry.Open()))
+            {
+                writer.Write(GetDocxContentTypes());
+            }
+
+            // _rels/.rels
+            var relsEntry = archive.CreateEntry("_rels/.rels");
+            using (var writer = new StreamWriter(relsEntry.Open()))
+            {
+                writer.Write(GetDocxRels());
+            }
+
+            // word/_rels/document.xml.rels
+            var docRelsEntry = archive.CreateEntry("word/_rels/document.xml.rels");
+            using (var writer = new StreamWriter(docRelsEntry.Open()))
+            {
+                writer.Write(GetDocxDocumentRels());
+            }
+
+            // word/document.xml - Main content
+            var documentEntry = archive.CreateEntry("word/document.xml");
+            using (var writer = new StreamWriter(documentEntry.Open(), Encoding.UTF8))
+            {
+                writer.Write(GenerateDocxContent(entries, summary));
+            }
+
+            // word/styles.xml
+            var stylesEntry = archive.CreateEntry("word/styles.xml");
+            using (var writer = new StreamWriter(stylesEntry.Open()))
+            {
+                writer.Write(GetDocxStyles());
+            }
+        }
+
+        ms.Seek(0, SeekOrigin.Begin);
+        File.WriteAllBytes(path, ms.ToArray());
+    }
+
+    private static string GetDocxContentTypes()
+    {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                <Default Extension="xml" ContentType="application/xml"/>
+                <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+                <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+            </Types>
+            """;
+    }
+
+    private static string GetDocxRels()
+    {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+            </Relationships>
+            """;
+    }
+
+    private static string GetDocxDocumentRels()
+    {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+            </Relationships>
+            """;
+    }
+
+    private static string GetDocxStyles()
+    {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:style w:type="paragraph" w:styleId="Title">
+                    <w:name w:val="Title"/>
+                    <w:rPr><w:b/><w:sz w:val="48"/></w:rPr>
+                </w:style>
+                <w:style w:type="paragraph" w:styleId="Heading1">
+                    <w:name w:val="Heading 1"/>
+                    <w:rPr><w:b/><w:sz w:val="32"/></w:rPr>
+                </w:style>
+                <w:style w:type="paragraph" w:styleId="Heading2">
+                    <w:name w:val="Heading 2"/>
+                    <w:rPr><w:b/><w:sz w:val="28"/></w:rPr>
+                </w:style>
+            </w:styles>
+            """;
+    }
+
+    private string GenerateDocxContent(List<PokemonReportEntry> entries, ReportSummary? summary)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        sb.AppendLine("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">""");
+        sb.AppendLine("<w:body>");
+
+        // Title
+        sb.AppendLine(CreateDocxParagraph("宝可梦盒子报告 (Pokémon Box Report)", true, 48));
+
+        // Summary
+        if (summary != null && _options.IncludeSummary)
+        {
+            sb.AppendLine(CreateDocxParagraph("存档摘要", true, 32));
+            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName}"));
+            sb.AppendLine(CreateDocxParagraph($"TID/SID: {summary.TID16} / {summary.SID16}"));
+            if (summary.TrainerTID7 > 0)
+                sb.AppendLine(CreateDocxParagraph($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}"));
+            sb.AppendLine(CreateDocxParagraph($"游戏版本: {summary.GameVersion}"));
+            sb.AppendLine(CreateDocxParagraph($"生成时间: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}"));
+            sb.AppendLine(CreateDocxParagraph(""));
+            sb.AppendLine(CreateDocxParagraph($"宝可梦总数: {summary.TotalCount}"));
+            sb.AppendLine(CreateDocxParagraph($"  ♂: {summary.MaleCount} | ♀: {summary.FemaleCount} | 无性别: {summary.GenderlessCount}"));
+            sb.AppendLine(CreateDocxParagraph($"闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}"));
+            sb.AppendLine(CreateDocxParagraph(""));
+
+            if (summary.OriginGameCounts.Count > 0)
+            {
+                sb.AppendLine(CreateDocxParagraph("来源版本分布:", true, 24));
+                foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
+                {
+                    sb.AppendLine(CreateDocxParagraph($"  {kvp.Key}: {kvp.Value}"));
+                }
+            }
+            sb.AppendLine(CreateDocxParagraph("─────────────────────────────────────"));
+        }
+
+        // Individual entries
+        foreach (var entry in entries)
+        {
+            GenerateDocxEntry(sb, entry);
+        }
+
+        sb.AppendLine("</w:body>");
+        sb.AppendLine("</w:document>");
+        return sb.ToString();
+    }
+
+    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry)
+    {
+        var shinyMark = entry.IsShiny ? " ★" : "";
+        var alphaMark = entry.IsAlpha ? " α" : "";
+        var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
+
+        sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
+
+        if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
+            sb.AppendLine(CreateDocxParagraph($"昵称: {entry.Nickname}"));
+
+        if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
+            sb.AppendLine(CreateDocxParagraph($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}"));
+
+        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name)
+            ? $"{entry.Type1Name} / {entry.Type2Name}"
+            : entry.Type1Name;
+        sb.AppendLine(CreateDocxParagraph($"属性: {typeDisplay}"));
+
+        if (_options.IncludeBasicInfo)
+        {
+            sb.AppendLine(CreateDocxParagraph("基础信息", true, 24));
+            sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | 性别: {entry.Gender}"));
+
+            if (entry.HasMintNature)
+                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} (薄荷修正)"));
+            else
+                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature}"));
+
+            sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
+            if (!string.IsNullOrEmpty(entry.HeldItem))
+                sb.AppendLine(CreateDocxParagraph($"携带物: {entry.HeldItem}"));
+            sb.AppendLine(CreateDocxParagraph($"精灵球: {entry.Ball}"));
+
+            if (entry.BaseStats != null && entry.ActualStats != null)
+            {
+                sb.AppendLine(CreateDocxParagraph("能力值 (种族/个体/努力/实际):"));
+                sb.AppendLine(CreateDocxParagraph($"  HP: {entry.BaseStats.HP}/{entry.IV_HP}/{entry.EV_HP}/{entry.ActualStats.HP}"));
+                sb.AppendLine(CreateDocxParagraph($"  攻击: {entry.BaseStats.ATK}/{entry.IV_ATK}/{entry.EV_ATK}/{entry.ActualStats.ATK}"));
+                sb.AppendLine(CreateDocxParagraph($"  防御: {entry.BaseStats.DEF}/{entry.IV_DEF}/{entry.EV_DEF}/{entry.ActualStats.DEF}"));
+                sb.AppendLine(CreateDocxParagraph($"  特攻: {entry.BaseStats.SPA}/{entry.IV_SPA}/{entry.EV_SPA}/{entry.ActualStats.SPA}"));
+                sb.AppendLine(CreateDocxParagraph($"  特防: {entry.BaseStats.SPD}/{entry.IV_SPD}/{entry.EV_SPD}/{entry.ActualStats.SPD}"));
+                sb.AppendLine(CreateDocxParagraph($"  速度: {entry.BaseStats.SPE}/{entry.IV_SPE}/{entry.EV_SPE}/{entry.ActualStats.SPE}"));
+            }
+
+            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})"));
+        }
+
+        if (_options.IncludeMoves && entry.Moves != null)
+        {
+            sb.AppendLine(CreateDocxParagraph("招式", true, 24));
+            for (int i = 0; i < entry.Moves.Length; i++)
+            {
+                var move = entry.Moves[i];
+                if (move.MoveId != 0)
+                {
+                    var ppUpMark = move.PPUps > 0 ? $" (+{move.PPUps})" : "";
+                    sb.AppendLine(CreateDocxParagraph($"  {i + 1}. {move.Name} - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}"));
+                }
+            }
+        }
+
+        if (_options.IncludeGameSpecific)
+        {
+            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha;
+            if (hasGameSpecific)
+            {
+                sb.AppendLine(CreateDocxParagraph("游戏特殊属性", true, 24));
+                if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+                {
+                    if (entry.HasTeraTypeOverride)
+                        sb.AppendLine(CreateDocxParagraph($"太晶属性: {entry.TeraTypeOriginalName} → {entry.TeraTypeCurrentName}"));
+                    else
+                        sb.AppendLine(CreateDocxParagraph($"太晶属性: {entry.TeraTypeCurrentName}"));
+                }
+                if (entry.DynamaxLevel > 0)
+                {
+                    sb.AppendLine(CreateDocxParagraph($"极巨化等级: {entry.DynamaxLevel}"));
+                    if (entry.CanGigantamax)
+                        sb.AppendLine(CreateDocxParagraph("超极巨化: 是"));
+                }
+                if (entry.IsAlpha)
+                    sb.AppendLine(CreateDocxParagraph("头目 (Alpha): 是"));
+            }
+        }
+
+        if (_options.IncludeAdditionalInfo)
+        {
+            sb.AppendLine(CreateDocxParagraph("附加信息", true, 24));
+            sb.AppendLine(CreateDocxParagraph($"来源版本: {entry.OriginGame}"));
+            if (!string.IsNullOrEmpty(entry.MetLocation))
+                sb.AppendLine(CreateDocxParagraph($"相遇地点: {entry.MetLocation}"));
+            sb.AppendLine(CreateDocxParagraph($"相遇等级: Lv.{entry.MetLevel}"));
+            if (entry.MetDate.HasValue)
+                sb.AppendLine(CreateDocxParagraph($"相遇日期: {entry.MetDate.Value:yyyy/MM/dd}"));
+            sb.AppendLine(CreateDocxParagraph($"亲密度: {entry.Friendship}"));
+            if (entry.FatefulEncounter)
+                sb.AppendLine(CreateDocxParagraph("命中注定: 是"));
+        }
+
+        if (_options.IncludeRibbons && entry.Ribbons != null && entry.Ribbons.Count > 0)
+        {
+            sb.AppendLine(CreateDocxParagraph($"缎带 ({entry.RibbonCount})", true, 24));
+            sb.AppendLine(CreateDocxParagraph(string.Join(", ", entry.Ribbons.Take(20))));
+            if (entry.Ribbons.Count > 20)
+                sb.AppendLine(CreateDocxParagraph($"... 还有 {entry.Ribbons.Count - 20} 个"));
+        }
+
+        if (_options.IncludeLegalityReport)
+        {
+            var legalText = entry.IsLegal ? "✅ 合法 (Legal)" : "❌ 非法 (Illegal)";
+            sb.AppendLine(CreateDocxParagraph($"合法性: {legalText}", true, 24));
+            if (_options.VerboseLegalityReport || !entry.IsLegal)
+            {
+                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
+                    sb.AppendLine(CreateDocxParagraph(entry.LegalityReportVerbose));
+            }
+        }
+
+        sb.AppendLine(CreateDocxParagraph("─────────────────────────────────────"));
+    }
+
+    private static string CreateDocxParagraph(string text, bool bold = false, int fontSize = 22)
+    {
+        var escapedText = System.Security.SecurityElement.Escape(text);
+        var boldTag = bold ? "<w:b/>" : "";
+        return $"""
+            <w:p>
+                <w:pPr><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr></w:pPr>
+                <w:r><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr><w:t xml:space="preserve">{escapedText}</w:t></w:r>
+            </w:p>
+            """;
     }
 
     /// <summary>

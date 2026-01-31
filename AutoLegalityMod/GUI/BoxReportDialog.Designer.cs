@@ -23,12 +23,23 @@ partial class BoxReportDialog
         RB_Party = new System.Windows.Forms.RadioButton();
         RB_CurrentPKM = new System.Windows.Forms.RadioButton();
         GB_Content = new System.Windows.Forms.GroupBox();
+        CHK_Summary = new System.Windows.Forms.CheckBox();
+        CHK_LocationInfo = new System.Windows.Forms.CheckBox();
+        CHK_GameSpecific = new System.Windows.Forms.CheckBox();
+        CHK_AdditionalInfo = new System.Windows.Forms.CheckBox();
+        CHK_Ribbons = new System.Windows.Forms.CheckBox();
         CHK_Legality = new System.Windows.Forms.CheckBox();
         CHK_Sprite = new System.Windows.Forms.CheckBox();
         CHK_Moves = new System.Windows.Forms.CheckBox();
         CHK_BasicInfo = new System.Windows.Forms.CheckBox();
+        GB_Legality = new System.Windows.Forms.GroupBox();
+        RB_LegalityVerbose = new System.Windows.Forms.RadioButton();
+        RB_LegalitySimple = new System.Windows.Forms.RadioButton();
         GB_Format = new System.Windows.Forms.GroupBox();
+        CHK_DOCX = new System.Windows.Forms.CheckBox();
         CHK_PDF = new System.Windows.Forms.CheckBox();
+        RB_PDFNative = new System.Windows.Forms.RadioButton();
+        RB_PDFImage = new System.Windows.Forms.RadioButton();
         CHK_PNG = new System.Windows.Forms.CheckBox();
         CHK_Markdown = new System.Windows.Forms.CheckBox();
         GB_Language = new System.Windows.Forms.GroupBox();
@@ -37,6 +48,7 @@ partial class BoxReportDialog
         B_Cancel = new System.Windows.Forms.Button();
         GB_Scope.SuspendLayout();
         GB_Content.SuspendLayout();
+        GB_Legality.SuspendLayout();
         GB_Format.SuspendLayout();
         GB_Language.SuspendLayout();
         SuspendLayout();
@@ -49,7 +61,7 @@ partial class BoxReportDialog
         GB_Scope.Controls.Add(RB_CurrentPKM);
         GB_Scope.Location = new System.Drawing.Point(12, 12);
         GB_Scope.Name = "GB_Scope";
-        GB_Scope.Size = new System.Drawing.Size(360, 70);
+        GB_Scope.Size = new System.Drawing.Size(460, 55);
         GB_Scope.TabIndex = 0;
         GB_Scope.TabStop = false;
         GB_Scope.Text = "范围选择 (Scope)";
@@ -57,7 +69,7 @@ partial class BoxReportDialog
         // RB_AllBoxes
         // 
         RB_AllBoxes.AutoSize = true;
-        RB_AllBoxes.Location = new System.Drawing.Point(260, 42);
+        RB_AllBoxes.Location = new System.Drawing.Point(350, 22);
         RB_AllBoxes.Name = "RB_AllBoxes";
         RB_AllBoxes.Size = new System.Drawing.Size(86, 21);
         RB_AllBoxes.TabIndex = 3;
@@ -67,7 +79,7 @@ partial class BoxReportDialog
         // RB_CurrentBox
         // 
         RB_CurrentBox.AutoSize = true;
-        RB_CurrentBox.Location = new System.Drawing.Point(130, 42);
+        RB_CurrentBox.Location = new System.Drawing.Point(240, 22);
         RB_CurrentBox.Name = "RB_CurrentBox";
         RB_CurrentBox.Size = new System.Drawing.Size(86, 21);
         RB_CurrentBox.TabIndex = 2;
@@ -77,7 +89,7 @@ partial class BoxReportDialog
         // RB_Party
         // 
         RB_Party.AutoSize = true;
-        RB_Party.Location = new System.Drawing.Point(130, 20);
+        RB_Party.Location = new System.Drawing.Point(130, 22);
         RB_Party.Name = "RB_Party";
         RB_Party.Size = new System.Drawing.Size(86, 21);
         RB_Party.TabIndex = 1;
@@ -88,7 +100,7 @@ partial class BoxReportDialog
         // 
         RB_CurrentPKM.AutoSize = true;
         RB_CurrentPKM.Checked = true;
-        RB_CurrentPKM.Location = new System.Drawing.Point(10, 20);
+        RB_CurrentPKM.Location = new System.Drawing.Point(10, 22);
         RB_CurrentPKM.Name = "RB_CurrentPKM";
         RB_CurrentPKM.Size = new System.Drawing.Size(98, 21);
         RB_CurrentPKM.TabIndex = 0;
@@ -98,96 +110,175 @@ partial class BoxReportDialog
         // 
         // GB_Content
         // 
+        GB_Content.Controls.Add(CHK_Summary);
+        GB_Content.Controls.Add(CHK_LocationInfo);
+        GB_Content.Controls.Add(CHK_GameSpecific);
+        GB_Content.Controls.Add(CHK_AdditionalInfo);
+        GB_Content.Controls.Add(CHK_Ribbons);
         GB_Content.Controls.Add(CHK_Legality);
         GB_Content.Controls.Add(CHK_Sprite);
         GB_Content.Controls.Add(CHK_Moves);
         GB_Content.Controls.Add(CHK_BasicInfo);
-        GB_Content.Location = new System.Drawing.Point(12, 88);
+        GB_Content.Location = new System.Drawing.Point(12, 73);
         GB_Content.Name = "GB_Content";
-        GB_Content.Size = new System.Drawing.Size(360, 70);
+        GB_Content.Size = new System.Drawing.Size(460, 100);
         GB_Content.TabIndex = 1;
         GB_Content.TabStop = false;
         GB_Content.Text = "导出内容 (Content)";
         // 
-        // CHK_Legality
+        // CHK_Summary
         // 
-        CHK_Legality.AutoSize = true;
-        CHK_Legality.Checked = true;
-        CHK_Legality.CheckState = System.Windows.Forms.CheckState.Checked;
-        CHK_Legality.Location = new System.Drawing.Point(180, 42);
-        CHK_Legality.Name = "CHK_Legality";
-        CHK_Legality.Size = new System.Drawing.Size(99, 21);
-        CHK_Legality.TabIndex = 3;
-        CHK_Legality.Text = "合法性报告";
-        CHK_Legality.UseVisualStyleBackColor = true;
-        // 
-        // CHK_Sprite
-        // 
-        CHK_Sprite.AutoSize = true;
-        CHK_Sprite.Checked = true;
-        CHK_Sprite.CheckState = System.Windows.Forms.CheckState.Checked;
-        CHK_Sprite.Location = new System.Drawing.Point(10, 42);
-        CHK_Sprite.Name = "CHK_Sprite";
-        CHK_Sprite.Size = new System.Drawing.Size(75, 21);
-        CHK_Sprite.TabIndex = 2;
-        CHK_Sprite.Text = "精灵图片";
-        CHK_Sprite.UseVisualStyleBackColor = true;
-        // 
-        // CHK_Moves
-        // 
-        CHK_Moves.AutoSize = true;
-        CHK_Moves.Checked = true;
-        CHK_Moves.CheckState = System.Windows.Forms.CheckState.Checked;
-        CHK_Moves.Location = new System.Drawing.Point(180, 20);
-        CHK_Moves.Name = "CHK_Moves";
-        CHK_Moves.Size = new System.Drawing.Size(99, 21);
-        CHK_Moves.TabIndex = 1;
-        CHK_Moves.Text = "招式 && 数据";
-        CHK_Moves.UseVisualStyleBackColor = true;
+        CHK_Summary.AutoSize = true;
+        CHK_Summary.Checked = true;
+        CHK_Summary.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_Summary.Location = new System.Drawing.Point(10, 22);
+        CHK_Summary.Name = "CHK_Summary";
+        CHK_Summary.Size = new System.Drawing.Size(75, 21);
+        CHK_Summary.TabIndex = 0;
+        CHK_Summary.Text = "存档摘要";
+        CHK_Summary.UseVisualStyleBackColor = true;
         // 
         // CHK_BasicInfo
         // 
         CHK_BasicInfo.AutoSize = true;
         CHK_BasicInfo.Checked = true;
         CHK_BasicInfo.CheckState = System.Windows.Forms.CheckState.Checked;
-        CHK_BasicInfo.Location = new System.Drawing.Point(10, 20);
+        CHK_BasicInfo.Location = new System.Drawing.Point(100, 22);
         CHK_BasicInfo.Name = "CHK_BasicInfo";
         CHK_BasicInfo.Size = new System.Drawing.Size(75, 21);
-        CHK_BasicInfo.TabIndex = 0;
+        CHK_BasicInfo.TabIndex = 1;
         CHK_BasicInfo.Text = "基础信息";
         CHK_BasicInfo.UseVisualStyleBackColor = true;
         // 
+        // CHK_LocationInfo
+        // 
+        CHK_LocationInfo.AutoSize = true;
+        CHK_LocationInfo.Checked = true;
+        CHK_LocationInfo.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_LocationInfo.Location = new System.Drawing.Point(190, 22);
+        CHK_LocationInfo.Name = "CHK_LocationInfo";
+        CHK_LocationInfo.Size = new System.Drawing.Size(75, 21);
+        CHK_LocationInfo.TabIndex = 2;
+        CHK_LocationInfo.Text = "位置信息";
+        CHK_LocationInfo.UseVisualStyleBackColor = true;
+        // 
+        // CHK_Moves
+        // 
+        CHK_Moves.AutoSize = true;
+        CHK_Moves.Checked = true;
+        CHK_Moves.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_Moves.Location = new System.Drawing.Point(280, 22);
+        CHK_Moves.Name = "CHK_Moves";
+        CHK_Moves.Size = new System.Drawing.Size(75, 21);
+        CHK_Moves.TabIndex = 3;
+        CHK_Moves.Text = "招式信息";
+        CHK_Moves.UseVisualStyleBackColor = true;
+        // 
+        // CHK_Sprite
+        // 
+        CHK_Sprite.AutoSize = true;
+        CHK_Sprite.Checked = true;
+        CHK_Sprite.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_Sprite.Location = new System.Drawing.Point(370, 22);
+        CHK_Sprite.Name = "CHK_Sprite";
+        CHK_Sprite.Size = new System.Drawing.Size(75, 21);
+        CHK_Sprite.TabIndex = 4;
+        CHK_Sprite.Text = "精灵图片";
+        CHK_Sprite.UseVisualStyleBackColor = true;
+        // 
+        // CHK_AdditionalInfo
+        // 
+        CHK_AdditionalInfo.AutoSize = true;
+        CHK_AdditionalInfo.Checked = true;
+        CHK_AdditionalInfo.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_AdditionalInfo.Location = new System.Drawing.Point(10, 48);
+        CHK_AdditionalInfo.Name = "CHK_AdditionalInfo";
+        CHK_AdditionalInfo.Size = new System.Drawing.Size(75, 21);
+        CHK_AdditionalInfo.TabIndex = 5;
+        CHK_AdditionalInfo.Text = "附加信息";
+        CHK_AdditionalInfo.UseVisualStyleBackColor = true;
+        // 
+        // CHK_GameSpecific
+        // 
+        CHK_GameSpecific.AutoSize = true;
+        CHK_GameSpecific.Checked = true;
+        CHK_GameSpecific.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_GameSpecific.Location = new System.Drawing.Point(100, 48);
+        CHK_GameSpecific.Name = "CHK_GameSpecific";
+        CHK_GameSpecific.Size = new System.Drawing.Size(87, 21);
+        CHK_GameSpecific.TabIndex = 6;
+        CHK_GameSpecific.Text = "游戏特殊";
+        CHK_GameSpecific.UseVisualStyleBackColor = true;
+        // 
+        // CHK_Ribbons
+        // 
+        CHK_Ribbons.AutoSize = true;
+        CHK_Ribbons.Location = new System.Drawing.Point(190, 48);
+        CHK_Ribbons.Name = "CHK_Ribbons";
+        CHK_Ribbons.Size = new System.Drawing.Size(75, 21);
+        CHK_Ribbons.TabIndex = 7;
+        CHK_Ribbons.Text = "缎带";
+        CHK_Ribbons.UseVisualStyleBackColor = true;
+        // 
+        // CHK_Legality
+        // 
+        CHK_Legality.AutoSize = true;
+        CHK_Legality.Checked = true;
+        CHK_Legality.CheckState = System.Windows.Forms.CheckState.Checked;
+        CHK_Legality.Location = new System.Drawing.Point(280, 48);
+        CHK_Legality.Name = "CHK_Legality";
+        CHK_Legality.Size = new System.Drawing.Size(99, 21);
+        CHK_Legality.TabIndex = 8;
+        CHK_Legality.Text = "合法性报告";
+        CHK_Legality.UseVisualStyleBackColor = true;
+        // 
+        // GB_Legality
+        // 
+        GB_Legality.Controls.Add(RB_LegalityVerbose);
+        GB_Legality.Controls.Add(RB_LegalitySimple);
+        GB_Legality.Location = new System.Drawing.Point(12, 179);
+        GB_Legality.Name = "GB_Legality";
+        GB_Legality.Size = new System.Drawing.Size(220, 50);
+        GB_Legality.TabIndex = 2;
+        GB_Legality.TabStop = false;
+        GB_Legality.Text = "合法性模式";
+        // 
+        // RB_LegalitySimple
+        // 
+        RB_LegalitySimple.AutoSize = true;
+        RB_LegalitySimple.Checked = true;
+        RB_LegalitySimple.Location = new System.Drawing.Point(10, 22);
+        RB_LegalitySimple.Name = "RB_LegalitySimple";
+        RB_LegalitySimple.Size = new System.Drawing.Size(74, 21);
+        RB_LegalitySimple.TabIndex = 0;
+        RB_LegalitySimple.TabStop = true;
+        RB_LegalitySimple.Text = "简约模式";
+        RB_LegalitySimple.UseVisualStyleBackColor = true;
+        // 
+        // RB_LegalityVerbose
+        // 
+        RB_LegalityVerbose.AutoSize = true;
+        RB_LegalityVerbose.Location = new System.Drawing.Point(110, 22);
+        RB_LegalityVerbose.Name = "RB_LegalityVerbose";
+        RB_LegalityVerbose.Size = new System.Drawing.Size(74, 21);
+        RB_LegalityVerbose.TabIndex = 1;
+        RB_LegalityVerbose.Text = "详细模式";
+        RB_LegalityVerbose.UseVisualStyleBackColor = true;
+        // 
         // GB_Format
         // 
+        GB_Format.Controls.Add(CHK_DOCX);
         GB_Format.Controls.Add(CHK_PDF);
+        GB_Format.Controls.Add(RB_PDFNative);
+        GB_Format.Controls.Add(RB_PDFImage);
         GB_Format.Controls.Add(CHK_PNG);
         GB_Format.Controls.Add(CHK_Markdown);
-        GB_Format.Location = new System.Drawing.Point(12, 164);
+        GB_Format.Location = new System.Drawing.Point(12, 235);
         GB_Format.Name = "GB_Format";
-        GB_Format.Size = new System.Drawing.Size(360, 50);
-        GB_Format.TabIndex = 2;
+        GB_Format.Size = new System.Drawing.Size(460, 75);
+        GB_Format.TabIndex = 3;
         GB_Format.TabStop = false;
         GB_Format.Text = "导出格式 (Format)";
-        // 
-        // CHK_PDF
-        // 
-        CHK_PDF.AutoSize = true;
-        CHK_PDF.Location = new System.Drawing.Point(240, 22);
-        CHK_PDF.Name = "CHK_PDF";
-        CHK_PDF.Size = new System.Drawing.Size(87, 21);
-        CHK_PDF.TabIndex = 2;
-        CHK_PDF.Text = "PDF 文档";
-        CHK_PDF.UseVisualStyleBackColor = true;
-        // 
-        // CHK_PNG
-        // 
-        CHK_PNG.AutoSize = true;
-        CHK_PNG.Location = new System.Drawing.Point(130, 22);
-        CHK_PNG.Name = "CHK_PNG";
-        CHK_PNG.Size = new System.Drawing.Size(87, 21);
-        CHK_PNG.TabIndex = 1;
-        CHK_PNG.Text = "PNG 图片";
-        CHK_PNG.UseVisualStyleBackColor = true;
         // 
         // CHK_Markdown
         // 
@@ -201,15 +292,70 @@ partial class BoxReportDialog
         CHK_Markdown.Text = "Markdown";
         CHK_Markdown.UseVisualStyleBackColor = true;
         // 
+        // CHK_PNG
+        // 
+        CHK_PNG.AutoSize = true;
+        CHK_PNG.Location = new System.Drawing.Point(110, 22);
+        CHK_PNG.Name = "CHK_PNG";
+        CHK_PNG.Size = new System.Drawing.Size(87, 21);
+        CHK_PNG.TabIndex = 1;
+        CHK_PNG.Text = "PNG 图片";
+        CHK_PNG.UseVisualStyleBackColor = true;
+        // 
+        // CHK_PDF
+        // 
+        CHK_PDF.AutoSize = true;
+        CHK_PDF.Location = new System.Drawing.Point(210, 22);
+        CHK_PDF.Name = "CHK_PDF";
+        CHK_PDF.Size = new System.Drawing.Size(87, 21);
+        CHK_PDF.TabIndex = 2;
+        CHK_PDF.Text = "PDF 文档";
+        CHK_PDF.UseVisualStyleBackColor = true;
+        CHK_PDF.CheckedChanged += CHK_PDF_CheckedChanged;
+        // 
+        // RB_PDFImage
+        // 
+        RB_PDFImage.AutoSize = true;
+        RB_PDFImage.Checked = true;
+        RB_PDFImage.Enabled = false;
+        RB_PDFImage.Location = new System.Drawing.Point(230, 48);
+        RB_PDFImage.Name = "RB_PDFImage";
+        RB_PDFImage.Size = new System.Drawing.Size(74, 21);
+        RB_PDFImage.TabIndex = 3;
+        RB_PDFImage.TabStop = true;
+        RB_PDFImage.Text = "图片转PDF";
+        RB_PDFImage.UseVisualStyleBackColor = true;
+        // 
+        // RB_PDFNative
+        // 
+        RB_PDFNative.AutoSize = true;
+        RB_PDFNative.Enabled = false;
+        RB_PDFNative.Location = new System.Drawing.Point(330, 48);
+        RB_PDFNative.Name = "RB_PDFNative";
+        RB_PDFNative.Size = new System.Drawing.Size(74, 21);
+        RB_PDFNative.TabIndex = 4;
+        RB_PDFNative.Text = "原生PDF";
+        RB_PDFNative.UseVisualStyleBackColor = true;
+        // 
+        // CHK_DOCX
+        // 
+        CHK_DOCX.AutoSize = true;
+        CHK_DOCX.Location = new System.Drawing.Point(310, 22);
+        CHK_DOCX.Name = "CHK_DOCX";
+        CHK_DOCX.Size = new System.Drawing.Size(99, 21);
+        CHK_DOCX.TabIndex = 5;
+        CHK_DOCX.Text = "DOCX 文档";
+        CHK_DOCX.UseVisualStyleBackColor = true;
+        // 
         // GB_Language
         // 
         GB_Language.Controls.Add(CB_Language);
-        GB_Language.Location = new System.Drawing.Point(12, 220);
+        GB_Language.Location = new System.Drawing.Point(252, 179);
         GB_Language.Name = "GB_Language";
-        GB_Language.Size = new System.Drawing.Size(360, 50);
-        GB_Language.TabIndex = 3;
+        GB_Language.Size = new System.Drawing.Size(220, 50);
+        GB_Language.TabIndex = 4;
         GB_Language.TabStop = false;
-        GB_Language.Text = "语言选择 (Language)";
+        GB_Language.Text = "语言 (Language)";
         // 
         // CB_Language
         // 
@@ -222,20 +368,20 @@ partial class BoxReportDialog
         // 
         // B_Export
         // 
-        B_Export.Location = new System.Drawing.Point(140, 280);
+        B_Export.Location = new System.Drawing.Point(277, 320);
         B_Export.Name = "B_Export";
-        B_Export.Size = new System.Drawing.Size(110, 32);
-        B_Export.TabIndex = 4;
+        B_Export.Size = new System.Drawing.Size(90, 30);
+        B_Export.TabIndex = 5;
         B_Export.Text = "开始导出";
         B_Export.UseVisualStyleBackColor = true;
         B_Export.Click += B_Export_Click;
         // 
         // B_Cancel
         // 
-        B_Cancel.Location = new System.Drawing.Point(262, 280);
+        B_Cancel.Location = new System.Drawing.Point(382, 320);
         B_Cancel.Name = "B_Cancel";
-        B_Cancel.Size = new System.Drawing.Size(110, 32);
-        B_Cancel.TabIndex = 5;
+        B_Cancel.Size = new System.Drawing.Size(90, 30);
+        B_Cancel.TabIndex = 6;
         B_Cancel.Text = "取消";
         B_Cancel.UseVisualStyleBackColor = true;
         B_Cancel.Click += B_Cancel_Click;
@@ -244,11 +390,12 @@ partial class BoxReportDialog
         // 
         AutoScaleDimensions = new System.Drawing.SizeF(7F, 17F);
         AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-        ClientSize = new System.Drawing.Size(384, 325);
+        ClientSize = new System.Drawing.Size(484, 361);
         Controls.Add(B_Cancel);
         Controls.Add(B_Export);
         Controls.Add(GB_Language);
         Controls.Add(GB_Format);
+        Controls.Add(GB_Legality);
         Controls.Add(GB_Content);
         Controls.Add(GB_Scope);
         FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
@@ -261,6 +408,8 @@ partial class BoxReportDialog
         GB_Scope.PerformLayout();
         GB_Content.ResumeLayout(false);
         GB_Content.PerformLayout();
+        GB_Legality.ResumeLayout(false);
+        GB_Legality.PerformLayout();
         GB_Format.ResumeLayout(false);
         GB_Format.PerformLayout();
         GB_Language.ResumeLayout(false);
@@ -275,12 +424,23 @@ partial class BoxReportDialog
     private System.Windows.Forms.RadioButton RB_Party;
     private System.Windows.Forms.RadioButton RB_CurrentPKM;
     private System.Windows.Forms.GroupBox GB_Content;
+    private System.Windows.Forms.CheckBox CHK_Summary;
+    private System.Windows.Forms.CheckBox CHK_LocationInfo;
+    private System.Windows.Forms.CheckBox CHK_GameSpecific;
+    private System.Windows.Forms.CheckBox CHK_AdditionalInfo;
+    private System.Windows.Forms.CheckBox CHK_Ribbons;
     private System.Windows.Forms.CheckBox CHK_Legality;
     private System.Windows.Forms.CheckBox CHK_Sprite;
     private System.Windows.Forms.CheckBox CHK_Moves;
     private System.Windows.Forms.CheckBox CHK_BasicInfo;
+    private System.Windows.Forms.GroupBox GB_Legality;
+    private System.Windows.Forms.RadioButton RB_LegalityVerbose;
+    private System.Windows.Forms.RadioButton RB_LegalitySimple;
     private System.Windows.Forms.GroupBox GB_Format;
+    private System.Windows.Forms.CheckBox CHK_DOCX;
     private System.Windows.Forms.CheckBox CHK_PDF;
+    private System.Windows.Forms.RadioButton RB_PDFNative;
+    private System.Windows.Forms.RadioButton RB_PDFImage;
     private System.Windows.Forms.CheckBox CHK_PNG;
     private System.Windows.Forms.CheckBox CHK_Markdown;
     private System.Windows.Forms.GroupBox GB_Language;

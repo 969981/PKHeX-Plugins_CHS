@@ -54,7 +54,7 @@ public partial class BoxReportDialog : Form
         }
 
         // Validate format selection
-        if (!CHK_Markdown.Checked && !CHK_PNG.Checked && !CHK_PDF.Checked)
+        if (!CHK_Markdown.Checked && !CHK_PNG.Checked && !CHK_PDF.Checked && !CHK_DOCX.Checked)
         {
             MessageBox.Show("请至少选择一种导出格式！", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -154,15 +154,33 @@ public partial class BoxReportDialog : Form
 
         return new BoxReportOptions
         {
+            // Content
+            IncludeSummary = CHK_Summary.Checked,
             IncludeBasicInfo = CHK_BasicInfo.Checked,
+            IncludeLocationInfo = CHK_LocationInfo.Checked,
             IncludeMoves = CHK_Moves.Checked,
             IncludeSprite = CHK_Sprite.Checked,
+            IncludeAdditionalInfo = CHK_AdditionalInfo.Checked,
+            IncludeGameSpecific = CHK_GameSpecific.Checked,
+            IncludeRibbons = CHK_Ribbons.Checked,
             IncludeLegalityReport = CHK_Legality.Checked,
+            VerboseLegalityReport = RB_LegalityVerbose.Checked,
+
+            // Format
             ExportMarkdown = CHK_Markdown.Checked,
             ExportPNG = CHK_PNG.Checked,
             ExportPDF = CHK_PDF.Checked,
+            NativePDF = RB_PDFNative.Checked,
+            ExportDOCX = CHK_DOCX.Checked,
+
             LanguageId = langId
         };
+    }
+
+    private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
+    {
+        RB_PDFImage.Enabled = CHK_PDF.Checked;
+        RB_PDFNative.Enabled = CHK_PDF.Checked;
     }
 
     private void B_Cancel_Click(object sender, EventArgs e)
@@ -218,8 +236,12 @@ public class BoxReportOptions
     /// <summary>Export as PDF document / 导出为 PDF 文档</summary>
     public bool ExportPDF { get; set; }
 
+
     /// <summary>Use native PDF rendering (vs image-based) / 使用原生PDF渲染</summary>
     public bool NativePDF { get; set; }
+
+    /// <summary>Export as DOCX document / 导出为 DOCX 文档</summary>
+    public bool ExportDOCX { get; set; }
 
     /// <summary>Language ID for localization / 本地化语言ID</summary>
     public int LanguageId { get; set; } = 9; // Default: Simplified Chinese
