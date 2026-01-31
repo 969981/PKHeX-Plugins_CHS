@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
 using PKHeX.Core;
@@ -76,6 +76,12 @@ public partial class CustomTools : AutoModPlugin
         convertToEggMenu.Click += ConvertAllToEggs;
         convertToEggMenu.Name = "Menu_ConvertAllToEggs";
         parentMenu.DropDownItems.Add(convertToEggMenu);
+
+        // Add sub-menu: Export Box Report
+        var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.exportboxtoshowdown };
+        boxReportMenu.Click += ShowBoxReportDialog;
+        boxReportMenu.Name = "Menu_ExportBoxReport";
+        parentMenu.DropDownItems.Add(boxReportMenu);
 
         // Add parent menu to main menu
         modmenu.DropDownItems.Add(parentMenu);
