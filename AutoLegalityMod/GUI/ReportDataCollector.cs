@@ -128,6 +128,8 @@ public class ReportDataCollector
             OT = pk.OriginalTrainerName,
             TID = pk.TID16,
             SID = pk.SID16,
+            OriginalTrainerGender = pk.OriginalTrainerGender switch { 0 => "♂", 1 => "♀", _ => "-" },
+            HomeTracker = pk is IHomeTrack ht ? ht.Tracker : 0,
 
             // Met info
             MetLevel = pk.MetLevel,
@@ -553,7 +555,7 @@ public class MoveInfo
 
 /// <summary>
 /// Stat set for base/actual stats.
-/// 种族值/能力值集合。
+/// ÖÖ×åÖµ/ÄÜÁ¦Öµ¼¯ºÏ¡£
 /// </summary>
 public class StatSet
 {

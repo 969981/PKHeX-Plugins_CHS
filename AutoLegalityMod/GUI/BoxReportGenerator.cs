@@ -346,7 +346,9 @@ public class BoxReportGenerator
             }
 
             sb.AppendLine();
-            sb.AppendLine($"- **训练家**: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})");
+            sb.AppendLine($"- **训练家**: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})");
+            if (entry.HomeTracker > 0)
+                sb.AppendLine($"- **HOME追踪码**: {entry.HomeTracker}");
         }
 
         if (_options.IncludeMoves && entry.Moves != null)
@@ -637,7 +639,7 @@ public class BoxReportGenerator
                 }
 
                 // Ball
-                g.DrawString($"精灵球: {entry.Ball} | OT: {entry.OT}", tinyFont, Brushes.Gray, textX, textY);
+                g.DrawString($"精灵球: {entry.Ball} | OT: {entry.OT} ({entry.OriginalTrainerGender})", tinyFont, Brushes.Gray, textX, textY);
                 textY += 12;
             }
 
@@ -1019,7 +1021,10 @@ public class BoxReportGenerator
                 y += 14;
             }
 
-            gfx.DrawString($"训练家: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})", smallFont, XBrushes.Black, new XPoint(x, y));
+            gfx.DrawString($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 12;
+            if (entry.HomeTracker > 0)
+                gfx.DrawString($"HOME追踪码: {entry.HomeTracker}", smallFont, XBrushes.DarkCyan, new XPoint(x, y));
             y += 14;
         }
 
@@ -1665,7 +1670,9 @@ public class BoxReportGenerator
                 sb.AppendLine(CreateDocxParagraph($"  实际值: {entry.ActualStats.HP}/{entry.ActualStats.ATK}/{entry.ActualStats.DEF}/{entry.ActualStats.SPA}/{entry.ActualStats.SPD}/{entry.ActualStats.SPE}"));
             }
 
-            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} (TID: {entry.TID}, SID: {entry.SID})"));
+            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})"));
+            if (entry.HomeTracker > 0)
+                sb.AppendLine(CreateDocxParagraph($"HOME追踪码: {entry.HomeTracker}"));
         }
 
         if (_options.IncludeMoves && entry.Moves != null)
@@ -2264,6 +2271,12 @@ public class PokemonReportEntry
 
     /// <summary>Secret ID / 里ID</summary>
     public ushort SID { get; set; }
+
+    /// <summary>Original Trainer Gender symbol / 初训家性别符号</summary>
+    public string OriginalTrainerGender { get; set; } = "-";
+
+    /// <summary>HOME Tracker ID / HOME追踪码</summary>
+    public ulong HomeTracker { get; set; }
 
     // Met info
     /// <summary>Met level / 相遇等级</summary>
