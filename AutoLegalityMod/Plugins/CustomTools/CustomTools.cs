@@ -20,7 +20,7 @@ public partial class CustomTools : AutoModPlugin
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
         // Create parent menu item
-        var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.autolegalitymod };
+        var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.icon_custom_tools };
         parentMenu.Name = "Menu_CustomTools";
 
         // Add sub-menu: Box OT Replacement
@@ -78,7 +78,7 @@ public partial class CustomTools : AutoModPlugin
         parentMenu.DropDownItems.Add(convertToEggMenu);
 
         // Add sub-menu: Export Box Report
-        var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.exportboxtoshowdown };
+        var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
         boxReportMenu.Click += ShowBoxReportDialog;
         boxReportMenu.Name = "Menu_ExportBoxReport";
         parentMenu.DropDownItems.Add(boxReportMenu);
