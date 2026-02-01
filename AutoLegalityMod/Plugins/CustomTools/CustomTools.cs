@@ -23,59 +23,64 @@ public partial class CustomTools : AutoModPlugin
         var parentMenu = new ToolStripMenuItem(Name) { Image = Resources.icon_custom_tools };
         parentMenu.Name = "Menu_CustomTools";
 
+        // Create sub-menu: Box Tools
+        var boxToolsMenu = new ToolStripMenuItem("Box Tools") { Image = Resources.icon_box_tools };
+        boxToolsMenu.Name = "Menu_BoxTools";
+        parentMenu.DropDownItems.Add(boxToolsMenu);
+
         // Add sub-menu: Box OT Replacement
         var otReplaceMenu = new ToolStripMenuItem("Box OT Replacement") { Image = Resources.icon_ot_replace };
         otReplaceMenu.Click += ReplaceAllOT;
         otReplaceMenu.Name = "Menu_BoxOTReplace";
-        parentMenu.DropDownItems.Add(otReplaceMenu);
+        boxToolsMenu.DropDownItems.Add(otReplaceMenu);
 
         // Add sub-menu: Clear Box Trainer Trash
         var clearTrashMenu = new ToolStripMenuItem("Clear Box Trainer Trash") { Image = Resources.icon_clear_trash };
         clearTrashMenu.Click += ClearAllTrainerTrash;
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
-        parentMenu.DropDownItems.Add(clearTrashMenu);
+        boxToolsMenu.DropDownItems.Add(clearTrashMenu);
 
         // Add sub-menu: Legalize All Boxes
         var legalizeMenu = new ToolStripMenuItem("Legalize All Boxes") { Image = Resources.legalizeboxes };
         legalizeMenu.Click += LegalizeAllBoxes;
         legalizeMenu.Name = "Menu_LegalizeAllBoxes";
-        parentMenu.DropDownItems.Add(legalizeMenu);
+        boxToolsMenu.DropDownItems.Add(legalizeMenu);
 
         // Add sub-menu: Set All Legal Ribbons for Boxes
         var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.icon_ribbons };
         ribbonsMenu.Click += SetAllRibbonsBoxes;
         ribbonsMenu.Name = "Menu_SetAllRibbonsBoxes";
-        parentMenu.DropDownItems.Add(ribbonsMenu);
+        boxToolsMenu.DropDownItems.Add(ribbonsMenu);
 
         // Add sub-menu: Set All Legal Relearn Moves for Boxes
         var relearnMenu = new ToolStripMenuItem("Set All Legal Relearn Moves for Boxes") { Image = Resources.icon_relearn_moves };
         relearnMenu.Click += SetAllRelearnMovesBoxes;
         relearnMenu.Name = "Menu_SetAllRelearnMovesBoxes";
-        parentMenu.DropDownItems.Add(relearnMenu);
+        boxToolsMenu.DropDownItems.Add(relearnMenu);
 
         // Add sub-menu: Set Completionist Status for Boxes
         var completionistMenu = new ToolStripMenuItem("Set Completionist Status for Boxes") { Image = Resources.livingdex };
         completionistMenu.Click += SetCompletionistStatusBoxes;
         completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
-        parentMenu.DropDownItems.Add(completionistMenu);
+        boxToolsMenu.DropDownItems.Add(completionistMenu);
 
         // Add sub-menu: Set Smart EVs & Nature for Boxes
         var smartStatMenu = new ToolStripMenuItem("Set Smart EVs & Nature for Boxes") { Image = Resources.icon_smart_evs };
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
-        parentMenu.DropDownItems.Add(smartStatMenu);
+        boxToolsMenu.DropDownItems.Add(smartStatMenu);
 
         // Add sub-menu: Randomize Met Date for Boxes
         var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.icon_random_date };
         randDateMenu.Click += RandomizeMetDateBoxes;
         randDateMenu.Name = "Menu_RandomizeMetDateBoxes";
-        parentMenu.DropDownItems.Add(randDateMenu);
+        boxToolsMenu.DropDownItems.Add(randDateMenu);
 
         // Add sub-menu: Convert All to Eggs
         var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.livingdex };
         convertToEggMenu.Click += ConvertAllToEggs;
         convertToEggMenu.Name = "Menu_ConvertAllToEggs";
-        parentMenu.DropDownItems.Add(convertToEggMenu);
+        boxToolsMenu.DropDownItems.Add(convertToEggMenu);
 
         // Add sub-menu: Export Box Report
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
