@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text;
+using PdfSharpCore.Drawing;
+using PdfSharpCore.Pdf;
+using PKHeX.Core;
+using PKHeX.Drawing.Misc;
+using PKHeX.Drawing.PokeSprite;
+
+namespace AutoModPlugins.GUI;
+
+/// <summary>
+/// Core logic for generating Pokémon box reports.
+/// 宝可梦盒子报告生成器核心逻辑。
+/// </summary>
+public partial class BoxReportGenerator
+{
+    private readonly BoxReportOptions _options;
+    private readonly string _outputFolder;
+    private readonly GameStrings _strings;
+    private string? _assetsFolder;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
+    /// 初始化 <see cref="BoxReportGenerator"/> 类的新实例。
+    /// </summary>
+    public BoxReportGenerator(BoxReportOptions options, string outputFolder)
+    {
+        _options = options;
+        _outputFolder = outputFolder;
+        _strings = GameInfo.GetStrings(GetLanguageCode(options.LanguageId));
+    }
+
+    /// <summary>
+    /// Generates reports for the given list of Pokémon.
+    /// 为给定的宝可梦列表生成报告。
+    /// </summary>
+    /// <param name="pkList">List of Pokémon to include in the report.</param>
+    /// <param name="sav">The save file context.</param>
+    /// <returns>Result containing processed count and generated file paths.</returns>
+    public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav)
+    {
+        var result = new BoxReportResult();
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+
+        // Create assets folder for sprites if needed
+        if (_options.IncludeSprite)
+        {
+            _assetsFolder = Path.Combine(_outputFolder, $"report_{timestamp}_assets");
+            Directory.CreateDirectory(_assetsFolder);
+        }
+
+        // Initialize data collector
+        var collector = new ReportDataCollector(_options.LanguageId);
+
+        // Generate summary if enabled
+        ReportSummary? summary = null;
+        if (_options.IncludeSummary)
+        {
+            summary = collector.GenerateSummary(pkList, sav);
+        }
+
+        // Collect report entries with location info
+        var entries = new List<PokemonReportEntry>();
+        foreach (var pk in pkList)
+        {
+            var entry = BuildEntry(pk, sav, collector);
+            entries.Add(entry);
+        }
+
+        result.ProcessedCount = entries.Count;
+
+        // Generate output files based on options
+        if (_options.ExportMarkdown)
+        {
+            var mdPath = Path.Combine(_outputFolder, $"report_{timestamp}.md");
+            GenerateMarkdown(entries, mdPath, timestamp, summary);
+            result.GeneratedFiles.Add(mdPath);
+        }
+
+        if (_options.ExportPNG)
+        {
+            var pngPath = Path.Combine(_outputFolder, $"report_{timestamp}.png");
+            GeneratePNG(entries, pngPath, summary);
+            result.GeneratedFiles.Add(pngPath);
+        }
+
+        if (_options.ExportPDF)
+        {
+            var pdfPath = Path.Combine(_outputFolder, $"report_{timestamp}.pdf");
+            GeneratePDF(entries, pdfPath, summary);
+            result.GeneratedFiles.Add(pdfPath);
+        }
+
+        if (_options.ExportDOCX)
+        {
+            var docxPath = Path.Combine(_outputFolder, $"report_{timestamp}.docx");
+            GenerateDOCX(entries, docxPath, summary);
+            result.GeneratedFiles.Add(docxPath);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Builds a report entry for a single Pokémon.
+    /// 为单只宝可梦构建报告条目。
+    /// </summary>
+    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector)
+    {
+        // Use collector for comprehensive data collection
+        var entry = collector.CollectPokemonData(pk, sav);
+
+        // Handle sprite generation
+        if (_options.IncludeSprite && _assetsFolder != null)
+        {
+            try
+            {
+                var sprite = GetPokemonSprite(pk);
+                if (sprite != null)
+                {
+                    var spritePath = Path.Combine(_assetsFolder, $"{pk.Species}_{pk.PID:X8}.png");
+                    sprite.Save(spritePath, ImageFormat.Png);
+                    entry.SpritePath = spritePath;
+                    entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), $"{pk.Species}_{pk.PID:X8}.png");
+                    entry.SpriteImage = sprite;
+                }
+            }
+            catch
+            {
+                // Ignore sprite errors
+            }
+
+            // Save held item icon
+            if (entry.HeldItemIcon != null && entry.HeldItemId > 0)
+            {
+                try
+                {
+                    var itemPath = Path.Combine(_assetsFolder, $"item_{entry.HeldItemId}.png");
+                    if (!File.Exists(itemPath))
+                        entry.HeldItemIcon.Save(itemPath, ImageFormat.Png);
+                    entry.HeldItemIconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"item_{entry.HeldItemId}.png");
+                }
+                catch { }
+            }
+
+            // Save ribbon icons
+            if (entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
+            {
+                foreach (var ribbon in entry.RibbonInfos)
+                {
+                    if (ribbon.Icon != null)
+                    {
+                        try
+                        {
+                            var ribbonPath = Path.Combine(_assetsFolder, $"ribbon_{ribbon.Index}.png");
+                            if (!File.Exists(ribbonPath))
+                                ribbon.Icon.Save(ribbonPath, ImageFormat.Png);
+                            ribbon.IconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"ribbon_{ribbon.Index}.png");
+                        }
+                        catch { }
+                    }
+                }
+            }
+        }
+
+        // Set legacy fields for compatibility
+        entry.LegalityReport = _options.VerboseLegalityReport ? entry.LegalityReportVerbose : entry.LegalityReportSimple;
+
+        return entry;
+    }
+
+    /// <summary>
+    /// Gets a move name by ID.
+    /// 通过ID获取招式名称。
+    /// </summary>
+    private string GetMoveName(ushort moveId)
+    {
+        if (moveId == 0) return "-";
+        return moveId < _strings.movelist.Length ? _strings.movelist[moveId] : $"Move {moveId}";
+    }
+
+    /// <summary>
+    /// Gets the sprite image for a Pokémon.
+    /// 获取宝可梦的精灵图片。
+    /// </summary>
+    private static Bitmap? GetPokemonSprite(PKM pk)
+    {
+        try
+        {
+            var formarg = pk is IFormArgument f ? f.FormArgument : 0;
+            var shiny = ShinyExtensions.GetType(pk);
+            return SpriteUtil.GetSprite(pk.Species, pk.Form, pk.Gender, formarg, pk.SpriteItem, pk.IsEgg, shiny, pk.Context);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Gets the language code from language ID.
+    /// 从语言ID获取语言代码。
+    /// </summary>
+    internal static string GetLanguageCode(int languageId)
+    {
+        return languageId switch
+        {
+            1 => "ja",
+            2 => "en",
+            3 => "fr",
+            4 => "it",
+            5 => "de",
+            7 => "es",
+            8 => "ko",
+            9 => "zh-Hans",
+            10 => "zh-Hant",
+            _ => "en"
+        };
+    }
+}
