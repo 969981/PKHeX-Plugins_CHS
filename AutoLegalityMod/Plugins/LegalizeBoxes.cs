@@ -18,7 +18,7 @@ public class LegalizeBoxes : AutoModPlugin
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
-        var ctrl = new ToolStripMenuItem(Name) { Image = Resources.legalizeboxes };
+        var ctrl = new ToolStripMenuItem(Name) { Image = WinFormsUtil.GetIconForTheme(Resources.legalizeboxes, Application.IsDarkModeEnabled) };
         ctrl.Click += Legalize;
         ctrl.Name = "Menu_LegalizeBoxes";
         modmenu.DropDownItems.Add(ctrl);
