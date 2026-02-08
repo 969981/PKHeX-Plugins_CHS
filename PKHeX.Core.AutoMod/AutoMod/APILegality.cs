@@ -725,11 +725,14 @@ public static class APILegality
     /// <param name="criteria"></param>
     private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria)
     {
-        var language = regen.Extra.Language;
+        // Use trainer's language as fallback when not explicitly specified in Showdown set
+        // 当 Showdown 未明确指定语言时，使用训练家的语言作为回退
+        var language = regen.Extra.Language ?? (LanguageID)handler.Language;
         var pidiv = MethodFinder.Analyze(pk);
 
         pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
         pk.SetSpeciesLevel(set, set.Form, enc, language);
+
         pk.SetDateLocks(enc);
         pk.SetHeldItem(set);
 

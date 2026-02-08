@@ -418,5 +418,75 @@ public class AlphaShinyDiagnosticTests
     }
 
     #endregion
+
+    #region Trainer Language Tests / 训练家语言测试
+
+    /// <summary>
+    /// Test that generated Pokémon inherits trainer's language when not specified in Showdown.
+    /// 测试当 Showdown 未指定语言时，生成的宝可梦应继承训练家的语言。
+    /// </summary>
+    [Fact]
+    public void TrainerLanguage_ShouldBeInheritedWhenNotSpecified()
+    {
+        var game = GameVersion.SL;
+        const string set = "Pikachu\nLevel: 50"; // No Language specified
+
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        try
+        {
+            // Create a Chinese trainer - this will be used as the destination
+            // 创建一个中文训练家 - 这将作为生成目标
+            var trainer = new SimpleTrainerInfo(game)
+            {
+                OT = "测试训练家",
+                TID16 = 12345,
+                SID16 = 54321,
+                Gender = 0,
+                Language = (int)LanguageID.ChineseS, // Chinese Simplified
+            };
+
+            TrainerSettings.Register(trainer);
+            RecentTrainerCache.SetRecentTrainer(trainer);
+
+            var showdown = new ShowdownSet(set);
+            var regenTemplate = new RegenTemplate(showdown);
+
+            _output.WriteLine("=== Trainer Info ===");
+            _output.WriteLine($"Trainer OT: {trainer.OT}");
+            _output.WriteLine($"Trainer Language: {(LanguageID)trainer.Language} ({trainer.Language})");
+            _output.WriteLine($"RegenTemplate Extra.Language: {regenTemplate.Regen.Extra.Language?.ToString() ?? "null"}");
+
+            // Use the trainer directly instead of BlankSaveFile to test the fix
+            // 直接使用训练家而不是 BlankSaveFile 来测试修复
+            var almres = trainer.GetLegalFromSet(regenTemplate);
+            var pk = almres.Created;
+
+            _output.WriteLine("\n=== Generated PKM ===");
+            _output.WriteLine($"Status: {almres.Status}");
+            _output.WriteLine($"PKM Species: {pk.Species}");
+            _output.WriteLine($"PKM OT: {pk.OriginalTrainerName}");
+            _output.WriteLine($"PKM Language: {(LanguageID)pk.Language} ({pk.Language})");
+
+            // When trainer language is ChineseS (9), the generated Pokémon should also be ChineseS
+            // 当训练家语言是简体中文 (9) 时，生成的宝可梦也应该是简体中文
+            almres.Status.Should().Be(LegalizationResult.Regenerated, "Generation should succeed");
+
+            // After the fix in APILegality.cs line 728, the PKM should inherit trainer language
+            // 修复 APILegality.cs 第 728 行后，PKM 应该继承训练家语言
+            _output.WriteLine($"\nExpected Language: {(LanguageID)trainer.Language}");
+            _output.WriteLine($"Actual Language: {(LanguageID)pk.Language}");
+
+            pk.Language.Should().Be(trainer.Language, 
+                "Generated Pokémon should inherit trainer's language when not specified in Showdown");
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+        }
+    }
+
+    #endregion
 }
 
