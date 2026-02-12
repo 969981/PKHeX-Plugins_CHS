@@ -6,11 +6,15 @@ namespace AutoModPlugins;
 
 public partial class CustomTools
 {
+    // ===================================================================
+    // Display / i18n Helpers (显示/国际化辅助)
+    // ===================================================================
+
     /// <summary>
     /// Gets the version pair information string for display.
     /// 获取版本对信息字符串用于显示。
     /// </summary>
-    private static string GetVersionPairInfo(GameVersion version)
+    internal static string GetVersionPairInfo(GameVersion version)
     {
         return version switch
         {
@@ -32,7 +36,7 @@ public partial class CustomTools
     /// Gets the language name from the ID.
     /// 获取语言ID对应的名称。
     /// </summary>
-    private static string GetLanguageName(int language)
+    internal static string GetLanguageName(int language)
     {
         return language switch
         {
@@ -49,11 +53,210 @@ public partial class CustomTools
         };
     }
 
+    // ===================================================================
+    // Version / Generation Helpers (版本/世代辅助)
+    // ===================================================================
+
+    /// <summary>
+    /// Checks if the Pokémon's version belongs to the same version pair as the save.
+    /// 检查宝可梦版本是否与存档属于同一版本对。
+    /// </summary>
+    internal static bool IsSameVersionPair(PKM pk, SaveFile sav)
+    {
+        var pkVersion = pk.Version;
+        var savVersion = sav.Version;
+
+        if ((pkVersion is GameVersion.SW or GameVersion.SH) && (savVersion is GameVersion.SW or GameVersion.SH)) return true;
+        if ((pkVersion is GameVersion.BD or GameVersion.SP) && (savVersion is GameVersion.BD or GameVersion.SP)) return true;
+        if (pkVersion == GameVersion.PLA && savVersion == GameVersion.PLA) return true;
+        if ((pkVersion is GameVersion.GP or GameVersion.GE) && (savVersion is GameVersion.GP or GameVersion.GE)) return true;
+        if ((pkVersion is GameVersion.SL or GameVersion.VL) && (savVersion is GameVersion.SL or GameVersion.VL)) return true;
+        if (pkVersion == GameVersion.ZA && savVersion == GameVersion.ZA) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Checks if two GameVersion values belong to the same version pair.
+    /// 检查两个版本值是否属于同一版本对。
+    /// </summary>
+    internal static bool IsSameVersionPair(GameVersion v1, GameVersion v2)
+    {
+        if ((v1 is GameVersion.SW or GameVersion.SH) && (v2 is GameVersion.SW or GameVersion.SH)) return true;
+        if ((v1 is GameVersion.BD or GameVersion.SP) && (v2 is GameVersion.BD or GameVersion.SP)) return true;
+        if (v1 == GameVersion.PLA && v2 == GameVersion.PLA) return true;
+        if ((v1 is GameVersion.GP or GameVersion.GE) && (v2 is GameVersion.GP or GameVersion.GE)) return true;
+        if ((v1 is GameVersion.SL or GameVersion.VL) && (v2 is GameVersion.SL or GameVersion.VL)) return true;
+        if (v1 == GameVersion.ZA && v2 == GameVersion.ZA) return true;
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if the save is a pre-Switch generation (Gen 1–7 except LGPE).
+    /// 判断存档是否为Switch前世代（Gen 1-7，LGPE除外）。
+    /// </summary>
+    internal static bool IsPreSwitchGeneration(SaveFile sav)
+    {
+        return sav.Generation < 7 || (sav.Generation == 7 && sav.Version is not (GameVersion.GP or GameVersion.GE));
+    }
+
+    /// <summary>
+    /// Gets the PKM file extension for a save's generation.
+    /// 获取存档对应世代的宝可梦文件扩展名。
+    /// </summary>
+    internal static string GetFileExtensionForGeneration(SaveFile sav)
+    {
+        return sav.Generation switch
+        {
+            1 => "pk1",
+            2 => "pk2",
+            3 => "pk3",
+            4 => "pk4",
+            5 => "pk5",
+            6 => "pk6",
+            7 => sav.Version switch
+            {
+                GameVersion.GP or GameVersion.GE or GameVersion.GO => "pb7",
+                _ => "pk7"
+            },
+            8 => sav.Version switch
+            {
+                GameVersion.PLA => "pa8",
+                GameVersion.BD or GameVersion.SP => "pb8",
+                _ => "pk8"
+            },
+            9 => sav.Version switch
+            {
+                GameVersion.ZA => "pa9",
+                _ => "pk9"
+            },
+            _ => string.Empty
+        };
+    }
+
+    // ===================================================================
+    // HOME Tracker Helpers (HOME追踪码辅助)
+    // ===================================================================
+
+    /// <summary>
+    /// Checks if a Pokémon's HOME tracker can be safely cleared (same version pair + not HOME special distribution).
+    /// 判断一个宝可梦的HOME追踪码是否可以安全清除。
+    /// </summary>
+    internal static bool CanClearHomeTracker(PKM pk, SaveFile sav)
+    {
+        if (!IsSameVersionPair(pk, sav))
+            return false;
+
+        if (IsHomeSpecialDistribution(pk))
+            return false;
+
+        return true;
+    }
+
+    /// <summary>
+    /// Checks if a Pokémon is a HOME-exclusive special distribution.
+    /// 检查宝可梦是否为HOME独占特殊配信。
+    /// </summary>
+    internal static bool IsHomeSpecialDistribution(PKM pk)
+    {
+        if (pk is not IHomeTrack ht || !ht.HasTracker)
+            return false;
+
+        if (pk.Species == (int)Species.Magearna && pk.MetLocation == 30018)
+        {
+            if (pk.Version is GameVersion.SW or GameVersion.SH)
+                return false;
+            return true;
+        }
+
+        if ((pk.Species == (int)Species.Meloetta && pk.IsShiny) || pk.MetLocation == 40078) return true;
+        if ((pk.Species == (int)Species.Keldeo && pk.IsShiny) || pk.MetLocation == 40086) return true;
+        if ((pk.Species == (int)Species.Manaphy && pk.IsShiny) || pk.MetLocation == 40086) return true;
+        if ((pk.Species == (int)Species.Enamorus && pk.IsShiny) || pk.MetLocation == 40086) return true;
+
+        return false;
+    }
+
+    // ===================================================================
+    // Trainer Matching Helpers (训练家匹配辅助)
+    // ===================================================================
+
+    /// <summary>
+    /// Checks if a PKM's trainer info matches the save's trainer.
+    /// 检查宝可梦的训练家信息是否匹配存档的训练家。
+    /// </summary>
+    internal static bool IsMatchingSaveTrainer(PKM pk, SaveFile sav)
+    {
+        return pk.OriginalTrainerName == sav.OT &&
+               pk.TID16 == sav.TID16 &&
+               pk.SID16 == sav.SID16;
+    }
+
+    // ===================================================================
+    // Trainer Info Operations (训练家信息操作)
+    // ===================================================================
+
+    /// <summary>
+    /// Applies trainer data to a PKM.
+    /// 将训练家数据应用到宝可梦。
+    /// </summary>
+    internal static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
+    {
+        pk.OriginalTrainerName = trainerData.OT;
+        pk.TID16 = trainerData.TID16;
+        pk.SID16 = trainerData.SID16;
+        pk.OriginalTrainerGender = (byte)trainerData.Gender;
+
+        ClearOTTrash(pk, trainerData.OT);
+    }
+
+    /// <summary>
+    /// Clears handler (HT) name and gender via reflection.
+    /// 通过反射清除处理训练家名称和性别。
+    /// </summary>
+    internal static void ClearHandlerInfo(PKM pk)
+    {
+        if (pk is not IHandlerUpdate)
+            return;
+
+        SetPropertyValue(pk, "HandlerName", string.Empty);
+        SetPropertyValue(pk, "HandlerGender", 0);
+    }
+
+    /// <summary>
+    /// Property names used by HT (Handler Trainer) memory system.
+    /// 处理训练家记忆系统涉及的属性名。
+    /// </summary>
+    private static readonly string[] HandlerMemoryProperties =
+    [
+        // Newer PKHeX naming convention
+        "HandlerMemory", "HandlerMemoryIntensity", "HandlerMemoryFeeling",
+        "HandlerMemoryVariable", "HandlerFriendship", "HandlerAffection", "HandlerLanguage",
+        // Legacy PKHeX naming convention (HT_ prefix)
+        "HT_Memory", "HT_Intensity", "HT_Feeling",
+        "HT_TextVar", "HT_Friendship", "HT_Affection", "HT_Language"
+    ];
+
+    /// <summary>
+    /// Resets all handler memory properties to zero via reflection.
+    /// 通过反射将所有处理训练家记忆属性重置为零。
+    /// </summary>
+    internal static void ResetHandlerMemories(PKM pk)
+    {
+        foreach (var name in HandlerMemoryProperties)
+            SetPropertyValue(pk, name, 0);
+    }
+
+    // ===================================================================
+    // Reflection Helpers (反射辅助)
+    // ===================================================================
+
     /// <summary>
     /// Safely sets a property value via reflection.
     /// 通过反射安全地设置属性值。
     /// </summary>
-    private static void SetPropertyValue(object obj, string? propName, object value)
+    internal static void SetPropertyValue(object obj, string? propName, object value)
     {
         if (propName == null) return;
         var prop = obj.GetType().GetProperty(propName);
@@ -71,7 +274,7 @@ public partial class CustomTools
     /// Safely gets a property value via reflection.
     /// 通过反射安全地获取属性值。
     /// </summary>
-    private static object? GetPropertyValue(object obj, string? propName)
+    internal static object? GetPropertyValue(object obj, string? propName)
     {
         if (propName == null) return null;
         var prop = obj.GetType().GetProperty(propName);
@@ -80,11 +283,15 @@ public partial class CustomTools
         catch { return null; }
     }
 
+    // ===================================================================
+    // Trash Byte Operations (垃圾字节操作)
+    // ===================================================================
+
     /// <summary>
-    /// Clears OT trash bytes.
-    /// 清除OT垃圾数据。
+    /// Clears OT trash bytes and writes the given name.
+    /// 清除OT垃圾数据并写入指定名称。
     /// </summary>
-    private static void ClearOTTrash(PKM pk, string otName)
+    internal static void ClearOTTrash(PKM pk, string otName)
     {
         Span<byte> trash = pk.OriginalTrainerTrash;
         trash.Clear();
@@ -106,7 +313,11 @@ public partial class CustomTools
         }
     }
 
-    private static void ClearHTTrash(PKM pk, string htName)
+    /// <summary>
+    /// Clears HT trash bytes and writes the given name.
+    /// 清除HT垃圾数据并写入指定名称。
+    /// </summary>
+    internal static void ClearHTTrash(PKM pk, string htName)
     {
         var t = pk.GetType();
         var propTrash = t.GetProperty("HandlerTrash") ?? t.GetProperty("HT_Trash");
@@ -137,5 +348,33 @@ public partial class CustomTools
         }
 
         propTrash.SetValue(pk, trash);
+    }
+
+    // ===================================================================
+    // Data Classes (数据类)
+    // ===================================================================
+
+    /// <summary>
+    /// Trainer data for OT replacement operations.
+    /// 用于自ID替换操作的训练家数据。
+    /// </summary>
+    internal class TrainerData
+    {
+        public string OT { get; set; } = string.Empty;
+        public ushort TID16 { get; set; }
+        public ushort SID16 { get; set; }
+        public int Gender { get; set; }
+        public int Language { get; set; }
+    }
+
+    /// <summary>
+    /// Result of trainer data retrieval, optionally with warnings.
+    /// 训练家数据获取结果，可能携带警告信息。
+    /// </summary>
+    internal class TrainerDataResult
+    {
+        public TrainerData? Data { get; set; }
+        public string SourceVersion { get; set; } = string.Empty;
+        public string? Warning { get; set; }
     }
 }
