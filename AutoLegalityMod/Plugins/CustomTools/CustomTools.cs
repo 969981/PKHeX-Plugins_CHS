@@ -106,6 +106,18 @@ public partial class CustomTools : AutoModPlugin
         flipGenderMenu.Name = "Menu_FlipGenderBoxes";
         boxToolsMenu.DropDownItems.Add(flipGenderMenu);
 
+        // Add sub-menu: Clear Native Tracker for Boxes
+        var clearNativeTrackerMenu = new ToolStripMenuItem("Clear Native Tracker for Boxes") { Image = Resources.icon_tracker_native };
+        clearNativeTrackerMenu.Click += ClearNativeTrackerBoxes;
+        clearNativeTrackerMenu.Name = "Menu_ClearNativeTrackerBoxes";
+        boxToolsMenu.DropDownItems.Add(clearNativeTrackerMenu);
+
+        // Add sub-menu: Clear All Trackers for Boxes
+        var clearAllTrackerMenu = new ToolStripMenuItem("Clear All Trackers for Boxes") { Image = Resources.icon_tracker_clear_all };
+        clearAllTrackerMenu.Click += ClearAllTrackerBoxes;
+        clearAllTrackerMenu.Name = "Menu_ClearAllTrackerBoxes";
+        boxToolsMenu.DropDownItems.Add(clearAllTrackerMenu);
+
         // Add sub-menu: Export Box Report
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
         boxReportMenu.Click += ShowBoxReportDialog;

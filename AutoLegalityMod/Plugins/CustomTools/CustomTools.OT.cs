@@ -143,7 +143,7 @@ public partial class CustomTools
         return null;
     }
 
-    private static bool CanClearHomeTracker(PKM pk, SaveFile sav)
+    internal static bool CanClearHomeTracker(PKM pk, SaveFile sav)
     {
         if (!IsSameVersionPair(pk, sav))
             return false;
@@ -154,7 +154,7 @@ public partial class CustomTools
         return true;
     }
 
-    private static bool IsSameVersionPair(PKM pk, SaveFile sav)
+    internal static bool IsSameVersionPair(PKM pk, SaveFile sav)
     {
         var pkVersion = pk.Version;
         var savVersion = sav.Version;
@@ -169,12 +169,12 @@ public partial class CustomTools
         return false;
     }
 
-    private static bool IsPreSwitchGeneration(SaveFile sav)
+    internal static bool IsPreSwitchGeneration(SaveFile sav)
     {
         return sav.Generation < 7 || (sav.Generation == 7 && sav.Version is not (GameVersion.GP or GameVersion.GE));
     }
 
-    private static bool IsHomeSpecialDistribution(PKM pk)
+    internal static bool IsHomeSpecialDistribution(PKM pk)
     {
         if (pk is not IHomeTrack ht || !ht.HasTracker)
             return false;
