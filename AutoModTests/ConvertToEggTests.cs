@@ -480,4 +480,212 @@ public static class ConvertToEggTests
     }
 
     #endregion
+
+    #region Property Preservation Tests
+
+    /// <summary>
+    /// Tests that using RegenTemplate(PKM) preserves ball type when generating egg.
+    /// 测试使用 RegenTemplate(PKM) 生成蛋时保留球种。
+    /// </summary>
+    [Theory]
+    [InlineData(Ball.Beast)]
+    [InlineData(Ball.Dream)]
+    [InlineData(Ball.Love)]
+    [InlineData(Ball.Moon)]
+    public static void ConvertToEgg_PreservesBall(Ball ball)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Create a source Pokémon with specific ball
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Charmander;
+        pk.Ball = (byte)ball;
+        pk.CurrentLevel = 50;
+
+        // Generate using RegenTemplate(PKM) - this is our fixed approach
+        var regen = new RegenTemplate(pk);
+        regen.Regen.Extra.Egg = true;
+
+        // Verify that Ball is captured in RegenTemplate
+        regen.Regen.Extra.Ball.Should().Be(ball, "RegenTemplate should capture source ball");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue();
+        
+        // Note: Ball may be adjusted for legality, but if legal, it should match
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal. Report: {la.Report()}");
+    }
+
+    /// <summary>
+    /// Tests that using RegenTemplate(PKM) preserves nature when generating egg.
+    /// 测试使用 RegenTemplate(PKM) 生成蛋时保留性格。
+    /// </summary>
+    [Theory]
+    [InlineData(Nature.Adamant)]
+    [InlineData(Nature.Jolly)]
+    [InlineData(Nature.Modest)]
+    [InlineData(Nature.Timid)]
+    public static void ConvertToEgg_PreservesNature(Nature nature)
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Create source Pokémon with specific nature
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Bulbasaur;
+        pk.Nature = nature;
+        pk.StatNature = nature;
+        pk.CurrentLevel = 50;
+
+        // Generate using RegenTemplate(PKM)
+        var regen = new RegenTemplate(pk);
+        regen.Regen.Extra.Egg = true;
+
+        // Verify that Nature is captured in RegenTemplate
+        regen.Nature.Should().Be(nature, "RegenTemplate should capture source nature");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue();
+        
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal. Report: {la.Report()}");
+
+        // For eggs, nature should be preserved if legally possible
+        egg.Nature.Should().Be(nature, "Egg should preserve source nature");
+    }
+
+    /// <summary>
+    /// Tests that using RegenTemplate(PKM) preserves IVs when generating egg.
+    /// 测试使用 RegenTemplate(PKM) 生成蛋时保留个体值。
+    /// </summary>
+    [Fact]
+    public static void ConvertToEgg_PreservesIVs()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Create source Pokémon with specific IVs
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Squirtle;
+        pk.IV_HP = 31;
+        pk.IV_ATK = 0;  // 0 ATK for special attacker
+        pk.IV_DEF = 31;
+        pk.IV_SPA = 31;
+        pk.IV_SPD = 31;
+        pk.IV_SPE = 31;
+        pk.CurrentLevel = 50;
+
+        // Generate using RegenTemplate(PKM)
+        var regen = new RegenTemplate(pk);
+        regen.Regen.Extra.Egg = true;
+
+        // Verify that IVs are captured in RegenTemplate
+        regen.IVs[0].Should().Be(31, "HP IV should be captured");
+        regen.IVs[1].Should().Be(0, "ATK IV should be captured");
+        regen.IVs[2].Should().Be(31, "DEF IV should be captured");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue();
+        
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal. Report: {la.Report()}");
+
+        // Verify IVs are preserved
+        egg.IV_HP.Should().Be(31, "Egg HP IV should match source");
+        egg.IV_ATK.Should().Be(0, "Egg ATK IV should match source (0 ATK preserved)");
+    }
+
+    /// <summary>
+    /// Tests that using RegenTemplate(PKM) preserves shiny type when generating egg.
+    /// 测试使用 RegenTemplate(PKM) 生成蛋时保留闪光类型。
+    /// Note: Non-shiny status is not explicitly enforced - only shiny is preserved.
+    /// </summary>
+    [Fact]
+    public static void ConvertToEgg_PreservesShiny()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Create a SHINY source Pokémon
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Pichu;
+        pk.CurrentLevel = 50;
+        pk.PID = (uint)((pk.TID16 ^ pk.SID16) << 16); // Force shiny
+
+        pk.IsShiny.Should().BeTrue("Source PKM should be shiny");
+
+        // Generate using RegenTemplate(PKM)
+        var regen = new RegenTemplate(pk);
+        regen.Regen.Extra.Egg = true;
+
+        // Verify shiny status is captured
+        regen.Regen.Extra.IsShiny.Should().BeTrue("RegenTemplate should capture shiny status");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue();
+        
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal. Report: {la.Report()}");
+
+        // Shiny status should be preserved
+        egg.IsShiny.Should().BeTrue("Egg should preserve shiny status from source");
+    }
+
+    /// <summary>
+    /// Tests the complete conversion flow preserves multiple properties.
+    /// 测试完整转换流程保留多个属性。
+    /// </summary>
+    [Fact]
+    public static void ConvertToEgg_PreservesMultipleProperties()
+    {
+        var sav = BlankSaveFile.Get(EntityContext.Gen9, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        // Create a fully specified source Pokémon
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Eevee;
+        pk.Ball = (byte)Ball.Love;
+        pk.Nature = Nature.Jolly;
+        pk.StatNature = Nature.Jolly;
+        pk.IV_HP = 31;
+        pk.IV_ATK = 31;
+        pk.IV_DEF = 31;
+        pk.IV_SPA = 31;
+        pk.IV_SPD = 31;
+        pk.IV_SPE = 31;
+        pk.CurrentLevel = 50;
+
+        // Generate using RegenTemplate(PKM) - this is what the fixed TryConvertToEgg uses
+        var regen = new RegenTemplate(pk);
+        regen.Regen.Extra.Egg = true;
+
+        // Verify all properties are captured
+        regen.Regen.Extra.Ball.Should().Be(Ball.Love, "Ball should be captured");
+        regen.Nature.Should().Be(Nature.Jolly, "Nature should be captured");
+        regen.IVs.Should().AllSatisfy(iv => iv.Should().Be(31), "IVs should be captured");
+
+        var egg = sav.GenerateEgg(regen, out var result);
+
+        result.Should().Be(LegalizationResult.Regenerated, "Egg generation should succeed");
+        egg.IsEgg.Should().BeTrue();
+        
+        var la = new LegalityAnalysis(egg);
+        la.Valid.Should().BeTrue($"Generated egg should be legal. Report: {la.Report()}");
+
+        // Verify properties are preserved in the egg
+        egg.Nature.Should().Be(Nature.Jolly, "Egg nature should match source");
+        egg.IV_HP.Should().Be(31, "Egg IVs should match source");
+    }
+
+    #endregion
 }

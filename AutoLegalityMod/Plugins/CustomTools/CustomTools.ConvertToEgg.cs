@@ -159,21 +159,13 @@ public partial class CustomTools
 
         try
         {
-            // Build Showdown text to generate egg
-            // The GenerateEgg method will automatically find the base species
-            // 构建 Showdown 文本来生成蛋
-            // GenerateEgg 方法会自动找到最初形态
-            var strings = GameInfo.GetStrings("en");
-            var speciesName = strings.Species[pk.Species];
-            var showdownText = $"{speciesName}\nLevel: 1";
-
-            // Try to preserve shiny status
-            // 尝试保留异色状态
-            if (pk.IsShiny)
-                showdownText += "\nShiny: Yes";
-
-            var set = new ShowdownSet(showdownText);
-            var regen = new RegenTemplate(set);
+            // Use RegenTemplate(PKM) constructor to preserve all properties
+            // This captures: Species, Form, Nature, IVs, Ability from ShowdownSet(pk)
+            // This captures: Ball, ShinyType from RegenSet(pk)
+            // 使用 RegenTemplate(PKM) 构造函数保留所有属性
+            // 通过 ShowdownSet(pk) 捕获: Species, Form, Nature, IVs, Ability
+            // 通过 RegenSet(pk) 捕获: Ball, ShinyType
+            var regen = new RegenTemplate(pk);
             regen.Regen.Extra.Egg = true; // Force egg generation
 
             var egg = sav.GenerateEgg(regen, out var genResult);
