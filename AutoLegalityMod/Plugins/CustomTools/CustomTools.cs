@@ -82,6 +82,30 @@ public partial class CustomTools : AutoModPlugin
         convertToEggMenu.Name = "Menu_ConvertAllToEggs";
         boxToolsMenu.DropDownItems.Add(convertToEggMenu);
 
+        // Add sub-menu: Set All Male for Boxes
+        var setMaleMenu = new ToolStripMenuItem("Set All Male for Boxes") { Image = Resources.icon_gender_male };
+        setMaleMenu.Click += SetGenderMaleBoxes;
+        setMaleMenu.Name = "Menu_SetGenderMaleBoxes";
+        boxToolsMenu.DropDownItems.Add(setMaleMenu);
+
+        // Add sub-menu: Set All Female for Boxes
+        var setFemaleMenu = new ToolStripMenuItem("Set All Female for Boxes") { Image = Resources.icon_gender_female };
+        setFemaleMenu.Click += SetGenderFemaleBoxes;
+        setFemaleMenu.Name = "Menu_SetGenderFemaleBoxes";
+        boxToolsMenu.DropDownItems.Add(setFemaleMenu);
+
+        // Add sub-menu: Randomize Gender for Boxes
+        var randGenderMenu = new ToolStripMenuItem("Randomize Gender for Boxes") { Image = Resources.icon_gender_random };
+        randGenderMenu.Click += RandomizeGenderBoxes;
+        randGenderMenu.Name = "Menu_RandomizeGenderBoxes";
+        boxToolsMenu.DropDownItems.Add(randGenderMenu);
+
+        // Add sub-menu: Flip Gender for Boxes
+        var flipGenderMenu = new ToolStripMenuItem("Flip Gender for Boxes") { Image = Resources.icon_gender_flip };
+        flipGenderMenu.Click += FlipGenderBoxes;
+        flipGenderMenu.Name = "Menu_FlipGenderBoxes";
+        boxToolsMenu.DropDownItems.Add(flipGenderMenu);
+
         // Add sub-menu: Export Box Report
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
         boxReportMenu.Click += ShowBoxReportDialog;
