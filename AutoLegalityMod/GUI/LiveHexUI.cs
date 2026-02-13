@@ -92,6 +92,8 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
 
     public int GetViewIndex(ISlotInfo slot) => -1;
 
+    public void ApplyNewFilter(Func<PKM, bool>? filter, bool reload = true) { }
+
     public void NotifySlotOld(ISlotInfo previous) { }
 
     /// <summary>
