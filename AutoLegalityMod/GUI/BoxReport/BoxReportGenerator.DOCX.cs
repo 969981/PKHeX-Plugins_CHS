@@ -231,8 +231,8 @@ public partial class BoxReportGenerator
         sb.AppendLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
 
         int imgIndex = 1;
-        // Use OrderBy to match the order in GenerateDocxContent
-        foreach (var kvp in images.OrderBy(x => x.Key))
+        // Use same insertion order as GenerateDocxContent and image file writing
+        foreach (var kvp in images)
         {
             sb.AppendLine($"""    <Relationship Id="rId{imgIndex + 10}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{imgIndex}.png"/>""");
             imgIndex++;

@@ -257,8 +257,8 @@ public partial class BoxReportGenerator
             double itemX = x;
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
-                gfx.DrawString("携带: ", smallFont, XBrushes.Black, new XPoint(itemX, y));
-                itemX += gfx.MeasureString("携带: ", smallFont).Width;
+                gfx.DrawString("携带物: ", smallFont, XBrushes.Black, new XPoint(itemX, y));
+                itemX += gfx.MeasureString("携带物: ", smallFont).Width;
                 if (entry.HeldItemIcon != null)
                 {
                     try
