@@ -353,7 +353,7 @@ public sealed class LPPointer : InjectionBase
     /// <returns>Returns pointer expression string, or empty string if not found. / 返回指针表达式字符串，找不到则返回空字符串。</returns>
     public static string GetSaveBlockPointer(LiveHeXVersion lv) => lv switch
     {
-        ZA_v201 => "[[main+610DB40]+30]",
+        ZA_v201 => "[[main+610A670]+30]",
         ZA_v200 => "[[main+6105670]+30]",
         ZA_v103 => "[[main+5F0E1B0]+30]",
         ZA_v102 => "[[main+5F0C1B0]+30]",

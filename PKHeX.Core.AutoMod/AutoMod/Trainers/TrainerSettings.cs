@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-
+using static PKHeX.Core.EntityContext;
 namespace PKHeX.Core.AutoMod;
 
 /// <summary>
@@ -75,9 +75,9 @@ public static class TrainerSettings
     /// <param name="gen">请求的宝可梦所属世代（byte）。</param>
     /// <param name="lang">可选的语言标识（LanguageID）。若提供则返回语言匹配的实例。</param>
     /// <returns>返回一个实现了 <see cref="ITrainerInfo"/> 的回退训练家实例。</returns>
-    public static ITrainerInfo DefaultFallback(byte gen = 8, LanguageID? lang = null)
+    public static ITrainerInfo DefaultFallback(EntityContext gen = Gen8, LanguageID? lang = null)
     {
-        var fallback = gen > 8 ? DefaultFallback9 : gen > 7 ? DefaultFallback8 : DefaultFallback7;
+        var fallback = gen > Gen8 ? DefaultFallback9 : gen > Gen7 ? DefaultFallback8 : DefaultFallback7;
         return lang == null ? fallback : (ITrainerInfo)new SimpleTrainerInfo(fallback.Version) { Language = (int)lang };
     }
 
@@ -131,8 +131,6 @@ public static class TrainerSettings
     /// <param name="fallback">Fallback trainer data if no new parent is found.</param>
     /// <param name="lang">Language to request for</param>
     /// <returns>Parent trainer data that originates from the <see cref="PKM.Version"/>. If none found, will return the <see cref="fallback"/>.</returns>
-    
-    
     /// <summary>
     /// 获取指定 <paramref name="generation"/> 的可用训练家数据（优先返回数据库中匹配的条目）。
     /// 若未找到匹配项，则返回指定的 <paramref name="fallback"/>（若提供）或默认回退值。
@@ -145,20 +143,20 @@ public static class TrainerSettings
     /// 返回一个实现了 <see cref="ITrainerInfo"/> 的训练家数据，来源于匹配的 <see cref="PKM.Version"/>。
     /// 若未找到匹配项，则按照回退策略返回合适的默认训练家数据。
     /// </returns>
-    public static ITrainerInfo GetSavedTrainerData(byte generation, GameVersion ver = GameVersion.Any, ITrainerInfo? fallback = null, LanguageID? lang = null)
+    public static ITrainerInfo GetSavedTrainerData(EntityContext ctx, GameVersion ver = GameVersion.Any, ITrainerInfo? fallback = null, LanguageID? lang = null)
     {
         bool isSpecialVersion = IsSpecialVersion(ver);
-        var trainer = Database.GetTrainerFromGen(generation, lang);
+        var trainer = Database.GetTrainerFromContext(ctx, lang);
         if (trainer is not null)
             return trainer;
 
         if (fallback == null)
-            return isSpecialVersion ? DefaultFallback(ver, lang) : DefaultFallback(generation, lang);
+            return isSpecialVersion ? DefaultFallback(ver, lang) : DefaultFallback(ctx, lang);
 
         if (lang == null)
             return fallback;
 
-        return lang == (LanguageID)fallback.Language ? fallback : isSpecialVersion ? DefaultFallback(ver, lang) : DefaultFallback(generation, lang);
+        return lang == (LanguageID)fallback.Language ? fallback : isSpecialVersion ? DefaultFallback(ver, lang) : DefaultFallback(ctx, lang);
     }
 
     
