@@ -27,6 +27,7 @@ public partial class BoxReportDialog : Form
         InitializeComponent();
         InitializeLanguageComboBox();
         InitializePdfEngineState();
+        InitializeBoxRangeControls();
         this.Text = "宝可梦报告生成器 (Box Report Generator)";
     }
 
@@ -57,17 +58,43 @@ public partial class BoxReportDialog : Form
             RB_EnginePdfSharp.Checked = true;
             RB_EngineQuestPDF.Enabled = false;
 
-            var reason = QuestPdfHelper.UnavailableReason ?? "native library load failure";
-            RB_EngineQuestPDF.Text = $"QuestPDF (不可用: {reason})";
+            // Short label text — full details go to tooltip only
+            RB_EngineQuestPDF.Text = "QuestPDF (不可用)";
 
+            var reason = QuestPdfHelper.UnavailableReason ?? "native library load failure";
             _questPdfTooltip = new ToolTip { AutoPopDelay = 15000 };
-            _questPdfTooltip.SetToolTip(RB_EngineQuestPDF, reason);
+            _questPdfTooltip.SetToolTip(RB_EngineQuestPDF,
+                $"QuestPDF 引擎不可用，已自动选择 PdfSharpCore。\n原因: {reason}\n\n请查看插件目录下的 QuestPdfHelper_diagnostic.log 获取详细信息。");
+
+            // Ensure PdfSharpCore defaults to image mode (图片转PDF)
+            RB_PDFImage.Checked = true;
 
             System.Diagnostics.Debug.WriteLine($"[BoxReport] QuestPDF unavailable: {reason}");
         }
     }
 
     private ToolTip? _questPdfTooltip;
+
+    /// <summary>
+    /// Initializes box range NumericUpDown controls based on the save file.
+    /// 根据存档文件初始化盒子范围数值控件。
+    /// </summary>
+    private void InitializeBoxRangeControls()
+    {
+        var sav = _saveProvider.SAV;
+        if (sav != null)
+        {
+            NUD_BoxFrom.Maximum = sav.BoxCount;
+            NUD_BoxTo.Maximum = sav.BoxCount;
+            NUD_BoxFrom.Value = 1;
+            NUD_BoxTo.Value = Math.Min(sav.BoxCount, 5);
+        }
+    }
+
+    private void RB_BoxRange_CheckedChanged(object sender, EventArgs e)
+    {
+        PNL_BoxRange.Visible = RB_BoxRange.Checked;
+    }
 
     private void B_Export_Click(object sender, EventArgs e)
     {
@@ -137,40 +164,64 @@ public partial class BoxReportDialog : Form
         }
         else if (RB_Party.Checked)
         {
-            if (sav.HasParty)
-            {
-                var party = sav.PartyData;
-                for (int i = 0; i < party.Count; i++)
-                {
-                    if (party[i].Species != 0)
-                        list.Add((party[i], -1, i));
-                }
-            }
+            GatherParty(sav, list);
         }
         else if (RB_CurrentBox.Checked)
         {
             var box = sav.CurrentBox;
-            var boxData = sav.GetBoxData(box);
-            for (int i = 0; i < boxData.Length; i++)
-            {
-                if (boxData[i].Species != 0)
-                    list.Add((boxData[i], box, i));
-            }
+            GatherBox(sav, box, list);
         }
         else if (RB_AllBoxes.Checked)
         {
-            for (int b = 0; b < sav.BoxCount; b++)
+            GatherAllBoxes(sav, list);
+        }
+        else if (RB_BoxRange.Checked)
+        {
+            int from = (int)NUD_BoxFrom.Value - 1; // 0-based
+            int to = (int)NUD_BoxTo.Value - 1;
+            if (from > to) (from, to) = (to, from); // swap if reversed
+            for (int b = from; b <= to && b < sav.BoxCount; b++)
             {
-                var boxData = sav.GetBoxData(b);
-                for (int i = 0; i < boxData.Length; i++)
-                {
-                    if (boxData[i].Species != 0)
-                        list.Add((boxData[i], b, i));
-                }
+                GatherBox(sav, b, list);
             }
+        }
+        else if (RB_AllPokemon.Checked)
+        {
+            // Party + All Boxes
+            GatherParty(sav, list);
+            GatherAllBoxes(sav, list);
         }
 
         return list;
+    }
+
+    private static void GatherParty(SaveFile sav, List<(PKM pk, int boxIndex, int slotIndex)> list)
+    {
+        if (!sav.HasParty) return;
+        var party = sav.PartyData;
+        for (int i = 0; i < party.Count; i++)
+        {
+            if (party[i].Species != 0)
+                list.Add((party[i], -1, i));
+        }
+    }
+
+    private static void GatherBox(SaveFile sav, int box, List<(PKM pk, int boxIndex, int slotIndex)> list)
+    {
+        var boxData = sav.GetBoxData(box);
+        for (int i = 0; i < boxData.Length; i++)
+        {
+            if (boxData[i].Species != 0)
+                list.Add((boxData[i], box, i));
+        }
+    }
+
+    private static void GatherAllBoxes(SaveFile sav, List<(PKM pk, int boxIndex, int slotIndex)> list)
+    {
+        for (int b = 0; b < sav.BoxCount; b++)
+        {
+            GatherBox(sav, b, list);
+        }
     }
 
     private BoxReportOptions BuildReportOptions()

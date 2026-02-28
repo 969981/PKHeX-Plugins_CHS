@@ -105,4 +105,99 @@ public class QuestPdfDiagnosticTests(ITestOutputHelper output)
             }
         }
     }
+
+    /// <summary>
+    /// Tests QuestPDF loading through a custom PluginLoadContext (similar to PKHeX).
+    /// This mimics the actual PKHeX plugin loading scenario.
+    /// </summary>
+    [Fact]
+    public void Test_QuestPDF_InPluginLoadContext()
+    {
+        // Find the plugin assembly path
+        var pluginAsm = typeof(AutoModPlugins.GUI.QuestPdfHelper).Assembly;
+        var pluginPath = pluginAsm.Location;
+        output.WriteLine($"Plugin path: {pluginPath}");
+
+        // Check if QuestPDF.dll exists alongside
+        var pluginDir = Path.GetDirectoryName(pluginPath)!;
+        var questPdfPath = Path.Combine(pluginDir, "QuestPDF.dll");
+        output.WriteLine($"QuestPDF.dll exists: {File.Exists(questPdfPath)}");
+
+        // Create a custom PluginLoadContext (mimics PKHeX's behavior)
+        var plc = new TestPluginLoadContext(pluginPath);
+
+        try
+        {
+            // Load the plugin through the custom context
+            var loadedAsm = plc.LoadFromAssemblyPath(pluginPath);
+            output.WriteLine($"Plugin loaded in PLC: {loadedAsm.FullName}");
+            output.WriteLine($"ALC: {AssemblyLoadContext.GetLoadContext(loadedAsm)?.Name}");
+
+            // Get the QuestPdfHelper type from the loaded assembly
+            var helperType = loadedAsm.GetType("AutoModPlugins.GUI.QuestPdfHelper");
+            Assert.NotNull(helperType);
+
+            // Check IsAvailable property
+            var isAvailableProp = helperType.GetProperty("IsAvailable", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.NotNull(isAvailableProp);
+
+            var isAvailable = (bool)isAvailableProp.GetValue(null)!;
+            output.WriteLine($"IsAvailable (via PLC): {isAvailable}");
+
+            if (!isAvailable)
+            {
+                var reasonProp = helperType.GetProperty("UnavailableReason", BindingFlags.Static | BindingFlags.NonPublic);
+                var reason = (string?)reasonProp?.GetValue(null);
+                output.WriteLine($"UnavailableReason: {reason}");
+
+                // Check the diagnostic log
+                var logPath = Path.Combine(pluginDir, "QuestPdfHelper_diagnostic.log");
+                if (File.Exists(logPath))
+                {
+                    output.WriteLine("=== Diagnostic Log ===");
+                    output.WriteLine(File.ReadAllText(logPath));
+                }
+            }
+
+            Assert.True(isAvailable, "QuestPDF should be available when loaded through PluginLoadContext");
+        }
+        finally
+        {
+            plc.Unload();
+        }
+    }
+
+    /// <summary>
+    /// Test PluginLoadContext that mimics PKHeX's PluginLoadContext behavior.
+    /// </summary>
+    private sealed class TestPluginLoadContext(string pluginPath) : AssemblyLoadContext(name: "TestPluginContext", isCollectible: true)
+    {
+        private readonly AssemblyDependencyResolver _resolver = new(pluginPath);
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            // Try to resolve plugin-local dependencies
+            var assemblyPath = _resolver.ResolveAssemblyToPath(assemblyName);
+            if (assemblyPath != null)
+                return LoadFromAssemblyPath(assemblyPath);
+
+            // Fallback: try to resolve from the default context
+            try
+            {
+                return Default.LoadFromAssemblyName(assemblyName);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        protected override nint LoadUnmanagedDll(string unmanagedDllName)
+        {
+            var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
+            if (path != null)
+                return LoadUnmanagedDllFromPath(path);
+            return nint.Zero;
+        }
+    }
 }

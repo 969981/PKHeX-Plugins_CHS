@@ -12,9 +12,11 @@
 | 选项 | 说明 |
 |------|------|
 | **当前宝可梦** | 仅导出主界面当前查看的宝可梦 |
-| **当前队伍** | 导出队伍中的 6 只宝可梦 |
+| **当前队伍** | 导出队伍中的宝可梦（最多 6 只） |
 | **当前盒子** | 导出当前选中盒子内的所有宝可梦 |
 | **全部盒子** | 导出存档内所有盒子中的宝可梦 |
+| **全部宝可梦** | 导出当前队伍 + 全部盒子中的所有宝可梦 |
+| **盒子范围** | 导出指定编号范围内的盒子（如第 1 盒到第 5 盒） |
 
 ### 2. 导出内容选项 (Content Options)
 | 选项 | 包含内容 |
@@ -43,8 +45,9 @@
 |------|------|
 | **Markdown (.md)** | 图文混排的文本报告，适合网页展示或笔记，支持引用图标 |
 | **图片 (.png)** | 卡片式汇总长图，包含摘要和每只宝可梦的信息卡片及图标 |
-| **PDF (.pdf)** | 便携式文档格式，支持"图片转PDF"和"原生PDF"（支持中文字体）两种模式 |
+| **PDF (.pdf)** | 便携式文档格式，支持 QuestPDF 和 PdfSharpCore 双引擎 |
 | **DOCX (.docx)** | Word 文档格式，使用 Open XML 标准生成，支持嵌入图片 |
+| **Excel (.xlsx)** | 电子表格格式，可选嵌入精灵图片 |
 
 ### 5. 合法性报告模式 (Legality Report Mode)
 | 模式 | 说明 |
@@ -71,10 +74,13 @@
 1. 在 PKHeX 主界面打开存档文件
 2. 点击菜单栏 **Tools > Custom Tools > Export Box Report** (导出宝可梦报告)
 3. 在弹出的对话框中:
-   - 选择导出范围
-   - 勾选需要包含的内容
-   - 选择导出格式
-   - 选择语言
+   - **选择导出范围**：当前宝可梦、当前队伍、当前盒子、全部盒子、全部宝可梦、盒子范围
+     - 选择「盒子范围」时，通过数字控件指定起始和结束盒子编号
+     - 选择「全部宝可梦」时，同时导出队伍和所有盒子中的宝可梦
+   - **勾选需要包含的内容**
+   - **选择导出格式**（可多选）
+     - 选择 PDF 后可进一步选择引擎（QuestPDF / PdfSharpCore）
+   - **选择语言**
 4. 点击 **开始导出** 按钮
 5. 选择保存目录
 6. 等待导出完成
@@ -179,7 +185,8 @@ ChampionRibbon, BestFriendsRibbon, ...
 - `PKHeX.Core`: 核心功能库
 - `PKHeX.Drawing.PokeSprite`: 精灵图片渲染
 - `PKHeX.Drawing`: 基础绘图功能
-- `PdfSharpCore`: PDF 生成库（支持中日韩字符）
+- `PdfSharpCore 1.3.67`: PDF 生成库（PdfSharpCore 引擎，支持中日韩字符）
+- `QuestPDF 2026.2.2`: 现代流式 PDF 生成库（QuestPDF 引擎，需原生库支持）
 
 ### 类结构 (Class Structure)
 | 类名 | 职责 |
@@ -195,6 +202,7 @@ ChampionRibbon, BestFriendsRibbon, ...
 | `StatSet` | 能力值集合 |
 | `ContestStatSet` | 华丽大赛属性集合 |
 | `CjkFontResolver` | 中日韩字体解析器（支持 TTC 字体集合） |
+| `QuestPdfHelper` | QuestPDF 原生库安全探测与加载辅助类 |
 
 ### 游戏特殊属性支持 (Game-Specific Properties)
 | 游戏 | 特殊属性 |
@@ -204,24 +212,34 @@ ChampionRibbon, BestFriendsRibbon, ...
 | **Legends Arceus (阿尔宙斯)** | 头目 (Alpha) |
 | **Gen 6-7** | 友好度、华丽大赛属性 |
 
-### PDF 生成说明
-PDF 生成支持两种模式：
+### PDF 引擎说明
+PDF 导出支持两个渲染引擎，勾选 PDF 后可在对话框底部选择：
 
-#### 图片转 PDF (默认)
-1. 首先生成 PNG 图片报告
-2. 将图片嵌入到 PDF 页面
-3. 优点：布局一致，无字体问题
-4. 缺点：文件较大，无法选中文字
+#### QuestPDF 引擎 (推荐)
+- 使用 `QuestPDF 2026.2.2` 现代流式 API
+- 自动分页、表格布局、精灵图嵌入
+- 依赖原生库 `QuestPdfSkia.dll` 及其运行时依赖
+- **关键部署要求**：QuestPDF.dll 必须从 Costura 嵌入中排除，以独立文件形式部署
+  - `FodyWeavers.xml` 中配置 `<ExcludeAssemblies>QuestPDF</ExcludeAssemblies>`
+  - `QuestPDF.dll` 随 `AutoModPlugins.dll` 一起复制到插件目录
+  - PKHeX 的 `PluginLoadContext` 通过 `deps.json` + `LoadUnmanagedDll()` 自动解析原生库
+- **为何需要排除 Costura**：Costura 使用 `Assembly.Load(byte[])` 将 QuestPDF 加载到 Default ALC，绕过了 `PluginLoadContext.LoadUnmanagedDll()`，导致 `QuestPdfSkia.dll` 无法被发现
+- 如不可用，自动回退到 PdfSharpCore 引擎
 
-#### 原生 PDF
-1. 使用 PdfSharpCore 直接生成文本 PDF
-2. 使用 `CjkFontResolver` 加载中日韩字体
-3. 优点：文件小，可搜索文字
-4. 字体支持：
-   - 优先使用 TTF 格式字体
-   - 支持 TTC (TrueType Collection) 字体解析
-   - 自动提取 TTC 中的第一个字体
-   - 字体缓存避免重复加载
+#### PdfSharpCore 引擎
+选择 PdfSharpCore 后可进一步选择子模式：
+
+| 子模式 | 说明 |
+|--------|------|
+| **图片转 PDF (推荐)** | 先生成 PNG 再嵌入 PDF，布局一致，无字体问题 |
+| **原生 PDF** | 直接生成文本 PDF，文件小可搜索，需 CJK 字体 |
+
+原生 PDF 字体支持：
+- 使用 `CjkFontResolver` 加载中日韩字体
+- 优先使用 TTF 格式字体
+- 支持 TTC (TrueType Collection) 字体解析
+- 自动提取 TTC 中的第一个字体
+- 字体缓存避免重复加载
 
 ### 支持的字体 (Supported Fonts)
 | 字体名称 | 文件 | 说明 |
@@ -266,21 +284,64 @@ dotnet test PKHeX-Plugins/PKHeX-Plugins-santacrab2/AutoModTests/AutoModTests.csp
 AutoLegalityMod/
 ├── Plugins/
 │   └── CustomTools/
-│       └── CustomTools.BoxReport.cs    # 插件菜单入口
+│       └── CustomTools.BoxReport.cs        # 插件菜单入口
 ├── GUI/
-│   ├── BoxReportDialog.cs              # 配置窗口
-│   ├── BoxReportDialog.Designer.cs     # 窗口设计器
-│   ├── BoxReportGenerator.cs           # 报告生成核心逻辑
-│   ├── ReportDataCollector.cs          # 数据收集器
+│   ├── BoxReportDialog.cs                  # 配置窗口逻辑
+│   ├── BoxReportDialog.Designer.cs         # 窗口设计器（UI 布局）
+│   ├── BoxReport/
+│   │   ├── BoxReportGenerator.cs           # 报告生成核心逻辑
+│   │   ├── BoxReportGenerator.PDF.cs       # PDF 生成（PdfSharpCore 引擎）
+│   │   ├── BoxReportGenerator.QuestPDF.cs  # PDF 生成（QuestPDF 引擎）
+│   │   ├── BoxReportGenerator.Image.cs     # PNG 图片生成
+│   │   ├── BoxReportGenerator.Markdown.cs  # Markdown 生成
+│   │   ├── BoxReportGenerator.DOCX.cs      # DOCX 生成
+│   │   ├── BoxReportGenerator.Excel.cs     # Excel 生成
+│   │   ├── BoxReportOptions.cs             # 报告配置选项
+│   │   ├── BoxReportResult.cs              # 报告生成结果
+│   │   ├── PokemonReportEntry.cs           # 单只宝可梦报告数据
+│   │   ├── QuestPdfHelper.cs               # QuestPDF 原生库探测与加载
+│   │   └── CjkFontResolver.cs             # 中日韩字体解析器
 │   └── doc/
-│       └── BoxReport_Documentation.md  # 本文档
+│       └── BoxReport_Documentation.md      # 本文档
+├── Doc/UserGuide/
+│   ├── PDF/
+│   │   ├── PDF导出引擎指南.md
+│   │   ├── PdfSharpCore-Technical-Reference.md
+│   │   ├── QuestPDF-Technical-Reference.md
+│   │   └── QuestPDF-TypeInitializationException修复.md
+│   └── BoxReport/
+│       └── 盒子报告多语言性格修正与位置信息修复说明.md
 └── AutoModTests/
-    └── BoxReportGeneratorTests.cs      # 单元测试
+    ├── BoxReportGeneratorTests.cs           # 单元测试
+    ├── PdfEngineTests.cs                   # PDF 引擎测试
+    └── QuestPdfDiagnosticTests.cs           # QuestPDF 诊断测试
 ```
 
 ---
 
 ## 更新日志 (Changelog)
+
+### v2.2.0 (2025-07-XX)
+- **新增导出范围**
+  - 新增「全部宝可梦」范围：同时导出队伍和全部盒子
+  - 新增「盒子范围」范围：通过 NumericUpDown 指定起止盒子编号
+- **修复 QuestPDF 引擎不可用问题（根本原因：Costura.Fody 嵌入 + 部署路径缺失）**
+  - **根因 1 (Costura)**：Costura 将 QuestPDF.dll 嵌入 AutoModPlugins.dll 中，通过 `Assembly.Load(byte[])` 加载到 Default ALC，绕过了 `PluginLoadContext.LoadUnmanagedDll()`
+  - **根因 2 (部署路径)**：PKHeX 使用 `RuntimeIdentifier=win-x64`，实际输出在 `net10.0-windows\win-x64\` 子目录，而 csproj 只复制到 `net10.0-windows\plugins\`，导致 QuestPDF.dll、deps.json、原生库全部缺失
+  - **修复 1**：在 `FodyWeavers.xml` 中将 QuestPDF 从 Costura 嵌入中排除
+  - **修复 2**：csproj 的 `CopyPluginToPKHeX` target 同时复制到 `plugins\` 和 `win-x64\plugins\` 两个目录
+  - QuestPDF.dll 以独立文件形式部署，由 PluginLoadContext 直接加载
+  - PluginLoadContext 通过 `deps.json` + `LoadUnmanagedDll()` 自动解析 `QuestPdfSkia.dll` 等原生库
+  - 移除了不再需要的 `NativeLibrary.TryLoad` / `SetDllImportResolver` 旧方案
+  - 诊断日志写入 `QuestPdfHelper_diagnostic.log`，含 Costura 误嵌入检测
+- **修复 PdfSharpCore 模式默认值**
+  - PdfSharpCore 现在默认使用「图片转 PDF」模式（推荐）
+  - QuestPDF 不可用时只显示短文本提示，详细原因放在 Tooltip 中
+- **修复 UI 布局遮挡**
+  - 将 `RB_EnginePdfSharp` 向右移至 X=180，避免被 QuestPDF 标签遮挡
+  - PDF 选项面板改为两行布局，PdfSharpCore 子模式独占第二行
+  - 范围选择区改为两行布局，容纳 6 个选项
+  - 对话框宽度从 484→584 适配新控件
 
 ### v2.1.0 (2025-02-XX)
 - **修复 PDF 中文乱码问题**
@@ -341,6 +402,23 @@ AutoLegalityMod/
    - `msyh.ttf` 或 `msyh.ttc` (微软雅黑)
    - `simhei.ttf` (黑体)
    - `simsun.ttf` (宋体)
+
+### QuestPDF 引擎不可用
+**问题**: QuestPDF 选项显示灰色「不可用」，只能使用 PdfSharpCore 引擎。
+
+**排查步骤**:
+1. 查看插件目录下的 `QuestPdfHelper_diagnostic.log` 获取详细日志
+2. 确认 `runtimes/win-x64/native/` 目录下存在以下文件：
+   - `QuestPdfSkia.dll`
+   - `qpdf.dll`
+   - `zlib1.dll`
+   - `libgcc_s_seh-1.dll`
+   - `libstdc++-6.dll`
+   - `libwinpthread-1.dll`
+3. 确认 `AutoModPlugins.deps.json` 已复制到插件目录
+4. 如使用自编译 PKHeX，请在 `PluginLoadContext.cs` 中添加 `LoadUnmanagedDll` 重写（详见 `QuestPDF-TypeInitializationException修复.md`）
+
+**注意**: 即使 QuestPDF 不可用，PdfSharpCore 的「图片转 PDF」模式可以正常工作。
 
 ### 导出的图片不显示
 **问题**: Markdown 或其他格式中图片路径无效。

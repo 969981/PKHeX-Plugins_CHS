@@ -18,10 +18,17 @@ partial class BoxReportDialog
     private void InitializeComponent()
     {
         GB_Scope = new System.Windows.Forms.GroupBox();
+        RB_AllPokemon = new System.Windows.Forms.RadioButton();
         RB_AllBoxes = new System.Windows.Forms.RadioButton();
+        RB_BoxRange = new System.Windows.Forms.RadioButton();
         RB_CurrentBox = new System.Windows.Forms.RadioButton();
         RB_Party = new System.Windows.Forms.RadioButton();
         RB_CurrentPKM = new System.Windows.Forms.RadioButton();
+        PNL_BoxRange = new System.Windows.Forms.Panel();
+        LBL_BoxFrom = new System.Windows.Forms.Label();
+        NUD_BoxFrom = new System.Windows.Forms.NumericUpDown();
+        LBL_BoxTo = new System.Windows.Forms.Label();
+        NUD_BoxTo = new System.Windows.Forms.NumericUpDown();
         GB_Content = new System.Windows.Forms.GroupBox();
         CHK_Summary = new System.Windows.Forms.CheckBox();
         CHK_LocationInfo = new System.Windows.Forms.CheckBox();
@@ -47,54 +54,30 @@ partial class BoxReportDialog
         B_Export = new System.Windows.Forms.Button();
         B_Cancel = new System.Windows.Forms.Button();
         GB_Scope.SuspendLayout();
+        ((System.ComponentModel.ISupportInitialize)NUD_BoxFrom).BeginInit();
+        ((System.ComponentModel.ISupportInitialize)NUD_BoxTo).BeginInit();
+        PNL_BoxRange.SuspendLayout();
         GB_Content.SuspendLayout();
         GB_Legality.SuspendLayout();
         GB_Format.SuspendLayout();
         GB_Language.SuspendLayout();
         SuspendLayout();
         // 
-        // GB_Scope
+        // GB_Scope — 2-row layout with 6 scope options
         // 
+        GB_Scope.Controls.Add(RB_AllPokemon);
         GB_Scope.Controls.Add(RB_AllBoxes);
+        GB_Scope.Controls.Add(RB_BoxRange);
         GB_Scope.Controls.Add(RB_CurrentBox);
         GB_Scope.Controls.Add(RB_Party);
         GB_Scope.Controls.Add(RB_CurrentPKM);
+        GB_Scope.Controls.Add(PNL_BoxRange);
         GB_Scope.Location = new System.Drawing.Point(12, 12);
         GB_Scope.Name = "GB_Scope";
-        GB_Scope.Size = new System.Drawing.Size(460, 55);
+        GB_Scope.Size = new System.Drawing.Size(560, 82);
         GB_Scope.TabIndex = 0;
         GB_Scope.TabStop = false;
         GB_Scope.Text = "范围选择 (Scope)";
-        // 
-        // RB_AllBoxes
-        // 
-        RB_AllBoxes.AutoSize = true;
-        RB_AllBoxes.Location = new System.Drawing.Point(350, 22);
-        RB_AllBoxes.Name = "RB_AllBoxes";
-        RB_AllBoxes.Size = new System.Drawing.Size(86, 21);
-        RB_AllBoxes.TabIndex = 3;
-        RB_AllBoxes.Text = "全部盒子";
-        RB_AllBoxes.UseVisualStyleBackColor = true;
-        // 
-        // RB_CurrentBox
-        // 
-        RB_CurrentBox.AutoSize = true;
-        RB_CurrentBox.Location = new System.Drawing.Point(240, 22);
-        RB_CurrentBox.Name = "RB_CurrentBox";
-        RB_CurrentBox.Size = new System.Drawing.Size(86, 21);
-        RB_CurrentBox.TabIndex = 2;
-        RB_CurrentBox.Text = "当前盒子";
-        RB_CurrentBox.UseVisualStyleBackColor = true;
-        // 
-        // RB_Party
-        // 
-        RB_Party.AutoSize = true;
-        RB_Party.Location = new System.Drawing.Point(130, 22);
-        RB_Party.Name = "RB_Party";
-        RB_Party.Size = new System.Drawing.Size(86, 21);
-        RB_Party.TabIndex = 1;
-        RB_Party.Text = "当前队伍";
-        RB_Party.UseVisualStyleBackColor = true;
         // 
         // RB_CurrentPKM
         // 
@@ -108,6 +91,102 @@ partial class BoxReportDialog
         RB_CurrentPKM.Text = "当前宝可梦";
         RB_CurrentPKM.UseVisualStyleBackColor = true;
         // 
+        // RB_Party
+        // 
+        RB_Party.AutoSize = true;
+        RB_Party.Location = new System.Drawing.Point(120, 22);
+        RB_Party.Name = "RB_Party";
+        RB_Party.Size = new System.Drawing.Size(86, 21);
+        RB_Party.TabIndex = 1;
+        RB_Party.Text = "当前队伍";
+        RB_Party.UseVisualStyleBackColor = true;
+        // 
+        // RB_CurrentBox
+        // 
+        RB_CurrentBox.AutoSize = true;
+        RB_CurrentBox.Location = new System.Drawing.Point(220, 22);
+        RB_CurrentBox.Name = "RB_CurrentBox";
+        RB_CurrentBox.Size = new System.Drawing.Size(86, 21);
+        RB_CurrentBox.TabIndex = 2;
+        RB_CurrentBox.Text = "当前盒子";
+        RB_CurrentBox.UseVisualStyleBackColor = true;
+        // 
+        // RB_AllBoxes
+        // 
+        RB_AllBoxes.AutoSize = true;
+        RB_AllBoxes.Location = new System.Drawing.Point(320, 22);
+        RB_AllBoxes.Name = "RB_AllBoxes";
+        RB_AllBoxes.Size = new System.Drawing.Size(86, 21);
+        RB_AllBoxes.TabIndex = 3;
+        RB_AllBoxes.Text = "全部盒子";
+        RB_AllBoxes.UseVisualStyleBackColor = true;
+        // 
+        // RB_AllPokemon
+        // 
+        RB_AllPokemon.AutoSize = true;
+        RB_AllPokemon.Location = new System.Drawing.Point(420, 22);
+        RB_AllPokemon.Name = "RB_AllPokemon";
+        RB_AllPokemon.Size = new System.Drawing.Size(110, 21);
+        RB_AllPokemon.TabIndex = 4;
+        RB_AllPokemon.Text = "全部宝可梦";
+        RB_AllPokemon.UseVisualStyleBackColor = true;
+        // 
+        // RB_BoxRange — second row
+        // 
+        RB_BoxRange.AutoSize = true;
+        RB_BoxRange.Location = new System.Drawing.Point(10, 50);
+        RB_BoxRange.Name = "RB_BoxRange";
+        RB_BoxRange.Size = new System.Drawing.Size(86, 21);
+        RB_BoxRange.TabIndex = 5;
+        RB_BoxRange.Text = "盒子范围";
+        RB_BoxRange.UseVisualStyleBackColor = true;
+        RB_BoxRange.CheckedChanged += RB_BoxRange_CheckedChanged;
+        // 
+        // PNL_BoxRange — box range NumericUpDown controls
+        // 
+        PNL_BoxRange.Controls.Add(LBL_BoxFrom);
+        PNL_BoxRange.Controls.Add(NUD_BoxFrom);
+        PNL_BoxRange.Controls.Add(LBL_BoxTo);
+        PNL_BoxRange.Controls.Add(NUD_BoxTo);
+        PNL_BoxRange.Location = new System.Drawing.Point(110, 48);
+        PNL_BoxRange.Name = "PNL_BoxRange";
+        PNL_BoxRange.Size = new System.Drawing.Size(300, 28);
+        PNL_BoxRange.Visible = false;
+        // 
+        // LBL_BoxFrom
+        // 
+        LBL_BoxFrom.AutoSize = true;
+        LBL_BoxFrom.Location = new System.Drawing.Point(0, 5);
+        LBL_BoxFrom.Name = "LBL_BoxFrom";
+        LBL_BoxFrom.Size = new System.Drawing.Size(28, 17);
+        LBL_BoxFrom.Text = "从:";
+        // 
+        // NUD_BoxFrom
+        // 
+        NUD_BoxFrom.Location = new System.Drawing.Point(28, 2);
+        NUD_BoxFrom.Name = "NUD_BoxFrom";
+        NUD_BoxFrom.Size = new System.Drawing.Size(60, 23);
+        NUD_BoxFrom.Minimum = 1;
+        NUD_BoxFrom.Maximum = 32;
+        NUD_BoxFrom.Value = 1;
+        // 
+        // LBL_BoxTo
+        // 
+        LBL_BoxTo.AutoSize = true;
+        LBL_BoxTo.Location = new System.Drawing.Point(100, 5);
+        LBL_BoxTo.Name = "LBL_BoxTo";
+        LBL_BoxTo.Size = new System.Drawing.Size(28, 17);
+        LBL_BoxTo.Text = "到:";
+        // 
+        // NUD_BoxTo
+        // 
+        NUD_BoxTo.Location = new System.Drawing.Point(128, 2);
+        NUD_BoxTo.Name = "NUD_BoxTo";
+        NUD_BoxTo.Size = new System.Drawing.Size(60, 23);
+        NUD_BoxTo.Minimum = 1;
+        NUD_BoxTo.Maximum = 32;
+        NUD_BoxTo.Value = 1;
+        // 
         // GB_Content
         // 
         GB_Content.Controls.Add(CHK_Summary);
@@ -120,9 +199,9 @@ partial class BoxReportDialog
         GB_Content.Controls.Add(CHK_Sprite);
         GB_Content.Controls.Add(CHK_Moves);
         GB_Content.Controls.Add(CHK_BasicInfo);
-        GB_Content.Location = new System.Drawing.Point(12, 73);
+        GB_Content.Location = new System.Drawing.Point(12, 100);
         GB_Content.Name = "GB_Content";
-        GB_Content.Size = new System.Drawing.Size(460, 100);
+        GB_Content.Size = new System.Drawing.Size(560, 100);
         GB_Content.TabIndex = 1;
         GB_Content.TabStop = false;
         GB_Content.Text = "导出内容 (Content)";
@@ -248,7 +327,7 @@ partial class BoxReportDialog
         // 
         GB_Legality.Controls.Add(RB_LegalityVerbose);
         GB_Legality.Controls.Add(RB_LegalitySimple);
-        GB_Legality.Location = new System.Drawing.Point(12, 179);
+        GB_Legality.Location = new System.Drawing.Point(12, 206);
         GB_Legality.Name = "GB_Legality";
         GB_Legality.Size = new System.Drawing.Size(220, 50);
         GB_Legality.TabIndex = 2;
@@ -294,9 +373,9 @@ partial class BoxReportDialog
         GB_Format.Controls.Add(PNL_PdfOptions);
         GB_Format.Controls.Add(CHK_PNG);
         GB_Format.Controls.Add(CHK_Markdown);
-        GB_Format.Location = new System.Drawing.Point(12, 235);
+        GB_Format.Location = new System.Drawing.Point(12, 262);
         GB_Format.Name = "GB_Format";
-        GB_Format.Size = new System.Drawing.Size(460, 100);
+        GB_Format.Size = new System.Drawing.Size(560, 130);
         GB_Format.TabIndex = 3;
         GB_Format.TabStop = false;
         GB_Format.Text = "导出格式 (Format)";
@@ -366,14 +445,14 @@ partial class BoxReportDialog
         CHK_ExcelImages.Visible = false;
         CHK_ExcelImages.UseVisualStyleBackColor = true;
         // 
-        // PNL_PdfOptions — contains PDF engine radios and PdfSharp sub-options
+        // PNL_PdfOptions — contains PDF engine radios and PdfSharp sub-options (2-row layout)
         // 
         PNL_PdfOptions.Controls.Add(RB_EngineQuestPDF);
         PNL_PdfOptions.Controls.Add(RB_EnginePdfSharp);
         PNL_PdfOptions.Controls.Add(PNL_PdfSharpMode);
         PNL_PdfOptions.Location = new System.Drawing.Point(10, 72);
         PNL_PdfOptions.Name = "PNL_PdfOptions";
-        PNL_PdfOptions.Size = new System.Drawing.Size(440, 26);
+        PNL_PdfOptions.Size = new System.Drawing.Size(440, 52);
         PNL_PdfOptions.Visible = false;
         // 
         // RB_EngineQuestPDF
@@ -392,7 +471,7 @@ partial class BoxReportDialog
         // RB_EnginePdfSharp
         // 
         RB_EnginePdfSharp.AutoSize = true;
-        RB_EnginePdfSharp.Location = new System.Drawing.Point(100, 2);
+        RB_EnginePdfSharp.Location = new System.Drawing.Point(180, 2);
         RB_EnginePdfSharp.Name = "RB_EnginePdfSharp";
         RB_EnginePdfSharp.Size = new System.Drawing.Size(106, 21);
         RB_EnginePdfSharp.TabIndex = 1;
@@ -400,13 +479,13 @@ partial class BoxReportDialog
         RB_EnginePdfSharp.UseVisualStyleBackColor = true;
         RB_EnginePdfSharp.CheckedChanged += RB_PdfEngine_CheckedChanged;
         // 
-        // PNL_PdfSharpMode
+        // PNL_PdfSharpMode — second row of PDF options
         // 
         PNL_PdfSharpMode.Controls.Add(RB_PDFImage);
         PNL_PdfSharpMode.Controls.Add(RB_PDFNative);
-        PNL_PdfSharpMode.Location = new System.Drawing.Point(210, 0);
+        PNL_PdfSharpMode.Location = new System.Drawing.Point(0, 26);
         PNL_PdfSharpMode.Name = "PNL_PdfSharpMode";
-        PNL_PdfSharpMode.Size = new System.Drawing.Size(230, 26);
+        PNL_PdfSharpMode.Size = new System.Drawing.Size(330, 26);
         PNL_PdfSharpMode.Visible = false;
         // 
         // RB_PDFImage
@@ -415,16 +494,16 @@ partial class BoxReportDialog
         RB_PDFImage.Checked = true;
         RB_PDFImage.Location = new System.Drawing.Point(0, 2);
         RB_PDFImage.Name = "RB_PDFImage";
-        RB_PDFImage.Size = new System.Drawing.Size(90, 21);
+        RB_PDFImage.Size = new System.Drawing.Size(140, 21);
         RB_PDFImage.TabIndex = 0;
         RB_PDFImage.TabStop = true;
-        RB_PDFImage.Text = "图片转PDF";
+        RB_PDFImage.Text = "图片转PDF (推荐)";
         RB_PDFImage.UseVisualStyleBackColor = true;
         // 
         // RB_PDFNative
         // 
         RB_PDFNative.AutoSize = true;
-        RB_PDFNative.Location = new System.Drawing.Point(110, 2);
+        RB_PDFNative.Location = new System.Drawing.Point(160, 2);
         RB_PDFNative.Name = "RB_PDFNative";
         RB_PDFNative.Size = new System.Drawing.Size(90, 21);
         RB_PDFNative.TabIndex = 1;
@@ -434,7 +513,7 @@ partial class BoxReportDialog
         // GB_Language
         // 
         GB_Language.Controls.Add(CB_Language);
-        GB_Language.Location = new System.Drawing.Point(252, 179);
+        GB_Language.Location = new System.Drawing.Point(252, 206);
         GB_Language.Name = "GB_Language";
         GB_Language.Size = new System.Drawing.Size(220, 50);
         GB_Language.TabIndex = 4;
@@ -452,7 +531,7 @@ partial class BoxReportDialog
         // 
         // B_Export
         // 
-        B_Export.Location = new System.Drawing.Point(277, 345);
+        B_Export.Location = new System.Drawing.Point(377, 402);
         B_Export.Name = "B_Export";
         B_Export.Size = new System.Drawing.Size(90, 30);
         B_Export.TabIndex = 5;
@@ -462,7 +541,7 @@ partial class BoxReportDialog
         // 
         // B_Cancel
         // 
-        B_Cancel.Location = new System.Drawing.Point(382, 345);
+        B_Cancel.Location = new System.Drawing.Point(482, 402);
         B_Cancel.Name = "B_Cancel";
         B_Cancel.Size = new System.Drawing.Size(90, 30);
         B_Cancel.TabIndex = 6;
@@ -474,7 +553,7 @@ partial class BoxReportDialog
         // 
         AutoScaleDimensions = new System.Drawing.SizeF(7F, 17F);
         AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-        ClientSize = new System.Drawing.Size(484, 386);
+        ClientSize = new System.Drawing.Size(584, 446);
         Controls.Add(B_Cancel);
         Controls.Add(B_Export);
         Controls.Add(GB_Language);
@@ -488,6 +567,10 @@ partial class BoxReportDialog
         Name = "BoxReportDialog";
         StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
         Text = "宝可梦报告生成器";
+        ((System.ComponentModel.ISupportInitialize)NUD_BoxFrom).EndInit();
+        ((System.ComponentModel.ISupportInitialize)NUD_BoxTo).EndInit();
+        PNL_BoxRange.ResumeLayout(false);
+        PNL_BoxRange.PerformLayout();
         GB_Scope.ResumeLayout(false);
         GB_Scope.PerformLayout();
         GB_Content.ResumeLayout(false);
@@ -507,10 +590,17 @@ partial class BoxReportDialog
     #endregion
 
     private System.Windows.Forms.GroupBox GB_Scope;
+    private System.Windows.Forms.RadioButton RB_AllPokemon;
     private System.Windows.Forms.RadioButton RB_AllBoxes;
+    private System.Windows.Forms.RadioButton RB_BoxRange;
     private System.Windows.Forms.RadioButton RB_CurrentBox;
     private System.Windows.Forms.RadioButton RB_Party;
     private System.Windows.Forms.RadioButton RB_CurrentPKM;
+    private System.Windows.Forms.Panel PNL_BoxRange;
+    private System.Windows.Forms.Label LBL_BoxFrom;
+    private System.Windows.Forms.NumericUpDown NUD_BoxFrom;
+    private System.Windows.Forms.Label LBL_BoxTo;
+    private System.Windows.Forms.NumericUpDown NUD_BoxTo;
     private System.Windows.Forms.GroupBox GB_Content;
     private System.Windows.Forms.CheckBox CHK_Summary;
     private System.Windows.Forms.CheckBox CHK_LocationInfo;
