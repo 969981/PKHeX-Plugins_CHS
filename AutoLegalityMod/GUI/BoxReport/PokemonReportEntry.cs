@@ -62,6 +62,9 @@ public class PokemonReportEntry
     /// <summary>Has mint nature override / 是否有薄荷修正</summary>
     public bool HasMintNature { get; set; }
 
+    /// <summary>Nature stat modifier display (e.g. "+攻击 -速度" or "无变化") / 性格能力修正显示</summary>
+    public string NatureStatModifier { get; set; } = "";
+
     /// <summary>Ability name / 特性名称</summary>
     public string Ability { get; set; } = "";
 

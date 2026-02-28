@@ -76,6 +76,9 @@ public class BoxReportOptions
     /// <summary>Export as Excel spreadsheet / 导出为 Excel 表格</summary>
     public bool ExportExcel { get; set; }
 
+    /// <summary>Include sprite images in Excel / Excel 中包含精灵图片</summary>
+    public bool ExcelIncludeImages { get; set; }
+
     /// <summary>Language ID for localization / 本地化语言ID</summary>
     public int LanguageId { get; set; } = 9; // Default: Simplified Chinese
 }

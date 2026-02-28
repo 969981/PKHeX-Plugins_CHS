@@ -380,9 +380,9 @@ public partial class BoxReportGenerator
             sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}"));
 
             if (entry.HasMintNature)
-                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} (薄荷修正)"));
+                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier}) (薄荷修正)"));
             else
-                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature}"));
+                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} ({entry.NatureStatModifier})"));
 
             sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
 

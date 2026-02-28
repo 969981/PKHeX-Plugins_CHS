@@ -282,14 +282,16 @@ partial class BoxReportDialog
         RB_EngineQuestPDF = new System.Windows.Forms.RadioButton();
         RB_EnginePdfSharp = new System.Windows.Forms.RadioButton();
         PNL_PdfSharpMode = new System.Windows.Forms.Panel();
+        PNL_PdfOptions = new System.Windows.Forms.Panel();
         CHK_Excel = new System.Windows.Forms.CheckBox();
+        CHK_ExcelImages = new System.Windows.Forms.CheckBox();
         PNL_PdfSharpMode.SuspendLayout();
+        PNL_PdfOptions.SuspendLayout();
+        GB_Format.Controls.Add(CHK_ExcelImages);
         GB_Format.Controls.Add(CHK_Excel);
         GB_Format.Controls.Add(CHK_DOCX);
         GB_Format.Controls.Add(CHK_PDF);
-        GB_Format.Controls.Add(RB_EngineQuestPDF);
-        GB_Format.Controls.Add(RB_EnginePdfSharp);
-        GB_Format.Controls.Add(PNL_PdfSharpMode);
+        GB_Format.Controls.Add(PNL_PdfOptions);
         GB_Format.Controls.Add(CHK_PNG);
         GB_Format.Controls.Add(CHK_Markdown);
         GB_Format.Location = new System.Drawing.Point(12, 235);
@@ -332,15 +334,56 @@ partial class BoxReportDialog
         CHK_PDF.UseVisualStyleBackColor = true;
         CHK_PDF.CheckedChanged += CHK_PDF_CheckedChanged;
         // 
+        // CHK_DOCX
+        // 
+        CHK_DOCX.AutoSize = true;
+        CHK_DOCX.Location = new System.Drawing.Point(310, 22);
+        CHK_DOCX.Name = "CHK_DOCX";
+        CHK_DOCX.Size = new System.Drawing.Size(99, 21);
+        CHK_DOCX.TabIndex = 3;
+        CHK_DOCX.Text = "DOCX 文档";
+        CHK_DOCX.UseVisualStyleBackColor = true;
+        // 
+        // CHK_Excel
+        // 
+        CHK_Excel.AutoSize = true;
+        CHK_Excel.Location = new System.Drawing.Point(10, 48);
+        CHK_Excel.Name = "CHK_Excel";
+        CHK_Excel.Size = new System.Drawing.Size(99, 21);
+        CHK_Excel.TabIndex = 4;
+        CHK_Excel.Text = "Excel 表格";
+        CHK_Excel.UseVisualStyleBackColor = true;
+        CHK_Excel.CheckedChanged += CHK_Excel_CheckedChanged;
+        // 
+        // CHK_ExcelImages
+        // 
+        CHK_ExcelImages.AutoSize = true;
+        CHK_ExcelImages.Location = new System.Drawing.Point(110, 48);
+        CHK_ExcelImages.Name = "CHK_ExcelImages";
+        CHK_ExcelImages.Size = new System.Drawing.Size(99, 21);
+        CHK_ExcelImages.TabIndex = 5;
+        CHK_ExcelImages.Text = "含精灵图片";
+        CHK_ExcelImages.Visible = false;
+        CHK_ExcelImages.UseVisualStyleBackColor = true;
+        // 
+        // PNL_PdfOptions — contains PDF engine radios and PdfSharp sub-options
+        // 
+        PNL_PdfOptions.Controls.Add(RB_EngineQuestPDF);
+        PNL_PdfOptions.Controls.Add(RB_EnginePdfSharp);
+        PNL_PdfOptions.Controls.Add(PNL_PdfSharpMode);
+        PNL_PdfOptions.Location = new System.Drawing.Point(10, 72);
+        PNL_PdfOptions.Name = "PNL_PdfOptions";
+        PNL_PdfOptions.Size = new System.Drawing.Size(440, 26);
+        PNL_PdfOptions.Visible = false;
+        // 
         // RB_EngineQuestPDF
         // 
         RB_EngineQuestPDF.AutoSize = true;
         RB_EngineQuestPDF.Checked = true;
-        RB_EngineQuestPDF.Enabled = false;
-        RB_EngineQuestPDF.Location = new System.Drawing.Point(10, 48);
+        RB_EngineQuestPDF.Location = new System.Drawing.Point(0, 2);
         RB_EngineQuestPDF.Name = "RB_EngineQuestPDF";
         RB_EngineQuestPDF.Size = new System.Drawing.Size(88, 21);
-        RB_EngineQuestPDF.TabIndex = 3;
+        RB_EngineQuestPDF.TabIndex = 0;
         RB_EngineQuestPDF.TabStop = true;
         RB_EngineQuestPDF.Text = "QuestPDF";
         RB_EngineQuestPDF.UseVisualStyleBackColor = true;
@@ -349,11 +392,10 @@ partial class BoxReportDialog
         // RB_EnginePdfSharp
         // 
         RB_EnginePdfSharp.AutoSize = true;
-        RB_EnginePdfSharp.Enabled = false;
-        RB_EnginePdfSharp.Location = new System.Drawing.Point(110, 48);
+        RB_EnginePdfSharp.Location = new System.Drawing.Point(100, 2);
         RB_EnginePdfSharp.Name = "RB_EnginePdfSharp";
         RB_EnginePdfSharp.Size = new System.Drawing.Size(106, 21);
-        RB_EnginePdfSharp.TabIndex = 4;
+        RB_EnginePdfSharp.TabIndex = 1;
         RB_EnginePdfSharp.Text = "PdfSharpCore";
         RB_EnginePdfSharp.UseVisualStyleBackColor = true;
         RB_EnginePdfSharp.CheckedChanged += RB_PdfEngine_CheckedChanged;
@@ -362,7 +404,7 @@ partial class BoxReportDialog
         // 
         PNL_PdfSharpMode.Controls.Add(RB_PDFImage);
         PNL_PdfSharpMode.Controls.Add(RB_PDFNative);
-        PNL_PdfSharpMode.Location = new System.Drawing.Point(220, 45);
+        PNL_PdfSharpMode.Location = new System.Drawing.Point(210, 0);
         PNL_PdfSharpMode.Name = "PNL_PdfSharpMode";
         PNL_PdfSharpMode.Size = new System.Drawing.Size(230, 26);
         PNL_PdfSharpMode.Visible = false;
@@ -388,26 +430,6 @@ partial class BoxReportDialog
         RB_PDFNative.TabIndex = 1;
         RB_PDFNative.Text = "原生PDF";
         RB_PDFNative.UseVisualStyleBackColor = true;
-        // 
-        // CHK_DOCX
-        // 
-        CHK_DOCX.AutoSize = true;
-        CHK_DOCX.Location = new System.Drawing.Point(310, 22);
-        CHK_DOCX.Name = "CHK_DOCX";
-        CHK_DOCX.Size = new System.Drawing.Size(99, 21);
-        CHK_DOCX.TabIndex = 7;
-        CHK_DOCX.Text = "DOCX 文档";
-        CHK_DOCX.UseVisualStyleBackColor = true;
-        // 
-        // CHK_Excel
-        // 
-        CHK_Excel.AutoSize = true;
-        CHK_Excel.Location = new System.Drawing.Point(10, 74);
-        CHK_Excel.Name = "CHK_Excel";
-        CHK_Excel.Size = new System.Drawing.Size(99, 21);
-        CHK_Excel.TabIndex = 8;
-        CHK_Excel.Text = "Excel 表格";
-        CHK_Excel.UseVisualStyleBackColor = true;
         // 
         // GB_Language
         // 
@@ -474,6 +496,8 @@ partial class BoxReportDialog
         GB_Legality.PerformLayout();
         GB_Format.ResumeLayout(false);
         GB_Format.PerformLayout();
+        PNL_PdfOptions.ResumeLayout(false);
+        PNL_PdfOptions.PerformLayout();
         PNL_PdfSharpMode.ResumeLayout(false);
         PNL_PdfSharpMode.PerformLayout();
         GB_Language.ResumeLayout(false);
@@ -507,11 +531,13 @@ partial class BoxReportDialog
     private System.Windows.Forms.RadioButton RB_EngineQuestPDF;
     private System.Windows.Forms.RadioButton RB_EnginePdfSharp;
     private System.Windows.Forms.Panel PNL_PdfSharpMode;
+    private System.Windows.Forms.Panel PNL_PdfOptions;
     private System.Windows.Forms.RadioButton RB_PDFNative;
     private System.Windows.Forms.RadioButton RB_PDFImage;
     private System.Windows.Forms.CheckBox CHK_PNG;
     private System.Windows.Forms.CheckBox CHK_Markdown;
     private System.Windows.Forms.CheckBox CHK_Excel;
+    private System.Windows.Forms.CheckBox CHK_ExcelImages;
     private System.Windows.Forms.GroupBox GB_Language;
     private System.Windows.Forms.ComboBox CB_Language;
     private System.Windows.Forms.Button B_Export;

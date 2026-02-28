@@ -101,6 +101,7 @@ public class ReportDataCollector
             Nature = _strings.natures[(int)pk.Nature],
             StatNature = _strings.natures[(int)pk.StatNature],
             HasMintNature = pk.Nature != pk.StatNature,
+            NatureStatModifier = GetNatureStatModifier(pk.StatNature),
             Ability = GetAbilityDisplayName(pk),
             AbilityNumber = pk.AbilityNumber,
             Gender = pk.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },
@@ -464,6 +465,21 @@ public class ReportDataCollector
         4 => "(H)",
         _ => abilityNumber > 0 ? $"({abilityNumber})" : "",
     };
+
+    /// <summary>
+    /// Gets the nature stat modifier display string.
+    /// Stats index: 0=ATK, 1=DEF, 2=SPE, 3=SPA, 4=SPD.
+    /// 获取性格能力修正显示字符串。
+    /// </summary>
+    private string GetNatureStatModifier(Nature nature)
+    {
+        var (up, dn) = nature.GetNatureModification();
+        if (up == dn || (byte)nature >= 25)
+            return "无变化";
+
+        string[] statNames = ["攻击", "防御", "速度", "特攻", "特防"];
+        return $"+{statNames[up]} -{statNames[dn]}";
+    }
 
     private string GetMoveName(ushort moveId)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -15,11 +16,32 @@ public partial class BoxReportGenerator
     /// </summary>
     private void GenerateExcel(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
+        var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+        var images = new Dictionary<int, byte[]>(); // row index (0-based from data) -> png bytes
+
+        if (includeImages)
+        {
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                if (e.SpriteImage != null)
+                {
+                    try
+                    {
+                        using var imgMs = new MemoryStream();
+                        e.SpriteImage.Save(imgMs, ImageFormat.Png);
+                        images[i] = imgMs.ToArray();
+                    }
+                    catch { }
+                }
+            }
+        }
+
         using var ms = new MemoryStream();
         using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, true))
         {
             // [Content_Types].xml
-            WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null));
+            WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, images.Count > 0));
 
             // _rels/.rels
             WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
@@ -34,6 +56,25 @@ public partial class BoxReportGenerator
             var sharedStrings = new SharedStringTable();
             var dataSheet = GenerateExcelDataSheet(entries, sharedStrings);
             WriteEntry(archive, "xl/worksheets/sheet1.xml", dataSheet);
+
+            // Images: drawing + media + rels
+            if (images.Count > 0)
+            {
+                int imgIdx = 1;
+                foreach (var kvp in images)
+                {
+                    var imgEntry = archive.CreateEntry($"xl/media/image{imgIdx}.png");
+                    using var imgStream = imgEntry.Open();
+                    imgStream.Write(kvp.Value, 0, kvp.Value.Length);
+                    imgIdx++;
+                }
+
+                WriteEntry(archive, "xl/drawings/drawing1.xml", GenerateExcelDrawing(images));
+                WriteEntry(archive, "xl/drawings/_rels/drawing1.xml.rels", GenerateExcelDrawingRels(images));
+
+                // sheet1 rels for drawing
+                WriteEntry(archive, "xl/worksheets/_rels/sheet1.xml.rels", GetExcelSheet1Rels());
+            }
 
             // Summary sheet
             if (summary != null)
@@ -67,7 +108,7 @@ public partial class BoxReportGenerator
 
         // Column widths
         sb.AppendLine("<cols>");
-        int[] widths = [6, 12, 8, 6, 6, 8, 10, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
+        int[] widths = [6, 12, 8, 6, 6, 8, 10, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
         for (int i = 0; i < widths.Length; i++)
             sb.AppendLine($"""<col min="{i + 1}" max="{i + 1}" width="{widths[i]}" customWidth="1"/>""");
         sb.AppendLine("</cols>");
@@ -78,7 +119,7 @@ public partial class BoxReportGenerator
         string[] headers =
         [
             "编号", "种类", "形态", "等级", "性别", "闪光",
-            "性格", "能力性格", "特性", "携带物", "精灵球",
+            "性格", "性格修正", "能力性格", "特性", "携带物", "精灵球",
             "属性1", "属性2",
             "个体值", "努力值", "HP", "攻击", "防御", "特攻", "特防", "速度",
             "HP", "攻击", "防御", "特攻", "特防", "速度",
@@ -117,6 +158,8 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.IsShiny ? "★" : "");
             // Nature
             AppendStrCell(sb, row, ref c, sst, e.Nature);
+            // Nature stat modifier
+            AppendStrCell(sb, row, ref c, sst, e.NatureStatModifier);
             // Stat Nature
             AppendStrCell(sb, row, ref c, sst, e.HasMintNature ? e.StatNature : "");
             // Ability
@@ -175,6 +218,9 @@ public partial class BoxReportGenerator
         sb.AppendLine("</sheetData>");
         // Auto filter on the header row
         sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headers.Length - 1)}{row - 1}"/>""");
+        // Drawing reference (images) — must appear after sheetData and autoFilter
+        if (_options.ExcelIncludeImages && _options.IncludeSprite)
+            sb.AppendLine("""<drawing r:id="rId1"/>""");
         sb.AppendLine("</worksheet>");
         return sb.ToString();
     }
@@ -248,19 +294,23 @@ public partial class BoxReportGenerator
         return ((char)('A' + index / 26 - 1)).ToString() + ((char)('A' + index % 26));
     }
 
-    private static string GetExcelContentTypes(bool hasSummary)
+    private static string GetExcelContentTypes(bool hasSummary, bool hasImages)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""");
         sb.AppendLine("""  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""");
         sb.AppendLine("""  <Default Extension="xml" ContentType="application/xml"/>""");
+        if (hasImages)
+            sb.AppendLine("""  <Default Extension="png" ContentType="image/png"/>""");
         sb.AppendLine("""  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         if (hasSummary)
             sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>""");
+        if (hasImages)
+            sb.AppendLine("""  <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""");
         sb.AppendLine("""</Types>""");
         return sb.ToString();
     }
@@ -327,6 +377,78 @@ public partial class BoxReportGenerator
               </cellXfs>
             </styleSheet>
             """;
+    }
+
+    private static string GetExcelSheet1Rels()
+    {
+        return """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+            </Relationships>
+            """;
+    }
+
+    private static string GenerateExcelDrawingRels(Dictionary<int, byte[]> images)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        sb.AppendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        int idx = 1;
+        foreach (var _ in images)
+        {
+            sb.AppendLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{idx}.png"/>""");
+            idx++;
+        }
+        sb.AppendLine("""</Relationships>""");
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Generates an Excel drawing XML that places sprite images in cell A of each data row.
+    /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的 A 列。
+    /// </summary>
+    private static string GenerateExcelDrawing(Dictionary<int, byte[]> images)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        sb.AppendLine("""<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
+
+        int imgIdx = 1;
+        foreach (var kvp in images)
+        {
+            int dataRow = kvp.Key; // 0-based index in entries
+            int excelRow = dataRow + 1; // +1 for header row (0-based in twoCellAnchor)
+            // Place image in column 0 (A), spanning 1 column and 1 row
+            // EMUs: sprite ≈ 68x56 pixels, 1 px = 9525 EMU
+            long cx = 68 * 9525;
+            long cy = 56 * 9525;
+            sb.AppendLine($"""
+  <xdr:twoCellAnchor editAs="oneCell">
+    <xdr:from><xdr:col>0</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>{excelRow}</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from>
+    <xdr:to><xdr:col>0</xdr:col><xdr:colOff>{19050 + cx}</xdr:colOff><xdr:row>{excelRow}</xdr:row><xdr:rowOff>{19050 + cy}</xdr:rowOff></xdr:to>
+    <xdr:pic>
+      <xdr:nvPicPr>
+        <xdr:cNvPr id="{imgIdx + 1}" name="sprite_{imgIdx}"/>
+        <xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>
+      </xdr:nvPicPr>
+      <xdr:blipFill>
+        <a:blip xmlns:r1="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId{imgIdx}"/>
+        <a:stretch><a:fillRect/></a:stretch>
+      </xdr:blipFill>
+      <xdr:spPr>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+      </xdr:spPr>
+    </xdr:pic>
+    <xdr:clientData/>
+  </xdr:twoCellAnchor>
+""");
+            imgIdx++;
+        }
+
+        sb.AppendLine("</xdr:wsDr>");
+        return sb.ToString();
     }
 
     #endregion

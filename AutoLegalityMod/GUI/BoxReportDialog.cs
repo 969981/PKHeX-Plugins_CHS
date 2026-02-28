@@ -200,6 +200,7 @@ public partial class BoxReportDialog : Form
             NativePDF = RB_PDFNative.Checked,
             ExportDOCX = CHK_DOCX.Checked,
             ExportExcel = CHK_Excel.Checked,
+            ExcelIncludeImages = CHK_ExcelImages.Checked,
 
             LanguageId = langId
         };
@@ -208,14 +209,22 @@ public partial class BoxReportDialog : Form
     private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
     {
         var pdfChecked = CHK_PDF.Checked;
-        RB_EngineQuestPDF.Enabled = pdfChecked && QuestPdfHelper.IsAvailable;
-        RB_EnginePdfSharp.Enabled = pdfChecked;
-        PNL_PdfSharpMode.Visible = pdfChecked && RB_EnginePdfSharp.Checked;
+        PNL_PdfOptions.Visible = pdfChecked;
+        if (pdfChecked)
+        {
+            RB_EngineQuestPDF.Enabled = QuestPdfHelper.IsAvailable;
+            PNL_PdfSharpMode.Visible = RB_EnginePdfSharp.Checked;
+        }
     }
 
     private void RB_PdfEngine_CheckedChanged(object sender, EventArgs e)
     {
         PNL_PdfSharpMode.Visible = CHK_PDF.Checked && RB_EnginePdfSharp.Checked;
+    }
+
+    private void CHK_Excel_CheckedChanged(object sender, EventArgs e)
+    {
+        CHK_ExcelImages.Visible = CHK_Excel.Checked;
     }
 
     private void B_Cancel_Click(object sender, EventArgs e)
