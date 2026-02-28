@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -91,8 +91,6 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
     public ISlotInfo GetSlotData(PictureBox view) => throw new InvalidOperationException();
 
     public int GetViewIndex(ISlotInfo slot) => -1;
-
-    public void ApplyNewFilter(Func<PKM, bool>? filter, bool reload = true) { }
 
     public void NotifySlotOld(ISlotInfo previous) { }
 

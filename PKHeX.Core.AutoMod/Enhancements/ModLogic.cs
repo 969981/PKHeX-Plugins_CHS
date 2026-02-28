@@ -100,7 +100,7 @@ public static class ModLogic
         var pklist = new ConcurrentBag<PKM>();
         // Use trainer data with proper language and fallback settings
         // 使用包含适当语言和回退设置的训练家数据
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData( sav.Generation, sav.Version,fallback: sav, lang: (LanguageID)sav.Language) : sav;
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
         TrackingCount = 0;
@@ -186,8 +186,8 @@ public static class ModLogic
 
         ConcurrentBag<PKM> pklist = [];
         // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Generation ,src.Version, lang: (LanguageID)src.Language) : src;
-        
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+
         Parallel.For(1, srcPersonal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
         {
             var s = (ushort)id;
