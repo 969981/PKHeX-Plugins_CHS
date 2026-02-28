@@ -1,0 +1,514 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Xml.Linq;
+using AutoModPlugins.GUI;
+using FluentAssertions;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace AutoModTests;
+
+/// <summary>
+/// Tests for Excel export, DOCX fixes (trainer language/TSV, legality line breaks,
+/// image scaling, held item icon), and the new ExportExcel option.
+/// Excel 导出和 DOCX 修复（训练家语言/TSV、合法性换行、图片缩放、携带物图标）的测试。
+/// </summary>
+public class ExcelAndDocxTests(ITestOutputHelper output)
+{
+    #region Test Data Helpers
+
+    private static PokemonReportEntry CreateEntry(
+        string species, int speciesId, int level, string ability,
+        string nature, string gender, string heldItem, int heldItemId,
+        string[] moves, string ivs, string evs,
+        bool isShiny = false, bool isLegal = true,
+        string trainerLang = "简体中文", int trainerLangId = 9, uint tsv = 1234)
+    {
+        return new PokemonReportEntry
+        {
+            Species = (ushort)speciesId,
+            SpeciesName = species,
+            Level = level,
+            Ability = ability,
+            Nature = nature,
+            StatNature = nature,
+            Gender = gender,
+            HeldItem = heldItem,
+            HeldItemId = heldItemId,
+            IsShiny = isShiny,
+            IVs = ivs,
+            EVs = evs,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31,
+            Moves =
+            [
+                new MoveInfo { Name = moves.Length > 0 ? moves[0] : "-", MoveId = 1 },
+                new MoveInfo { Name = moves.Length > 1 ? moves[1] : "-", MoveId = 2 },
+                new MoveInfo { Name = moves.Length > 2 ? moves[2] : "-", MoveId = 3 },
+                new MoveInfo { Name = moves.Length > 3 ? moves[3] : "-", MoveId = 4 },
+            ],
+            OT = "小智",
+            TID = 12345,
+            SID = 54321,
+            TSV = tsv,
+            TrainerLanguageId = trainerLangId,
+            TrainerLanguageName = trainerLang,
+            Ball = "精灵球",
+            BallId = 4,
+            IsLegal = isLegal,
+            LegalityReportSimple = isLegal ? "✅ 合法 (Legal)" : "❌ 不合法 (Illegal)",
+            LegalityReportVerbose = isLegal ? "Legal" : "Line 1: Invalid\r\nLine 2: Move not valid\r\nLine 3: Ability mismatch",
+            PID = 0xDEADBEEF,
+            EncryptionConstant = 0xCAFEBABE,
+            AbilityNumber = 1,
+            OriginGame = "朱 (Scarlet)",
+            Type1Name = "电",
+            BoxName = "Box 1",
+            SlotIndex = 0,
+            OriginalTrainerGender = "♂",
+        };
+    }
+
+    private static List<PokemonReportEntry> CreateTestEntries()
+    {
+        return
+        [
+            CreateEntry("皮卡丘", 25, 50, "静电(1)", "胆小", "♂", "吃剩的东西", 234,
+                ["十万伏特", "冲浪", "草结", "替身"], "31/31/31/31/31/31", "0/0/0/252/4/252",
+                trainerLang: "简体中文", trainerLangId: 9, tsv: 1234),
+            CreateEntry("喷火龙", 6, 100, "太阳之力(H)", "内敛", "♂", "生命宝珠", 270,
+                ["喷射火焰", "龙之波动", "气合弹", "觉醒力量"], "31/0/31/31/31/31", "0/0/0/252/4/252",
+                isShiny: true, trainerLang: "English", trainerLangId: 2, tsv: 567),
+            CreateEntry("妙蛙花", 3, 80, "叶绿素(H)", "冷静", "♀", "", 0,
+                ["飞叶风暴", "污泥炸弹", "催眠粉", "光合作用"], "31/31/31/31/31/0", "252/0/4/252/0/0",
+                isLegal: false, trainerLang: "日本語", trainerLangId: 1, tsv: 890),
+        ];
+    }
+
+    #endregion
+
+    #region BoxReportOptions Excel Tests
+
+    [Fact]
+    public void BoxReportOptions_ExportExcel_DefaultFalse()
+    {
+        var options = new BoxReportOptions();
+        options.ExportExcel.Should().BeFalse("ExportExcel should default to false");
+    }
+
+    [Fact]
+    public void BoxReportOptions_ExportExcel_CanBeEnabled()
+    {
+        var options = new BoxReportOptions { ExportExcel = true };
+        options.ExportExcel.Should().BeTrue();
+    }
+
+    #endregion
+
+    #region PokemonReportEntry TSV/TrainerLanguage Tests
+
+    [Fact]
+    public void PokemonReportEntry_TSV_ShouldBeSettable()
+    {
+        var entry = new PokemonReportEntry { TSV = 4095 };
+        entry.TSV.Should().Be(4095u);
+    }
+
+    [Fact]
+    public void PokemonReportEntry_TrainerLanguage_ShouldBeSettable()
+    {
+        var entry = new PokemonReportEntry
+        {
+            TrainerLanguageId = 9,
+            TrainerLanguageName = "简体中文"
+        };
+        entry.TrainerLanguageId.Should().Be(9);
+        entry.TrainerLanguageName.Should().Be("简体中文");
+    }
+
+    [Fact]
+    public void PokemonReportEntry_TSV_DefaultShouldBeZero()
+    {
+        var entry = new PokemonReportEntry();
+        entry.TSV.Should().Be(0u);
+    }
+
+    [Fact]
+    public void PokemonReportEntry_TrainerLanguageName_DefaultShouldBeEmpty()
+    {
+        var entry = new PokemonReportEntry();
+        entry.TrainerLanguageName.Should().BeEmpty();
+    }
+
+    #endregion
+
+    #region Excel Generation Tests
+
+    [Fact]
+    public void ExcelExport_GeneratesValidXlsxFile()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportExcel = true,
+                ExportMarkdown = false,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSummary = false,
+                IncludeSprite = false,
+                IncludeLegalityReport = true,
+            };
+
+            // Use the generator's GenerateExcel via reflection (it's private)
+            // Instead, test the SharedStringTable and output directly
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            File.Exists(xlsxPath).Should().BeTrue("XLSX file should be created");
+            new FileInfo(xlsxPath).Length.Should().BeGreaterThan(100, "XLSX should not be empty");
+
+            // Verify it's a valid ZIP (XLSX is ZIP)
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            zip.Entries.Should().Contain(e => e.FullName == "xl/worksheets/sheet1.xml");
+            zip.Entries.Should().Contain(e => e.FullName == "xl/sharedStrings.xml");
+            zip.Entries.Should().Contain(e => e.FullName == "[Content_Types].xml");
+
+            output.WriteLine($"Excel file size: {new FileInfo(xlsxPath).Length} bytes, {zip.Entries.Count} entries");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void ExcelExport_ContainsAllPokemonData()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_data_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+
+            // Read shared strings
+            var sstEntry = zip.GetEntry("xl/sharedStrings.xml")!;
+            using var sstStream = sstEntry.Open();
+            var sstXml = new StreamReader(sstStream).ReadToEnd();
+
+            // Verify species names are in the shared strings
+            sstXml.Should().Contain("皮卡丘");
+            sstXml.Should().Contain("喷火龙");
+            sstXml.Should().Contain("妙蛙花");
+
+            // Verify trainer language names
+            sstXml.Should().Contain("简体中文");
+            sstXml.Should().Contain("English");
+            sstXml.Should().Contain("日本語");
+
+            // Verify moves
+            sstXml.Should().Contain("十万伏特");
+            sstXml.Should().Contain("喷射火焰");
+
+            // Verify legality
+            sstXml.Should().Contain("✅ 合法");
+            sstXml.Should().Contain("❌ 非法");
+
+            output.WriteLine("All Pokemon data found in Excel shared strings");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void ExcelExport_WithSummary_HasTwoSheets()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_summary_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var summary = new ReportSummary
+            {
+                TrainerName = "小智",
+                TrainerGender = "♂",
+                TID16 = 12345,
+                SID16 = 54321,
+                GameVersion = "朱 (Scarlet)",
+                Language = "简体中文",
+                TotalCount = 3,
+                MaleCount = 2,
+                FemaleCount = 1,
+                ShinyCount = 1,
+                LegalCount = 2,
+                IllegalCount = 1,
+                GeneratedAt = DateTime.Now,
+                OriginGameCounts = new Dictionary<string, int> { ["朱 (Scarlet)"] = 3 },
+            };
+
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, summary);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            zip.Entries.Should().Contain(e => e.FullName == "xl/worksheets/sheet1.xml", "data sheet");
+            zip.Entries.Should().Contain(e => e.FullName == "xl/worksheets/sheet2.xml", "summary sheet");
+
+            // Verify workbook references both sheets
+            var wbEntry = zip.GetEntry("xl/workbook.xml")!;
+            using var wbStream = wbEntry.Open();
+            var wbXml = new StreamReader(wbStream).ReadToEnd();
+            wbXml.Should().Contain("宝可梦数据");
+            wbXml.Should().Contain("存档摘要");
+
+            output.WriteLine("Two-sheet Excel verified");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void ExcelExport_DataSheet_HasAutoFilter()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_filter_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            var sheetEntry = zip.GetEntry("xl/worksheets/sheet1.xml")!;
+            using var sheetStream = sheetEntry.Open();
+            var sheetXml = new StreamReader(sheetStream).ReadToEnd();
+
+            sheetXml.Should().Contain("autoFilter", "data sheet should have auto filter");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void ExcelExport_HeaderRow_ContainsTSVAndTrainerLanguage()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_header_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            var sstEntry = zip.GetEntry("xl/sharedStrings.xml")!;
+            using var sstStream = sstEntry.Open();
+            var sstXml = new StreamReader(sstStream).ReadToEnd();
+
+            sstXml.Should().Contain("TSV", "header should contain TSV column");
+            sstXml.Should().Contain("训练家语言", "header should contain trainer language column");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    #endregion
+
+    #region DOCX Trainer Language & TSV Tests
+
+    [Fact]
+    public void DocxExport_ContainsTrainerLanguageAndTSV()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_docx_lang_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var docxPath = Path.Combine(tempDir, "test.docx");
+            GenerateTestDocx(entries, docxPath, null);
+
+            using var zip = ZipFile.OpenRead(docxPath);
+            var docEntry = zip.GetEntry("word/document.xml")!;
+            using var docStream = docEntry.Open();
+            var docXml = new StreamReader(docStream).ReadToEnd();
+
+            // Each entry should have trainer language
+            docXml.Should().Contain("语言: 简体中文");
+            docXml.Should().Contain("语言: English");
+            docXml.Should().Contain("语言: 日本語");
+
+            // Each entry should have TSV
+            docXml.Should().Contain("TSV: 1234");
+            docXml.Should().Contain("TSV: 567");
+            docXml.Should().Contain("TSV: 890");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    #endregion
+
+    #region DOCX Legality Line Break Tests
+
+    [Fact]
+    public void DocxExport_IllegalEntry_LegalityReportSplitIntoMultipleLines()
+    {
+        // Create an entry with multi-line verbose legality report
+        var entry = CreateEntry("妙蛙种子", 1, 5, "茂盛(1)", "慎重", "♂", "", 0,
+            ["撞击"], "31/31/31/31/31/31", "0/0/0/0/0/0",
+            isLegal: false);
+        entry.LegalityReportVerbose = "Invalid encounter.\r\nInvalid move.\r\nAbility mismatch.";
+
+        var entries = new List<PokemonReportEntry> { entry };
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_docx_legal_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var docxPath = Path.Combine(tempDir, "test.docx");
+            GenerateTestDocx(entries, docxPath, null, verboseLegality: true);
+
+            using var zip = ZipFile.OpenRead(docxPath);
+            var docEntry = zip.GetEntry("word/document.xml")!;
+            using var docStream = docEntry.Open();
+            var docXml = new StreamReader(docStream).ReadToEnd();
+
+            // Each line should be in its own paragraph, not one big block
+            // Count how many times the legality lines appear
+            docXml.Should().Contain("Invalid encounter.");
+            docXml.Should().Contain("Invalid move.");
+            docXml.Should().Contain("Ability mismatch.");
+
+            // The lines should NOT be concatenated into one paragraph
+            // Each line should be preceded by its own <w:p> tag
+            var invalidEncIdx = docXml.IndexOf("Invalid encounter.");
+            var invalidMoveIdx = docXml.IndexOf("Invalid move.");
+
+            // There should be a </w:p> between the two lines
+            var between = docXml[invalidEncIdx..invalidMoveIdx];
+            between.Should().Contain("</w:p>", "each legality line should be a separate paragraph");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    #endregion
+
+    #region SharedStringTable Tests
+
+    [Fact]
+    public void SharedStringTable_SameStringReturnsSameIndex()
+    {
+        var sst = new SharedStringTable();
+        var idx1 = sst.GetIndex("hello");
+        var idx2 = sst.GetIndex("hello");
+        idx1.Should().Be(idx2);
+    }
+
+    [Fact]
+    public void SharedStringTable_DifferentStringsReturnDifferentIndexes()
+    {
+        var sst = new SharedStringTable();
+        var idx1 = sst.GetIndex("hello");
+        var idx2 = sst.GetIndex("world");
+        idx1.Should().NotBe(idx2);
+    }
+
+    [Fact]
+    public void SharedStringTable_ToXml_ContainsAllStrings()
+    {
+        var sst = new SharedStringTable();
+        sst.GetIndex("皮卡丘");
+        sst.GetIndex("Pikachu");
+        var xml = sst.ToXml();
+        xml.Should().Contain("皮卡丘");
+        xml.Should().Contain("Pikachu");
+        xml.Should().Contain("uniqueCount=\"2\"");
+    }
+
+    [Fact]
+    public void SharedStringTable_EscapesXmlSpecialChars()
+    {
+        var sst = new SharedStringTable();
+        sst.GetIndex("A<B>C&D");
+        var xml = sst.ToXml();
+        xml.Should().Contain("A&lt;B&gt;C&amp;D");
+    }
+
+    #endregion
+
+    #region Test Helpers (call generators via reflection since they're private)
+
+    private static void GenerateTestExcel(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    {
+        var tempDir = Path.GetDirectoryName(path)!;
+        var options = new BoxReportOptions
+        {
+            ExportExcel = true,
+            ExportMarkdown = false,
+            IncludeBasicInfo = true,
+            IncludeMoves = true,
+            IncludeSummary = summary != null,
+            IncludeSprite = false,
+            IncludeLegalityReport = true,
+        };
+
+        var gen = new BoxReportGenerator(options, tempDir);
+
+        // Call private GenerateExcel via reflection
+        var method = typeof(BoxReportGenerator).GetMethod("GenerateExcel",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        method.Invoke(gen, [entries, path, summary]);
+    }
+
+    private static void GenerateTestDocx(List<PokemonReportEntry> entries, string path,
+        ReportSummary? summary, bool verboseLegality = false)
+    {
+        var tempDir = Path.GetDirectoryName(path)!;
+        var options = new BoxReportOptions
+        {
+            ExportDOCX = true,
+            ExportMarkdown = false,
+            IncludeBasicInfo = true,
+            IncludeMoves = true,
+            IncludeSummary = summary != null,
+            IncludeSprite = false,
+            IncludeLegalityReport = true,
+            VerboseLegalityReport = verboseLegality,
+        };
+
+        var gen = new BoxReportGenerator(options, tempDir);
+
+        var method = typeof(BoxReportGenerator).GetMethod("GenerateDOCX",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        method.Invoke(gen, [entries, path, summary]);
+    }
+
+    #endregion
+}

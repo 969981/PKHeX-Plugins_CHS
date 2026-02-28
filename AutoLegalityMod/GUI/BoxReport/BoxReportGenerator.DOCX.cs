@@ -286,7 +286,7 @@ public partial class BoxReportGenerator
         if (summary != null && _options.IncludeSummary)
         {
             sb.AppendLine(CreateDocxParagraph("存档摘要", true, 32));
-            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName} ({summary.TrainerGender})"));
+            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName} ({summary.TrainerGender}) | 语言: {summary.Language}"));
             sb.AppendLine(CreateDocxParagraph($"TID/SID: {summary.TID16} / {summary.SID16}"));
             if (summary.TrainerTID7 > 0)
                 sb.AppendLine(CreateDocxParagraph($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}"));
@@ -326,11 +326,24 @@ public partial class BoxReportGenerator
         var alphaMark = entry.IsAlpha ? " α" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
 
-        // Add sprite image if available (56x56 is a good size for DOCX)
+        // Add sprite image if available (scale to fit while preserving aspect ratio)
         var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
         if (_options.IncludeSprite && imageIds.TryGetValue(spriteKey, out var spriteRId))
         {
-            sb.AppendLine(CreateDocxImageParagraph(spriteRId, 56, 56));
+            int spriteW = 68, spriteH = 56;
+            if (entry.SpriteImage != null)
+            {
+                spriteW = entry.SpriteImage.Width;
+                spriteH = entry.SpriteImage.Height;
+            }
+            // Scale to max height 56px, preserving aspect ratio
+            const int maxH = 56;
+            if (spriteH > maxH)
+            {
+                spriteW = spriteW * maxH / spriteH;
+                spriteH = maxH;
+            }
+            sb.AppendLine(CreateDocxImageParagraph(spriteRId, spriteW, spriteH));
         }
 
         sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
@@ -404,7 +417,8 @@ public partial class BoxReportGenerator
                 sb.AppendLine(CreateDocxParagraph($"  实际值: {entry.ActualStats.HP}/{entry.ActualStats.ATK}/{entry.ActualStats.DEF}/{entry.ActualStats.SPA}/{entry.ActualStats.SPD}/{entry.ActualStats.SPE}"));
             }
 
-            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})"));
+            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}"));
+            sb.AppendLine(CreateDocxParagraph($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}"));
             if (entry.HomeTracker > 0)
                 sb.AppendLine(CreateDocxParagraph($"HOME追踪码: {entry.HomeTracker}"));
         }
@@ -524,7 +538,12 @@ public partial class BoxReportGenerator
             if (_options.VerboseLegalityReport || !entry.IsLegal)
             {
                 if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
-                    sb.AppendLine(CreateDocxParagraph(entry.LegalityReportVerbose));
+                {
+                    // Split verbose report into individual lines to avoid layout overflow
+                    var lines = entry.LegalityReportVerbose.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var line in lines)
+                        sb.AppendLine(CreateDocxParagraph(line, false, 18));
+                }
             }
         }
 

@@ -9,10 +9,9 @@ namespace AutoModPlugins.GUI;
 /// Helper to safely probe QuestPDF availability at runtime.
 /// QuestPDF depends on native libraries (QuestPdfSkia, qpdf, etc.) that must
 /// be pre-loaded before QuestPDF's static constructor runs.
-/// When Costura.Fody embeds QuestPDF.dll, it gets loaded outside the
-/// PluginLoadContext, so the PluginLoadContext.LoadUnmanagedDll callback
-/// is never triggered. This helper manually pre-loads the native DLLs
-/// from the plugin's runtimes directory before initializing QuestPDF.
+/// When Costura.Fody embeds QuestPDF.dll, it gets loaded outside of
+/// PKHeX's PluginLoadContext, so LoadUnmanagedDll is never called.
+/// This helper manually pre-loads the native DLLs before initialization.
 /// 安全探测 QuestPDF 运行时可用性的辅助类。
 /// </summary>
 internal static class QuestPdfHelper
@@ -41,18 +40,13 @@ internal static class QuestPdfHelper
     /// </summary>
     internal static string? UnavailableReason => _available.HasValue ? _unavailableReason : null;
 
-    /// <summary>
-    /// Performs the one-time probe. Isolated in its own method so that
-    /// <see cref="TypeInitializationException"/> from <c>QuestPDF.Settings</c>
-    /// does not poison the caller's type.
-    /// 执行一次性探测。隔离在独立方法中，避免 TypeInitializationException 污染调用方类型。
-    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Probe()
     {
+        var log = new System.Text.StringBuilder();
         try
         {
-            PreloadNativeLibraries();
+            PreloadNativeLibraries(log);
             InitializeQuestPdf();
             _available = true;
             _unavailableReason = null;
@@ -61,48 +55,73 @@ internal static class QuestPdfHelper
         {
             _available = false;
             _unavailableReason = $"QuestPDF native library initialization failed: {ex.InnerException?.Message ?? ex.Message}";
+            log.AppendLine($"[ERROR] TypeInitializationException: {ex.InnerException?.Message ?? ex.Message}");
+            if (ex.InnerException?.InnerException != null)
+                log.AppendLine($"[ERROR] Inner.Inner: {ex.InnerException.InnerException.Message}");
         }
         catch (DllNotFoundException ex)
         {
             _available = false;
             _unavailableReason = $"QuestPDF native library not found: {ex.Message}";
+            log.AppendLine($"[ERROR] DllNotFoundException: {ex.Message}");
         }
         catch (Exception ex)
         {
             _available = false;
             _unavailableReason = $"QuestPDF unavailable: {ex.GetType().Name}: {ex.Message}";
+            log.AppendLine($"[ERROR] {ex.GetType().Name}: {ex.Message}");
         }
+
+        // Write diagnostic log to file for troubleshooting
+        try
+        {
+            var logDir = Path.GetDirectoryName(typeof(QuestPdfHelper).Assembly.Location);
+            if (!string.IsNullOrEmpty(logDir))
+            {
+                var logPath = Path.Combine(logDir, "QuestPdfHelper_diagnostic.log");
+                File.WriteAllText(logPath, log.ToString());
+            }
+        }
+        catch { /* ignore logging failures */ }
     }
 
     /// <summary>
-    /// Pre-loads QuestPDF's native dependencies (QuestPdfSkia, qpdf, etc.)
-    /// into the process before QuestPDF's static constructor runs.
-    /// <para>
-    /// Why this is necessary:
-    /// Costura.Fody embeds QuestPDF.dll as a resource inside AutoModPlugins.dll.
-    /// When Costura restores QuestPDF.dll at runtime, it loads it outside of
-    /// PKHeX's PluginLoadContext, into the default AssemblyLoadContext.
-    /// This means PluginLoadContext.LoadUnmanagedDll is never called when
-    /// QuestPDF tries to load native libraries via NativeLibrary.Load.
-    /// By pre-loading the native DLLs by their full path, the OS DLL loader
-    /// caches them by filename. When QuestPDF later requests them by name,
-    /// the OS finds the already-loaded modules.
-    /// </para>
-    /// 在 QuestPDF 的静态构造函数运行之前，预加载其原生依赖库。
+    /// Pre-loads QuestPDF's native dependencies into the process before
+    /// QuestPDF's static constructor tries to load them.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void PreloadNativeLibraries()
+    private static void PreloadNativeLibraries(System.Text.StringBuilder log)
     {
+        // === Step 1: Find plugin directory using multiple strategies ===
+        string? pluginDir = null;
+
+        // Strategy 1: Assembly.Location (works when assembly is on disk)
         var asmLocation = typeof(QuestPdfHelper).Assembly.Location;
-        if (string.IsNullOrEmpty(asmLocation))
-            return;
+        log.AppendLine($"Assembly.Location: '{asmLocation}'");
+        if (!string.IsNullOrEmpty(asmLocation) && File.Exists(asmLocation))
+        {
+            pluginDir = Path.GetDirectoryName(asmLocation);
+            log.AppendLine($"Using Assembly.Location directory: '{pluginDir}'");
+        }
 
-        var pluginDir = Path.GetDirectoryName(asmLocation);
+        // Strategy 2: AppContext.BaseDirectory (fallback, may point to PKHeX main dir)
         if (string.IsNullOrEmpty(pluginDir))
-            return;
+        {
+            pluginDir = AppContext.BaseDirectory;
+            log.AppendLine($"Fallback to AppContext.BaseDirectory: '{pluginDir}'");
+        }
 
-        // Determine platform-specific runtime directory
-        var rid = RuntimeInformation.ProcessArchitecture switch
+        if (string.IsNullOrEmpty(pluginDir))
+        {
+            log.AppendLine("[WARN] Could not determine plugin directory, skipping pre-load");
+            return;
+        }
+
+        // === Step 2: Determine platform-specific runtime directory ===
+        var arch = RuntimeInformation.ProcessArchitecture;
+        log.AppendLine($"ProcessArchitecture: {arch}");
+
+        var rid = arch switch
         {
             Architecture.X64 => "win-x64",
             Architecture.X86 => "win-x86",
@@ -110,39 +129,71 @@ internal static class QuestPdfHelper
             _ => "win-x64",
         };
 
+        // === Step 3: Build search paths ===
+        // Check multiple possible locations for native libraries
+        var searchDirs = new System.Collections.Generic.List<string>();
+
+        // a) runtimes/rid/native/ under the plugin directory
         var nativeDir = Path.Combine(pluginDir, "runtimes", rid, "native");
+        if (Directory.Exists(nativeDir))
+        {
+            searchDirs.Add(nativeDir);
+            log.AppendLine($"Search path added: '{nativeDir}' (exists)");
+        }
+        else
+        {
+            log.AppendLine($"Search path skipped: '{nativeDir}' (not found)");
+        }
 
-        // Search directories: prefer runtimes/rid/native, fallback to plugin root
-        string[] searchDirs = Directory.Exists(nativeDir)
-            ? [nativeDir, pluginDir]
-            : [pluginDir];
+        // b) Plugin directory root
+        searchDirs.Add(pluginDir);
+        log.AppendLine($"Search path added: '{pluginDir}' (root)");
 
-        // Pre-load native dependencies in dependency order:
-        // libwinpthread-1, libgcc_s_seh-1/libgcc_s_dw2-1, libstdc++-6 → zlib1 → qpdf → QuestPdfSkia
-        // (QuestPdfSkia depends on the others, so they must be loaded first)
-        string[] nativeLibs = RuntimeInformation.ProcessArchitecture == Architecture.X86
+        // c) If Assembly.Location points to a plugins subdirectory, also check
+        //    parent directories (for cases where native DLLs are at the PKHeX root)
+        if (!string.IsNullOrEmpty(asmLocation))
+        {
+            var pkhexDir = Path.GetDirectoryName(Path.GetDirectoryName(asmLocation));
+            if (!string.IsNullOrEmpty(pkhexDir) && Directory.Exists(pkhexDir))
+            {
+                var pkhexNative = Path.Combine(pkhexDir, "runtimes", rid, "native");
+                if (Directory.Exists(pkhexNative))
+                {
+                    searchDirs.Add(pkhexNative);
+                    log.AppendLine($"Search path added: '{pkhexNative}' (parent runtimes)");
+                }
+                searchDirs.Add(pkhexDir);
+                log.AppendLine($"Search path added: '{pkhexDir}' (parent dir)");
+            }
+        }
+
+        // === Step 4: Pre-load native libraries in dependency order ===
+        string[] nativeLibs = arch == Architecture.X86
             ? ["libwinpthread-1", "libgcc_s_dw2-1", "libstdc++-6", "zlib1", "qpdf", "QuestPdfSkia"]
             : ["libwinpthread-1", "libgcc_s_seh-1", "libstdc++-6", "zlib1", "qpdf", "QuestPdfSkia"];
 
         foreach (var lib in nativeLibs)
         {
+            bool loaded = false;
             foreach (var dir in searchDirs)
             {
                 var path = Path.Combine(dir, lib + ".dll");
-                if (File.Exists(path) && NativeLibrary.TryLoad(path, out _))
+                if (File.Exists(path))
                 {
-                    System.Diagnostics.Debug.WriteLine($"[QuestPdfHelper] Pre-loaded: {path}");
-                    break;
+                    loaded = NativeLibrary.TryLoad(path, out var handle);
+                    log.AppendLine($"[{(loaded ? "OK" : "FAIL")}] {lib}.dll from '{path}' (handle: 0x{handle:X})");
+                    if (loaded) break;
                 }
+            }
+            if (!loaded)
+            {
+                log.AppendLine($"[MISS] {lib}.dll — not found in any search path");
             }
         }
     }
 
     /// <summary>
-    /// Isolated call that touches <c>QuestPDF.Settings</c> to trigger its
-    /// static constructor. Must be <see cref="MethodImplOptions.NoInlining"/>
-    /// so the JIT does not inline QuestPDF types into the caller.
-    /// 隔离调用，触发 QuestPDF.Settings 的静态构造函数。
+    /// Isolated call that triggers QuestPDF's static constructor.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void InitializeQuestPdf()

@@ -101,6 +101,13 @@ public partial class BoxReportGenerator
             result.GeneratedFiles.Add(docxPath);
         }
 
+        if (_options.ExportExcel)
+        {
+            var xlsxPath = Path.Combine(_outputFolder, $"report_{timestamp}.xlsx");
+            GenerateExcel(entries, xlsxPath, summary);
+            result.GeneratedFiles.Add(xlsxPath);
+        }
+
         return result;
     }
 

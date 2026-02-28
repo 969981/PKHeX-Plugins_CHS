@@ -282,7 +282,9 @@ partial class BoxReportDialog
         RB_EngineQuestPDF = new System.Windows.Forms.RadioButton();
         RB_EnginePdfSharp = new System.Windows.Forms.RadioButton();
         PNL_PdfSharpMode = new System.Windows.Forms.Panel();
+        CHK_Excel = new System.Windows.Forms.CheckBox();
         PNL_PdfSharpMode.SuspendLayout();
+        GB_Format.Controls.Add(CHK_Excel);
         GB_Format.Controls.Add(CHK_DOCX);
         GB_Format.Controls.Add(CHK_PDF);
         GB_Format.Controls.Add(RB_EngineQuestPDF);
@@ -397,6 +399,16 @@ partial class BoxReportDialog
         CHK_DOCX.Text = "DOCX 文档";
         CHK_DOCX.UseVisualStyleBackColor = true;
         // 
+        // CHK_Excel
+        // 
+        CHK_Excel.AutoSize = true;
+        CHK_Excel.Location = new System.Drawing.Point(10, 74);
+        CHK_Excel.Name = "CHK_Excel";
+        CHK_Excel.Size = new System.Drawing.Size(99, 21);
+        CHK_Excel.TabIndex = 8;
+        CHK_Excel.Text = "Excel 表格";
+        CHK_Excel.UseVisualStyleBackColor = true;
+        // 
         // GB_Language
         // 
         GB_Language.Controls.Add(CB_Language);
@@ -499,6 +511,7 @@ partial class BoxReportDialog
     private System.Windows.Forms.RadioButton RB_PDFImage;
     private System.Windows.Forms.CheckBox CHK_PNG;
     private System.Windows.Forms.CheckBox CHK_Markdown;
+    private System.Windows.Forms.CheckBox CHK_Excel;
     private System.Windows.Forms.GroupBox GB_Language;
     private System.Windows.Forms.ComboBox CB_Language;
     private System.Windows.Forms.Button B_Export;

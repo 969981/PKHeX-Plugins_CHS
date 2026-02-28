@@ -130,6 +130,9 @@ public class ReportDataCollector
             SID = pk.SID16,
             OriginalTrainerGender = pk.OriginalTrainerGender switch { 0 => "♂", 1 => "♀", _ => "-" },
             HomeTracker = pk is IHomeTrack ht ? ht.Tracker : 0,
+            TSV = pk.TSV,
+            TrainerLanguageId = pk.Language,
+            TrainerLanguageName = GetLanguageName(pk.Language),
 
             // Met info
             MetLevel = pk.MetLevel,
@@ -214,7 +217,8 @@ public class ReportDataCollector
             // Held item icon - use SpriteItem for correct old-gen ID conversion
             if (entry.HeldItemId > 0)
             {
-                entry.HeldItemIcon = SpriteUtil.GetItemSprite(pk.SpriteItem);
+                entry.HeldItemIcon = SpriteUtil.GetItemSprite(pk.SpriteItem)
+                    ?? SpriteUtil.GetItemSprite(0); // Fallback to generic item icon
             }
         }
         catch

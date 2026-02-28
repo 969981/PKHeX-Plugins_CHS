@@ -73,6 +73,9 @@ public class BoxReportOptions
     /// <summary>Export as DOCX document / 导出为 DOCX 文档</summary>
     public bool ExportDOCX { get; set; }
 
+    /// <summary>Export as Excel spreadsheet / 导出为 Excel 表格</summary>
+    public bool ExportExcel { get; set; }
+
     /// <summary>Language ID for localization / 本地化语言ID</summary>
     public int LanguageId { get; set; } = 9; // Default: Simplified Chinese
 }

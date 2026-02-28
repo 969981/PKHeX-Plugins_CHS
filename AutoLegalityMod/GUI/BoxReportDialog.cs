@@ -79,7 +79,7 @@ public partial class BoxReportDialog : Form
         }
 
         // Validate format selection
-        if (!CHK_Markdown.Checked && !CHK_PNG.Checked && !CHK_PDF.Checked && !CHK_DOCX.Checked)
+        if (!CHK_Markdown.Checked && !CHK_PNG.Checked && !CHK_PDF.Checked && !CHK_DOCX.Checked && !CHK_Excel.Checked)
         {
             MessageBox.Show("请至少选择一种导出格式！", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -199,6 +199,7 @@ public partial class BoxReportDialog : Form
             PdfEngine = RB_EngineQuestPDF.Checked ? PdfEngine.QuestPDF : PdfEngine.PdfSharpCore,
             NativePDF = RB_PDFNative.Checked,
             ExportDOCX = CHK_DOCX.Checked,
+            ExportExcel = CHK_Excel.Checked,
 
             LanguageId = langId
         };

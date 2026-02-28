@@ -134,6 +134,15 @@ public class PokemonReportEntry
     /// <summary>HOME Tracker ID / HOME追踪码</summary>
     public ulong HomeTracker { get; set; }
 
+    /// <summary>Trainer Shiny Value / 训练家闪光值</summary>
+    public uint TSV { get; set; }
+
+    /// <summary>Trainer language ID / 训练家语言ID</summary>
+    public int TrainerLanguageId { get; set; }
+
+    /// <summary>Trainer language name / 训练家语言名称</summary>
+    public string TrainerLanguageName { get; set; } = "";
+
     // Met info
     /// <summary>Met level / 相遇等级</summary>
     public int MetLevel { get; set; }
