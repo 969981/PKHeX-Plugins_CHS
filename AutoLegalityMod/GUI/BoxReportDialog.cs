@@ -26,6 +26,7 @@ public partial class BoxReportDialog : Form
         _pkEditor = pkEditor;
         InitializeComponent();
         InitializeLanguageComboBox();
+        InitializePdfEngineState();
         this.Text = "宝可梦报告生成器 (Box Report Generator)";
     }
 
@@ -43,6 +44,30 @@ public partial class BoxReportDialog : Form
         CB_Language.Items.Add(new ComboItem("Italiano", 4));
         CB_Language.SelectedIndex = 0;
     }
+
+    /// <summary>
+    /// Probes QuestPDF availability and adjusts UI accordingly.
+    /// 探测 QuestPDF 可用性并相应调整 UI。
+    /// </summary>
+    private void InitializePdfEngineState()
+    {
+        if (!QuestPdfHelper.IsAvailable)
+        {
+            // QuestPDF is not usable — select PdfSharpCore and disable the QuestPDF option
+            RB_EnginePdfSharp.Checked = true;
+            RB_EngineQuestPDF.Enabled = false;
+
+            var reason = QuestPdfHelper.UnavailableReason ?? "native library load failure";
+            RB_EngineQuestPDF.Text = $"QuestPDF (不可用: {reason})";
+
+            _questPdfTooltip = new ToolTip { AutoPopDelay = 15000 };
+            _questPdfTooltip.SetToolTip(RB_EngineQuestPDF, reason);
+
+            System.Diagnostics.Debug.WriteLine($"[BoxReport] QuestPDF unavailable: {reason}");
+        }
+    }
+
+    private ToolTip? _questPdfTooltip;
 
     private void B_Export_Click(object sender, EventArgs e)
     {
@@ -182,7 +207,7 @@ public partial class BoxReportDialog : Form
     private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
     {
         var pdfChecked = CHK_PDF.Checked;
-        RB_EngineQuestPDF.Enabled = pdfChecked;
+        RB_EngineQuestPDF.Enabled = pdfChecked && QuestPdfHelper.IsAvailable;
         RB_EnginePdfSharp.Enabled = pdfChecked;
         PNL_PdfSharpMode.Visible = pdfChecked && RB_EnginePdfSharp.Checked;
     }

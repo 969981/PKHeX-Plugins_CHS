@@ -13,13 +13,33 @@ public partial class BoxReportGenerator
 {
     /// <summary>
     /// Generates a PDF report using the configured engine.
-    /// 使用配置的引擎生成 PDF 报告。
+    /// Falls back to PdfSharpCore if QuestPDF is unavailable.
+    /// 使用配置的引擎生成 PDF 报告。QuestPDF 不可用时自动回退到 PdfSharpCore。
     /// </summary>
     private void GeneratePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         if (_options.PdfEngine == PdfEngine.QuestPDF)
         {
-            GenerateQuestPDF(entries, path, summary);
+            if (!QuestPdfHelper.IsAvailable)
+            {
+                // QuestPDF is unavailable — fall back to PdfSharpCore native mode
+                System.Diagnostics.Debug.WriteLine(
+                    $"[BoxReport] QuestPDF unavailable, falling back to PdfSharpCore. Reason: {QuestPdfHelper.UnavailableReason}");
+                GeneratePdfSharpCore(entries, path, summary);
+                return;
+            }
+
+            try
+            {
+                GenerateQuestPDF(entries, path, summary);
+            }
+            catch (Exception ex)
+            {
+                // Unexpected runtime failure — fall back
+                System.Diagnostics.Debug.WriteLine(
+                    $"[BoxReport] QuestPDF generation failed, falling back to PdfSharpCore: {ex.Message}");
+                GeneratePdfSharpCore(entries, path, summary);
+            }
         }
         else
         {

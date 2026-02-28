@@ -17,7 +17,7 @@ public partial class BoxReportGenerator
     /// </summary>
     private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
-        QuestPDF.Settings.License = LicenseType.Community;
+        // License is already configured by QuestPdfHelper.Probe()
 
         var document = Document.Create(container =>
         {

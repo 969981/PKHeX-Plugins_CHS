@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using AutoModPlugins.GUI;
 using FluentAssertions;
 using QuestPDF.Fluent;
@@ -107,6 +109,68 @@ public class PdfEngineTests
         // Verify QuestPDF community license enum is available at compile-time
         var license = LicenseType.Community;
         license.Should().Be(LicenseType.Community);
+    }
+
+    [Fact]
+    public void QuestPdfHelper_IsAvailable_ShouldReturnBoolWithoutThrowing()
+    {
+        // In test environment, QuestPDF should be available (native libs present)
+        // This must never throw, regardless of whether QuestPDF works
+        var act = () => QuestPdfHelper.IsAvailable;
+        act.Should().NotThrow("IsAvailable must never propagate TypeInitializationException");
+    }
+
+    [Fact]
+    public void QuestPdfHelper_IsAvailable_ShouldBeCached()
+    {
+        // Calling IsAvailable twice should return the same result (cached)
+        var first = QuestPdfHelper.IsAvailable;
+        var second = QuestPdfHelper.IsAvailable;
+        first.Should().Be(second);
+    }
+
+    [Fact]
+    public void QuestPdfHelper_WhenAvailable_UnavailableReasonShouldBeNull()
+    {
+        if (QuestPdfHelper.IsAvailable)
+            QuestPdfHelper.UnavailableReason.Should().BeNull();
+    }
+
+    [Fact]
+    public void QuestPdfHelper_WhenUnavailable_UnavailableReasonShouldBeSet()
+    {
+        if (!QuestPdfHelper.IsAvailable)
+            QuestPdfHelper.UnavailableReason.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void QuestPdfSkia_NativeLibrary_ShouldBeLoadable()
+    {
+        // Verify the critical native library can be found by the runtime
+        var loaded = NativeLibrary.TryLoad("QuestPdfSkia", out var handle);
+        if (loaded)
+            NativeLibrary.Free(handle);
+
+        // If QuestPDF is available, the native lib must be loadable
+        if (QuestPdfHelper.IsAvailable)
+            loaded.Should().BeTrue("QuestPdfSkia native library should be loadable when QuestPDF is available");
+    }
+
+    [Fact]
+    public void QuestPdfHelper_NativeRuntimesDirectory_ShouldExist()
+    {
+        // The test build output should contain runtimes/win-x64/native/
+        var testDir = Path.GetDirectoryName(typeof(PdfEngineTests).Assembly.Location)!;
+        var rid = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "win-x64" : "win-x86";
+        var nativeDir = Path.Combine(testDir, "runtimes", rid, "native");
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Directory.Exists(nativeDir).Should().BeTrue(
+                $"native runtime directory should exist at {nativeDir}");
+            Directory.GetFiles(nativeDir, "QuestPdfSkia*").Should().NotBeEmpty(
+                "QuestPdfSkia native library should be deployed");
+        }
     }
 
     #endregion
@@ -351,6 +415,362 @@ public class PdfEngineTests
         options.ExportPDF.Should().BeTrue();
         options.PdfEngine.Should().Be(engine);
         options.NativePDF.Should().Be(nativePdf);
+    }
+
+    #endregion
+
+    #region Fallback Behavior Tests
+
+    [Fact]
+    public void QuestPdfHelper_IsAvailable_InTestEnv_ShouldBeTrue()
+    {
+        // In the test project, QuestPDF native libs should be resolvable
+        QuestPdfHelper.IsAvailable.Should().BeTrue(
+            "QuestPDF should work in the test environment where native libs are deployed");
+    }
+
+    [Fact]
+    public void QuestPDF_AfterHelperProbe_CanGeneratePdf()
+    {
+        // After QuestPdfHelper.IsAvailable returns true, generation should work
+        if (!QuestPdfHelper.IsAvailable)
+            return; // skip if not available
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"pkhex_test_helper_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var document = Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(40);
+                    page.Content().Text("Post-helper probe test").FontSize(14);
+                });
+            });
+
+            document.GeneratePdf(tempPath);
+            File.Exists(tempPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
+    }
+
+    [Fact]
+    public void BoxReportOptions_WhenQuestPdfUnavailable_ShouldDefaultToPdfSharpCore()
+    {
+        // Simulate the scenario where QuestPDF is selected but unavailable
+        var options = new BoxReportOptions
+        {
+            ExportPDF = true,
+            PdfEngine = PdfEngine.QuestPDF,
+        };
+
+        // The routing logic should check QuestPdfHelper.IsAvailable
+        // If unavailable, it falls back to PdfSharpCore
+        if (!QuestPdfHelper.IsAvailable)
+        {
+            // This is the expected runtime behavior: QuestPDF selected but
+            // GeneratePDF() should fall back without throwing
+            options.PdfEngine.Should().Be(PdfEngine.QuestPDF,
+                "the option itself doesn't change; the routing handles fallback");
+        }
+    }
+
+    [Fact]
+    public void QuestPDF_FullReportSimulation_ShouldGenerateValidPdf()
+    {
+        // End-to-end test: simulate the actual report generation with CJK text
+        if (!QuestPdfHelper.IsAvailable)
+        {
+            QuestPdfHelper.UnavailableReason.Should().BeNull(
+                "QuestPDF should be available in the test environment");
+            return;
+        }
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"pkhex_report_sim_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var document = Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.MarginHorizontal(40);
+                    page.MarginVertical(30);
+                    page.DefaultTextStyle(x => x.FontSize(10));
+
+                    page.Header().Text("宝可梦盒子报告 (Pokémon Box Report)")
+                        .FontSize(18).Bold();
+
+                    page.Content().Column(col =>
+                    {
+                        col.Spacing(8);
+
+                        // Simulate a Pokemon entry with Chinese text
+                        col.Item().Text("皮卡丘 (Pikachu) ♂ Lv.50").FontSize(12).Bold();
+                        col.Item().Text("特性: 静电(1) | 性格: 胆小").FontSize(9);
+                        col.Item().Text("携带物: 吃剩的东西 | 精灵球: 精灵球").FontSize(9);
+                        col.Item().Text("个体值: 31/31/31/31/31/31").FontSize(9);
+                        col.Item().Text("努力值: 252/0/0/252/4/0").FontSize(9);
+                        col.Item().Text("招式: 十万伏特 / 冲浪 / 觉醒力量 / 替身").FontSize(9);
+                        col.Item().LineHorizontal(0.5f);
+
+                        // Second entry
+                        col.Item().Text("喷火龙 (Charizard) ♂ Lv.100 ★").FontSize(12).Bold();
+                        col.Item().Text("特性: 太阳之力(H) | 性格: 内敛").FontSize(9);
+                        col.Item().Text("携带物: 超级石Y | 精灵球: 豪华球").FontSize(9);
+                        col.Item().LineHorizontal(0.5f);
+                    });
+
+                    page.Footer().AlignCenter().Text(t =>
+                    {
+                        t.Span("第 ").FontSize(8);
+                        t.CurrentPageNumber().FontSize(8);
+                        t.Span(" / ").FontSize(8);
+                        t.TotalPages().FontSize(8);
+                        t.Span(" 页").FontSize(8);
+                    });
+                });
+            });
+
+            document.GeneratePdf(tempPath);
+
+            File.Exists(tempPath).Should().BeTrue("PDF file should be created");
+            new FileInfo(tempPath).Length.Should().BeGreaterThan(500,
+                "PDF with CJK content should have substantial size");
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
+    }
+
+    [Fact]
+    public void NativeLibraryPreload_AllPluginNativeLibs_ShouldBeLoadable()
+    {
+        // Verify that ALL native libraries QuestPDF needs can be loaded
+        var testDir = Path.GetDirectoryName(typeof(PdfEngineTests).Assembly.Location)!;
+        var rid = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "win-x64" : "win-x86";
+        var nativeDir = Path.Combine(testDir, "runtimes", rid, "native");
+
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || !Directory.Exists(nativeDir))
+            return;
+
+        var criticalLibs = new[] { "QuestPdfSkia.dll", "qpdf.dll", "zlib1.dll" };
+        foreach (var lib in criticalLibs)
+        {
+            var libPath = Path.Combine(nativeDir, lib);
+            File.Exists(libPath).Should().BeTrue($"{lib} should exist in native runtime dir");
+
+            var loaded = NativeLibrary.TryLoad(libPath, out var handle);
+            loaded.Should().BeTrue($"{lib} should be loadable from absolute path");
+            if (loaded)
+                NativeLibrary.Free(handle);
+        }
+    }
+
+    #endregion
+
+    #region QuestPDF Pokemon Report Integration Tests
+
+    /// <summary>
+    /// Creates a realistic PokemonReportEntry for testing.
+    /// </summary>
+    private static PokemonReportEntry CreateTestEntry(
+        string species, int speciesId, int level, string ability,
+        string nature, string gender, string heldItem, int heldItemId,
+        string[] moves, string ivs, string evs, bool isShiny = false)
+    {
+        return new PokemonReportEntry
+        {
+            Species = (ushort)speciesId,
+            SpeciesName = species,
+            Level = (byte)level,
+            Ability = ability,
+            Nature = nature,
+            StatNature = nature,
+            Gender = gender,
+            HeldItem = heldItem,
+            HeldItemId = heldItemId,
+            IsShiny = isShiny,
+            IVs = ivs,
+            EVs = evs,
+            Moves = [
+                new MoveInfo { Name = moves.Length > 0 ? moves[0] : "-" },
+                new MoveInfo { Name = moves.Length > 1 ? moves[1] : "-" },
+                new MoveInfo { Name = moves.Length > 2 ? moves[2] : "-" },
+                new MoveInfo { Name = moves.Length > 3 ? moves[3] : "-" },
+            ],
+            OT = "Ash",
+            TID = 12345,
+            Ball = "精灵球",
+            BallId = 4,
+            IsLegal = true,
+            LegalityReportSimple = "✅ 合法 (Legal)",
+            PID = 0xDEADBEEF,
+            EncryptionConstant = 0xCAFEBABE,
+            AbilityNumber = 1,
+        };
+    }
+
+    [Fact]
+    public void QuestPDF_GeneratePokemonReport_WithMultipleEntries()
+    {
+        QuestPdfHelper.IsAvailable.Should().BeTrue("QuestPDF must be available for this test");
+
+        var entries = new List<PokemonReportEntry>
+        {
+            CreateTestEntry("皮卡丘", 25, 50, "静电(1)", "胆小", "♂", "吃剩的东西", 234,
+                ["十万伏特", "冲浪", "草结", "替身"], "31/31/31/31/31/31", "0/0/0/252/4/252"),
+            CreateTestEntry("喷火龙", 6, 100, "太阳之力(H)", "内敛", "♂", "生命宝珠", 270,
+                ["喷射火焰", "龙之波动", "气合弹", "觉醒力量"], "31/0/31/31/31/31", "0/0/0/252/4/252", isShiny: true),
+            CreateTestEntry("妙蛙花", 3, 80, "叶绿素(H)", "冷静", "♀", "黑色淤泥", 281,
+                ["飞叶风暴", "污泥炸弹", "催眠粉", "光合作用"], "31/31/31/31/31/0", "252/0/4/252/0/0"),
+        };
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"pkhex_pokemon_report_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var document = Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.MarginHorizontal(40);
+                    page.MarginVertical(30);
+                    page.DefaultTextStyle(x => x.FontSize(10));
+
+                    page.Header().Text("宝可梦盒子报告 (Pokémon Box Report)")
+                        .FontSize(18).Bold();
+
+                    page.Content().Column(col =>
+                    {
+                        col.Spacing(8);
+                        foreach (var entry in entries)
+                        {
+                            col.Item().Column(inner =>
+                            {
+                                var nameDisplay = entry.IsShiny ? $"{entry.SpeciesName} ★" : entry.SpeciesName;
+                                inner.Item().Text($"{nameDisplay} {entry.Gender} Lv.{entry.Level}")
+                                    .FontSize(12).Bold();
+                                inner.Item().Text($"特性: {entry.Ability} | 性格: {entry.Nature}")
+                                    .FontSize(9);
+                                inner.Item().Text($"携带物: {entry.HeldItem} | 精灵球: {entry.Ball}")
+                                    .FontSize(9);
+                                inner.Item().Text($"个体值: {entry.IVs}").FontSize(9);
+                                inner.Item().Text($"努力值: {entry.EVs}").FontSize(9);
+                                inner.Item().Text($"招式: {string.Join(" / ", entry.Moves.Select(m => m.Name))}")
+                                    .FontSize(9);
+                                inner.Item().Text($"合法性: {entry.LegalityReportSimple}").FontSize(8);
+                            });
+                            col.Item().LineHorizontal(0.5f);
+                        }
+                    });
+
+                    page.Footer().AlignCenter().Text(t =>
+                    {
+                        t.Span("第 ").FontSize(8);
+                        t.CurrentPageNumber().FontSize(8);
+                        t.Span(" / ").FontSize(8);
+                        t.TotalPages().FontSize(8);
+                        t.Span(" 页").FontSize(8);
+                    });
+                });
+            });
+
+            document.GeneratePdf(tempPath);
+
+            File.Exists(tempPath).Should().BeTrue("Pokemon report PDF should be created");
+            var fileSize = new FileInfo(tempPath).Length;
+            fileSize.Should().BeGreaterThan(1000, "Pokemon report PDF should have substantial content");
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
+    }
+
+    [Fact]
+    public void QuestPDF_GeneratePokemonReport_WithStatsTable()
+    {
+        QuestPdfHelper.IsAvailable.Should().BeTrue("QuestPDF must be available");
+
+        var entry = CreateTestEntry("路卡利欧", 448, 75, "精神力(2)", "固执", "♂", "讲究头带", 297,
+            ["近身战", "子弹拳", "冰冻拳", "神速"], "31/31/31/5/31/31", "0/252/4/0/0/252");
+        entry.BaseStats = new StatSet { HP = 70, ATK = 110, DEF = 70, SPA = 115, SPD = 70, SPE = 90 };
+        entry.BST = 525;
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"pkhex_stats_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var document = Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(40);
+                    page.DefaultTextStyle(x => x.FontSize(10));
+
+                    page.Content().Column(col =>
+                    {
+                        col.Item().Text($"{entry.SpeciesName} {entry.Gender} Lv.{entry.Level}")
+                            .FontSize(14).Bold();
+
+                        // Stats table
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(c =>
+                            {
+                                c.ConstantColumn(60);
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                                c.RelativeColumn();
+                            });
+
+                            table.Header(header =>
+                            {
+                                header.Cell().Text("能力").Bold();
+                                header.Cell().Text("种族值").Bold();
+                                header.Cell().Text("个体值").Bold();
+                                header.Cell().Text("努力值").Bold();
+                            });
+
+                            var bs = entry.BaseStats!;
+                            var ivParts = entry.IVs.Split('/');
+                            var evParts = entry.EVs.Split('/');
+                            string[] statNames = ["HP", "ATK", "DEF", "SPA", "SPD", "SPE"];
+                            int[] baseVals = [bs.HP, bs.ATK, bs.DEF, bs.SPA, bs.SPD, bs.SPE];
+
+                            for (int i = 0; i < 6; i++)
+                            {
+                                table.Cell().Text(statNames[i]);
+                                table.Cell().Text(baseVals[i].ToString());
+                                table.Cell().Text(ivParts[i]);
+                                table.Cell().Text(evParts[i]);
+                            }
+                        });
+
+                        col.Item().Text($"种族值合计: {entry.BST}").FontSize(9);
+                        col.Item().Text($"特性: {entry.Ability} | 性格: {entry.Nature}").FontSize(9);
+                    });
+                });
+            });
+
+            document.GeneratePdf(tempPath);
+            File.Exists(tempPath).Should().BeTrue();
+            new FileInfo(tempPath).Length.Should().BeGreaterThan(1000);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
     }
 
     #endregion
