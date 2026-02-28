@@ -101,7 +101,7 @@ public class ReportDataCollector
             Nature = _strings.natures[(int)pk.Nature],
             StatNature = _strings.natures[(int)pk.StatNature],
             HasMintNature = pk.Nature != pk.StatNature,
-            Ability = pk.Ability < _strings.abilitylist.Length ? _strings.abilitylist[pk.Ability] : $"Ability {pk.Ability}",
+            Ability = GetAbilityDisplayName(pk),
             AbilityNumber = pk.AbilityNumber,
             Gender = pk.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },
             GenderValue = pk.Gender,
@@ -138,8 +138,8 @@ public class ReportDataCollector
             OriginGame = GameInfo.GetVersionName(pk.Version),
             OriginGameEnum = pk.Version,
 
-            // Items
-            HeldItem = pk.HeldItem > 0 ? _strings.itemlist[pk.HeldItem] : "",
+            // Items - use context-specific item strings to match the PKM's game
+            HeldItem = GetHeldItemName(pk),
             HeldItemId = pk.HeldItem,
             Ball = pk.Ball < _strings.balllist.Length ? _strings.balllist[pk.Ball] : $"Ball {pk.Ball}",
             BallId = pk.Ball,
@@ -211,10 +211,10 @@ public class ReportDataCollector
             // Ball icon
             entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
 
-            // Held item icon
+            // Held item icon - use SpriteItem for correct old-gen ID conversion
             if (entry.HeldItemId > 0)
             {
-                entry.HeldItemIcon = SpriteUtil.GetItemSprite(entry.HeldItemId);
+                entry.HeldItemIcon = SpriteUtil.GetItemSprite(pk.SpriteItem);
             }
         }
         catch
@@ -423,6 +423,43 @@ public class ReportDataCollector
             entry.RibbonCount = ribbons.Count;
         }
     }
+
+    /// <summary>
+    /// Gets the held item name using context-specific item strings.
+    /// 使用上下文相关的道具字符串获取携带道具名称。
+    /// </summary>
+    private string GetHeldItemName(PKM pk)
+    {
+        if (pk.HeldItem <= 0)
+            return "";
+        var items = _strings.GetItemStrings(pk.Context);
+        return (uint)pk.HeldItem < items.Length ? items[pk.HeldItem] : $"Item {pk.HeldItem}";
+    }
+
+    /// <summary>
+    /// Gets the ability name with slot indicator (1), (2), or (H).
+    /// 获取带有特性槽位指示符 (1)、(2) 或 (H) 的特性名称。
+    /// </summary>
+    private string GetAbilityDisplayName(PKM pk)
+    {
+        var abilityName = pk.Ability < _strings.abilitylist.Length
+            ? _strings.abilitylist[pk.Ability]
+            : $"Ability {pk.Ability}";
+        var slot = GetAbilitySlotLabel(pk.AbilityNumber);
+        return $"{abilityName}{slot}";
+    }
+
+    /// <summary>
+    /// Converts an ability number bitmask to a display label.
+    /// 将特性编号位掩码转换为显示标签。
+    /// </summary>
+    internal static string GetAbilitySlotLabel(int abilityNumber) => abilityNumber switch
+    {
+        1 => "(1)",
+        2 => "(2)",
+        4 => "(H)",
+        _ => abilityNumber > 0 ? $"({abilityNumber})" : "",
+    };
 
     private string GetMoveName(ushort moveId)
     {
