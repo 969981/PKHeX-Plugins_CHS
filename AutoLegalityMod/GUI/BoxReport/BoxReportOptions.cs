@@ -1,6 +1,19 @@
 namespace AutoModPlugins.GUI;
 
 /// <summary>
+/// PDF rendering engine selection.
+/// PDF 渲染引擎选择。
+/// </summary>
+public enum PdfEngine
+{
+    /// <summary>QuestPDF - Modern fluent API PDF engine (default) / QuestPDF - 现代流式 API PDF 引擎（默认）</summary>
+    QuestPDF,
+
+    /// <summary>PdfSharpCore - Traditional PDF engine / PdfSharpCore - 传统 PDF 引擎</summary>
+    PdfSharpCore,
+}
+
+/// <summary>
 /// Options for box report generation.
 /// 盒子报告生成选项。
 /// </summary>
@@ -53,6 +66,9 @@ public class BoxReportOptions
 
     /// <summary>Use native PDF rendering (vs image-based) / 使用原生PDF渲染</summary>
     public bool NativePDF { get; set; }
+
+    /// <summary>PDF rendering engine / PDF 渲染引擎</summary>
+    public PdfEngine PdfEngine { get; set; } = PdfEngine.QuestPDF;
 
     /// <summary>Export as DOCX document / 导出为 DOCX 文档</summary>
     public bool ExportDOCX { get; set; }

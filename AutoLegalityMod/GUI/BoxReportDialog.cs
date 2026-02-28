@@ -171,6 +171,7 @@ public partial class BoxReportDialog : Form
             ExportMarkdown = CHK_Markdown.Checked,
             ExportPNG = CHK_PNG.Checked,
             ExportPDF = CHK_PDF.Checked,
+            PdfEngine = RB_EngineQuestPDF.Checked ? PdfEngine.QuestPDF : PdfEngine.PdfSharpCore,
             NativePDF = RB_PDFNative.Checked,
             ExportDOCX = CHK_DOCX.Checked,
 
@@ -180,8 +181,15 @@ public partial class BoxReportDialog : Form
 
     private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
     {
-        RB_PDFImage.Enabled = CHK_PDF.Checked;
-        RB_PDFNative.Enabled = CHK_PDF.Checked;
+        var pdfChecked = CHK_PDF.Checked;
+        RB_EngineQuestPDF.Enabled = pdfChecked;
+        RB_EnginePdfSharp.Enabled = pdfChecked;
+        PNL_PdfSharpMode.Visible = pdfChecked && RB_EnginePdfSharp.Checked;
+    }
+
+    private void RB_PdfEngine_CheckedChanged(object sender, EventArgs e)
+    {
+        PNL_PdfSharpMode.Visible = CHK_PDF.Checked && RB_EnginePdfSharp.Checked;
     }
 
     private void B_Cancel_Click(object sender, EventArgs e)

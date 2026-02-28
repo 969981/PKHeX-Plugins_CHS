@@ -12,10 +12,26 @@ namespace AutoModPlugins.GUI;
 public partial class BoxReportGenerator
 {
     /// <summary>
-    /// Generates a PDF report.
-    /// 生成 PDF 报告。
+    /// Generates a PDF report using the configured engine.
+    /// 使用配置的引擎生成 PDF 报告。
     /// </summary>
     private void GeneratePDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    {
+        if (_options.PdfEngine == PdfEngine.QuestPDF)
+        {
+            GenerateQuestPDF(entries, path, summary);
+        }
+        else
+        {
+            GeneratePdfSharpCore(entries, path, summary);
+        }
+    }
+
+    /// <summary>
+    /// Generates a PDF using PdfSharpCore engine.
+    /// 使用 PdfSharpCore 引擎生成 PDF。
+    /// </summary>
+    private void GeneratePdfSharpCore(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         if (_options.NativePDF)
         {
