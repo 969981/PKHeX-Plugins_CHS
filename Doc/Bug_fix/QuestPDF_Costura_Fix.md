@@ -11,71 +11,109 @@ QuestPDF 初始化时触发 `TypeInitializationException`，原生库 `QuestPdfS
 
 ## 根因分析
 
-### 加载链路
-
-正常情况下的 QuestPDF 原生库加载链路：
+### 正常加载链路（不使用 Costura 时）
 
 ```
 PKHeX 主程序
   └→ PluginLoadContext.Load("AutoModPlugins")     // 加载插件 DLL
-       └→ QuestPDF.Settings 静态构造函数触发
-            └→ NativeLibrary.Load("QuestPdfSkia")  // 加载原生库
-                 └→ PluginLoadContext.LoadUnmanagedDll("QuestPdfSkia")  ← 关键回调
-                      └→ AssemblyDependencyResolver 查找 deps.json
-                           └→ 找到 runtimes/win-x64/native/QuestPdfSkia.dll ✅
+       └→ PluginLoadContext.Load("QuestPDF")       // 加载 QuestPDF 到同一个 ALC
+            └→ QuestPDF.Settings 静态构造函数触发
+                 └→ NativeLibrary.Load("QuestPdfSkia")
+                      └→ PluginLoadContext.LoadUnmanagedDll("QuestPdfSkia")  ← 回调被触发 ✅
+                           └→ runtimes/win-x64/native/QuestPdfSkia.dll ✅
 ```
 
-### 问题出在哪里
+### 使用 Costura 时的实际加载链路（问题所在）
 
-项目使用 **Costura.Fody** 将所有托管 DLL 嵌入到 `AutoModPlugins.dll` 中。
-当 `QuestPDF.dll` 被 Costura 嵌入后，它不再是一个独立的程序集文件，而是作为嵌入资源从内存流中被 Costura 的钩子加载。
-
-这导致：
-1. `QuestPDF.dll` 的加载**绕过了** `PluginLoadContext.Load` 回调
-2. QuestPDF 被加载到了**错误的 AssemblyLoadContext** 中
-3. 当 QuestPDF 内部调用 `NativeLibrary.Load("QuestPdfSkia")` 时
-4. .NET 运行时去查找原生库，但**不会触发** `PluginLoadContext.LoadUnmanagedDll` 回调
-5. 原生库解析失败 → `TypeInitializationException` ❌
-
-## 修复方案
-
-### 1. FodyWeavers.xml — 排除 QuestPDF
-
-```diff
- <Weavers xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="FodyWeavers.xsd">
--  <Costura />
-+  <Costura>
-+    <ExcludeAssemblies>
-+      QuestPDF
-+    </ExcludeAssemblies>
-+  </Costura>
- </Weavers>
+```
+PKHeX 主程序
+  └→ PluginLoadContext.Load("AutoModPlugins")     // 加载插件 DLL
+       └→ 代码引用 QuestPDF 类型
+            └→ PluginLoadContext.Load("QuestPDF")  // 尝试解析
+                 └→ Resolver 找不到 → 回退到 Default ALC
+                      └→ Costura 的 AssemblyResolve 钩子从嵌入资源还原 QuestPDF.dll
+                           └→ QuestPDF 被加载到 Default AssemblyLoadContext ⚠️
+                                └→ QuestPDF.Settings 静态构造函数触发
+                                     └→ NativeLibrary.Load("QuestPdfSkia")
+                                          └→ Default ALC 没有 LoadUnmanagedDll 重写 ❌
+                                               └→ TypeInitializationException ❌
 ```
 
-### 2. AutoModPlugins.csproj — 单独部署 QuestPDF.dll
+**核心问题**：Costura.Fody 将 `QuestPDF.dll` 嵌入到 `AutoModPlugins.dll` 中。
+运行时，Costura 的 `AppDomain.AssemblyResolve` 钩子将 QuestPDF 还原并加载到了
+**Default AssemblyLoadContext**（而不是 PKHeX 的 PluginLoadContext）。
+由于 Default ALC 没有重写 `LoadUnmanagedDll`，QuestPDF 内部调用
+`NativeLibrary.Load("QuestPdfSkia")` 时无法找到原生库。
 
-```diff
-     <!-- Copy deps.json so AssemblyDependencyResolver can resolve native libraries -->
-     <Copy SourceFiles="$(OutputPath)$(AssemblyName).deps.json" ... />
-+    <!-- Copy QuestPDF.dll (excluded from Costura embedding, must be deployed separately) -->
-+    <Copy SourceFiles="$(OutputPath)QuestPDF.dll" DestinationFolder="$(PluginOutDir)" Condition="Exists('$(OutputPath)QuestPDF.dll')" />
+### 为什么不能从 Costura 中排除 QuestPDF？
+
+尝试过在 `FodyWeavers.xml` 中排除 QuestPDF，让其作为独立 DLL 部署。
+但这导致了新的问题：`FileNotFoundException`。
+
+原因：`AssemblyDependencyResolver` 对 NuGet 包类型的依赖，
+会去 NuGet 全局包缓存中查找（`~/.nuget/packages/questpdf/...`），
+而不是在插件目录中查找。在最终用户的机器上没有 NuGet 缓存，所以托管 DLL 也找不到了。
+
+## 最终修复方案：原生库预加载
+
+**策略**：保持 QuestPDF 被 Costura 嵌入（不修改 FodyWeavers.xml），
+但在调用 `QuestPDF.Settings` 之前，手动将原生 DLL 预加载到进程中。
+
+### 原理
+
+当通过 `NativeLibrary.TryLoad(fullPath)` 预先加载一个原生 DLL 时，
+Windows 的 DLL 加载器会按文件名缓存它。之后当 QuestPDF 通过
+`NativeLibrary.Load("QuestPdfSkia")` 只传名字来加载时，
+Windows 发现进程中已经有一个名为 `QuestPdfSkia.dll` 的模块已加载，
+就直接返回那个已加载的句柄，从而成功。
+
+### 修改文件
+
+#### QuestPdfHelper.cs — 添加 `PreloadNativeLibraries()` 方法
+
+在 `Probe()` 方法中，于 `InitializeQuestPdf()` 之前调用 `PreloadNativeLibraries()`：
+
+```csharp
+private static void Probe()
+{
+    try
+    {
+        PreloadNativeLibraries();  // ← 新增：预加载原生库
+        InitializeQuestPdf();
+        _available = true;
+    }
+    catch (TypeInitializationException ex) { ... }
+}
 ```
+
+`PreloadNativeLibraries()` 按依赖顺序加载：
+```
+libwinpthread-1 → libgcc_s_seh-1 → libstdc++-6 → zlib1 → qpdf → QuestPdfSkia
+```
+
+搜索路径：`plugins/santacrab2/runtimes/win-x64/native/` 优先，
+回退到 `plugins/santacrab2/` 根目录。
 
 ### 修复后的加载链路
 
 ```
 PKHeX 主程序
-  └→ PluginLoadContext.Load("AutoModPlugins")     // 加载插件 DLL (Costura 嵌入的其他依赖)
-       └→ PluginLoadContext.Load("QuestPDF")       // QuestPDF 作为独立 DLL 被正确加载 ✅
-            └→ QuestPDF.Settings 静态构造函数触发
-                 └→ NativeLibrary.Load("QuestPdfSkia")
-                      └→ PluginLoadContext.LoadUnmanagedDll("QuestPdfSkia")  ← 正确触发 ✅
-                           └→ runtimes/win-x64/native/QuestPdfSkia.dll ✅
+  └→ PluginLoadContext.Load("AutoModPlugins")
+       └→ QuestPdfHelper.IsAvailable (首次访问)
+            └→ PreloadNativeLibraries()
+                 └→ NativeLibrary.TryLoad("runtimes/win-x64/native/QuestPdfSkia.dll") ✅
+                 └→ NativeLibrary.TryLoad("runtimes/win-x64/native/qpdf.dll") ✅
+                 └→ ...其他依赖库... ✅
+            └→ InitializeQuestPdf()
+                 └→ QuestPDF.Settings.License = Community
+                      └→ 静态构造函数运行
+                           └→ NativeLibrary.Load("QuestPdfSkia")
+                                └→ Windows DLL 加载器发现已有同名模块 → 直接返回 ✅
 ```
 
 ## 关键教训
 
-> **Costura.Fody 与依赖原生库的托管 DLL 不兼容。**
-> 如果一个托管 DLL（如 QuestPDF）内部需要通过 `NativeLibrary.Load` 加载原生库，
-> 那么这个托管 DLL **不能**被 Costura 嵌入。它必须作为独立文件存在，
-> 以确保正确的 `AssemblyLoadContext` 上下文能拦截并处理原生库加载请求。
+> **Costura.Fody 与依赖原生库的托管 DLL 存在 ALC 冲突。**
+> 当 Costura 嵌入一个依赖原生库的托管 DLL 时，该 DLL 会被加载到 Default ALC，
+> 绕过插件的 PluginLoadContext.LoadUnmanagedDll 回调。
+> 解决方案是在触发静态构造函数之前，手动预加载原生库到进程中。
