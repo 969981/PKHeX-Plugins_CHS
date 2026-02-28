@@ -55,5 +55,14 @@
     </PropertyGroup>
     <MakeDir Directories="$(PluginOutDir)" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll" DestinationFolder="$(PluginOutDir)" />
+    <!-- Copy deps.json so AssemblyDependencyResolver can resolve native libraries -->
+    <Copy SourceFiles="$(OutputPath)$(AssemblyName).deps.json" DestinationFolder="$(PluginOutDir)" Condition="Exists('$(OutputPath)$(AssemblyName).deps.json')" />
+    <!-- Copy QuestPDF.dll (excluded from Costura embedding, must be deployed separately) -->
+    <Copy SourceFiles="$(OutputPath)QuestPDF.dll" DestinationFolder="$(PluginOutDir)" Condition="Exists('$(OutputPath)QuestPDF.dll')" />
+    <!-- Copy native libraries for QuestPDF / SkiaSharp -->
+    <ItemGroup>
+      <QuestPdfNativeFiles Include="$(OutputPath)runtimes\**\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(QuestPdfNativeFiles)" DestinationFolder="$(PluginOutDir)\runtimes\%(RecursiveDir)" Condition="@(QuestPdfNativeFiles) != ''" />
   </Target>
 </Project>
