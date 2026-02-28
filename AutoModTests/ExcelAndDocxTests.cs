@@ -25,7 +25,8 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
         string nature, string gender, string heldItem, int heldItemId,
         string[] moves, string ivs, string evs,
         bool isShiny = false, bool isLegal = true,
-        string trainerLang = "简体中文", int trainerLangId = 9, uint tsv = 1234)
+        string trainerLang = "简体中文", int trainerLangId = 9, uint tsv = 1234,
+        string natureStatModifier = "无变化", int boxIndex = 0, int slotIndex = 0)
     {
         return new PokemonReportEntry
         {
@@ -35,6 +36,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             Ability = ability,
             Nature = nature,
             StatNature = nature,
+            NatureStatModifier = natureStatModifier,
             Gender = gender,
             HeldItem = heldItem,
             HeldItemId = heldItemId,
@@ -65,8 +67,9 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             AbilityNumber = 1,
             OriginGame = "朱 (Scarlet)",
             Type1Name = "电",
-            BoxName = "Box 1",
-            SlotIndex = 0,
+            BoxIndex = boxIndex,
+            BoxName = boxIndex >= 0 ? $"Box {boxIndex + 1}" : "",
+            SlotIndex = slotIndex,
             OriginalTrainerGender = "♂",
         };
     }
@@ -77,13 +80,16 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
         [
             CreateEntry("皮卡丘", 25, 50, "静电(1)", "胆小", "♂", "吃剩的东西", 234,
                 ["十万伏特", "冲浪", "草结", "替身"], "31/31/31/31/31/31", "0/0/0/252/4/252",
-                trainerLang: "简体中文", trainerLangId: 9, tsv: 1234),
+                trainerLang: "简体中文", trainerLangId: 9, tsv: 1234,
+                natureStatModifier: "+速度 -攻击", boxIndex: 0, slotIndex: 0),
             CreateEntry("喷火龙", 6, 100, "太阳之力(H)", "内敛", "♂", "生命宝珠", 270,
                 ["喷射火焰", "龙之波动", "气合弹", "觉醒力量"], "31/0/31/31/31/31", "0/0/0/252/4/252",
-                isShiny: true, trainerLang: "English", trainerLangId: 2, tsv: 567),
+                isShiny: true, trainerLang: "English", trainerLangId: 2, tsv: 567,
+                natureStatModifier: "+特攻 -攻击", boxIndex: 0, slotIndex: 1),
             CreateEntry("妙蛙花", 3, 80, "叶绿素(H)", "冷静", "♀", "", 0,
                 ["飞叶风暴", "污泥炸弹", "催眠粉", "光合作用"], "31/31/31/31/31/0", "252/0/4/252/0/0",
-                isLegal: false, trainerLang: "日本語", trainerLangId: 1, tsv: 890),
+                isLegal: false, trainerLang: "日本語", trainerLangId: 1, tsv: 890,
+                natureStatModifier: "+特攻 -速度", boxIndex: 1, slotIndex: 5),
         ];
     }
 
@@ -103,6 +109,179 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
     {
         var options = new BoxReportOptions { ExportExcel = true };
         options.ExportExcel.Should().BeTrue();
+    }
+
+    [Fact]
+    public void BoxReportOptions_ExcelIncludeImages_DefaultFalse()
+    {
+        var options = new BoxReportOptions();
+        options.ExcelIncludeImages.Should().BeFalse("ExcelIncludeImages should default to false");
+    }
+
+    [Fact]
+    public void BoxReportOptions_ExcelIncludeImages_CanBeEnabled()
+    {
+        var options = new BoxReportOptions { ExcelIncludeImages = true };
+        options.ExcelIncludeImages.Should().BeTrue();
+    }
+
+    #endregion
+
+    #region NatureStatModifier Tests
+
+    [Fact]
+    public void PokemonReportEntry_NatureStatModifier_DefaultEmpty()
+    {
+        var entry = new PokemonReportEntry();
+        entry.NatureStatModifier.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PokemonReportEntry_NatureStatModifier_CanBeSet()
+    {
+        var entry = new PokemonReportEntry { NatureStatModifier = "+攻击 -速度" };
+        entry.NatureStatModifier.Should().Be("+攻击 -速度");
+    }
+
+    [Fact]
+    public void ExcelExport_ContainsNatureStatModifier()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_nature_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            var sharedStrings = ReadSharedStrings(zip);
+
+            // Should contain nature modifier values
+            sharedStrings.Should().Contain("+速度 -攻击");
+            sharedStrings.Should().Contain("+特攻 -攻击");
+            sharedStrings.Should().Contain("+特攻 -速度");
+            // Should contain header
+            sharedStrings.Should().Contain("性格修正");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void DocxExport_ContainsNatureStatModifier()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_docx_nature_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var docxPath = Path.Combine(tempDir, "test.docx");
+            GenerateTestDocx(entries, docxPath, null);
+
+            using var zip = ZipFile.OpenRead(docxPath);
+            var docEntry = zip.GetEntry("word/document.xml")!;
+            using var docStream = docEntry.Open();
+            var docXml = new StreamReader(docStream).ReadToEnd();
+
+            // Should contain nature stat modifier info
+            docXml.Should().Contain("+速度 -攻击");
+            docXml.Should().Contain("+特攻 -攻击");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    #endregion
+
+    #region Box/Slot Location Tests
+
+    [Fact]
+    public void ExcelExport_ContainsBoxAndSlotData()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_loc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            var sharedStrings = ReadSharedStrings(zip);
+
+            // BoxName should be present
+            sharedStrings.Should().Contain("Box 1");
+            sharedStrings.Should().Contain("Box 2");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void DocxExport_ContainsBoxAndSlotLocation()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_docx_loc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var docxPath = Path.Combine(tempDir, "test.docx");
+            GenerateTestDocx(entries, docxPath, null);
+
+            using var zip = ZipFile.OpenRead(docxPath);
+            var docEntry = zip.GetEntry("word/document.xml")!;
+            using var docStream = docEntry.Open();
+            var docXml = new StreamReader(docStream).ReadToEnd();
+
+            // Should contain box/slot location info
+            docXml.Should().Contain("Box 1");
+            docXml.Should().Contain("槽位 1");
+            docXml.Should().Contain("Box 2");
+            docXml.Should().Contain("槽位 6");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
+    }
+
+    #endregion
+
+    #region Excel SequenceNumber Tests
+
+    [Fact]
+    public void ExcelExport_ContainsSequenceNumberColumn()
+    {
+        var entries = CreateTestEntries();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"pkhex_excel_seq_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var xlsxPath = Path.Combine(tempDir, "test.xlsx");
+            GenerateTestExcel(entries, xlsxPath, null);
+
+            using var zip = ZipFile.OpenRead(xlsxPath);
+            var sharedStrings = ReadSharedStrings(zip);
+
+            // Should contain 序号 header
+            sharedStrings.Should().Contain("序号");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, true);
+        }
     }
 
     #endregion
@@ -496,6 +675,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             ExportDOCX = true,
             ExportMarkdown = false,
             IncludeBasicInfo = true,
+            IncludeLocationInfo = true,
             IncludeMoves = true,
             IncludeSummary = summary != null,
             IncludeSprite = false,
@@ -508,6 +688,18 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
         var method = typeof(BoxReportGenerator).GetMethod("GenerateDOCX",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         method.Invoke(gen, [entries, path, summary]);
+    }
+
+    /// <summary>
+    /// Reads all shared strings from an Excel .xlsx file.
+    /// </summary>
+    private static List<string> ReadSharedStrings(ZipArchive zip)
+    {
+        var sstEntry = zip.GetEntry("xl/sharedStrings.xml")!;
+        using var sstStream = sstEntry.Open();
+        var doc = XDocument.Load(sstStream);
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        return doc.Descendants(ns + "t").Select(e => e.Value).ToList();
     }
 
     #endregion

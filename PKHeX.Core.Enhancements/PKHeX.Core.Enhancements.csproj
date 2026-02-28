@@ -3,7 +3,8 @@
 <!--    <PackageReference Include="PKHeX.Core" Version="25.11.7" />-->
 <!--  </ItemGroup>-->
     <ItemGroup>
-      <Reference Include="PKHeX.Core">
+      <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')" />
+      <Reference Include="PKHeX.Core" Condition="!Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
         <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Core.dll</HintPath>
       </Reference>
     </ItemGroup>

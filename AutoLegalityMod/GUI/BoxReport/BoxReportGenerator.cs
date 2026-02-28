@@ -34,13 +34,23 @@ public partial class BoxReportGenerator
     }
 
     /// <summary>
+    /// Generates reports for the given list of Pokémon (without location info).
+    /// 为给定的宝可梦列表生成报告（无位置信息）。
+    /// </summary>
+    public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav)
+    {
+        var pkListWithLocation = pkList.ConvertAll(pk => (pk, -1, -1));
+        return GenerateReport(pkListWithLocation, sav);
+    }
+
+    /// <summary>
     /// Generates reports for the given list of Pokémon.
     /// 为给定的宝可梦列表生成报告。
     /// </summary>
-    /// <param name="pkList">List of Pokémon to include in the report.</param>
+    /// <param name="pkListWithLocation">List of Pokémon with box/slot info.</param>
     /// <param name="sav">The save file context.</param>
     /// <returns>Result containing processed count and generated file paths.</returns>
-    public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav)
+    public BoxReportResult GenerateReport(List<(PKM pk, int boxIndex, int slotIndex)> pkListWithLocation, SaveFile sav)
     {
         var result = new BoxReportResult();
         var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
@@ -59,14 +69,15 @@ public partial class BoxReportGenerator
         ReportSummary? summary = null;
         if (_options.IncludeSummary)
         {
+            var pkList = pkListWithLocation.ConvertAll(x => x.pk);
             summary = collector.GenerateSummary(pkList, sav);
         }
 
         // Collect report entries with location info
         var entries = new List<PokemonReportEntry>();
-        foreach (var pk in pkList)
+        foreach (var (pk, boxIndex, slotIndex) in pkListWithLocation)
         {
-            var entry = BuildEntry(pk, sav, collector);
+            var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex);
             entries.Add(entry);
         }
 
@@ -115,10 +126,10 @@ public partial class BoxReportGenerator
     /// Builds a report entry for a single Pokémon.
     /// 为单只宝可梦构建报告条目。
     /// </summary>
-    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector)
+    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex = -1, int slotIndex = -1)
     {
         // Use collector for comprehensive data collection
-        var entry = collector.CollectPokemonData(pk, sav);
+        var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex);
 
         // Handle sprite generation
         if (_options.IncludeSprite && _assetsFolder != null)

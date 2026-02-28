@@ -6,9 +6,24 @@
         <Folder Include="deps\" />
     </ItemGroup>
     <ItemGroup>
-        <!-- <Reference Include="PKHeX.Core">
+        <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')" />
+        <Reference Include="PKHeX.Core" Condition="!Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
             <HintPath>deps\PKHeX.Core.dll</HintPath>
-        </Reference> -->
-        <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" />
-  </ItemGroup>
+        </Reference>
+    </ItemGroup>
+
+    <Target Name="CopyDeps" AfterTargets="Build" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
+        <Message Importance="High" Text="Copying modified PKHeX dependencies to deps..." />
+        <ItemGroup>
+            <DepsToCopy Include="..\..\..\PKHeX.Core\bin\$(Configuration)\net10.0\PKHeX.Core.dll" />
+            <!-- <DepsToCopy Include="..\..\..\PKHeX.Core\bin\$(Configuration)\net10.0\PKHeX.Core.pdb" /> -->
+            <DepsToCopy Include="..\..\..\PKHeX.Drawing\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.dll" />
+            <!-- <DepsToCopy Include="..\..\..\PKHeX.Drawing\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.pdb" /> -->
+            <DepsToCopy Include="..\..\..\PKHeX.Drawing.Misc\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.Misc.dll" />
+            <!-- <DepsToCopy Include="..\..\..\PKHeX.Drawing.Misc\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.Misc.pdb" /> -->
+            <DepsToCopy Include="..\..\..\PKHeX.Drawing.PokeSprite\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.PokeSprite.dll" />
+            <!-- <DepsToCopy Include="..\..\..\PKHeX.Drawing.PokeSprite\bin\$(Configuration)\net10.0-windows\PKHeX.Drawing.PokeSprite.pdb" /> -->
+        </ItemGroup>
+        <Copy SourceFiles="@(DepsToCopy)" DestinationFolder="deps" Condition="Exists('%(Identity)')" />
+    </Target>
 </Project>

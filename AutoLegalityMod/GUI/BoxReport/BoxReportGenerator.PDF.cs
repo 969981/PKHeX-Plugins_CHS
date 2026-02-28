@@ -285,7 +285,9 @@ public partial class BoxReportGenerator
             y += 12;
 
             // Nature
-            var natureText = entry.HasMintNature ? $"性格: {entry.Nature} → {entry.StatNature} (薄荷)" : $"性格: {entry.Nature}";
+            var natureText = entry.HasMintNature
+                ? $"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
+                : $"性格: {entry.Nature} ({entry.NatureStatModifier})";
             gfx.DrawString($"{natureText} | 特性: {entry.Ability}", smallFont, XBrushes.Black, new XPoint(x, y));
             y += 12;
 
@@ -344,7 +346,9 @@ public partial class BoxReportGenerator
                 y += 14;
             }
 
-            gfx.DrawString($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})", smallFont, XBrushes.Black, new XPoint(x, y));
+            gfx.DrawString($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}", smallFont, XBrushes.Black, new XPoint(x, y));
+            y += 12;
+            gfx.DrawString($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}", smallFont, XBrushes.Black, new XPoint(x, y));
             y += 12;
             if (entry.HomeTracker > 0)
                 gfx.DrawString($"HOME追踪码: {entry.HomeTracker}", smallFont, XBrushes.DarkCyan, new XPoint(x, y));

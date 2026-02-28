@@ -25,13 +25,23 @@
     <PackageReference Include="System.Resources.Extensions" Version="10.0.2" />
   </ItemGroup>
     <ItemGroup>
-      <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" />
-      <ProjectReference Include="..\..\..\PKHeX.Drawing\PKHeX.Drawing.csproj" />
-      <ProjectReference Include="..\..\..\PKHeX.Drawing.Misc\PKHeX.Drawing.Misc.csproj" />
-      <ProjectReference Include="..\..\..\PKHeX.Drawing.PokeSprite\PKHeX.Drawing.PokeSprite.csproj" />
-      <!-- <Reference Include="PKHeX.Core" ExcludeAssets="runtime" >
+      <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')" />
+      <ProjectReference Include="..\..\..\PKHeX.Drawing\PKHeX.Drawing.csproj" Condition="Exists('..\..\..\PKHeX.Drawing\PKHeX.Drawing.csproj')" />
+      <ProjectReference Include="..\..\..\PKHeX.Drawing.Misc\PKHeX.Drawing.Misc.csproj" Condition="Exists('..\..\..\PKHeX.Drawing.Misc\PKHeX.Drawing.Misc.csproj')" />
+      <ProjectReference Include="..\..\..\PKHeX.Drawing.PokeSprite\PKHeX.Drawing.PokeSprite.csproj" Condition="Exists('..\..\..\PKHeX.Drawing.PokeSprite\PKHeX.Drawing.PokeSprite.csproj')" />
+
+      <Reference Include="PKHeX.Core" Condition="!Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
         <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Core.dll</HintPath>
-      </Reference> -->
+      </Reference>
+      <Reference Include="PKHeX.Drawing" Condition="!Exists('..\..\..\PKHeX.Drawing\PKHeX.Drawing.csproj')">
+        <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Drawing.dll</HintPath>
+      </Reference>
+      <Reference Include="PKHeX.Drawing.Misc" Condition="!Exists('..\..\..\PKHeX.Drawing.Misc\PKHeX.Drawing.Misc.csproj')">
+        <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Drawing.Misc.dll</HintPath>
+      </Reference>
+      <Reference Include="PKHeX.Drawing.PokeSprite" Condition="!Exists('..\..\..\PKHeX.Drawing.PokeSprite\PKHeX.Drawing.PokeSprite.csproj')">
+        <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Drawing.PokeSprite.dll</HintPath>
+      </Reference>
     </ItemGroup>
   <ItemGroup>
     <None Include="Resources\**" />

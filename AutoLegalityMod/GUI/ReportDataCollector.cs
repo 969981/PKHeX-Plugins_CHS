@@ -216,10 +216,11 @@ public class ReportDataCollector
             entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
 
             // Held item icon - use SpriteItem for correct old-gen ID conversion
+            // Note: Resources use 'aitem_' or 'bitem_' prefix, not plain 'item_'
             if (entry.HeldItemId > 0)
             {
-                entry.HeldItemIcon = SpriteUtil.GetItemSprite(pk.SpriteItem)
-                    ?? SpriteUtil.GetItemSprite(0); // Fallback to generic item icon
+                entry.HeldItemIcon = SpriteUtil.GetItemSpriteA(pk.SpriteItem)
+                    ?? SpriteUtil.GetItemSprite(pk.SpriteItem);
             }
         }
         catch
@@ -475,11 +476,41 @@ public class ReportDataCollector
     {
         var (up, dn) = nature.GetNatureModification();
         if (up == dn || (byte)nature >= 25)
-            return "无变化";
+            return GetNeutralLabel();
 
-        string[] statNames = ["攻击", "防御", "速度", "特攻", "特防"];
+        var statNames = GetLocalizedStatNames();
         return $"+{statNames[up]} -{statNames[dn]}";
     }
+
+    private string GetNeutralLabel() => _languageId switch
+    {
+        1 => "変化なし",   // ja
+        3 => "Neutre",     // fr
+        4 => "Neutrale",   // it
+        5 => "Neutral",    // de
+        7 => "Neutro",     // es
+        8 => "변화 없음",  // ko
+        9 => "无变化",     // zh-Hans
+        10 => "無變化",    // zh-Hant
+        _ => "Neutral",    // en
+    };
+
+    /// <summary>
+    /// Returns localized stat names in nature-amp order: ATK, DEF, SPE, SPA, SPD.
+    /// 按性格修正顺序返回本地化的能力名称。
+    /// </summary>
+    private string[] GetLocalizedStatNames() => _languageId switch
+    {
+        1 =>  ["こうげき", "ぼうぎょ", "すばやさ", "とくこう", "とくぼう"],           // ja
+        3 =>  ["Attaque", "Défense", "Vitesse", "Atq. Spé.", "Déf. Spé."],          // fr
+        4 =>  ["Attacco", "Difesa", "Velocità", "Att. Sp.", "Dif. Sp."],             // it
+        5 =>  ["Angriff", "Verteidigung", "Initiative", "Sp.-Ang.", "Sp.-Vert."],    // de
+        7 =>  ["Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."],           // es
+        8 =>  ["공격", "방어", "스피드", "특수공격", "특수방어"],                       // ko
+        9 =>  ["攻击", "防御", "速度", "特攻", "特防"],                                // zh-Hans
+        10 => ["攻擊", "防禦", "速度", "特攻", "特防"],                                // zh-Hant
+        _ =>  ["Attack", "Defense", "Speed", "Sp.Atk", "Sp.Def"],                    // en
+    };
 
     private string GetMoveName(ushort moveId)
     {

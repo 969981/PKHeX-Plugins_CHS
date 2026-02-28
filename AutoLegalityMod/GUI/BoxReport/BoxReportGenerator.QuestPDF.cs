@@ -215,8 +215,8 @@ public partial class BoxReportGenerator
         col.Item().Text($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}").FontSize(8);
 
         var natureText = entry.HasMintNature
-            ? $"性格: {entry.Nature} → {entry.StatNature} (薄荷)"
-            : $"性格: {entry.Nature}";
+            ? $"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
+            : $"性格: {entry.Nature} ({entry.NatureStatModifier})";
         col.Item().Text($"{natureText} | 特性: {entry.Ability}").FontSize(8);
 
         // Items & ball
@@ -285,7 +285,8 @@ public partial class BoxReportGenerator
             });
         }
 
-        col.Item().Text($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})").FontSize(8);
+        col.Item().Text($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}").FontSize(8);
+        col.Item().Text($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}").FontSize(8);
         if (entry.HomeTracker > 0)
             col.Item().Text($"HOME追踪码: {entry.HomeTracker}").FontSize(8).FontColor(Colors.Teal.Darken1);
     }

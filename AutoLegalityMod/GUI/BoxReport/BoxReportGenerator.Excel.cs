@@ -106,19 +106,32 @@ public partial class BoxReportGenerator
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
 
-        // Column widths
+        var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+
+        // Column widths — prepend image column if needed, then 序号 + data columns
         sb.AppendLine("<cols>");
-        int[] widths = [6, 12, 8, 6, 6, 8, 10, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
-        for (int i = 0; i < widths.Length; i++)
-            sb.AppendLine($"""<col min="{i + 1}" max="{i + 1}" width="{widths[i]}" customWidth="1"/>""");
+        int colIdx = 1;
+        if (includeImages)
+        {
+            sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="10" customWidth="1"/>""");
+            colIdx++;
+        }
+        int[] dataWidths = [5, 6, 12, 8, 6, 6, 8, 10, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
+        for (int i = 0; i < dataWidths.Length; i++)
+        {
+            sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="{dataWidths[i]}" customWidth="1"/>""");
+            colIdx++;
+        }
         sb.AppendLine("</cols>");
 
         sb.AppendLine("<sheetData>");
 
-        // Header row (row 1, style 2 = bold)
-        string[] headers =
-        [
-            "编号", "种类", "形态", "等级", "性别", "闪光",
+        // Build header list
+        var headerList = new List<string>();
+        if (includeImages)
+            headerList.Add("图片");
+        headerList.AddRange([
+            "序号", "编号", "种类", "形态", "等级", "性别", "闪光",
             "性格", "性格修正", "能力性格", "特性", "携带物", "精灵球",
             "属性1", "属性2",
             "个体值", "努力值", "HP", "攻击", "防御", "特攻", "特防", "速度",
@@ -127,8 +140,10 @@ public partial class BoxReportGenerator
             "TID", "SID", "训练家", "训练家语言", "TSV",
             "来源版本", "合法性",
             "盒子", "槽位", "昵称"
-        ];
+        ]);
+        var headers = headerList.ToArray();
 
+        // Header row (row 1, style 2 = bold)
         sb.Append("<row r=\"1\">");
         for (int c = 0; c < headers.Length; c++)
         {
@@ -139,11 +154,19 @@ public partial class BoxReportGenerator
 
         // Data rows
         int row = 2;
+        int seq = 1;
         foreach (var e in entries)
         {
             sb.Append($"<row r=\"{row}\">");
             int c = 0;
 
+            // Image column (empty cell — image placed via drawing)
+            if (includeImages)
+            {
+                AppendStrCell(sb, row, ref c, sst, "");
+            }
+            // Sequence number
+            AppendNumCell(sb, row, ref c, seq);
             // Species number
             AppendNumCell(sb, row, ref c, e.Species);
             // Species name
@@ -213,13 +236,14 @@ public partial class BoxReportGenerator
 
             sb.AppendLine("</row>");
             row++;
+            seq++;
         }
 
         sb.AppendLine("</sheetData>");
         // Auto filter on the header row
         sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headers.Length - 1)}{row - 1}"/>""");
         // Drawing reference (images) — must appear after sheetData and autoFilter
-        if (_options.ExcelIncludeImages && _options.IncludeSprite)
+        if (includeImages)
             sb.AppendLine("""<drawing r:id="rId1"/>""");
         sb.AppendLine("</worksheet>");
         return sb.ToString();
@@ -405,8 +429,8 @@ public partial class BoxReportGenerator
     }
 
     /// <summary>
-    /// Generates an Excel drawing XML that places sprite images in cell A of each data row.
-    /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的 A 列。
+    /// Generates an Excel drawing XML that places sprite images in the dedicated image column (col 0) of each data row.
+    /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的专用图片列。
     /// </summary>
     private static string GenerateExcelDrawing(Dictionary<int, byte[]> images)
     {

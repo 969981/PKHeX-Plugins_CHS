@@ -100,8 +100,8 @@ public partial class BoxReportDialog : Form
         try
         {
             // Gather Pokémon based on scope
-            var pkList = GatherPokemon(sav);
-            if (pkList.Count == 0)
+            var pkWithLocation = GatherPokemonWithLocation(sav);
+            if (pkWithLocation.Count == 0)
             {
                 MessageBox.Show("没有找到可导出的宝可梦！", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -112,7 +112,7 @@ public partial class BoxReportDialog : Form
 
             // Generate reports
             var generator = new BoxReportGenerator(options, outputFolder);
-            var result = generator.GenerateReport(pkList, sav);
+            var result = generator.GenerateReport(pkWithLocation, sav);
 
             MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。\n导出目录: {outputFolder}",
                 "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -125,46 +125,47 @@ public partial class BoxReportDialog : Form
         }
     }
 
-    private List<PKM> GatherPokemon(SaveFile sav)
+    private List<(PKM pk, int boxIndex, int slotIndex)> GatherPokemonWithLocation(SaveFile sav)
     {
-        var list = new List<PKM>();
+        var list = new List<(PKM pk, int boxIndex, int slotIndex)>();
 
         if (RB_CurrentPKM.Checked)
         {
             var pk = _pkEditor.Data;
             if (pk.Species != 0)
-                list.Add(pk);
+                list.Add((pk, sav.CurrentBox, -1));
         }
         else if (RB_Party.Checked)
         {
             if (sav.HasParty)
             {
                 var party = sav.PartyData;
-                foreach (var pk in party)
+                for (int i = 0; i < party.Count; i++)
                 {
-                    if (pk.Species != 0)
-                        list.Add(pk);
+                    if (party[i].Species != 0)
+                        list.Add((party[i], -1, i));
                 }
             }
         }
         else if (RB_CurrentBox.Checked)
         {
-            var boxData = sav.GetBoxData(sav.CurrentBox);
-            foreach (var pk in boxData)
+            var box = sav.CurrentBox;
+            var boxData = sav.GetBoxData(box);
+            for (int i = 0; i < boxData.Length; i++)
             {
-                if (pk.Species != 0)
-                    list.Add(pk);
+                if (boxData[i].Species != 0)
+                    list.Add((boxData[i], box, i));
             }
         }
         else if (RB_AllBoxes.Checked)
         {
-            for (int i = 0; i < sav.BoxCount; i++)
+            for (int b = 0; b < sav.BoxCount; b++)
             {
-                var boxData = sav.GetBoxData(i);
-                foreach (var pk in boxData)
+                var boxData = sav.GetBoxData(b);
+                for (int i = 0; i < boxData.Length; i++)
                 {
-                    if (pk.Species != 0)
-                        list.Add(pk);
+                    if (boxData[i].Species != 0)
+                        list.Add((boxData[i], b, i));
                 }
             }
         }
