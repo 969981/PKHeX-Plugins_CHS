@@ -219,12 +219,38 @@ public partial class BoxReportGenerator
             : $"性格: {entry.Nature} ({entry.NatureStatModifier})";
         col.Item().Text($"{natureText} | 特性: {entry.Ability}").FontSize(8);
 
-        // Items & ball
-        var itemParts = new List<string>();
-        if (!string.IsNullOrEmpty(entry.HeldItem))
-            itemParts.Add($"携带物: {entry.HeldItem}");
-        itemParts.Add($"精灵球: {entry.Ball}");
-        col.Item().Text(string.Join(" | ", itemParts)).FontSize(8);
+        // Items & ball — with icons
+        col.Item().Row(row =>
+        {
+            if (!string.IsNullOrEmpty(entry.HeldItem))
+            {
+                row.AutoItem().AlignMiddle().Text("携带物: ").FontSize(8);
+                if (entry.HeldItemIcon != null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream();
+                        entry.HeldItemIcon.Save(ms, SysImageFormat.Png);
+                        row.ConstantItem(16).Height(16).AlignMiddle().Image(ms.ToArray()).FitArea();
+                    }
+                    catch { }
+                }
+                row.AutoItem().AlignMiddle().Text($"{entry.HeldItem}  ").FontSize(8);
+            }
+
+            row.AutoItem().AlignMiddle().Text("精灵球: ").FontSize(8);
+            if (entry.BallIcon != null)
+            {
+                try
+                {
+                    using var ms = new MemoryStream();
+                    entry.BallIcon.Save(ms, SysImageFormat.Png);
+                    row.ConstantItem(16).Height(16).AlignMiddle().Image(ms.ToArray()).FitArea();
+                }
+                catch { }
+            }
+            row.AutoItem().AlignMiddle().Text(entry.Ball).FontSize(8);
+        });
 
         // Stats table
         if (entry.BaseStats != null && entry.ActualStats != null)
