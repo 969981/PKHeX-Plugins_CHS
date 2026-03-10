@@ -16,7 +16,7 @@ namespace AutoModPlugins.GUI;
 public partial class SimpleHexEditor : Form
 {
     public byte[] Bytes;
-    private readonly System.Timers.Timer refresh = new();
+    public readonly System.Timers.Timer refresh = new();
     private static ulong address;
     private static bool decrypt;
     private static uint block_key;
@@ -261,6 +261,11 @@ public partial class SimpleHexEditor : Form
             }
             catch (Exception) { Debug.Write("form closing error"); }
         }
+    }
+
+    private void RT_Timer_ValueChanged(object sender, EventArgs e)
+    {
+        refresh.Interval = (double)RT_Timer.Value;
     }
 }
 

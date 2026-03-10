@@ -62,16 +62,18 @@ public class LivingDex : AutoModPlugin
         t.Close();
         
         // Check if no eggs were generated
-        if (dexList.Count == 0)
-        {
-            if (egg)
-                WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_FailEgg", "Failed to generate Egg Living Dex, no eggs generated!"));
-            else
-                WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Fail", "Failed to generate Living Dex, no Pokemon generated!"));
-            return;
-        }
+        // if (dexList.Count == 0)
+        // {
+        //     if (egg)
+        //         WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_FailEgg", "Failed to generate Egg Living Dex, no eggs generated!"));
+        //     else
+        //         WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Fail", "Failed to generate Living Dex, no Pokemon generated!"));
+        //     return;
+        // }
+        //
         
-        int generated = IngestToBoxes(sav, dexList, extra);
+        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Overwrite any existing Pokémon in your boxes?");
+        int generated = IngestToBoxes(sav, dex, extra, prompt == DialogResult.Yes);
         System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {generated} entries.");
         
         var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
@@ -113,30 +115,32 @@ public class LivingDex : AutoModPlugin
             }
         }
     }
-    private static int IngestToBoxes(SaveFile sav, IEnumerable<PKM> list, IList<PKM> extra, int slot = 0)
+    private static int IngestToBoxes(SaveFile sav, IEnumerable<PKM> list, IList<PKM> extra, bool overwrite, int slot = 0)
     {
         int generated = 0;
         foreach (var pk in list)
         {
             generated++;
-            if (TryAdd(sav, extra, pk, ref slot))
+            if (TryAdd(sav, extra, pk, overwrite, ref slot))
                 continue;
             do
             {
                 slot++;
             }
-            while (!TryAdd(sav, extra, pk, ref slot));
+            while (!TryAdd(sav, extra, pk,overwrite, ref slot));
         }
         return generated;
     }
 
-    private static bool TryAdd(SaveFile sav, IList<PKM> extra, PKM pk, ref int slot)
+    private static bool TryAdd(SaveFile sav, IList<PKM> extra, PKM pk, bool overwrite, ref int slot)
     {
         if (slot >= sav.SlotCount)
         {
             extra.Add(pk);
             return true;
         }
+        if (!overwrite && sav.NextOpenBoxSlot(slot - 1) != slot)
+            return false;
         if (!sav.IsBoxSlotOverwriteProtected(slot))
         {
             sav.SetBoxSlotAtIndex(pk, slot++);

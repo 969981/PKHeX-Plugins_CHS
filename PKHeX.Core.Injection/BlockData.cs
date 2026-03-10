@@ -47,4 +47,5 @@ public record BlockData
     /// SCBlock 的类型代码（枚举值），用于指示该块的数据分类或处理方式（例如 None、Array、Struct 等）。
     /// </summary>
     public SCTypeCode Type { get; set; } = SCTypeCode.None;
+    public bool IsSecured { get; set; } = false;
 }
