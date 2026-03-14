@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Net.Sockets;
 using System.Reflection.Emit;
@@ -155,6 +155,15 @@ public static class SimpleEdits
 
         if (pk.IsShiny == isShiny)
             return; // don't mess with stuff if pk is already shiny. Also do not modify for specific shinies (Most likely event shinies)
+
+        // ZA (IEncounter9a) and PLA (Gen8a) use seed-correlated PID via xoroshiro128+.
+        // Modifying PID here would break seed correlation and cause legality failure.
+        // Shiny must be determined during initial generation via EncounterCriteria + TryApply64.
+        // ZA (IEncounter9a) 和 PLA (Gen8a) 使用 xoroshiro128+ 种子关联的 PID。
+        // 在此处修改 PID 会破坏种子关联并导致合法性验证失败。
+        // 闪光状态必须在初始生成时通过 EncounterCriteria + TryApply64 确定。
+        if (enc is IEncounter9a || enc.Context == EntityContext.Gen8a)
+            return;
 
         if (!isShiny)
         {

@@ -488,5 +488,211 @@ public class AlphaShinyDiagnosticTests
     }
 
     #endregion
+
+    #region ZA Shiny Alpha Tests / ZA 闪光头目测试
+
+    /// <summary>
+    /// Reproduces the reported bug: shiny Alpha Magikarp in ZA fails legality.
+    /// 复现用户报告的 bug：ZA 中闪光头目鲤鱼王合法性验证失败。
+    /// </summary>
+    [Fact]
+    public void ZAShinyAlphaMagikarp_ShouldBeLegal()
+    {
+        var game = GameVersion.ZA;
+        const string set = "Magikarp\nLevel: 50\nShiny: Yes\nAlpha: Yes";
+
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        try
+        {
+            var sav = BlankSaveFile.Get(game, "ALM");
+            if (sav == null)
+            {
+                _output.WriteLine("ZA save not available, skipping test");
+                return;
+            }
+            TrainerSettings.Register(sav);
+            var trainer = TrainerSettings.GetSavedTrainerData(game);
+            RecentTrainerCache.SetRecentTrainer(trainer);
+
+            var showdown = new ShowdownSet(set);
+            var regenTemplate = new RegenTemplate(showdown);
+
+            _output.WriteLine("=== Parsing ===");
+            _output.WriteLine($"Species: {regenTemplate.Species} (Magikarp={((ushort)Species.Magikarp)})");
+            _output.WriteLine($"Shiny: {regenTemplate.Shiny}");
+            _output.WriteLine($"Extra.Alpha: {regenTemplate.Regen.Extra.Alpha}");
+
+            _output.WriteLine("\n=== Get Legal ===");
+            var almres = sav.GetLegalFromSet(regenTemplate);
+            var pk = almres.Created;
+
+            _output.WriteLine($"Status: {almres.Status}");
+            _output.WriteLine($"PKM Type: {pk.GetType().Name}");
+            _output.WriteLine($"PKM IsShiny: {pk.IsShiny}");
+            if (pk is IAlphaReadOnly a)
+                _output.WriteLine($"PKM IsAlpha: {a.IsAlpha}");
+
+            var la = new LegalityAnalysis(pk);
+            _output.WriteLine($"Is Legal: {la.Valid}");
+            if (!la.Valid)
+                _output.WriteLine($"Legality Report:\n{la.Report()}");
+
+            // Assertions
+            regenTemplate.Regen.Extra.Alpha.Should().BeTrue("Alpha: Yes should be parsed");
+            regenTemplate.Shiny.Should().BeTrue("Shiny: Yes should be parsed");
+            almres.Status.Should().Be(LegalizationResult.Regenerated, "Generation should succeed");
+            pk.IsShiny.Should().BeTrue("Pokémon should be shiny");
+            if (pk is IAlphaReadOnly alpha)
+                alpha.IsAlpha.Should().BeTrue("Pokémon should be Alpha");
+            la.Valid.Should().BeTrue("Generated Pokémon should be legal");
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+        }
+    }
+
+    /// <summary>
+    /// Reproduces the reported bug: shiny Alpha Weedle in ZA fails legality.
+    /// 复现用户报告的 bug：ZA 中闪光头目独角虫合法性验证失败。
+    /// </summary>
+    [Fact]
+    public void ZAShinyAlphaWeedle_ShouldBeLegal()
+    {
+        var game = GameVersion.ZA;
+        const string set = "Weedle\nLevel: 50\nShiny: Yes\nAlpha: Yes";
+
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        try
+        {
+            var sav = BlankSaveFile.Get(game, "ALM");
+            if (sav == null)
+            {
+                _output.WriteLine("ZA save not available, skipping test");
+                return;
+            }
+            TrainerSettings.Register(sav);
+            var trainer = TrainerSettings.GetSavedTrainerData(game);
+            RecentTrainerCache.SetRecentTrainer(trainer);
+
+            var showdown = new ShowdownSet(set);
+            var regenTemplate = new RegenTemplate(showdown);
+
+            _output.WriteLine("=== Parsing ===");
+            _output.WriteLine($"Species: {regenTemplate.Species} (Weedle={((ushort)Species.Weedle)})");
+            _output.WriteLine($"Shiny: {regenTemplate.Shiny}");
+            _output.WriteLine($"Extra.Alpha: {regenTemplate.Regen.Extra.Alpha}");
+
+            _output.WriteLine("\n=== Get Legal ===");
+            var almres = sav.GetLegalFromSet(regenTemplate);
+            var pk = almres.Created;
+
+            _output.WriteLine($"Status: {almres.Status}");
+            _output.WriteLine($"PKM Type: {pk.GetType().Name}");
+            _output.WriteLine($"PKM IsShiny: {pk.IsShiny}");
+            if (pk is IAlphaReadOnly a)
+                _output.WriteLine($"PKM IsAlpha: {a.IsAlpha}");
+
+            var la = new LegalityAnalysis(pk);
+            _output.WriteLine($"Is Legal: {la.Valid}");
+            if (!la.Valid)
+                _output.WriteLine($"Legality Report:\n{la.Report()}");
+
+            // Assertions
+            regenTemplate.Regen.Extra.Alpha.Should().BeTrue("Alpha: Yes should be parsed");
+            regenTemplate.Shiny.Should().BeTrue("Shiny: Yes should be parsed");
+            almres.Status.Should().Be(LegalizationResult.Regenerated, "Generation should succeed");
+            pk.IsShiny.Should().BeTrue("Pokémon should be shiny");
+            if (pk is IAlphaReadOnly alpha)
+                alpha.IsAlpha.Should().BeTrue("Pokémon should be Alpha");
+            la.Valid.Should().BeTrue("Generated Pokémon should be legal");
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+        }
+    }
+
+    /// <summary>
+    /// Control test: shiny non-Alpha in ZA should work.
+    /// 对照测试：ZA 中闪光非头目应能正常工作。
+    /// </summary>
+    [Fact]
+    public void ZAShinyNonAlpha_ShouldBeLegal()
+    {
+        var game = GameVersion.ZA;
+        const string set = "Magikarp\nLevel: 50\nShiny: Yes";
+
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        try
+        {
+            var sav = BlankSaveFile.Get(game, "ALM");
+            if (sav == null) { _output.WriteLine("ZA save not available, skipping"); return; }
+            TrainerSettings.Register(sav);
+            var trainer = TrainerSettings.GetSavedTrainerData(game);
+            RecentTrainerCache.SetRecentTrainer(trainer);
+
+            var showdown = new ShowdownSet(set);
+            var regenTemplate = new RegenTemplate(showdown);
+            var almres = sav.GetLegalFromSet(regenTemplate);
+            var pk = almres.Created;
+
+            var la = new LegalityAnalysis(pk);
+            _output.WriteLine($"Status: {almres.Status}, IsShiny: {pk.IsShiny}, Legal: {la.Valid}");
+            if (!la.Valid) _output.WriteLine($"Report:\n{la.Report()}");
+
+            almres.Status.Should().Be(LegalizationResult.Regenerated);
+            pk.IsShiny.Should().BeTrue("Pokémon should be shiny");
+            la.Valid.Should().BeTrue("Shiny non-Alpha should be legal");
+        }
+        finally { APILegality.EnableDevMode = dev; }
+    }
+
+    /// <summary>
+    /// Control test: non-shiny Alpha in ZA should work.
+    /// 对照测试：ZA 中非闪光头目应能正常工作。
+    /// </summary>
+    [Fact]
+    public void ZAAlphaNonShiny_ShouldBeLegal()
+    {
+        var game = GameVersion.ZA;
+        const string set = "Magikarp\nLevel: 50\nAlpha: Yes";
+
+        var dev = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+
+        try
+        {
+            var sav = BlankSaveFile.Get(game, "ALM");
+            if (sav == null) { _output.WriteLine("ZA save not available, skipping"); return; }
+            TrainerSettings.Register(sav);
+            var trainer = TrainerSettings.GetSavedTrainerData(game);
+            RecentTrainerCache.SetRecentTrainer(trainer);
+
+            var showdown = new ShowdownSet(set);
+            var regenTemplate = new RegenTemplate(showdown);
+            var almres = sav.GetLegalFromSet(regenTemplate);
+            var pk = almres.Created;
+
+            var la = new LegalityAnalysis(pk);
+            _output.WriteLine($"Status: {almres.Status}, Legal: {la.Valid}");
+            if (pk is IAlphaReadOnly a) _output.WriteLine($"IsAlpha: {a.IsAlpha}");
+            if (!la.Valid) _output.WriteLine($"Report:\n{la.Report()}");
+
+            almres.Status.Should().Be(LegalizationResult.Regenerated);
+            if (pk is IAlphaReadOnly alpha)
+                alpha.IsAlpha.Should().BeTrue("Pokémon should be Alpha");
+            la.Valid.Should().BeTrue("Non-shiny Alpha should be legal");
+        }
+        finally { APILegality.EnableDevMode = dev; }
+    }
+
+    #endregion
 }
 

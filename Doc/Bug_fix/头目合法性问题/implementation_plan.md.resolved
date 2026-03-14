@@ -1,0 +1,89 @@
+# Fix: Shiny Alpha Pokémon Legality Failure in ZA (PA9)
+
+## Problem
+
+Users report that **shiny Alpha** Magikarp (鲤鱼王) and Weedle (独角虫) in Pokémon ZA always fail legality checks. Non-Alpha shiny works fine, and the `.pa` files themselves are valid. The issue is in the ALM (Auto Legality Mod) code.
+
+## Root Cause
+
+ZA encounters (`IEncounter9a`) use **xoroshiro128+ seed-correlated PID/IV generation** via `LumioseRNG.TryApply64`. The PID, IVs, ability, gender, nature, and scale are all determined from a single seed — modifying any value breaks legality verification.
+
+The bug flow:
+1. [ConvertToPKM](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX.Core/Legality/Encounters/Templates/Gen9a/EncounterSlot9a.cs#36-37) → [SetPINGA](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX.Core/Legality/Encounters/Templates/Gen9a/EncounterSlot9a.cs#69-78) → [TryApply64](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX.Core/Legality/Encounters/Templates/Gen9a/LumioseRNG.cs#12-30): Generates PKM with seed-correlated PID. If shiny is requested via `EncounterCriteria`, it tries 100,000 seeds to find a shiny one.
+2. [ApplySetDetails](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/APILegality.cs#717-769) → [SetShinyBoolean](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/SimpleEdits.cs#140-243) (line 752): If the PKM is **not** shiny but `set.Shiny == true`, it calls `pk.SetShiny()` which directly modifies the PID, **breaking the seed correlation**.
+3. `LegalityAnalysis` → `LumioseRNG.IsMatch`: Fails because no valid seed produces the corrupted PID.
+
+> [!IMPORTANT]
+> [IsPIDIVSet](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/APILegality.cs#682-699) already returns `true` for `IEncounter9a` (correctly skipping [SetPINGA](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX.Core/Legality/Encounters/Templates/Gen9a/EncounterSlot9a.cs#69-78) re-application), but [SetShinyBoolean](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/SimpleEdits.cs#140-243) has no equivalent guard.
+
+## Proposed Changes
+
+### ALM Core
+
+#### [MODIFY] [SimpleEdits.cs](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/SimpleEdits.cs)
+
+Add early return in [SetShinyBoolean](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/PKHeX.Core.AutoMod/AutoMod/Legalization/SimpleEdits.cs#140-243) for `IEncounter9a` encounters (same pattern as existing guards for raids/HOME gifts):
+
+```diff
+ public static void SetShinyBoolean(this PKM pk, bool isShiny, IEncounterTemplate enc, Shiny shiny, PIDType method, EncounterCriteria criteria)
+ {
+     if (IsShinyLockedSpeciesForm(pk.Species, pk.Form))
+         return;
+ 
+     if (pk.IsShiny == isShiny)
+         return;
+ 
++    // ZA (IEncounter9a) and PLA (IEncounter8a) use seed-correlated PID; modifying PID breaks legality.
++    // Shiny must be determined during initial generation via EncounterCriteria + TryApply64.
++    if (enc is IEncounter9a or IEncounter8a)
++        return;
++
+     if (!isShiny)
+     {
+         pk.SetUnshiny();
+```
+
+---
+
+### Unit Tests
+
+#### [MODIFY] [AlphaShinyDiagnosticTests.cs](file:///d:/WorkSpace/Pokemon/SaveEditor/PKHeX/PKHeX-Plugins/PKHeX-Plugins-santacrab2/AutoModTests/AlphaShinyDiagnosticTests.cs)
+
+Add specific test cases for shiny Alpha Magikarp and Weedle in ZA:
+
+- `ZAShinyAlphaMagikarp_ShouldBeLegal` — reproduces the reported bug with Magikarp
+- `ZAShinyAlphaWeedle_ShouldBeLegal` — reproduces the reported bug with Weedle
+- `ZAShinyNonAlpha_ShouldBeLegal` — control test confirming non-Alpha shiny works
+- `ZAAlphaNonShiny_ShouldBeLegal` — control test confirming non-shiny Alpha works
+
+## Verification Plan
+
+### Automated Tests
+
+Run the unit tests:
+```powershell
+dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj --filter "FullyQualifiedName~ZAShiny" -v n
+```
+
+Also run the existing Alpha diagnostic tests to ensure no regressions:
+```powershell
+dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj --filter "FullyQualifiedName~AlphaShiny" -v n
+```
+```md
+我完成了根因分析并写好了实现计划，请审阅。
+
+核心问题：SetShinyBoolean 对 ZA 遭遇调用 pk.SetShiny() 直接修改 PID，破坏了 xoroshiro128+ 种子关联，导致合法性验证失败。
+
+修复方案：在 SetShinyBoolean 中为 IEncounter9a（和 IEncounter8a）添加 early return，让闪光状态仅由种子生成决定。
+
+确认后我将开始写单元测试和修复代码。
+
+
+```
+
+
+
+
+
+
+
