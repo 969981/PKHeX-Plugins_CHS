@@ -23,7 +23,8 @@ public partial class SimpleHexEditor : Form
     private static int headersize;
     private readonly RWMethod method;
     private readonly PokeSysBotMini? psb;
-
+    public decimal RefreshRate { get; private set; }
+    
     /// <summary>
     /// Initializes a new instance of the <see cref="SimpleHexEditor"/> class.
     /// 初始化 <see cref="SimpleHexEditor"/> 类的新实例。
@@ -35,11 +36,12 @@ public partial class SimpleHexEditor : Form
     /// <param name="decrypt_blk">Decrypt block flag</param>
     /// <param name="decrypt_key">Decrypt key</param>
     /// <param name="header">Header size</param>
-    public SimpleHexEditor(byte[] originalBytes, PokeSysBotMini? bot = null, ulong addr = 0, RWMethod rwm = RWMethod.Heap, bool decrypt_blk = false, uint decrypt_key = 0, int header = 0)
+    public SimpleHexEditor(byte[] originalBytes, PokeSysBotMini? bot = null, ulong addr = 0, RWMethod rwm = RWMethod.Heap, bool decrypt_blk = false, uint decrypt_key = 0, int header = 0, decimal refreshrate = 1000)
     {
         InitializeComponent();
         this.TranslateInterface(WinFormsTranslator.CurrentLanguage);
         PG_BlockView.Size = RTB_RAM.Size;
+        RT_Timer.Value = RefreshRate = refreshrate;
         refresh.Interval = (double)RT_Timer.Value;
         refresh.Elapsed += AutoRefresh;
         refresh.AutoReset = false;
@@ -266,6 +268,7 @@ public partial class SimpleHexEditor : Form
     private void RT_Timer_ValueChanged(object sender, EventArgs e)
     {
         refresh.Interval = (double)RT_Timer.Value;
+        RefreshRate = RT_Timer.Value;
     }
 }
 

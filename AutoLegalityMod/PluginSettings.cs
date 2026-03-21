@@ -310,7 +310,9 @@ public class PluginSettings
 
     [Browsable(false)]
     public string LatestAllowedVersion { get; set; } = "0.0.0.0";
-
+    [Browsable(false)]
+    public decimal refreshRate { get; set; } = 1000;
+    
     /// <summary>
     /// Saves the current configuration to the almconfig.json file.
     /// 保存当前配置到 almconfig.json 文件。
