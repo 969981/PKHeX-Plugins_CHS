@@ -83,34 +83,6 @@ public sealed class LiveHeXController
     }
 
     /// <summary>
-    /// Writes the currently viewed PKM to a specific slot in the game.
-    /// 将当前查看的 PKM 写入游戏中的特定槽位。
-    /// </summary>
-    /// <param name="box">The box index. / 箱子索引。</param>
-    /// <param name="slot">The slot index. / 槽位索引。</param>
-    public void WriteActiveSlot(int box, int slot)
-    {
-        var pkm = Editor.PreparePKM();
-        pkm.ResetPartyStats();
-        SAV.SAV.AdaptToSaveFile(pkm);
-        var data = RamOffsets.WriteBoxData(Bot.Version) ? pkm.EncryptedBoxData : pkm.EncryptedPartyData;
-        Bot.SendSlot(data, box, slot);
-    }
-
-    /// <summary>
-    /// Reads a specific slot from the game and populates the editor.
-    /// 从游戏中读取特定槽位并填充编辑器。
-    /// </summary>
-    /// <param name="box">The box index. / 箱子索引。</param>
-    /// <param name="slot">The slot index. / 槽位索引。</param>
-    public void ReadActiveSlot(int box, int slot)
-    {
-        var data = Bot.ReadSlot(box, slot);
-        var pkm = SAV.SAV.GetDecryptedPKM(data.ToArray());
-        Editor.PopulateFields(pkm);
-    }
-
-    /// <summary>
     /// Reads PKM data from a specific memory offset and populates the editor.
     /// 从特定内存偏移量读取 PKM 数据并填充编辑器。
     /// </summary>
