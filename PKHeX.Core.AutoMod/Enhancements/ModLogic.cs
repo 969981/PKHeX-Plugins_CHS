@@ -1,9 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using static PKHeX.Core.Species;
 
@@ -97,18 +94,50 @@ public static class ModLogic
     /// <returns>Consumable list of newly generated <see cref="PKM"/> data. 新生成的 <see cref="PKM"/> 数据的可消费列表。</returns>
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
-        var pklist = new ConcurrentBag<PKM>();
-        // Use trainer data with proper language and fallback settings
-        // 使用包含适当语言和回退设置的训练家数据
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // Living Dex generation needs a much higher timeout than the default (15s).
+        // Many species (especially Gen 3 with PID/IV correlation) need more time.
+        // 全图鉴生成需要比默认值（15秒）更长的超时时间。
+        // 许多物种（尤其是具有 PID/IV 关联的 Gen 3）需要更长时间。
+        var origTimeout = APILegality.Timeout;
+        APILegality.Timeout = Math.Max(origTimeout, 300);
+        try
+        {
+        return GenerateLivingDexCore(sav, personal, cfg);
+        }
+        finally
+        {
+            APILegality.Timeout = origTimeout;
+        }
+    }
+
+    private static IEnumerable<PKM> GenerateLivingDexCore(ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
+    {
+        var pklist = new List<PKM>();
+        // Sequential deduplication: HashSet is sufficient since we no longer use parallel execution
+        // 串行去重：由于不再使用并行执行，HashSet 即可满足需求
+        var seen = new HashSet<(ushort Species, byte Form)>();
+        // Always use the current save trainer for Living Dex generation.
+        // This avoids trainer-folder fallback mismatches that can reduce coverage for older games.
+        // Living Dex should reflect the active save context, not an external trainer profile.
+        // Living Dex 生成始终使用当前存档训练家，避免 trainer folder 回退数据导致旧世代覆盖率下降。
+        var tr = sav;
         var context = sav.Context;
         var generation = sav.Generation;
         TrackingCount = 0;
-        Parallel.For(1, personal.MaxSpeciesID+1, id => //parallel For's end is exclusive
+        // Sequential execution: TryAPIConvert (the core legalization engine) is NOT thread-safe.
+        // Parallel.For caused non-deterministic species loss (e.g. Gen3 386→235) because
+        // concurrent calls corrupt internal state. Sequential execution is the only reliable fix.
+        // 串行执行：TryAPIConvert（核心合法化引擎）不是线程安全的。
+        // Parallel.For 导致非确定性物种丢失（如 Gen3 386→235），因为并发调用会破坏内部状态。
+        // 串行执行是唯一可靠的修复方案。
+        for (int id = 1; id <= personal.MaxSpeciesID; id++)
         {
             var s = (ushort)id;
             if (!personal.IsSpeciesInGame(s))
-                return;
+            {
+                TrackingCount++;
+                continue;
+            }
 
             var num_forms = personal[s].FormCount;
             var str = GameInfo.Strings;
@@ -138,7 +167,12 @@ public static class ModLogic
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsLordForm(s, form, context) || FormInfo.IsBattleOnlyForm(s, form, generation) || FormInfo.IsFusedForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
                 var pk = AddPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form && x.Species != 869))
+                if (pk is null || pk.Species != s || pk.Form != form)
+                    continue;
+
+                // Alcremie (869) allows multiple forms with same species+form (different formarg)
+                // Alcremie (869) 允许相同 species+form 但不同 formarg 的多个条目
+                if (pk.Species != 869 && !seen.Add((pk.Species, pk.Form)))
                     continue;
 
                 if (s == (ushort)Alcremie)
@@ -148,7 +182,8 @@ public static class ModLogic
                     break;
             }
             TrackingCount++;
-        });
+        }
+
         return pklist.OrderBy(z => z.Species);
     }
     
@@ -177,6 +212,22 @@ public static class ModLogic
     /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer. 可用于传输的生成的 <see cref="PKM"/> 对象的可枚举集合。</returns>
     public static IEnumerable<PKM> GenerateTransferLivingDex(this ITrainerInfo src, LivingDexConfig cfg)
     {
+        // Temporarily increase timeout for dex generation
+        // 临时增加超时时间用于图鉴生成
+        var origTimeout = APILegality.Timeout;
+        APILegality.Timeout = Math.Max(origTimeout, 300);
+        try
+        {
+        return GenerateTransferLivingDexCore(src, cfg);
+        }
+        finally
+        {
+            APILegality.Timeout = origTimeout;
+        }
+    }
+
+    private static IEnumerable<PKM> GenerateTransferLivingDexCore(ITrainerInfo src, LivingDexConfig cfg)
+    {
         var srcPersonal = GameData.GetPersonal(src.Version);
 
         // Destination restrictions
@@ -184,17 +235,23 @@ public static class ModLogic
         var context = cfg.TransferVersion.Context;
         var generation = cfg.TransferVersion.Generation;
 
-        ConcurrentBag<PKM> pklist = [];
-        // var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+        var pklist = new List<PKM>();
+        // Sequential deduplication: HashSet is sufficient since we no longer use parallel execution
+        // 串行去重：由于不再使用并行执行，HashSet 即可满足需求
+        var seen = new HashSet<(ushort Species, byte Form)>();
+        // Use the source save trainer to keep transfer generation deterministic and tied to active save data.
+        // 使用源存档训练家以保持传输图鉴生成的确定性，并与当前存档上下文一致。
+        var tr = src;
 
-        Parallel.For(1, srcPersonal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
+        // Sequential execution: TryAPIConvert is NOT thread-safe (see GenerateLivingDex comments)
+        // 串行执行：TryAPIConvert 不是线程安全的（参见 GenerateLivingDex 注释）
+        for (int id = 1; id <= srcPersonal.MaxSpeciesID; id++)
         {
             var s = (ushort)id;
             if (!srcPersonal.IsSpeciesInGame(s))
-                return;
+                continue;
             if (!destPersonal.IsSpeciesInGame(s))
-                return;
+                continue;
             var num_forms = srcPersonal[s].FormCount;
             var str = GameInfo.Strings;
             if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
@@ -206,14 +263,20 @@ public static class ModLogic
                     continue;
                 var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
                 var pk = AddPKM(src, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
-                if (pk is null || pklist.Any(x => x.Species == pk.Species && x.Form == pk.Form))
+                if (pk is null || pk.Species != s || pk.Form != form)
+                    continue;
+
+                // Deduplication: Add returns false if key already exists
+                // 去重：如果 key 已存在则 Add 返回 false
+                if (!seen.Add((pk.Species, pk.Form)))
                     continue;
 
                 pklist.Add(pk);
                 if (!cfg.IncludeForms)
                     break;
             }
-        });
+        }
+
         return pklist.OrderBy(z => z.Species);
     }
 
@@ -375,8 +438,15 @@ public static class ModLogic
             setText += "-C";
         if (species == (ushort)Zygarde && form == 3)
             setText += "-50%-C";
-        if ((shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form)) || (shiny && tr.Generation != 6 && blank.Species != (ushort)Vivillon && blank.Form != 18))
-            setText += Environment.NewLine + "Shiny: Yes";
+        // Only add Shiny if requested AND the species is not shiny-locked.
+        // Special case: Gen 6 Pokeball Vivillon (form 18) is shiny-locked but not in the IsShinyLockedSpeciesForm list.
+        // 仅在请求闪光且物种不是闪光锁定时添加。
+        // 特殊情况：Gen 6 的精灵球花纹蝶（form 18）是闪光锁定的，但不在 IsShinyLockedSpeciesForm 列表中。
+        if (shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form))
+        {
+            if (!(tr.Generation == 6 && blank.Species == (ushort)Vivillon && blank.Form == 18))
+                setText += Environment.NewLine + "Shiny: Yes";
+        }
 
         // Alpha tag only for PLA/ZA and if the template supports it
         // 头目标识仅适用于 PLA/ZA 且模板支持它
@@ -678,7 +748,23 @@ public static class ModLogic
     /// <returns>An enumerable of generated <see cref="PKM"/> egg objects, one per species. 生成的 <see cref="PKM"/> 蛋对象的可枚举集合，每个物种一个。</returns>
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
-        var pklist = new ConcurrentBag<PKM>();
+        // Temporarily increase timeout for dex generation
+        // 临时增加超时时间用于图鉴生成
+        var origTimeout = APILegality.Timeout;
+        APILegality.Timeout = Math.Max(origTimeout, 300);
+        try
+        {
+        return GenerateLivingEggDexCore(sav, personal);
+        }
+        finally
+        {
+            APILegality.Timeout = origTimeout;
+        }
+    }
+
+    private static IEnumerable<PKM> GenerateLivingEggDexCore(ITrainerInfo sav, IPersonalTable personal)
+    {
+        var pklist = new List<PKM>();
         
         // For egg generation, always use the save file's trainer info directly
         // to ensure compatibility with the current save context
@@ -695,13 +781,15 @@ public static class ModLogic
         Debug.WriteLine($"Starting egg dex generation for Gen{sav.Generation} {sav.Version}, Language={sav.Language}");
         Debug.WriteLine($"MaxSpeciesID: {personal.MaxSpeciesID}");
 
-        Parallel.For(1, personal.MaxSpeciesID + 1, id => //parallel For's end is exclusive
+        // Sequential execution: the legalization engine (TryAPIConvert / GenerateEgg) is NOT thread-safe.
+        // 串行执行：合法化引擎（TryAPIConvert / GenerateEgg）不是线程安全的。
+        for (int id = 1; id <= personal.MaxSpeciesID; id++)
         {
             var s = (Species)id;
             if (!personal.IsSpeciesInGame((ushort)s))
             {
                 TrackingCount++;
-                return;
+                continue;
             }
 
             try
@@ -715,18 +803,18 @@ public static class ModLogic
                 if (result == LegalizationResult.Regenerated && pk.IsEgg)
                 {
                     pklist.Add(pk);
-                    Interlocked.Increment(ref successCount);
+                    successCount++;
                 }
                 else
                 {
-                    Interlocked.Increment(ref failCount);
+                    failCount++;
                     if (failCount <= 10) // Only log first 10 failures to avoid spam
                         Debug.WriteLine($"Failed to generate egg for {s}: result={result}, IsEgg={pk?.IsEgg}");
                 }
             }
             catch (Exception ex)
             {
-                Interlocked.Increment(ref failCount);
+                failCount++;
                 if (failCount <= 10) // Only log first 10 failures
                     Debug.WriteLine($"Exception generating egg for {s}: {ex.Message}");
             }
@@ -734,9 +822,9 @@ public static class ModLogic
             {
                 TrackingCount++;
             }
-        });
+        }
         
-        Debug.WriteLine($"Egg dex generation complete: {successCount} success, {failCount} failures, {pklist.Count} eggs in bag");
+        Debug.WriteLine($"Egg dex generation complete: {successCount} success, {failCount} failures, {pklist.Count} eggs in list");
         return pklist.OrderBy(z => z.Species);
     }
 }

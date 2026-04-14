@@ -136,7 +136,7 @@ public static class LivingDexTests
                     continue;
 
                 var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
-                if (pk is null || !valid || pk.Form != form)
+                if (pk is null || !valid || pk.Species != s || pk.Form != form)
                     continue;
 
                 forms.Add(form);

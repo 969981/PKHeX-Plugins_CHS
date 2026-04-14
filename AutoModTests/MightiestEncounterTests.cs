@@ -145,7 +145,7 @@ public class MightiestEncounterTests
             var filePath = Path.Combine(outputDir, fileName);
 
             // Save to file
-            File.WriteAllBytes(filePath, pk.DecryptedPartyData);
+            File.WriteAllBytes(filePath, pk.Data);
 
             _output.WriteLine($"Generated: {fileName}");
             count++;

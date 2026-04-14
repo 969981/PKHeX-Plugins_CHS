@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -1580,8 +1580,10 @@ public static class APILegality
                 PKM? res;
                 LegalizationResult s;
                 // Check both Extra.Egg property AND batch instructions for .IsEgg=True
+                // Use null-conditional operators to prevent NullReferenceException when Batch/Instructions is null
+                // 使用空条件运算符防止 Batch/Instructions 为 null 时抛出 NullReferenceException
                 bool isEggRequest = set is RegenTemplate rs && 
-                    (rs.Regen.Extra.Egg || rs.Regen.Batch.Instructions.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)));
+                    (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
                 if (isEggRequest)
                     res = dest.GenerateEgg((RegenTemplate)set, out s);
                 else

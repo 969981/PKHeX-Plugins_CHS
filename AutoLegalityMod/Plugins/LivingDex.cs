@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.IO;
-using System.Linq;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.VisualBasic.Devices;
 using System.Threading.Tasks;
 using AutoModPlugins.GUI;
@@ -18,6 +18,8 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
+    private const string BuildMarker = "SC-2026-04-14-R4";
+
     public override string Name => "Generate Living Dex";
     public override int Priority => 1;
 
@@ -56,8 +58,8 @@ public class LivingDex : AutoModPlugin
         // After showing the form, start a polling loop
         _ = Task.Run(() => PollingLoop(t));
 
-        var dex = await Task.Run(() => egg ? sav.GenerateLivingEggDex(sav.Personal) : sav.GenerateLivingDex(sav.Personal));
-        var dexList = dex.ToList();
+        var cfg = ModLogic.Config;
+        var dex = (await Task.Run(() => egg ? sav.GenerateLivingEggDex(sav.Personal) : sav.GenerateLivingDex(sav.Personal))).ToList();
         List<PKM> extra = [];
         t.Close();
         
@@ -78,6 +80,17 @@ public class LivingDex : AutoModPlugin
         
         var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
         alertMsg = string.Format(alertMsg, generated, egg ? "Eggs" : "Pokemon");
+
+        // Include build marker so users can quickly verify which plugin binary is currently loaded.
+        alertMsg += $"\n[Build: {BuildMarker}]";
+        alertMsg += $"\n[Game: {sav.Version} / Gen {sav.Generation}]";
+
+        // If generation count is unexpectedly low, provide immediate hint for troubleshooting.
+        if (!egg && generated < sav.MaxSpeciesID * 9 / 10)
+        {
+            alertMsg += "\n[Diag] Generation count is unusually low. Ensure PKHeX is loading the latest AutoModPlugins.dll.";
+            alertMsg += BuildLowCountDiagnostics(sav, cfg, dex);
+        }
         
         if (extra.Count > 0)
             alertMsg += $"\n({extra.Count} extra)";
@@ -104,6 +117,84 @@ public class LivingDex : AutoModPlugin
             f.WriteDecryptedDataParty(PokeData);
             File.WriteAllBytes($"{ofd.SelectedPath}/{f.FileName}", PokeData);
         }
+    }
+
+    private static string BuildLowCountDiagnostics(SaveFile sav, LivingDexConfig cfg, IReadOnlyCollection<PKM> generated)
+    {
+        try
+        {
+            var expected = GetExpectedEntries(sav, cfg);
+            var generatedSet = generated.Select(z => ((ushort)z.Species, z.Form)).ToHashSet();
+            var missing = expected.Except(generatedSet).OrderBy(z => z.Item1).ThenBy(z => z.Item2).Take(12).ToList();
+            var preview = missing.Count == 0
+                ? "none"
+                : string.Join(",", missing.Select(m => $"{m.Item1}:{m.Item2}"));
+
+            return $"\n[Diag] Priority={APILegality.GameVersionPriority}; UseTrainerData={APILegality.UseTrainerData}" +
+                   $"\n[Diag] Expected={expected.Count}; GeneratedDistinct={generatedSet.Count}" +
+                   $"\n[Diag] MissingTop={preview}";
+        }
+        catch
+        {
+            return "\n[Diag] Unable to compute detailed diagnostics.";
+        }
+    }
+
+    private static HashSet<(ushort Species, byte Form)> GetExpectedEntries(SaveFile sav, LivingDexConfig cfg)
+    {
+        var expected = new HashSet<(ushort, byte)>();
+        var personal = sav.Personal;
+        var context = sav.Context;
+        var generation = sav.Generation;
+        for (ushort s = 1; s <= personal.MaxSpeciesID; s++)
+        {
+            if (!personal.IsSpeciesInGame(s))
+                continue;
+
+            var formCount = personal[s].FormCount;
+            var str = GameInfo.Strings;
+            if (formCount == 1 && cfg.IncludeForms)
+                formCount = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
+            if (s == (ushort)Species.Alcremie)
+                formCount = (byte)(formCount * 6);
+
+            uint formarg = 0;
+            byte acform = 0;
+            for (byte f = 0; f < formCount; f++)
+            {
+                byte form = cfg.IncludeForms ? f : ModLogic.GetBaseForm((Species)s, f, sav);
+                if (s == (ushort)Species.Alcremie)
+                {
+                    form = acform;
+                    if (f % 6 == 0)
+                    {
+                        acform++;
+                        formarg = 0;
+                    }
+                    else
+                    {
+                        formarg++;
+                    }
+                }
+
+                if (!personal.IsPresentInGame(s, form) ||
+                    FormInfo.IsLordForm(s, form, context) ||
+                    FormInfo.IsBattleOnlyForm(s, form, generation) ||
+                    FormInfo.IsFusedForm(s, form, generation) ||
+                    (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
+                    continue;
+
+                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out var pk);
+                if (!valid || pk is null || pk.Species != s || pk.Form != form)
+                    continue;
+
+                expected.Add((s, form));
+                if (!cfg.IncludeForms)
+                    break;
+            }
+        }
+
+        return expected;
     }
 
     private static void PollingLoop(ALMStatusBar t)

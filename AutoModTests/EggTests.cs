@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -326,7 +326,7 @@ public static class EggTests
 
                 // Save PK9 file
                 var filePath = Path.Combine(outputDir, $"{fileName}.pk9");
-                File.WriteAllBytes(filePath, result.Created.DecryptedPartyData);
+                File.WriteAllBytes(filePath, result.Created.Data);
                 Debug.WriteLine($"Saved: {filePath}");
 
                 results.Add((name, success, isEgg, isLegal, filePath, ""));
