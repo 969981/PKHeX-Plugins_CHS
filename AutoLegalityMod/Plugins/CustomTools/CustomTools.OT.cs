@@ -61,8 +61,8 @@ public partial class CustomTools
                          "是否继续进行自ID替换？\n\n" +
                          "此操作将会：\n" +
                          "1. 优先保持宝可梦的原始版本（同版本对内）\n" +
-                         "2. 清除同版本对非HOME配信的追踪码\n" +
-                         "3. 跳过不同版本对的宝可梦\n" +
+                         "2. 对配信/追踪码个体先尝试自ID并做合法性判定\n" +
+                         "3. 仅在允许时清除追踪码后再次尝试\n" +
                          "4. 只替换合法的宝可梦";
 
         var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, trainerInfo);
@@ -114,29 +114,26 @@ public partial class CustomTools
             return null;
         }
 
-        bool canClearTracker = CanClearHomeTracker(pk, sav);
-
-        if (pk is IHomeTrack ht && ht.HasTracker && !canClearTracker)
+        foreach (var clearTracker in GetTrackerProcessingModes(pk, sav))
         {
-            System.Diagnostics.Debug.WriteLine($"跳过HOME配信的宝可梦: {pk.Species}");
-            return null;
-        }
-
-        if (IsSameVersionPair(pk, sav))
-        {
-            var result = TryReplaceKeepVersion(pk, trainerData, sav, canClearTracker);
-            if (result != null)
+            if (IsSameVersionPair(pk, sav))
             {
-                System.Diagnostics.Debug.WriteLine($"成功替换（保持版本）: {pk.Species} - {pk.Version}");
-                return result;
+                var keepVersionResult = TryReplaceKeepVersion(pk, trainerData, sav, clearTracker);
+                if (keepVersionResult != null)
+                {
+                    var trackerState = clearTracker ? "清除追踪码" : "保留追踪码";
+                    System.Diagnostics.Debug.WriteLine($"成功替换（保持版本/{trackerState}）: {pk.Species} - {pk.Version}");
+                    return keepVersionResult;
+                }
             }
-        }
 
-        var resultWithVersion = TryReplaceWithVersion(pk, trainerData, sav, canClearTracker);
-        if (resultWithVersion != null)
-        {
-            System.Diagnostics.Debug.WriteLine($"成功替换（改变版本）: {pk.Species} - {pk.Version} -> {sav.Version}");
-            return resultWithVersion;
+            var withVersionResult = TryReplaceWithVersion(pk, trainerData, sav, clearTracker);
+            if (withVersionResult != null)
+            {
+                var trackerState = clearTracker ? "清除追踪码" : "保留追踪码";
+                System.Diagnostics.Debug.WriteLine($"成功替换（改变版本/{trackerState}）: {pk.Species} - {pk.Version} -> {sav.Version}");
+                return withVersionResult;
+            }
         }
 
         System.Diagnostics.Debug.WriteLine($"替换失败，保持原样: {pk.Species}");

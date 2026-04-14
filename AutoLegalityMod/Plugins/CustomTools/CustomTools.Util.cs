@@ -155,6 +155,24 @@ public partial class CustomTools
     }
 
     /// <summary>
+    /// Gets tracker processing strategy for OT replacement.
+    /// 获取自ID替换时的追踪码处理策略。
+    /// </summary>
+    /// <remarks>
+    /// false = keep original tracker, true = clear tracker before legality check.
+    /// false = 保留追踪码，true = 合法性判定前先清除追踪码。
+    /// </remarks>
+    internal static bool[] GetTrackerProcessingModes(PKM pk, SaveFile sav)
+    {
+        if (pk is not IHomeTrack ht || !ht.HasTracker)
+            return [false];
+
+        return CanClearHomeTracker(pk, sav)
+            ? [false, true]
+            : [false];
+    }
+
+    /// <summary>
     /// Checks if a Pokémon is a HOME-exclusive special distribution.
     /// 检查宝可梦是否为HOME独占特殊配信。
     /// </summary>

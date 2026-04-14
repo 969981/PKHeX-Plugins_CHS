@@ -230,4 +230,45 @@ public class CustomToolsUtilTests
         var act = () => CustomTools.ClearHandlerInfo(pk);
         act.Should().NotThrow();
     }
+
+    // ===================================================================
+    // Tracker processing strategy tests
+    // ===================================================================
+
+    [Fact]
+    public void GetTrackerProcessingModes_UntrackedPokemon_ReturnsKeepOnly()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        var pk = sav.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+
+        var modes = CustomTools.GetTrackerProcessingModes(pk, sav);
+        modes.Should().Equal(false);
+    }
+
+    [Fact]
+    public void GetTrackerProcessingModes_TrackedCrossVersionPair_ReturnsKeepOnly()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        var pk = sav.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+        pk.Version = GameVersion.SW;
+        ((IHomeTrack)pk).Tracker = 123456789UL;
+
+        var modes = CustomTools.GetTrackerProcessingModes(pk, sav);
+        modes.Should().Equal(false);
+    }
+
+    [Fact]
+    public void GetTrackerProcessingModes_TrackedSameVersionPair_ReturnsKeepThenClear()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        var pk = sav.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+        pk.Version = GameVersion.VL;
+        ((IHomeTrack)pk).Tracker = 123456789UL;
+
+        var modes = CustomTools.GetTrackerProcessingModes(pk, sav);
+        modes.Should().Equal(false, true);
+    }
 }
