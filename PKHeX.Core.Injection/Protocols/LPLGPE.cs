@@ -81,14 +81,7 @@ public sealed class LPLGPE : InjectionBase
         psb.com.WriteBytes(data[StoredLength..], slotofs + (ulong)StoredLength + 0x70);
     }
 
-    /// <summary>
-    /// Writes the entire box slot data back to the device. Splits by slot size and calls <see cref="SendSlot"/>.
-    /// 将整个盒子的槽位数据写回设备。按槽位大小拆分并调用 <see cref="SendSlot"/>。
-    /// </summary>
-    /// <param name="psb">PokeSysBotMini instance communicating with the Switch. / 与 Switch 进行通信的 PokeSysBotMini 实例。</param>
-    /// <param name="boxData">Byte span containing the entire box data, arranged by slot order. / 包含整个盒子数据的字节切片，按槽位顺序排列。</param>
-    /// <param name="box">Target box index. / 目标盒子索引。</param>
-    public override void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box)
+    public override void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box)
     {
         int size = psb.SlotSize;
         for (int i = 0; i < psb.SlotCount; i++)

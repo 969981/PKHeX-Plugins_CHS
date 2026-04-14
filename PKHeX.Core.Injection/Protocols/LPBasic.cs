@@ -142,18 +142,9 @@ public sealed class LPBasic : InjectionBase
     /// <param name="slot">Slot index. / 槽位索引。</param>
     public override void SendSlot(PokeSysBotMini psb, ReadOnlySpan<byte> data, int box, int slot) => psb.com.WriteBytes(data, psb.GetSlotOffset(box, slot));
 
-    /// <summary>
-    /// Writes each slot of the entire box to the target in order.
-    /// 将整个盒子的每个槽按顺序写入目标。
-    /// </summary>
-    /// <param name="psb">Target communication wrapper. / 目标通信封装。</param>
-    /// <param name="boxData">Contains continuous slot data for the entire box (excluding Gap). / 包含整盒连续槽数据（不含 Gap）</param>
-    /// <param name="box">Box index. / 盒子索引。</param>
-    public override void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box)
+    public override void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box)
     {
-        var size = psb.SlotSize;
-        for (int i = 0; i < psb.SlotCount; i++)
-            SendSlot(psb, boxData.Slice(i * size, size), box, i);
+        psb.com.WriteBytes(boxData, psb.GetBoxOffset(box));
     }
 
     /// <summary>

@@ -438,19 +438,20 @@ public sealed class LPPointer : InjectionBase
         psb.com.WriteBytes(data, slotstart);
     }
 
-    /// <summary>
-    /// Writes the entire box data back to memory (writes by boxsize).
-    /// 将整个盒子数据写回到内存（按 boxsize 写入）。
-    /// </summary>
-    /// <param name="psb">PokeSysBotMini instance. / PokeSysBotMini 实例。</param>
-    /// <param name="boxData">Byte span containing all slot data for the entire box (length should be boxsize). / 包含整个盒子所有槽位数据的字节切片（长度应为 boxsize）。</param>
-    /// <param name="box">Target box index. / 目标盒子索引。</param>
-    public override void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box)
+    public override void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box)
     {
         if (psb.com is not ICommunicatorNX sb)
             return;
-
+        
         var lv = psb.Version;
+        if (lv >= LiveHeXVersion.ZA_v101 && lv <= LiveHeXVersion.ZA_v202)
+        {
+            for ( var i = 0; i < 30; i++)
+            {
+                var data = boxData.Slice(i * 408, 408);
+                data[344] = (byte)(data[0x08] == 0 ? data[344] : 1);
+            }
+        }
         var b1s1 = sb.GetPointerAddress(GetB1S1Pointer(lv));
         var boxsize = RamOffsets.GetSlotCount(lv) * RamOffsets.GetSlotSize(lv);
         var boxstart = b1s1 + (ulong)(box * boxsize);

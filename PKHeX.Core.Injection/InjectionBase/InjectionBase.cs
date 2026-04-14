@@ -189,14 +189,7 @@ public abstract class InjectionBase
     /// <returns>Returns the byte span of the slot. / 返回该槽的字节切片。</returns>
     public virtual Span<byte> ReadSlot(PokeSysBotMini psb, int box, int slot) => [];
 
-    /// <summary>
-    /// Sends the specified box byte data to the backend (overwrite or write).
-    /// 将指定盒子的字节数据发送到后端（覆盖或写入）。
-    /// </summary>
-    /// <param name="psb">Target backend instance. / 目标后端实例.</param>
-    /// <param name="boxData">ReadOnly byte span to send, representing the entire box data. / 要发送的只读字节切片，表示整个盒子数据。</param>
-    /// <param name="box">Target box index. / 目标盒子索引。</param>
-    public virtual void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box) { }
+    public virtual void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box) { }
 
     /// <summary>
     /// Sends single slot data to the backend (write to specified box and slot).

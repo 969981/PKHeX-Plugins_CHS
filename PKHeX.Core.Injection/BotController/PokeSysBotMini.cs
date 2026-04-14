@@ -66,16 +66,8 @@ public sealed class PokeSysBotMini(LiveHeXVersion lv, ICommunicator communicator
     /// <param name="slot">The slot index. / 槽位索引。</param>
     public void SendSlot(ReadOnlySpan<byte> data, int box, int slot) => Injector.SendSlot(this, data, box, slot);
 
-    /// <summary>
-    /// Sends data for an entire box.
-    /// 发送整个箱子的数据。
-    /// </summary>
-    /// <param name="boxData">The box data to send. / 要发送的箱子数据。</param>
-    /// <param name="box">The box index. / 箱子索引。</param>
-    public void SendBox(ReadOnlySpan<byte> boxData, int box)
+    public void SendBox(Span<byte> boxData, int box)
     {
-        for (int i = 0; i < SlotCount; i++)
-            SendSlot(boxData.Slice(i * SlotSize, SlotSize), box, i);
         Injector.SendBox(this, boxData, box);
     }
 

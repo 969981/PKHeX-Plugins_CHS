@@ -242,14 +242,7 @@ public sealed class LPBDSP : InjectionBase
         sb.WriteBytesAbsolute(data, pkmptr + 0x20);
     }
 
-    /// <summary>
-    /// Writes the entire box data back to corresponding object memory locations by slot.
-    /// 将整个盒子数据按槽位写回到对应对象内存位置。
-    /// </summary>
-    /// <param name="psb">PokeSysBotMini instance. / PokeSysBotMini 实例。</param>
-    /// <param name="boxData">Data span for the entire box arranged by slot. / 整个盒子按槽位排列的数据切片。</param>
-    /// <param name="box">Target box index. / 目标盒子索引。</param>
-    public override void SendBox(PokeSysBotMini psb, ReadOnlySpan<byte> boxData, int box)
+    public override void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box)
     {
         if (psb.com is not ICommunicatorNX sb)
             return;
