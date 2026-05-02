@@ -83,7 +83,7 @@ public partial class CustomTools : AutoModPlugin
         boxToolsMenu.DropDownItems.Add(randDateMenu);
 
         // Add sub-menu: Convert All to Eggs
-        var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.livingdex };
+        var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.icon_convert_egg };
         convertToEggMenu.Click += ConvertAllToEggs;
         convertToEggMenu.Name = "Menu_ConvertAllToEggs";
         boxToolsMenu.DropDownItems.Add(convertToEggMenu);

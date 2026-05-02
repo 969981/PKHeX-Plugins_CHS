@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Diagnostics;
 using static PKHeX.Core.Species;
+using static PKHeX.Core.LegalityCheckResultCode;
 
 namespace PKHeX.Core.AutoMod;
 
@@ -603,10 +604,14 @@ public static class ModLogic
         for (int i = 0; i < data.Count; i++)
         {
             var pk = data[i];
-            if (pk.Species == 0 || new LegalityAnalysis(pk).Valid)
+            if (pk.Species == 0)
                 continue;
 
-            var result = sav.Legalize(pk);
+            var la = new LegalityAnalysis(pk);
+            if (la.Valid)
+                continue;
+
+            var result = sav.LegalizeWithTrashAndTerminator(pk, la);
             result.Heal();
             if (!new LegalityAnalysis(result).Valid)
                 continue; // failed to legalize
@@ -617,6 +622,127 @@ public static class ModLogic
 
         return ctr;
     }
+
+    /// <summary>
+    /// Legalizes a Pokémon by attempting trash/final-terminator repair first, then falling back to regeneration.
+    /// 优先尝试修复垃圾字节/最终结束符；若仍不合法则回退到重生成合法化。
+    /// </summary>
+    /// <param name="sav">Save file trainer context. 存档训练家上下文。</param>
+    /// <param name="pk">Pokémon to legalize. 要合法化的宝可梦。</param>
+    /// <param name="la">Existing legality analysis if already available. 可选的已计算合法性分析。</param>
+    /// <returns>A legalized (or best effort) Pokémon instance. 合法化后的（或尽力处理后的）宝可梦实例。</returns>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null)
+    {
+        la ??= new LegalityAnalysis(pk);
+        if (la.Valid)
+            return pk;
+
+        var repaired = pk.Clone();
+        if (repaired.TryRepairTrashAndTerminatorInPlace(la))
+        {
+            var afterRepair = new LegalityAnalysis(repaired);
+            if (afterRepair.Valid)
+                return repaired;
+
+            return sav.Legalize(repaired, afterRepair);
+        }
+
+        return sav.Legalize(pk, la);
+    }
+
+    /// <summary>
+    /// Returns whether the legality analysis contains trash-byte/final-terminator related issues.
+    /// 判断合法性结果中是否包含垃圾字节/最终结束符相关问题。
+    /// </summary>
+    public static bool HasTrashOrFinalTerminatorIssues(this LegalityAnalysis analysis)
+        => analysis.Results.Any(static z => IsTrashByteCode(z.Result));
+
+    /// <summary>
+    /// Attempts in-place repair for trash-byte/final-terminator issues.
+    /// 原地尝试修复垃圾字节/最终结束符问题。
+    /// </summary>
+    /// <param name="pk">Pokémon instance to repair. 要修复的宝可梦实例。</param>
+    /// <param name="analysis">Optional precomputed legality analysis. 可选的预计算合法性分析。</param>
+    /// <returns>True if a repair action was applied. 若执行了修复动作则返回 true。</returns>
+    public static bool TryRepairTrashAndTerminatorInPlace(this PKM pk, LegalityAnalysis? analysis = null)
+    {
+        analysis ??= new LegalityAnalysis(pk);
+        if (!analysis.HasTrashOrFinalTerminatorIssues())
+            return false;
+
+        var changed = false;
+
+        // Re-encode visible strings to normalize string buffers.
+        var nickname = pk.Nickname;
+        pk.Nickname = nickname;
+        var ot = pk.OriginalTrainerName;
+        pk.OriginalTrainerName = ot;
+        changed = true;
+
+        if (pk.HandlingTrainerTrash.Length != 0)
+        {
+            var ht = pk.HandlingTrainerName;
+            pk.HandlingTrainerName = ht;
+        }
+
+        // HOME / modern formats: enforce final UTF-16 terminator (00 00) at the tail.
+        if (pk.Format >= 8 || pk.Context == EntityContext.Gen7b)
+        {
+            changed |= EnsureUTF16FinalTerminator(pk.NicknameTrash);
+            changed |= EnsureUTF16FinalTerminator(pk.OriginalTrainerTrash);
+            changed |= EnsureUTF16FinalTerminator(pk.HandlingTrainerTrash);
+        }
+        else if (pk is PK3 pk3)
+        {
+            // Gen3 OT follows FF-prefill + zero tail pattern in legality checks.
+            changed |= EnsureGen3FinalTerminator(pk3.OriginalTrainerTrash, pk3.Japanese ? 6 : 7);
+        }
+
+        if (changed)
+            pk.RefreshChecksum();
+        return changed;
+    }
+
+    private static bool EnsureUTF16FinalTerminator(Span<byte> trash)
+    {
+        if (trash.Length < 2)
+            return false;
+
+        var index = trash.Length - 2;
+        if (trash[index] == 0 && trash[index + 1] == 0)
+            return false;
+
+        trash[index] = 0;
+        trash[index + 1] = 0;
+        return true;
+    }
+
+    private static bool EnsureGen3FinalTerminator(Span<byte> trash, int preFill)
+    {
+        if (trash.Length == 0)
+            return false;
+
+        var original = trash.ToArray();
+        var first = TrashBytes8.GetTerminatorIndex(trash);
+        if (first < 0)
+            first = Math.Clamp(preFill - 1, 0, trash.Length - 1);
+        else
+            first = Math.Clamp(first, 0, trash.Length - 1);
+
+        trash[first] = StringConverter3.TerminatorByte;
+
+        var ffEnd = Math.Min(preFill, trash.Length);
+        for (int i = first + 1; i < ffEnd; i++)
+            trash[i] = StringConverter3.TerminatorByte;
+
+        for (int i = ffEnd; i < trash.Length; i++)
+            trash[i] = 0;
+
+        return !trash.SequenceEqual(original);
+    }
+
+    private static bool IsTrashByteCode(LegalityCheckResultCode code)
+        => code is >= TrashBytesExpected and <= TrashBytesResetViaTransfer;
     
     /// <summary>
     /// Generates a team of six random legal Pokémon for the given trainer and personal table.

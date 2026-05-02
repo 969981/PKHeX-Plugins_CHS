@@ -111,7 +111,7 @@ public class LegalizeBoxes : AutoModPlugin
         }
 
         var sav = SaveFileEditor.SAV;
-        var result = sav.Legalize(pk, la);
+        var result = sav.LegalizeWithTrashAndTerminator(pk, la);
 
         // let's double check
 
