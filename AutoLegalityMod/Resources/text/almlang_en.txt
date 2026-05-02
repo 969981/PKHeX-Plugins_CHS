@@ -57,6 +57,7 @@ Main.Menu_CustomTools=Custom Tools
 Main.Menu_BoxTools=Box Tools
 Main.Menu_BoxOTReplace=Box OT Replacement
 Main.Menu_ClearTrainerTrash=Clear Box Trainer Trash
+Main.Menu_FixMissingFinalTerminatorBoxes=Fix Missing Final Terminator for Boxes
 Main.Menu_LegalizeAllBoxes=Legalize All Boxes
 Main.Menu_SetAllRibbonsBoxes=Set All Legal Ribbons for Boxes
 Main.Menu_SetAllRelearnMovesBoxes=Set All Legal Relearn Moves for Boxes

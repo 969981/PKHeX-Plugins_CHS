@@ -40,6 +40,12 @@ public partial class CustomTools : AutoModPlugin
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
         boxToolsMenu.DropDownItems.Add(clearTrashMenu);
 
+        // Add sub-menu: Fix Missing Final Terminator for Boxes
+        var fixFinalTerminatorMenu = new ToolStripMenuItem("Fix Missing Final Terminator for Boxes") { Image = Resources.icon_clear_trash };
+        fixFinalTerminatorMenu.Click += FixMissingFinalTerminatorBoxes;
+        fixFinalTerminatorMenu.Name = "Menu_FixMissingFinalTerminatorBoxes";
+        boxToolsMenu.DropDownItems.Add(fixFinalTerminatorMenu);
+
         // Add sub-menu: Legalize All Boxes
         var legalizeMenu = new ToolStripMenuItem("Legalize All Boxes") { Image = Resources.legalizeboxes };
         legalizeMenu.Click += LegalizeAllBoxes;

@@ -58,6 +58,7 @@ Main.Menu_CustomTools=梦想佳小工具
 Main.Menu_BoxTools=箱子工具
 Main.Menu_BoxOTReplace=箱子自ID替换
 Main.Menu_ClearTrainerTrash=箱子训练家垃圾字节清除
+Main.Menu_FixMissingFinalTerminatorBoxes=箱子缺少最终结束符修复
 Main.Menu_LegalizeAllBoxes=箱子批量合法化
 Main.Menu_SetAllRibbonsBoxes=箱子批量添加全合规缎带
 Main.Menu_SetAllRelearnMovesBoxes=箱子批量设置全合规重学技能
