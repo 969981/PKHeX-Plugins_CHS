@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
 using PKHeX.Core;
@@ -41,7 +41,7 @@ public partial class CustomTools : AutoModPlugin
         boxToolsMenu.DropDownItems.Add(clearTrashMenu);
 
         // Add sub-menu: Fix Missing Final Terminator for Boxes
-        var fixFinalTerminatorMenu = new ToolStripMenuItem("Fix Missing Final Terminator for Boxes") { Image = Resources.icon_clear_trash };
+        var fixFinalTerminatorMenu = new ToolStripMenuItem("Fix Missing Final Terminator for Boxes") { Image = Resources.icon_fix_terminator };
         fixFinalTerminatorMenu.Click += FixMissingFinalTerminatorBoxes;
         fixFinalTerminatorMenu.Name = "Menu_FixMissingFinalTerminatorBoxes";
         boxToolsMenu.DropDownItems.Add(fixFinalTerminatorMenu);
