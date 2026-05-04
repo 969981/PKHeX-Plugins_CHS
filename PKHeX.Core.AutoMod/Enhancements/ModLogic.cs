@@ -113,10 +113,11 @@ public static class ModLogic
 
     private static IEnumerable<PKM> GenerateLivingDexCore(ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
-        var pklist = new List<PKM>();
+        var pklist = new List<PKM>(personal.MaxSpeciesID);
         // Sequential deduplication: HashSet is sufficient since we no longer use parallel execution
         // 串行去重：由于不再使用并行执行，HashSet 即可满足需求
-        var seen = new HashSet<(ushort Species, byte Form)>();
+        var includeForms = cfg.IncludeForms;
+        var seen = includeForms ? new HashSet<(ushort Species, byte Form)>() : null;
         // Always use the current save trainer for Living Dex generation.
         // This avoids trainer-folder fallback mismatches that can reduce coverage for older games.
         // Living Dex should reflect the active save context, not an external trainer profile.
@@ -124,6 +125,9 @@ public static class ModLogic
         var tr = sav;
         var context = sav.Context;
         var generation = sav.Generation;
+        var setShiny = cfg.SetShiny;
+        var setAlpha = cfg.SetAlpha;
+        var str = GameInfo.Strings;
         TrackingCount = 0;
         // Sequential execution: TryAPIConvert (the core legalization engine) is NOT thread-safe.
         // Parallel.For caused non-deterministic species loss (e.g. Gen3 386→235) because
@@ -141,8 +145,7 @@ public static class ModLogic
             }
 
             var num_forms = personal[s].FormCount;
-            var str = GameInfo.Strings;
-            if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
+            if (num_forms == 1 && includeForms) // Validate through form lists
                 num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
             if (s == (ushort)Alcremie)
                 num_forms = (byte)(num_forms * 6);
@@ -150,7 +153,7 @@ public static class ModLogic
             byte acform = 0;
             for (byte f = 0; f < num_forms; f++)
             {
-                var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, sav);
+                var form = includeForms ? f : GetBaseForm((Species)s, f, sav);
                 if (s == (ushort)Alcremie)
                 {
                     form = acform;
@@ -167,25 +170,25 @@ public static class ModLogic
 
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsLordForm(s, form, context) || FormInfo.IsBattleOnlyForm(s, form, generation) || FormInfo.IsFusedForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
-                var pk = AddPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
+                var pk = AddPKM(sav, tr, s, form, setShiny, setAlpha);
                 if (pk is null || pk.Species != s || pk.Form != form)
                     continue;
 
                 // Alcremie (869) allows multiple forms with same species+form (different formarg)
                 // Alcremie (869) 允许相同 species+form 但不同 formarg 的多个条目
-                if (pk.Species != 869 && !seen.Add((pk.Species, pk.Form)))
+                if (includeForms && pk.Species != 869 && !seen!.Add((pk.Species, pk.Form)))
                     continue;
 
                 if (s == (ushort)Alcremie)
                     pk.ChangeFormArgument(formarg);
                 pklist.Add(pk);
-                if (!cfg.IncludeForms)
+                if (!includeForms)
                     break;
             }
             TrackingCount++;
         }
 
-        return pklist.OrderBy(z => z.Species);
+        return pklist;
     }
     
     /// <summary>
@@ -236,10 +239,14 @@ public static class ModLogic
         var context = cfg.TransferVersion.Context;
         var generation = cfg.TransferVersion.Generation;
 
-        var pklist = new List<PKM>();
+        var pklist = new List<PKM>(srcPersonal.MaxSpeciesID);
         // Sequential deduplication: HashSet is sufficient since we no longer use parallel execution
         // 串行去重：由于不再使用并行执行，HashSet 即可满足需求
-        var seen = new HashSet<(ushort Species, byte Form)>();
+        var includeForms = cfg.IncludeForms;
+        var seen = includeForms ? new HashSet<(ushort Species, byte Form)>() : null;
+        var setShiny = cfg.SetShiny;
+        var setAlpha = cfg.SetAlpha;
+        var str = GameInfo.Strings;
         // Use the source save trainer to keep transfer generation deterministic and tied to active save data.
         // 使用源存档训练家以保持传输图鉴生成的确定性，并与当前存档上下文一致。
         var tr = src;
@@ -254,31 +261,30 @@ public static class ModLogic
             if (!destPersonal.IsSpeciesInGame(s))
                 continue;
             var num_forms = srcPersonal[s].FormCount;
-            var str = GameInfo.Strings;
-            if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
+            if (num_forms == 1 && includeForms) // Validate through form lists
                 num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
 
             for (byte f = 0; f < num_forms; f++)
             {
                 if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, context) || FormInfo.IsBattleOnlyForm(s, f, generation) || FormInfo.IsFusedForm(s, f, generation) || (FormInfo.IsTotemForm(s, f) && context is not EntityContext.Gen7))
                     continue;
-                var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
-                var pk = AddPKM(src, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
+                var form = includeForms ? f : GetBaseForm((Species)s, f, src);
+                var pk = AddPKM(src, tr, s, form, setShiny, setAlpha);
                 if (pk is null || pk.Species != s || pk.Form != form)
                     continue;
 
                 // Deduplication: Add returns false if key already exists
                 // 去重：如果 key 已存在则 Add 返回 false
-                if (!seen.Add((pk.Species, pk.Form)))
+                if (includeForms && !seen!.Add((pk.Species, pk.Form)))
                     continue;
 
                 pklist.Add(pk);
-                if (!cfg.IncludeForms)
+                if (!includeForms)
                     break;
             }
         }
 
-        return pklist.OrderBy(z => z.Species);
+        return pklist;
     }
 
     /// <summary>
@@ -434,7 +440,8 @@ public static class ModLogic
         if (blank.GetIsFormInvalid(tr.Generation,tr.Context, blank.Form))
             return null;
 
-        var setText = new ShowdownSet(blank).Text.Split('\r')[0];
+        var baseSetText = GetShowdownFirstLine(blank);
+        var setText = baseSetText;
         if (species == (ushort)Zygarde && form == 2)
             setText += "-C";
         if (species == (ushort)Zygarde && form == 3)
@@ -466,7 +473,7 @@ public static class ModLogic
         if (success == LegalizationResult.Regenerated)
             return pk;
 
-        sset = new ShowdownSet(setText.Split('\r')[0]);
+        sset = new ShowdownSet(baseSetText);
         set = new RegenTemplate(sset) { Nickname = string.Empty };
         template.ApplySetDetails(set);
 
@@ -482,6 +489,15 @@ public static class ModLogic
         }
 
         return success == LegalizationResult.Regenerated ? pk : null;
+    }
+
+    private static string GetShowdownFirstLine(PKM pk)
+    {
+        var text = new ShowdownSet(pk).Text;
+        int index = text.IndexOf('\r');
+        if (index < 0)
+            index = text.IndexOf('\n');
+        return index >= 0 ? text[..index] : text;
     }
 
     /// <summary>
@@ -890,12 +906,14 @@ public static class ModLogic
 
     private static IEnumerable<PKM> GenerateLivingEggDexCore(ITrainerInfo sav, IPersonalTable personal)
     {
-        var pklist = new List<PKM>();
+        var pklist = new List<PKM>(personal.MaxSpeciesID);
         
         // For egg generation, always use the save file's trainer info directly
         // to ensure compatibility with the current save context
         // 生成蛋时，始终直接使用存档的训练家信息以确保与当前存档上下文兼容
         var tr = sav;
+        var context = sav.Context;
+        var generator = EncounterGenerator.GetGenerator(sav.Version, sav.Generation);
         
         int successCount = 0;
         int failCount = 0;
@@ -906,6 +924,12 @@ public static class ModLogic
 
         Debug.WriteLine($"Starting egg dex generation for Gen{sav.Generation} {sav.Version}, Language={sav.Language}");
         Debug.WriteLine($"MaxSpeciesID: {personal.MaxSpeciesID}");
+        if (!generator.CanGenerateEggs)
+        {
+            TrackingCount = personal.MaxSpeciesID;
+            Debug.WriteLine($"Egg dex generation skipped: {sav.Version} (Gen{sav.Generation}) does not support eggs.");
+            return pklist;
+        }
 
         // Sequential execution: the legalization engine (TryAPIConvert / GenerateEgg) is NOT thread-safe.
         // 串行执行：合法化引擎（TryAPIConvert / GenerateEgg）不是线程安全的。
@@ -917,6 +941,11 @@ public static class ModLogic
                 TrackingCount++;
                 continue;
             }
+            if (!Breeding.CanHatchAsEgg((ushort)s) || !Breeding.CanHatchAsEgg((ushort)s, 0, context))
+            {
+                TrackingCount++;
+                continue;
+            }
 
             try
             {
@@ -924,8 +953,10 @@ public static class ModLogic
                 // The generated egg will inherit language from trainer info (tr)
                 // ShowdownSet 只能解析英文物种名
                 // 生成的蛋会从训练家信息 (tr) 继承语言
-                var showdownText = $"{s}\nLevel: 1\nEgg: Yes";
-                var pk = tr.GenerateEgg(new RegenTemplate(new ShowdownSet(showdownText)), out var result);
+                var blank = EntityBlank.GetBlank(tr);
+                blank.Species = (ushort)s;
+                blank.Form = 0;
+                var pk = tr.GenerateEgg(new RegenTemplate(blank, tr.Generation), out var result);
                 if (result == LegalizationResult.Regenerated && pk.IsEgg)
                 {
                     pklist.Add(pk);
@@ -951,6 +982,6 @@ public static class ModLogic
         }
         
         Debug.WriteLine($"Egg dex generation complete: {successCount} success, {failCount} failures, {pklist.Count} eggs in list");
-        return pklist.OrderBy(z => z.Species);
+        return pklist;
     }
 }
