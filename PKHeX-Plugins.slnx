@@ -4,6 +4,7 @@
   </Folder>
   <Project Path="AutoModTests\AutoModTests.csproj" />
   <Project Path="PKHeX.Core.AutoMod\PKHeX.Core.AutoMod.csproj" />
+  <Project Path="PKHeX.Core.AutoMod.Worker\PKHeX.Core.AutoMod.Worker.csproj" />
   <Project Path="PKHeX.Core.Enhancements\PKHeX.Core.Enhancements.csproj" />
   <Project Path="PKHeX.Core.Injection\PKHeX.Core.Injection.csproj" />
   <Properties Name="Visual Studio">

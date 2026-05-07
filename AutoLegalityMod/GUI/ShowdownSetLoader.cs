@@ -261,6 +261,9 @@ public static class ShowdownSetLoader
             SetShiny = settings.SetShiny,
             SetAlpha = settings.SetAlpha,
             TransferVersion = settings.TransferVersion,
+            UseMultiProcessWorker = settings.UseMultiProcessWorker,
+            WorkerCount = settings.WorkerCount,
+            WorkerExecutablePath = settings.WorkerExecutablePath,
         };
 
         if (APILegality.UseCompetitiveMarkings)

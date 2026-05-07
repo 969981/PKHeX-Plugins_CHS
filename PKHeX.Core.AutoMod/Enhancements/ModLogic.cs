@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using static PKHeX.Core.Species;
 using static PKHeX.Core.LegalityCheckResultCode;
 
@@ -103,7 +105,9 @@ public static class ModLogic
         APILegality.Timeout = Math.Max(origTimeout, 300);
         try
         {
-        return GenerateLivingDexCore(sav, personal, cfg);
+        return cfg.UseMultiProcessWorker && TryGenerateLivingDexMultiProcess(sav, personal, cfg, out var multiProcessResult)
+            ? multiProcessResult
+            : GenerateLivingDexRange(sav, personal, cfg, 1, personal.MaxSpeciesID);
         }
         finally
         {
@@ -111,9 +115,17 @@ public static class ModLogic
         }
     }
 
-    private static IEnumerable<PKM> GenerateLivingDexCore(ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
+    public static IEnumerable<PKM> GenerateLivingDexRange(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, int startSpeciesInclusive, int endSpeciesInclusive)
     {
-        var pklist = new List<PKM>(personal.MaxSpeciesID);
+        if (startSpeciesInclusive < 1)
+            startSpeciesInclusive = 1;
+        if (endSpeciesInclusive > personal.MaxSpeciesID)
+            endSpeciesInclusive = personal.MaxSpeciesID;
+        if (endSpeciesInclusive < startSpeciesInclusive)
+            return [];
+
+        var estimated = Math.Max(8, endSpeciesInclusive - startSpeciesInclusive + 1);
+        var pklist = new List<PKM>(estimated);
         // Sequential deduplication: HashSet is sufficient since we no longer use parallel execution
         // 串行去重：由于不再使用并行执行，HashSet 即可满足需求
         var includeForms = cfg.IncludeForms;
@@ -128,19 +140,22 @@ public static class ModLogic
         var setShiny = cfg.SetShiny;
         var setAlpha = cfg.SetAlpha;
         var str = GameInfo.Strings;
-        TrackingCount = 0;
+        var fullRange = startSpeciesInclusive == 1 && endSpeciesInclusive == personal.MaxSpeciesID;
+        if (fullRange)
+            TrackingCount = 0;
         // Sequential execution: TryAPIConvert (the core legalization engine) is NOT thread-safe.
         // Parallel.For caused non-deterministic species loss (e.g. Gen3 386→235) because
         // concurrent calls corrupt internal state. Sequential execution is the only reliable fix.
         // 串行执行：TryAPIConvert（核心合法化引擎）不是线程安全的。
         // Parallel.For 导致非确定性物种丢失（如 Gen3 386→235），因为并发调用会破坏内部状态。
         // 串行执行是唯一可靠的修复方案。
-        for (int id = 1; id <= personal.MaxSpeciesID; id++)
+        for (int id = startSpeciesInclusive; id <= endSpeciesInclusive; id++)
         {
             var s = (ushort)id;
             if (!personal.IsSpeciesInGame(s))
             {
-                TrackingCount++;
+                if (fullRange)
+                    TrackingCount++;
                 continue;
             }
 
@@ -185,7 +200,8 @@ public static class ModLogic
                 if (!includeForms)
                     break;
             }
-            TrackingCount++;
+            if (fullRange)
+                TrackingCount++;
         }
 
         return pklist;
@@ -983,5 +999,178 @@ public static class ModLogic
         
         Debug.WriteLine($"Egg dex generation complete: {successCount} success, {failCount} failures, {pklist.Count} eggs in list");
         return pklist;
+    }
+
+    private static bool TryGenerateLivingDexMultiProcess(ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, out List<PKM> pklist)
+    {
+        pklist = [];
+        try
+        {
+            var workerPath = ResolveWorkerExecutablePath(cfg.WorkerExecutablePath);
+            if (string.IsNullOrWhiteSpace(workerPath) || !File.Exists(workerPath))
+                return false;
+
+            var workerCount = GetWorkerCount(cfg.WorkerCount, personal.MaxSpeciesID);
+            if (workerCount <= 1)
+                return false;
+
+            var ranges = BuildSpeciesRanges(personal.MaxSpeciesID, workerCount);
+            if (ranges.Count == 0)
+                return false;
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"alm_livingdex_worker_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempRoot);
+            try
+            {
+                var processes = new List<(Process Process, string ResultFile)>(ranges.Count);
+                for (int i = 0; i < ranges.Count; i++)
+                {
+                    var (start, end) = ranges[i];
+                    var job = new LivingDexWorkerJob
+                    {
+                        StartSpeciesInclusive = start,
+                        EndSpeciesInclusive = end,
+                        Trainer = LivingDexWorkerTrainerSnapshot.FromTrainer(sav),
+                        Config = cfg with { UseMultiProcessWorker = false, WorkerCount = 0, WorkerExecutablePath = null },
+                        ApiSettings = LivingDexWorkerApiSettings.CaptureCurrent(),
+                    };
+
+                    var jobFile = Path.Combine(tempRoot, $"job_{i:D2}.json");
+                    var resultFile = Path.Combine(tempRoot, $"result_{i:D2}.json");
+                    File.WriteAllText(jobFile, JsonSerializer.Serialize(job));
+                    var process = StartWorkerProcess(workerPath, jobFile, resultFile);
+                    if (process is null)
+                        return false;
+                    processes.Add((process, resultFile));
+                }
+
+                foreach (var (process, _) in processes)
+                {
+                    if (!process.WaitForExit(30 * 60 * 1000))
+                        return false;
+                    if (process.ExitCode != 0)
+                        return false;
+                }
+
+                var includeForms = cfg.IncludeForms;
+                var seen = includeForms ? new HashSet<(ushort Species, byte Form)>() : null;
+                foreach (var (_, resultFile) in processes)
+                {
+                    if (!File.Exists(resultFile))
+                        return false;
+                    var content = File.ReadAllText(resultFile);
+                    var result = JsonSerializer.Deserialize<LivingDexWorkerResult>(content);
+                    if (result is null || !result.Success || result.PokemonDataBase64 is null)
+                        return false;
+
+                    foreach (var b64 in result.PokemonDataBase64)
+                    {
+                        var data = Convert.FromBase64String(b64);
+                        var pk = EntityFormat.GetFromBytes(data, sav.Context);
+                        if (pk is null || pk.Species == 0)
+                            continue;
+                        if (includeForms && pk.Species != (ushort)Alcremie && !seen!.Add((pk.Species, pk.Form)))
+                            continue;
+                        pklist.Add(pk);
+                    }
+                }
+
+                pklist = [.. pklist.OrderBy(z => z.Species).ThenBy(z => z.Form)];
+                TrackingCount = personal.MaxSpeciesID;
+                return pklist.Count > 0;
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { /* ignored */ }
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Process? StartWorkerProcess(string workerPath, string jobFile, string resultFile)
+    {
+        var psi = new ProcessStartInfo
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+        };
+
+        if (workerPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.FileName = "dotnet";
+            psi.ArgumentList.Add(workerPath);
+        }
+        else
+        {
+            psi.FileName = workerPath;
+        }
+
+        psi.ArgumentList.Add("--job");
+        psi.ArgumentList.Add(jobFile);
+        psi.ArgumentList.Add("--result");
+        psi.ArgumentList.Add(resultFile);
+        return Process.Start(psi);
+    }
+
+    public static List<(int Start, int End)> BuildSpeciesRanges(int maxSpecies, int requestedWorkers)
+    {
+        if (maxSpecies <= 0)
+            return [];
+
+        var workers = GetWorkerCount(requestedWorkers, maxSpecies);
+        var chunk = (int)Math.Ceiling(maxSpecies / (double)workers);
+        var ranges = new List<(int Start, int End)>(workers);
+        for (int start = 1; start <= maxSpecies; start += chunk)
+        {
+            var end = Math.Min(maxSpecies, start + chunk - 1);
+            ranges.Add((start, end));
+        }
+
+        return ranges;
+    }
+
+    private static int GetWorkerCount(int requestedWorkers, int maxSpecies)
+    {
+        var logical = Math.Max(2, Environment.ProcessorCount);
+        var workers = requestedWorkers > 0 ? requestedWorkers : logical;
+        workers = Math.Min(workers, logical);
+        workers = Math.Min(workers, Math.Max(1, maxSpecies / 2));
+        return Math.Max(1, workers);
+    }
+
+    private static string? ResolveWorkerExecutablePath(string? configuredPath)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+        {
+            var full = Path.GetFullPath(configuredPath);
+            if (File.Exists(full))
+                return full;
+        }
+
+        var baseDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (string.IsNullOrWhiteSpace(baseDir))
+            return null;
+
+        var candidates = new[]
+        {
+            Path.Combine(baseDir, "PKHeX.Core.AutoMod.Worker.exe"),
+            Path.Combine(baseDir, "PKHeX.Core.AutoMod.Worker.dll"),
+            Path.Combine(baseDir, "PKHeX-Plugins", "PKHeX-Plugins-santacrab2", "PKHeX.Core.AutoMod.Worker", "bin", "Debug", "net10.0", "PKHeX.Core.AutoMod.Worker.exe"),
+            Path.Combine(baseDir, "PKHeX-Plugins", "PKHeX-Plugins-santacrab2", "PKHeX.Core.AutoMod.Worker", "bin", "Debug", "net10.0", "PKHeX.Core.AutoMod.Worker.dll"),
+        };
+
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return null;
     }
 }

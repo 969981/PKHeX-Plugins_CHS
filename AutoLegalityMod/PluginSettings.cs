@@ -253,6 +253,30 @@ public class PluginSettings
     public bool SetAlpha { get; set; }
 
     /// <summary>
+    /// Enable the multi-process workerized Living Dex generation path.
+    /// 启用多进程 Worker 化的 Living Dex 生成路径。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用多进程 Worker 化的 Living Dex 生成路径。")]
+    public bool UseMultiProcessWorker { get; set; }
+
+    /// <summary>
+    /// Worker process count for multi-process Living Dex generation.
+    /// 仅在启用多进程时生效；小于等于 0 表示自动。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("多进程 Living Dex 的 Worker 数量（<=0 自动）。")]
+    public int WorkerCount { get; set; }
+
+    /// <summary>
+    /// Optional absolute/relative worker executable path.
+    /// 可选 Worker 可执行文件路径，留空则自动探测。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("Worker 可执行文件路径（留空自动探测）。")]
+    public string WorkerExecutablePath { get; set; } = string.Empty;
+
+    /// <summary>
     /// Generate Transfer Living Dex destination game.
     /// 生成传输生活图鉴目标游戏。
     /// </summary>
