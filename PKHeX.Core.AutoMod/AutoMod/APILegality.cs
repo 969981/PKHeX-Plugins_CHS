@@ -956,7 +956,7 @@ public static class APILegality
     /// <param name="enc">生成该 Pokémon 的遭遇模板。</param>
     private static void SetPINGA(this PKM pk, IBattleTemplate set, PIDType method, int hpType, IEncounterTemplate enc)
     {
-        if (enc is not EncounterStatic4Pokewalker && enc.Generation > 2)
+        if (enc is not EncounterStatic4Pokewalker && (enc.Generation > 2 || (enc.Generation <= 2 && pk.Format >= 7)))
             ShowdownEdits.SetNature(pk, set, enc);
 
         // If PID and IV is handled in PreSetPIDIV, don't set it here again and return out
