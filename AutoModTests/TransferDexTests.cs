@@ -124,9 +124,11 @@ public static class TransferDexTests
                     continue;
 
                 var valid = sav.GetRandomEncounter(s, f, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
-                if (pk is not null && valid && pk.Form == f && !forms.Contains(f))
+                if (pk is not null && valid && pk.Species == s && (!cfg.IncludeForms || pk.Form == f))
                 {
-                    forms.Add(f);
+                    var formToAdd = cfg.IncludeForms ? f : pk.Form;
+                    if (!forms.Contains(formToAdd))
+                        forms.Add(formToAdd);
                     if (!cfg.IncludeForms)
                         break;
                 }

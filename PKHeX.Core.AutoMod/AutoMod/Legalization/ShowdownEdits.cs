@@ -60,7 +60,7 @@ public static class ShowdownEdits
         {
             if (pk.MetLevel == 2)
             {
-                if (!Experience.IsValidNatureMetLevel2(pk.CurrentLevel, set.Nature) && pk.CurrentLevel != 2)
+                if (!IsValidNatureMetLevel2(pk, set.Nature) && pk.CurrentLevel != 2)
                     pk.MetLevel = 3;
             }
         }
@@ -99,6 +99,33 @@ public static class ShowdownEdits
         }
         if (pk.Format >= 8 && pk.StatNature != pk.Nature && pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
             pk.StatNature = Nature.Serious;
+    }
+
+    private static bool IsValidNatureMetLevel2(PKM pk, Nature nature)
+    {
+        if (pk.CurrentLevel <= 2)
+            return true;
+
+        var growth = pk.PersonalInfo.EXPGrowth;
+        var table = Experience.GetTable(growth);
+        var minExpLevel2 = table[1];
+        var maxExp = pk.CurrentLevel >= Experience.MaxLevel ? table[^1] : table[pk.CurrentLevel] - 1;
+        return IsNaturePossibleInRange(minExpLevel2, maxExp, nature);
+    }
+
+    private static bool IsNaturePossibleInRange(uint minExp, uint maxExp, Nature nature)
+    {
+        if (maxExp < minExp)
+            return false;
+
+        var range = maxExp - minExp;
+        if (range >= 24)
+            return true;
+
+        var target = (uint)nature % 25;
+        var start = minExp % 25;
+        var offset = (target + 25 - start) % 25;
+        return minExp + offset <= maxExp;
     }
 
     /// <summary>

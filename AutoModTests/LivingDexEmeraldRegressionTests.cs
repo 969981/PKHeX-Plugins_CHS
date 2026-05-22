@@ -122,10 +122,10 @@ public static class LivingDexEmeraldRegressionTests
                     continue;
 
                 var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
-                if (pk is null || !valid || pk.Species != s || pk.Form != form)
+                if (pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
                     continue;
 
-                forms.Add(form);
+                forms.Add(cfg.IncludeForms ? form : pk.Form);
                 if (!cfg.IncludeForms)
                     break;
             }

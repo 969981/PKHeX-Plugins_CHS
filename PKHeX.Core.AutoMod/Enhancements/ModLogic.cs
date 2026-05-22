@@ -186,7 +186,7 @@ public static class ModLogic
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsLordForm(s, form, context) || FormInfo.IsBattleOnlyForm(s, form, generation) || FormInfo.IsFusedForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
                 var pk = AddPKM(sav, tr, s, form, setShiny, setAlpha);
-                if (pk is null || pk.Species != s || pk.Form != form)
+                if (pk is null || pk.Species != s || (includeForms && pk.Form != form))
                     continue;
 
                 // Alcremie (869) allows multiple forms with same species+form (different formarg)
@@ -286,7 +286,7 @@ public static class ModLogic
                     continue;
                 var form = includeForms ? f : GetBaseForm((Species)s, f, src);
                 var pk = AddPKM(src, tr, s, form, setShiny, setAlpha);
-                if (pk is null || pk.Species != s || pk.Form != form)
+                if (pk is null || pk.Species != s || (includeForms && pk.Form != form))
                     continue;
 
                 // Deduplication: Add returns false if key already exists
