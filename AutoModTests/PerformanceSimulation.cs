@@ -113,7 +113,7 @@ namespace AutoModTests
         {
             // Simulate optimizing 5000 string parses
             int N = 5000;
-            var blank = EntityBlank.GetBlank(6, GameVersion.OR); // Gen 6
+            var blank = EntityBlank.GetBlank(EntityContext.Gen6); // Gen 6
             blank.Species = 25; // Pikachu
             
             // Method 1: Old String Approach
@@ -155,7 +155,7 @@ namespace AutoModTests
         [Fact]
         public void VerifyShowdownSetOptimizationCorrectness()
         {
-            var blank = EntityBlank.GetBlank(8, GameVersion.SW); // Gen 8
+            var blank = EntityBlank.GetBlank(EntityContext.Gen8); // Gen 8
             blank.Species = 25; // Pikachu
             
             // Method 1: Old String Approach

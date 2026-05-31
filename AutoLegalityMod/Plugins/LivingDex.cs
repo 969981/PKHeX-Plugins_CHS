@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
@@ -7,6 +8,7 @@ using PKHeX.Core.AutoMod;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualBasic.Devices;
+using System.Threading;
 using System.Threading.Tasks;
 using AutoModPlugins.GUI;
 
@@ -18,7 +20,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-04-14-R4";
+    private const string BuildMarker = "SC-2026-05-31-R1";
 
     public override string Name => "Generate Living Dex";
     public override int Priority => 1;
@@ -47,8 +49,13 @@ public class LivingDex : AutoModPlugin
         var prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, promptMsg);
         if (prompt != DialogResult.Yes)
             return;
+
         bool egg = new Keyboard().AltKeyDown;
         var sav = SaveFileEditor.SAV;
+        var cfg = ModLogic.Config;
+        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Overwrite any existing Pokémon in your boxes?");
+        bool overwrite = prompt == DialogResult.Yes;
+
         var t = new ALMStatusBar("Living Dex", sav.MaxSpeciesID)
         {
             Count = ModLogic.TrackingCount
@@ -58,24 +65,39 @@ public class LivingDex : AutoModPlugin
         // After showing the form, start a polling loop
         _ = Task.Run(() => PollingLoop(t));
 
-        var cfg = ModLogic.Config;
-        var dex = (await Task.Run(() => egg ? sav.GenerateLivingEggDex(sav.Personal) : sav.GenerateLivingDex(sav.Personal))).ToList();
         List<PKM> extra = [];
+        List<PKM> generatedDex = [];
+        int slot = 0;
+        int generated = 0;
+        int pendingReload = 0;
+        var reloadWatch = Stopwatch.StartNew();
+
+        IProgress<PKM> progress = new Progress<PKM>(pk =>
+        {
+            generatedDex.Add(pk);
+            generated++;
+            IngestOneToBoxes(sav, extra, pk, overwrite, ref slot);
+            pendingReload++;
+
+            bool forceReload = slot > 0 && slot % 30 == 0;
+            if (forceReload || pendingReload >= 12 || reloadWatch.ElapsedMilliseconds >= 250)
+            {
+                SaveFileEditor.ReloadSlots();
+                pendingReload = 0;
+                reloadWatch.Restart();
+            }
+        });
+
+        await Task.Run(() =>
+        {
+            if (egg)
+                sav.GenerateLivingEggDex(sav.Personal, pk => progress.Report(pk));
+            else
+                sav.GenerateLivingDex(sav.Personal, cfg, pk => progress.Report(pk));
+        });
+
         t.Close();
-        
-        // Check if no eggs were generated
-        // if (dexList.Count == 0)
-        // {
-        //     if (egg)
-        //         WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_FailEgg", "Failed to generate Egg Living Dex, no eggs generated!"));
-        //     else
-        //         WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Fail", "Failed to generate Living Dex, no Pokemon generated!"));
-        //     return;
-        // }
-        //
-        
-        prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Overwrite any existing Pokémon in your boxes?");
-        int generated = IngestToBoxes(sav, dex, extra, prompt == DialogResult.Yes);
+        SaveFileEditor.ReloadSlots();
         System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {generated} entries.");
         
         var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
@@ -89,15 +111,13 @@ public class LivingDex : AutoModPlugin
         if (!egg && generated < sav.MaxSpeciesID * 9 / 10)
         {
             alertMsg += "\n[Diag] Generation count is unusually low. Ensure PKHeX is loading the latest AutoModPlugins.dll.";
-            alertMsg += BuildLowCountDiagnostics(sav, cfg, dex);
+            alertMsg += BuildLowCountDiagnostics(sav, cfg, generatedDex);
         }
         
         if (extra.Count > 0)
             alertMsg += $"\n({extra.Count} extra)";
             
         WinFormsUtil.Alert(alertMsg);
-        
-        SaveFileEditor.ReloadSlots();
         if (extra.Count == 0)
             return;
 
@@ -207,23 +227,21 @@ public class LivingDex : AutoModPlugin
                 lastCount = ModLogic.TrackingCount;
                 t.Count = lastCount;
             }
+
+            Thread.Sleep(50);
         }
     }
-    private static int IngestToBoxes(SaveFile sav, IEnumerable<PKM> list, IList<PKM> extra, bool overwrite, int slot = 0)
+
+    private static void IngestOneToBoxes(SaveFile sav, IList<PKM> extra, PKM pk, bool overwrite, ref int slot)
     {
-        int generated = 0;
-        foreach (var pk in list)
+        if (TryAdd(sav, extra, pk, overwrite, ref slot))
+            return;
+
+        do
         {
-            generated++;
-            if (TryAdd(sav, extra, pk, overwrite, ref slot))
-                continue;
-            do
-            {
-                slot++;
-            }
-            while (!TryAdd(sav, extra, pk,overwrite, ref slot));
+            slot++;
         }
-        return generated;
+        while (!TryAdd(sav, extra, pk, overwrite, ref slot));
     }
 
     private static bool TryAdd(SaveFile sav, IList<PKM> extra, PKM pk, bool overwrite, ref int slot)

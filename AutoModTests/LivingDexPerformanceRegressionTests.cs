@@ -45,4 +45,38 @@ public static class LivingDexPerformanceRegressionTests
         for (int i = 1; i < dex.Length; i++)
             (dex[i - 1].Species <= dex[i].Species).Should().BeTrue();
     }
+
+    [Fact]
+    public static void GenerateLivingDex_Scarlet_DefaultMode_DoesNotIntroduceWrongSpecies()
+    {
+        APILegality.Timeout = 15;
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+
+        var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = GameData.GetPersonal(GameVersion.SL);
+        var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false };
+
+        var generated = trainer.GenerateLivingDex(personal, cfg).ToArray();
+        generated.Should().NotBeEmpty();
+        generated.Select(z => ((ushort)z.Species, z.Form)).Distinct().Count().Should().Be(generated.Length);
+        generated.Length.Should().BeGreaterThanOrEqualTo(690, "default Scarlet living dex should stay close to a full in-game dex");
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_CallbackCountMatchesEnumerable()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.E) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = GameData.GetPersonal(GameVersion.E);
+        var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false };
+
+        var expected = trainer.GenerateLivingDex(personal, cfg).Count();
+        int callbackCount = 0;
+        int streamed = trainer.GenerateLivingDex(personal, cfg, _ => callbackCount++);
+
+        streamed.Should().Be(expected);
+        callbackCount.Should().Be(expected);
+    }
 }
