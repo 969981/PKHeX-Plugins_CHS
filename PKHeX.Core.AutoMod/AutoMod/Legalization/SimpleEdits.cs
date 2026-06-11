@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Net.Sockets;
 using System.Reflection.Emit;
@@ -391,9 +391,10 @@ public static class SimpleEdits
     /// Sets the friendship values for the PKM based on the encounter template.
     /// 根据遭遇模板为 PKM 设置友好度值（包含 OT 与 HT 的初始友好度）。
     /// </summary>
-    /// <param name="pk">The PKM to modify. 要修改的 PKM 对象。</param>
-    /// <param name="enc">The encounter template. 遭遇模板。</param>
-    public static void SetFriendship(this PKM pk, IEncounterTemplate enc)
+    /// <param name="pk">The PKM to modify.</param>
+    /// <param name="enc">The encounter template.</param>
+    /// <param name="friendship">The friendship value to set.</param>
+    public static void SetFriendship(this PKM pk, IEncounterTemplate enc, byte friendship)
     {
         if (enc.Generation <= 2)
         {
@@ -405,11 +406,11 @@ public static class SimpleEdits
         if (wasNeverOriginalTrainer)
         {
             pk.OriginalTrainerFriendship = (byte)GetBaseFriendship(enc);
-            pk.HandlingTrainerFriendship = pk.HasMove(218) ? (byte)0 : (byte)255;
+            pk.HandlingTrainerFriendship = pk.HasMove(218) ? (byte)0 : friendship;
         }
         else
         {
-            pk.CurrentFriendship = pk.HasMove(218) ? (byte)0 : (byte)255;
+            pk.CurrentFriendship = pk.HasMove(218) ? (byte)0 : friendship;
         }
     }
 

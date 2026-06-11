@@ -13,11 +13,7 @@ namespace PKHeX.Core.Injection;
 /// </summary>
 public abstract class InjectionBase
 {
-    /// <summary>
-    /// Required Botbase version (in decimal representation).
-    /// 要求的 Botbase 版本（十进制表示）。
-    /// </summary>
-    public static readonly System.Version BotbaseVersion = new(2, 4);
+    public static readonly System.Version BotbaseVersion = new(2, 5);
 
     //public const decimal BotbaseVersion = 2.41m;
 
