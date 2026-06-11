@@ -8,6 +8,7 @@ using PKHeX.Core.AutoMod;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualBasic.Devices;
+using System.Threading;
 using System.Threading.Tasks;
 using AutoModPlugins.GUI;
 
@@ -19,7 +20,8 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-06-11-R2";
+    private const string BuildMarker = "SC-2026-06-11-R3";
+    private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";
     public override int Priority => 1;
@@ -66,13 +68,14 @@ public class LivingDex : AutoModPlugin
         var pending = new ConcurrentQueue<PKM>();
         int slot = 0;
         int generated = 0;
+        int latestProgress = 0;
         LivingDexGenerationSummary? summary = null;
         Exception? generationError = null;
 
-        void DrainPending()
+        int DrainPending()
         {
             int drained = 0;
-            while (pending.TryDequeue(out var pk))
+            while (drained < UiIngestBatchSize && pending.TryDequeue(out var pk))
             {
                 generated++;
                 IngestOneToBoxes(sav, extra, pk, overwrite, ref slot);
@@ -82,7 +85,8 @@ public class LivingDex : AutoModPlugin
             if (drained != 0)
                 SaveFileEditor.ReloadSlots();
             if (!t.IsDisposed)
-                t.Count = ModLogic.TrackingCount;
+                t.Count = egg ? ModLogic.TrackingCount : Volatile.Read(ref latestProgress);
+            return drained;
         }
 
         using var timer = new System.Windows.Forms.Timer { Interval = 100 };
@@ -100,7 +104,12 @@ public class LivingDex : AutoModPlugin
                 }
                 else
                 {
-                    summary = sav.GenerateLivingDex(sav.Personal, cfg, pending.Enqueue, cancellationToken);
+                    summary = sav.GenerateLivingDex(
+                        sav.Personal,
+                        cfg,
+                        pending.Enqueue,
+                        value => Volatile.Write(ref latestProgress, value),
+                        cancellationToken);
                 }
             });
         }
@@ -111,6 +120,11 @@ public class LivingDex : AutoModPlugin
         finally
         {
             timer.Stop();
+            while (!pending.IsEmpty)
+            {
+                DrainPending();
+                await Task.Yield();
+            }
             DrainPending();
             if (!t.IsDisposed)
                 t.Complete();

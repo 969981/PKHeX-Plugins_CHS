@@ -19,14 +19,23 @@ namespace AutoModTests
             var sav = new SimpleTrainerInfo(version);
             var personal = GameData.GetPersonal(version);
             var cfg = new LivingDexConfig { IncludeForms = true, SetShiny = false };
-            
-            Console.WriteLine($"Starting Living Dex Generation (Optimized)... MaxSpeciesID: {personal.MaxSpeciesID}");
-            var sw = Stopwatch.StartNew();
-            var pkms = sav.GenerateLivingDex(personal, cfg).ToList();
-            sw.Stop();
-            
-            Console.WriteLine($"Generated {pkms.Count} PKMs in {sw.ElapsedMilliseconds} ms");
-            Assert.True(pkms.Count > 0, "No Pokemon generated!");
+
+            var originalRibbons = APILegality.SetAllLegalRibbons;
+            APILegality.SetAllLegalRibbons = false;
+            try
+            {
+                Console.WriteLine($"Starting Living Dex Generation (Optimized)... MaxSpeciesID: {personal.MaxSpeciesID}");
+                var sw = Stopwatch.StartNew();
+                var pkms = sav.GenerateLivingDex(personal, cfg).ToList();
+                sw.Stop();
+
+                Console.WriteLine($"Generated {pkms.Count} PKMs in {sw.ElapsedMilliseconds} ms");
+                Assert.True(pkms.Count > 0, "No Pokemon generated!");
+            }
+            finally
+            {
+                APILegality.SetAllLegalRibbons = originalRibbons;
+            }
         }
     }
 }

@@ -422,12 +422,27 @@ public static class ShowdownEdits
             pk.SetMoves(movesArr, Legal.IsPPUpAvailable(pk));
 
         }
+        la = new LegalityAnalysis(pk);
         // Remove invalid encounter moves (eg. Kyurem Encounter -> Requested Kyurem black)
         if (set.Moves[0] == 0 && la.Info.Moves.Any(z => z.Judgement == Severity.Invalid))
         {
             Span<ushort> moves = stackalloc ushort[4];
             la.GetSuggestedCurrentMoves(moves);
             pk.SetMoves(moves, pk is not PA8 and not PA9);
+
+            var suggestedAnalysis = new LegalityAnalysis(pk);
+            if (suggestedAnalysis.Info.Moves.Any(z => z.Judgement == Severity.Invalid))
+            {
+                suggestedAnalysis.GetSuggestedCurrentMoves(moves, MoveSourceType.Encounter);
+                pk.SetMoves(moves, pk is not PA8 and not PA9);
+
+                suggestedAnalysis = new LegalityAnalysis(pk);
+                for (int i = 0; i < suggestedAnalysis.Info.Moves.Length; i++)
+                {
+                    if (suggestedAnalysis.Info.Moves[i].Judgement == Severity.Invalid)
+                        pk.SetMove(i, 0);
+                }
+            }
             pk.FixMoves();
         }
 

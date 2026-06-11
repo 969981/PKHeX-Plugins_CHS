@@ -515,6 +515,9 @@ public static class APILegality
         var ver = enc.Version;
         var mutate = regen.Extra.Language;
 
+        if (enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 })
+            mutate = LanguageID.Japanese;
+
         // Edge case override for Meister Magikarp
         var idx = Array.IndexOf(MeisterNicknames, set.Nickname);
         if (idx > 0)
@@ -523,7 +526,10 @@ public static class APILegality
         if (AllowTrainerOverride && regen is { HasTrainerSettings: true, Trainer: not null })
             return regen.Trainer.MutateLanguage(mutate, ver);
 
-        return UseTrainerData ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(mutate, ver) : TrainerSettings.DefaultFallback(ver, regen.Extra.Language ?? (LanguageID)dest.Language);
+        var language = mutate ?? (LanguageID)dest.Language;
+        return UseTrainerData
+            ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(language, ver)
+            : TrainerSettings.DefaultFallback(ver, language);
     }
 
     /// <summary>
@@ -725,9 +731,12 @@ public static class APILegality
     /// <param name="criteria"></param>
     private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria)
     {
-        // Use trainer's language as fallback when not explicitly specified in Showdown set
-        // 当 Showdown 未明确指定语言时，使用训练家的语言作为回退
-        var language = regen.Extra.Language ?? (LanguageID)handler.Language;
+        // Faraway Island Mew is Japanese-only; other encounters inherit the destination trainer language.
+        // 远方孤岛梦幻仅限日语；其他遭遇继续继承目标训练家语言。
+        var language = regen.Extra.Language ??
+            (enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 }
+                ? LanguageID.Japanese
+                : (LanguageID)handler.Language);
         var pidiv = MethodFinder.Analyze(pk);
 
         pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);

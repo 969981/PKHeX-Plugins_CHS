@@ -141,6 +141,111 @@ public static class LivingDexTests
         generated.Should().HaveCount(10);
     }
 
+    [Fact]
+    public static void LivingDex_ReportsMonotonicProgressWhileStreaming()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(E) { OT = "ALMUT" };
+        var personal = GameData.GetPersonal(E);
+        var progress = new List<int>();
+        int generated = 0;
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            default,
+            _ => generated++,
+            progress.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        progress.Should().NotBeEmpty();
+        progress.Should().BeInAscendingOrder();
+        progress.Should().OnlyHaveUniqueItems();
+        progress[^1].Should().Be(personal.MaxSpeciesID);
+        progress.Should().Contain(value => value < personal.MaxSpeciesID,
+            "the UI must receive progress before generation completes");
+        generated.Should().Be(report.Generated);
+    }
+
+    [Theory]
+    [InlineData("Meloetta")]
+    [InlineData("Diancie")]
+    public static void ScarletLegalEventShiny_UsesMysteryGiftDistribution(string species)
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(SL) { OT = "ALMUT" };
+        var set = new ShowdownSet($"{species}\nLevel: 100\nShiny: Yes");
+
+        var previousPriority = EncounterMovesetGenerator.PriorityList;
+        APILegality.AsyncLegalizationResult result;
+        try
+        {
+            EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Mystery];
+            result = trainer.GetLegalFromSet(set);
+        }
+        finally
+        {
+            EncounterMovesetGenerator.PriorityList = previousPriority;
+        }
+        var legality = new LegalityAnalysis(result.Created);
+
+        result.Status.Should().Be(
+            LegalizationResult.Regenerated,
+            $"the HOME shiny distribution should be usable: moves={string.Join(",", result.Created.Moves)}; {legality.Report(true)}");
+        result.Created.IsShiny.Should().BeTrue();
+        legality.Valid.Should().BeTrue(legality.Report());
+    }
+
+    [Fact]
+    public static void EmeraldShinyMew_UsesFarawayIslandEncounter()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(E) { OT = "ALMUT" };
+        var set = new ShowdownSet("Mew\nLevel: 100\nShiny: Yes");
+
+        var previousPriority = EncounterMovesetGenerator.PriorityList;
+        APILegality.AsyncLegalizationResult result;
+        try
+        {
+            EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Static];
+            result = trainer.GetLegalFromSet(set);
+        }
+        finally
+        {
+            EncounterMovesetGenerator.PriorityList = previousPriority;
+        }
+        var legality = new LegalityAnalysis(result.Created);
+
+        result.Status.Should().Be(
+            LegalizationResult.Regenerated,
+            $"Faraway Island Mew should be usable: {legality.Report(true)}");
+        result.Created.IsShiny.Should().BeTrue();
+        legality.Valid.Should().BeTrue(legality.Report());
+    }
+
+    [Fact]
+    public static void ScarletShinyLivingDex_KeepsShinyForEligibleTargets()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(SL) { OT = "ALMUT" };
+        var generated = new List<PKM>();
+        var cfg = new LivingDexConfig { SetShiny = true };
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(SL),
+            cfg,
+            generated.Add,
+            CancellationToken.None);
+
+        report.FailedTargets.Should().BeEmpty();
+        var unexpectedlyNonShiny = generated
+            .Where(pk => !pk.IsShiny && !SimpleEdits.IsShinyLockedSpeciesForm(pk.Species, pk.Form))
+            .Select(pk => $"{pk.Species}:{pk.Form}")
+            .ToArray();
+        unexpectedlyNonShiny.Should().BeEmpty(
+            "eligible targets requested by a shiny Living Dex must not silently fall back to non-shiny");
+    }
+
     private static void ConfigureGeneration()
     {
         Legalizer.EnableEasterEggs = false;

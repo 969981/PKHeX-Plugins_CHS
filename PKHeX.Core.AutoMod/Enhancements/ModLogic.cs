@@ -114,7 +114,7 @@ public static class ModLogic
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
-            GenerateLivingDexCore(sav, personal, cfg, pklist.Add, CancellationToken.None);
+            GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
             return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
         }
         finally
@@ -144,6 +144,18 @@ public static class ModLogic
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
         CancellationToken cancellationToken)
+        => sav.GenerateLivingDex(personal, cfg, onGenerated, null, cancellationToken);
+
+    /// <summary>
+    /// Generates a living dex, streams accepted entries and progress, and supports cooperative cancellation.
+    /// </summary>
+    public static LivingDexGenerationSummary GenerateLivingDex(
+        this ITrainerInfo sav,
+        IPersonalTable personal,
+        LivingDexConfig cfg,
+        Action<PKM> onGenerated,
+        Action<int>? onProgress,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
@@ -151,7 +163,7 @@ public static class ModLogic
         APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
         try
         {
-            return GenerateLivingDexCore(sav, personal, cfg, onGenerated, cancellationToken);
+            return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
         }
         finally
         {
@@ -163,13 +175,20 @@ public static class ModLogic
     /// Gets or sets the tracking count for living dex generation progress.
     /// 获取或设置活图鉴生成进度的跟踪计数。
     /// </summary>
-    public static int TrackingCount { get; set; }
+    private static int trackingCount;
+
+    public static int TrackingCount
+    {
+        get => Volatile.Read(ref trackingCount);
+        set => Volatile.Write(ref trackingCount, value);
+    }
 
     private static LivingDexGenerationSummary GenerateLivingDexCore(
         ITrainerInfo sav,
         IPersonalTable personal,
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
+        Action<int>? onProgress,
         CancellationToken cancellationToken)
     {
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
@@ -190,6 +209,7 @@ public static class ModLogic
             if (!personal.IsSpeciesInGame(s))
             {
                 TrackingCount++;
+                onProgress?.Invoke(TrackingCount);
                 continue;
             }
 
@@ -263,6 +283,7 @@ public static class ModLogic
                 failures.Add(unresolved);
 
             TrackingCount++;
+            onProgress?.Invoke(TrackingCount);
         }
 
         return new LivingDexGenerationSummary(
@@ -493,7 +514,8 @@ public static class ModLogic
         // Special case: Gen 6 Pokeball Vivillon (form 18) is shiny-locked but not in the IsShinyLockedSpeciesForm list.
         // 仅在请求闪光且物种不是闪光锁定时添加。
         // 特殊情况：Gen 6 的精灵球花纹蝶（form 18）是闪光锁定的，但不在 IsShinyLockedSpeciesForm 列表中。
-        if (shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form))
+        bool requireShiny = shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form);
+        if (requireShiny)
         {
             if (!(tr.Generation == 6 && blank.Species == (ushort)Vivillon && blank.Form == 18))
                 setText += Environment.NewLine + "Shiny: Yes";
@@ -512,7 +534,7 @@ public static class ModLogic
         if (almres.Status == LegalizationResult.Regenerated)
             return almres.Created;
 
-        if (setText == baseSetText)
+        if (setText == baseSetText || requireShiny)
             return null;
 
         // Fallback: try converting with base set (non-shiny)
@@ -552,10 +574,12 @@ public static class ModLogic
 
     private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha, bool requireExactForm)
     {
+        bool requireShiny = shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, form);
         for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, shiny, alpha);
             if (IsRequestedDexResult(pk, species, form, requireExactForm) &&
+                (!requireShiny || pk!.IsShiny) &&
                 (!shiny && !alpha || new LegalityAnalysis(pk!).Valid))
                 return pk;
         }
