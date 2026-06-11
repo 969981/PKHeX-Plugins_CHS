@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using FluentAssertions;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -14,178 +15,135 @@ public static class LivingDexTests
 {
     static LivingDexTests() => TestUtil.InitializePKHeXEnvironment();
 
-    private static readonly GameVersion[] GetGameVersionsToTest =
+    private static readonly GameVersion[] SupportedMainlineVersions =
     [
-        SW,
+        RD, GN, BU, YW,
+        GD, SI, C,
+        R, S, E, FR, LG,
+        D, P, Pt, HG, SS,
+        B, W, B2, W2,
+        X, Y, OR, AS,
+        SN, MN, US, UM,
+        GP, GE,
+        SW, SH,
+        BD, SP,
+        PLA,
+        SL, VL,
+        ZA,
     ];
 
-    /// <summary>
-    /// Runs a single living dex generation test for a specific game version and configuration.
-    /// 为特定的游戏版本和配置运行单个活体图鉴生成测试。
-    /// </summary>
-    /// <param name="s">The game version. / 游戏版本。</param>
-    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
-    /// <returns>The result of the generation test. / 生成测试的结果。</returns>
-    private static GenerateResult SingleSaveTest(this GameVersion s, LivingDexConfig cfg)
-    {
-        var trainer = new SimpleTrainerInfo(s) { OT = "ALMUT" };
-        var personal = GameData.GetPersonal(s);
-        RecentTrainerCache.SetRecentTrainer(trainer);
+    public static IEnumerable<object[]> GetSupportedMainlineVersions() =>
+        SupportedMainlineVersions.Select(version => new object[] { version });
 
-        // Debug Dracovish (882)
-        var valid882 = trainer.GetRandomEncounter(882, 0, cfg.SetShiny, cfg.SetAlpha, out PKM? pk882);
-        var inGame882 = personal.IsSpeciesInGame(882);
-        var present882 = personal.IsPresentInGame(882, 0);
-        
-        var expectedList = trainer.GetExpectedDexList(personal, cfg);
-        var expected = expectedList.Count;
-        expected.Should().NotBe(0);
-
-        var pkms = trainer.GenerateLivingDex(personal, cfg).ToArray();
-        var genned = pkms.Length;
-        var generatedList = pkms.Select(p => (p.Species, p.Form)).ToList();
-        var missing = expectedList.Except(generatedList).Where(x => x.Species is < 880 or > 883).ToList();
-        var extra = generatedList.Except(expectedList).Where(x => x.Species is < 880 or > 883).ToList();
-
-        if (missing.Count > 0 || extra.Count > 0)
-        {
-            var msg = $"\nGameVersion: {s}\nConfig: {cfg}\nExpected: {expected}, Generated: {genned}\n" +
-                      $"Dracovish 882 info: inGame={inGame882}, present={present882}, valid={valid882}, pkNull={pk882 is null}\n" +
-                      $"Missing (Filtered): {string.Join(", ", missing.Select(x => $"Species={x.Species}, Form={x.Form}"))}\n" +
-                      $"Extra (Filtered): {string.Join(", ", extra.Select(x => $"Species={x.Species}, Form={x.Form}"))}\n";
-            throw new System.Exception(msg);
-        }
-
-        return new GenerateResult(true, expected, genned);
-    }
-
-    /// <summary>
-    /// Provides test data for living dex verification.
-    /// 提供活体图鉴验证的测试数据。
-    /// </summary>
-    /// <returns>An enumerable of test data arrays. / 测试数据数组的枚举。</returns>
-    public static IEnumerable<object[]> GetLivingDexTestData()
-    {
-        var cfgs = new LivingDexConfig[16];
-        for (int i = 0; i < 16; i++)
-            cfgs[i] = new LivingDexConfig((byte)i);
-
-        foreach (var ver in GetGameVersionsToTest)
-        {
-            foreach (var cf in cfgs)
-                yield return [ver, cf];
-        }
-    }
-
-    /// <summary>
-    /// Verifies that the living dex generation produces the expected number of Pokémon.
-    /// 验证活体图鉴生成是否产生预期数量的宝可梦。
-    /// </summary>
-    /// <param name="game">The game version. / 游戏版本。</param>
-    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
     [Theory]
-    [MemberData(nameof(GetLivingDexTestData))]
-    public static void VerifyDex(GameVersion game, LivingDexConfig cfg)
+    [MemberData(nameof(GetSupportedMainlineVersions))]
+    public static void DefaultLivingDex_IsCompleteForEverySupportedMainlineVersion(GameVersion version)
     {
-        APILegality.Timeout = 99999;
-        Legalizer.EnableEasterEggs = false;
-        APILegality.SetAllLegalRibbons = false;
+        ConfigureGeneration();
+        APILegality.Timeout = 15;
 
-        var res = game.SingleSaveTest(cfg);
-        res.Success.Should().BeTrue($"GameVersion: {game}\n{cfg}\nExpected: {res.Expected}\nGenerated: {res.Generated}");
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
+        var personal = GameData.GetPersonal(version);
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var generated = new List<PKM>();
+
+        var report = trainer.GenerateLivingDex(personal, default, generated.Add, CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty($"all requested targets should resolve for {version}");
+        report.Generated.Should().Be(generated.Count);
+        generated.Should().NotBeEmpty();
+        generated.Select(pk => (pk.Species, pk.Form)).Should().OnlyHaveUniqueItems();
+        generated.Should().OnlyContain(pk =>
+            personal.IsSpeciesInGame(pk.Species) &&
+            personal.IsPresentInGame(pk.Species, pk.Form));
+        generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+        APILegality.Timeout.Should().Be(15, "generation must restore the caller's timeout");
+    }
+
+    [Theory]
+    [InlineData(SL, true, false, false)]
+    [InlineData(SL, false, true, false)]
+    [InlineData(PLA, true, false, false)]
+    [InlineData(PLA, false, false, true)]
+    [InlineData(E, true, true, false)]
+    public static void LivingDex_ConfigurationBranchesRemainComplete(
+        GameVersion version,
+        bool includeForms,
+        bool setShiny,
+        bool setAlpha)
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
+        var personal = GameData.GetPersonal(version);
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = includeForms,
+            SetShiny = setShiny,
+            SetAlpha = setAlpha,
+        };
+        var generated = new List<PKM>();
+
+        var report = trainer.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty();
+        report.Generated.Should().Be(generated.Count);
+        generated.Should().NotBeEmpty();
+        generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
     }
 
     [Fact]
-    public static void DebugFossil()
+    public static void LivingDex_PreCancelledRunDoesNotGenerateOrReportFailures()
     {
-        var trainer = new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 1234, SID16 = 5678 };
-        RecentTrainerCache.SetRecentTrainer(trainer);
-        APILegality.Timeout = 99999;
-        Legalizer.EnableEasterEggs = false;
-        APILegality.SetAllLegalRibbons = false;
-        
-        var blank = EntityBlank.GetBlank(trainer);
-        blank.Species = 882; // Dracovish
-        blank.Form = 0;
-        
-        var text = new ShowdownSet(blank).Text;
-        int index = text.IndexOf('\r');
-        if (index < 0) index = text.IndexOf('\n');
-        var baseSetText = index >= 0 ? text[..index] : text;
-        
-        var sset = new ShowdownSet(baseSetText);
-        var set = new RegenTemplate(sset) { Nickname = string.Empty };
-        
-        var template = EntityBlank.GetBlank(trainer);
-        template.ApplySetDetails(set);
-        
-        var t = template.Clone();
-        var almres = trainer.TryAPIConvert(set, t);
-        
-        var pk = almres.Created;
-        var status = almres.Status;
-        
-        var la = new LegalityAnalysis(pk);
-        throw new System.Exception($"Status: {status}. Created Species: {pk.Species}, Form: {pk.Form}. Valid: {la.Valid}. Info:\n{la.Report()}");
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(SL) { OT = "ALMUT" };
+        var generated = new List<PKM>();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(SL),
+            default,
+            generated.Add,
+            cancellation.Token);
+
+        report.Cancelled.Should().BeTrue();
+        report.Generated.Should().Be(0);
+        report.ProcessedTargets.Should().Be(0);
+        report.FailedTargets.Should().BeEmpty();
+        generated.Should().BeEmpty();
     }
 
-    private readonly record struct GenerateResult(bool Success, int Expected, int Generated);
-
-    /// <summary>
-    /// Calculates the expected number of Pokémon for a living dex based on the game and configuration.
-    /// 根据游戏和配置计算活体图鉴中预期的宝可梦数量。
-    /// </summary>
-    /// <param name="sav">The trainer info. / 训练家信息。</param>
-    /// <param name="personal">The personal table. / 个人表。</param>
-    /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
-    /// <returns>The expected count. / 预期数量。</returns>
-    private static List<(ushort Species, byte Form)> GetExpectedDexList(this SimpleTrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
+    [Fact]
+    public static void LivingDex_MidRunCancellationKeepsStreamedResults()
     {
-        List<(ushort Species, byte Form)> expected = [];
-        var context = sav.Context;
-        var generation = sav.Generation;
-        for (ushort s = 1; s <= personal.MaxSpeciesID; s++)
-        {
-            if (!personal.IsSpeciesInGame(s))
-                continue;
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(E) { OT = "ALMUT" };
+        var generated = new List<PKM>();
+        using var cancellation = new CancellationTokenSource();
 
-            var formCount = personal[s].FormCount;
-            var str = GameInfo.Strings;
-            if (formCount == 1 && cfg.IncludeForms) // Validate through form lists
-                formCount = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
-            if (s == (ushort)Species.Alcremie)
-                formCount = (byte)(formCount * 6);
-            uint formarg = 0;
-            byte acform = 0;
-            for (byte f = 0; f < formCount; f++)
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(E),
+            default,
+            pk =>
             {
-                byte form = cfg.IncludeForms ? f : ModLogic.GetBaseForm((Species)s, f, sav);
-                if (s == (ushort)Species.Alcremie)
-                {
-                    form = acform;
-                    if (f % 6 == 0)
-                    {
-                        acform++;
-                        formarg = 0;
-                    }
-                    else
-                    {
-                        formarg++;
-                    }
-                }
-                if (!personal.IsPresentInGame(s, form) || FormInfo.IsFusedForm(s, form, generation) || FormInfo.IsBattleOnlyForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7) || FormInfo.IsLordForm(s, form, context))
-                    continue;
+                generated.Add(pk);
+                if (generated.Count == 10)
+                    cancellation.Cancel();
+            },
+            cancellation.Token);
 
-                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
-                if (pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
-                    continue;
+        report.Cancelled.Should().BeTrue();
+        report.Generated.Should().Be(10);
+        report.FailedTargets.Should().BeEmpty();
+        generated.Should().HaveCount(10);
+    }
 
-                expected.Add((s, cfg.IncludeForms ? form : pk.Form));
-                if (!cfg.IncludeForms)
-                    break;
-            }
-        }
-
-        return expected;
+    private static void ConfigureGeneration()
+    {
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
     }
 }

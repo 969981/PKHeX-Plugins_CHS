@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Windows.Forms;
 using AutoModPlugins.Properties;
@@ -8,7 +8,6 @@ using PKHeX.Core.AutoMod;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualBasic.Devices;
-using System.Threading;
 using System.Threading.Tasks;
 using AutoModPlugins.GUI;
 
@@ -20,7 +19,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-05-31-R1";
+    private const string BuildMarker = "SC-2026-06-11-R2";
 
     public override string Name => "Generate Living Dex";
     public override int Priority => 1;
@@ -60,45 +59,78 @@ public class LivingDex : AutoModPlugin
         {
             Count = ModLogic.TrackingCount
         };
+        var cancellationToken = t.CancellationToken;
         t.Show();
 
-        // After showing the form, start a polling loop
-        _ = Task.Run(() => PollingLoop(t));
-
         List<PKM> extra = [];
-        List<PKM> generatedDex = [];
+        var pending = new ConcurrentQueue<PKM>();
         int slot = 0;
         int generated = 0;
-        int pendingReload = 0;
-        var reloadWatch = Stopwatch.StartNew();
+        LivingDexGenerationSummary? summary = null;
+        Exception? generationError = null;
 
-        IProgress<PKM> progress = new Progress<PKM>(pk =>
+        void DrainPending()
         {
-            generatedDex.Add(pk);
-            generated++;
-            IngestOneToBoxes(sav, extra, pk, overwrite, ref slot);
-            pendingReload++;
-
-            bool forceReload = slot > 0 && slot % 30 == 0;
-            if (forceReload || pendingReload >= 12 || reloadWatch.ElapsedMilliseconds >= 250)
+            int drained = 0;
+            while (pending.TryDequeue(out var pk))
             {
-                SaveFileEditor.ReloadSlots();
-                pendingReload = 0;
-                reloadWatch.Restart();
+                generated++;
+                IngestOneToBoxes(sav, extra, pk, overwrite, ref slot);
+                drained++;
             }
-        });
 
-        await Task.Run(() =>
+            if (drained != 0)
+                SaveFileEditor.ReloadSlots();
+            if (!t.IsDisposed)
+                t.Count = ModLogic.TrackingCount;
+        }
+
+        using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) => DrainPending();
+        timer.Start();
+
+        try
         {
-            if (egg)
-                sav.GenerateLivingEggDex(sav.Personal, pk => progress.Report(pk));
-            else
-                sav.GenerateLivingDex(sav.Personal, cfg, pk => progress.Report(pk));
-        });
+            await Task.Run(() =>
+            {
+                if (egg)
+                {
+                    int count = sav.GenerateLivingEggDex(sav.Personal, pending.Enqueue, cancellationToken);
+                    summary = new LivingDexGenerationSummary(count, ModLogic.TrackingCount, [], cancellationToken.IsCancellationRequested);
+                }
+                else
+                {
+                    summary = sav.GenerateLivingDex(sav.Personal, cfg, pending.Enqueue, cancellationToken);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            generationError = ex;
+        }
+        finally
+        {
+            timer.Stop();
+            DrainPending();
+            if (!t.IsDisposed)
+                t.Complete();
+        }
 
-        t.Close();
-        SaveFileEditor.ReloadSlots();
         System.Diagnostics.Debug.WriteLine($"Generated Living Dex with {generated} entries.");
+
+        if (generationError is not null)
+        {
+            WinFormsUtil.Alert($"Living Dex generation stopped after {generated} entries.\n{generationError.Message}");
+            return;
+        }
+
+        if (generated == 0)
+        {
+            var key = egg ? "LivingDex_Alert_FailEgg" : "LivingDex_Alert_Fail";
+            var fallback = egg ? "Failed to generate Egg Living Dex, no eggs generated!" : "Failed to generate Living Dex, no Pokemon generated!";
+            WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText(key, fallback));
+            return;
+        }
         
         var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
         alertMsg = string.Format(alertMsg, generated, egg ? "Eggs" : "Pokemon");
@@ -106,12 +138,22 @@ public class LivingDex : AutoModPlugin
         // Include build marker so users can quickly verify which plugin binary is currently loaded.
         alertMsg += $"\n[Build: {BuildMarker}]";
         alertMsg += $"\n[Game: {sav.Version} / Gen {sav.Generation}]";
+        if (summary is { Cancelled: true })
+            alertMsg += "\nGeneration was cancelled; completed entries were kept.";
+        if (summary is { FailedTargets.Length: > 0 } reportWithFailures)
+        {
+            alertMsg += $"\nFailed targets after retries: {summary.FailedTargets.Length}";
+            var preview = string.Join(", ", reportWithFailures.FailedTargets
+                .Take(12)
+                .Select(target => $"{GameInfo.Strings.Species[target.Species]}:{target.Form}"));
+            alertMsg += $"\nFailed preview: {preview}";
+        }
 
-        // If generation count is unexpectedly low, provide immediate hint for troubleshooting.
         if (!egg && generated < sav.MaxSpeciesID * 9 / 10)
         {
             alertMsg += "\n[Diag] Generation count is unusually low. Ensure PKHeX is loading the latest AutoModPlugins.dll.";
-            alertMsg += BuildLowCountDiagnostics(sav, cfg, generatedDex);
+            if (summary is not null)
+                alertMsg += $"\n[Diag] ProcessedTargets={summary.ProcessedTargets}; Failed={summary.FailedTargets.Length}";
         }
         
         if (extra.Count > 0)
@@ -136,99 +178,6 @@ public class LivingDex : AutoModPlugin
         {
             f.WriteDecryptedDataParty(PokeData);
             File.WriteAllBytes($"{ofd.SelectedPath}/{f.FileName}", PokeData);
-        }
-    }
-
-    private static string BuildLowCountDiagnostics(SaveFile sav, LivingDexConfig cfg, IReadOnlyCollection<PKM> generated)
-    {
-        try
-        {
-            var expected = GetExpectedEntries(sav, cfg);
-            var generatedSet = generated.Select(z => ((ushort)z.Species, z.Form)).ToHashSet();
-            var missing = expected.Except(generatedSet).OrderBy(z => z.Item1).ThenBy(z => z.Item2).Take(12).ToList();
-            var preview = missing.Count == 0
-                ? "none"
-                : string.Join(",", missing.Select(m => $"{m.Item1}:{m.Item2}"));
-
-            return $"\n[Diag] Priority={APILegality.GameVersionPriority}; UseTrainerData={APILegality.UseTrainerData}" +
-                   $"\n[Diag] Expected={expected.Count}; GeneratedDistinct={generatedSet.Count}" +
-                   $"\n[Diag] MissingTop={preview}";
-        }
-        catch
-        {
-            return "\n[Diag] Unable to compute detailed diagnostics.";
-        }
-    }
-
-    private static HashSet<(ushort Species, byte Form)> GetExpectedEntries(SaveFile sav, LivingDexConfig cfg)
-    {
-        var expected = new HashSet<(ushort, byte)>();
-        var personal = sav.Personal;
-        var context = sav.Context;
-        var generation = sav.Generation;
-        for (ushort s = 1; s <= personal.MaxSpeciesID; s++)
-        {
-            if (!personal.IsSpeciesInGame(s))
-                continue;
-
-            var formCount = personal[s].FormCount;
-            var str = GameInfo.Strings;
-            if (formCount == 1 && cfg.IncludeForms)
-                formCount = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
-            if (s == (ushort)Species.Alcremie)
-                formCount = (byte)(formCount * 6);
-
-            uint formarg = 0;
-            byte acform = 0;
-            for (byte f = 0; f < formCount; f++)
-            {
-                byte form = cfg.IncludeForms ? f : ModLogic.GetBaseForm((Species)s, f, sav);
-                if (s == (ushort)Species.Alcremie)
-                {
-                    form = acform;
-                    if (f % 6 == 0)
-                    {
-                        acform++;
-                        formarg = 0;
-                    }
-                    else
-                    {
-                        formarg++;
-                    }
-                }
-
-                if (!personal.IsPresentInGame(s, form) ||
-                    FormInfo.IsLordForm(s, form, context) ||
-                    FormInfo.IsBattleOnlyForm(s, form, generation) ||
-                    FormInfo.IsFusedForm(s, form, generation) ||
-                    (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
-                    continue;
-
-                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out var pk);
-                if (!valid || pk is null || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
-                    continue;
-
-                expected.Add((s, cfg.IncludeForms ? form : pk.Form));
-                if (!cfg.IncludeForms)
-                    break;
-            }
-        }
-
-        return expected;
-    }
-
-    private static void PollingLoop(ALMStatusBar t)
-    {
-        int lastCount = -1;
-        while (!t.IsDisposed)
-        {
-            if (ModLogic.TrackingCount != lastCount)
-            {
-                lastCount = ModLogic.TrackingCount;
-                t.Count = lastCount;
-            }
-
-            Thread.Sleep(50);
         }
     }
 

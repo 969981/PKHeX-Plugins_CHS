@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace AutoModPlugins.GUI;
@@ -9,8 +10,12 @@ namespace AutoModPlugins.GUI;
 /// </summary>
 public partial class ALMStatusBar : Form
 {
+    private readonly CancellationTokenSource _cancellation = new();
     private int _count;
     private int _maxTasks;
+    private bool _completed;
+
+    public CancellationToken CancellationToken => _cancellation.Token;
 
     /// <summary>
     /// Gets or sets the current count.
@@ -40,5 +45,28 @@ public partial class ALMStatusBar : Form
         _maxTasks = amountOftasks;
         pb_status.Maximum = amountOftasks;
         Count = 0;
+        FormClosing += HandleFormClosing;
+    }
+
+    public void Complete()
+    {
+        _completed = true;
+        Close();
+    }
+
+    private void HandleFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (!_completed)
+            _cancellation.Cancel();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cancellation.Dispose();
+            components?.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

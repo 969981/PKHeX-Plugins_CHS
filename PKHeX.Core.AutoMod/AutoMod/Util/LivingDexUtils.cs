@@ -1,6 +1,20 @@
 ﻿namespace PKHeX.Core.AutoMod;
 
 /// <summary>
+/// Identifies one requested Living Dex entry.
+/// </summary>
+public readonly record struct LivingDexTarget(ushort Species, byte Form, uint FormArgument);
+
+/// <summary>
+/// Summarizes a streamed Living Dex generation run.
+/// </summary>
+public sealed record LivingDexGenerationSummary(
+    int Generated,
+    int ProcessedTargets,
+    LivingDexTarget[] FailedTargets,
+    bool Cancelled);
+
+/// <summary>
 /// 表示用于构建/导出 Living Dex 的配置选项的不可变值类型。
 /// 使用位值构造器快速从单字节标志初始化常见选项（包含形态、设置闪光、设置觉醒/阿尔法等）。
 /// </summary>

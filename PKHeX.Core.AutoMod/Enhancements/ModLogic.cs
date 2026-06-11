@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using static PKHeX.Core.Species;
 using static PKHeX.Core.LegalityCheckResultCode;
 
@@ -16,6 +17,8 @@ namespace PKHeX.Core.AutoMod;
 public static class ModLogic
 {
     private const int LivingDexGenerateAttempts = 5;
+    private const int LivingDexCoreLegalizeAttempts = 3;
+    private const int LivingDexTimeoutSeconds = 60;
 
     /// <summary>
     /// Living Dex configuration settings.
@@ -107,12 +110,12 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, 300);
+        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
-            GenerateLivingDexCore(sav, personal, cfg, pklist.Add);
-            return pklist;
+            GenerateLivingDexCore(sav, personal, cfg, pklist.Add, CancellationToken.None);
+            return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
         }
         finally
         {
@@ -129,15 +132,26 @@ public static class ModLogic
     /// <param name="cfg">Configuration specifying living dex options.</param>
     /// <param name="onGenerated">Callback invoked for each accepted <see cref="PKM"/>.</param>
     /// <returns>Total count of generated <see cref="PKM"/> entries.</returns>
-    public static int GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, Action<PKM> onGenerated)
+    public static int GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, Action<PKM> onGenerated) =>
+        sav.GenerateLivingDex(personal, cfg, onGenerated, CancellationToken.None).Generated;
+
+    /// <summary>
+    /// Generates a living dex, streams accepted entries, and supports cooperative cancellation.
+    /// </summary>
+    public static LivingDexGenerationSummary GenerateLivingDex(
+        this ITrainerInfo sav,
+        IPersonalTable personal,
+        LivingDexConfig cfg,
+        Action<PKM> onGenerated,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, 300);
+        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
         try
         {
-            return GenerateLivingDexCore(sav, personal, cfg, onGenerated);
+            return GenerateLivingDexCore(sav, personal, cfg, onGenerated, cancellationToken);
         }
         finally
         {
@@ -151,17 +165,27 @@ public static class ModLogic
     /// </summary>
     public static int TrackingCount { get; set; }
 
-    private static int GenerateLivingDexCore(ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, Action<PKM> onGenerated)
+    private static LivingDexGenerationSummary GenerateLivingDexCore(
+        ITrainerInfo sav,
+        IPersonalTable personal,
+        LivingDexConfig cfg,
+        Action<PKM> onGenerated,
+        CancellationToken cancellationToken)
     {
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
         var seen = new HashSet<(ushort Species, byte Form)>();
+        var failures = new List<LivingDexTarget>();
         int generated = 0;
+        int processedTargets = 0;
 
         TrackingCount = 0;
         for (int id = 1; id <= personal.MaxSpeciesID; id++)
         {
+            if (cancellationToken.IsCancellationRequested)
+                break;
+
             var s = (ushort)id;
             if (!personal.IsSpeciesInGame(s))
             {
@@ -171,15 +195,21 @@ public static class ModLogic
 
             var numForms = personal[s].FormCount;
             var str = GameInfo.Strings;
-            if (numForms == 1 && cfg.IncludeForms)
+            if (numForms == 1 && cfg.IncludeForms &&
+                FormInfo.HasFormSelection(personal[s], s, generation))
                 numForms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
             if (s == (ushort)Alcremie)
                 numForms = (byte)(numForms * 6);
 
             uint formarg = 0;
             byte acform = 0;
+            LivingDexTarget? firstFailure = null;
+            bool generatedForSpecies = false;
             for (byte f = 0; f < numForms; f++)
             {
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+
                 var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, sav);
                 if (s == (ushort)Alcremie)
                 {
@@ -196,15 +226,24 @@ public static class ModLogic
                 }
 
                 if (!personal.IsPresentInGame(s, form) ||
+                    IsLivingDexFormInvalid(s, form, generation, context) ||
                     FormInfo.IsLordForm(s, form, context) ||
                     FormInfo.IsBattleOnlyForm(s, form, generation) ||
                     FormInfo.IsFusedForm(s, form, generation) ||
                     (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
                     continue;
 
+                processedTargets++;
                 var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha, cfg.IncludeForms);
                 if (pk is null)
+                {
+                    var failure = new LivingDexTarget(s, form, formarg);
+                    if (cfg.IncludeForms)
+                        failures.Add(failure);
+                    else
+                        firstFailure ??= failure;
                     continue;
+                }
                 var accepted = pk!;
                 if (s != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                     continue;
@@ -214,14 +253,23 @@ public static class ModLogic
 
                 onGenerated(accepted);
                 generated++;
+                generatedForSpecies = true;
                 if (!cfg.IncludeForms)
                     break;
             }
 
+            if (!cfg.IncludeForms && !generatedForSpecies && firstFailure is { } unresolved &&
+                !cancellationToken.IsCancellationRequested)
+                failures.Add(unresolved);
+
             TrackingCount++;
         }
 
-        return generated;
+        return new LivingDexGenerationSummary(
+            generated,
+            processedTargets,
+            [.. failures],
+            cancellationToken.IsCancellationRequested);
     }
 
     /// <summary>
@@ -464,6 +512,9 @@ public static class ModLogic
         if (almres.Status == LegalizationResult.Regenerated)
             return almres.Created;
 
+        if (setText == baseSetText)
+            return null;
+
         // Fallback: try converting with base set (non-shiny)
         // 回退方案：尝试转换基础集（非闪光）
         sset = new ShowdownSet(baseSetText);
@@ -504,8 +555,79 @@ public static class ModLogic
         for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, shiny, alpha);
-            if (IsRequestedDexResult(pk, species, form, requireExactForm))
+            if (IsRequestedDexResult(pk, species, form, requireExactForm) &&
+                (!shiny && !alpha || new LegalityAnalysis(pk!).Valid))
                 return pk;
+        }
+
+        return TryGenerateCoreLivingEntry(sav, species, form, requireExactForm);
+    }
+
+    private static PKM? TryGenerateCoreLivingEntry(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    {
+        var blank = EntityBlank.GetBlank(sav);
+        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
+        bool canChangeFromBase = form != 0 &&
+            ((sav.Context == EntityContext.Gen8a && species == (ushort)Arceus) ||
+             species == (ushort)Ogerpon);
+        if (!IsRequestedDexResult(pk, species, form, requireExactForm) && canChangeFromBase)
+        {
+            pk = sav.GetLivingEntry(blank, species, 0, blank.GetType());
+            if (pk is not null)
+                pk.Form = form;
+        }
+        if (!IsRequestedDexResult(pk, species, form, requireExactForm))
+            return null;
+
+        if (pk is null)
+            return null;
+
+        if (pk is IHandlerUpdate handler)
+            handler.UpdateHandler(sav);
+        var item = GetFormSpecificItem(sav.Version, sav.Generation, species, form);
+        if (item is not null)
+            pk.HeldItem = item.Value;
+        if (species == (ushort)Ogerpon && pk is PK9 ogerpon)
+        {
+            ogerpon.TeraTypeOverride = ShowdownEdits.GetValidOpergonTeraType(form);
+            ogerpon.RefreshAbility(0);
+        }
+
+        var initialAnalysis = new LegalityAnalysis(pk);
+        pk.SetSuggestedFormArgument(
+            species,
+            form,
+            pk.Context,
+            initialAnalysis.Info.EvoChainsAllGens,
+            initialAnalysis.EncounterOriginal.Species);
+        if (species == (ushort)Gholdengo &&
+            initialAnalysis.EncounterOriginal.Species == (ushort)Gimmighoul)
+        {
+            pk.ClearNickname();
+            pk.RefreshAbility(0);
+            pk.SetMoves([
+                (ushort)Move.MakeItRain,
+                (ushort)Move.ShadowBall,
+                (ushort)Move.Recover,
+                (ushort)Move.NastyPlot,
+            ]);
+        }
+        else
+        {
+            pk.SetSuggestedMoves();
+        }
+        pk.Heal();
+        var analysis = new LegalityAnalysis(pk);
+        if (analysis.Valid)
+            return pk;
+
+        for (int attempt = 0; attempt < LivingDexCoreLegalizeAttempts; attempt++)
+        {
+            var candidate = pk.Clone();
+            var legalized = sav.Legalize(candidate, new LegalityAnalysis(candidate));
+            if (IsRequestedDexResult(legalized, species, form, requireExactForm) &&
+                new LegalityAnalysis(legalized).Valid)
+                return legalized;
         }
 
         return null;
@@ -524,14 +646,8 @@ public static class ModLogic
     private static bool GetIsFormInvalid(this PKM pk, byte generation, EntityContext ctx, byte form)
     {
         var species = pk.Species;
-        switch ((Species)species)
-        {
-            case Floette when form == 5 && ctx < EntityContext.Gen9a:
-            case Shaymin or Furfrou or Hoopa when form != 0 && generation <= 6:
-            case Arceus when generation == 4 && form == 9: // ??? form
-            case Scatterbug or Spewpa when form == 19:
-                return true;
-        }
+        if (IsLivingDexFormInvalid(species, form, generation, ctx))
+            return true;
         if (FormInfo.IsBattleOnlyForm(species, form, generation))
             return true;
 
@@ -546,6 +662,17 @@ public static class ModLogic
 
         return false;
     }
+
+    private static bool IsLivingDexFormInvalid(ushort species, byte form, byte generation, EntityContext context) =>
+        (Species)species switch
+        {
+            Floette when form == 5 && context < EntityContext.Gen9a => true,
+            Shaymin or Furfrou or Hoopa when form != 0 && generation <= 6 => true,
+            Arceus when generation == 4 && form == 9 => true,
+            Scatterbug or Spewpa when form == 19 => true,
+            Koraidon or Miraidon when form != 0 => true,
+            _ => false,
+        };
 
     /// <summary>
     /// Gets the form-specific held item for certain species (Arceus, Silvally, Genesect, Giratina, Zacian, Zamazenta).
@@ -567,6 +694,7 @@ public static class ModLogic
             (ushort)Arceus => generation != 4 || form < 9 ? SimpleEdits.GetArceusHeldItemFromForm(form) : SimpleEdits.GetArceusHeldItemFromForm(form - 1),
             (ushort)Silvally => SimpleEdits.GetSilvallyHeldItemFromForm(form),
             (ushort)Genesect => SimpleEdits.GetGenesectHeldItemFromForm(form),
+            (ushort)Ogerpon => FormItem.GetItemOgerpon(form),
             (ushort)Giratina => form == 1 && generation < 9 ? 112 : form == 1 ? 1779 : null, // Griseous Orb
             (ushort)Zacian => form == 1 ? 1103 : null, // Rusted Sword
             (ushort)Zamazenta => form == 1 ? 1104 : null, // Rusted Shield
@@ -904,11 +1032,11 @@ public static class ModLogic
         // Temporarily increase timeout for dex generation
         // 临时增加超时时间用于图鉴生成
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, 300);
+        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
-            GenerateLivingEggDexCore(sav, personal, pklist.Add);
+            GenerateLivingEggDexCore(sav, personal, pklist.Add, CancellationToken.None);
             return pklist;
         }
         finally
@@ -926,14 +1054,25 @@ public static class ModLogic
     /// <param name="onGenerated">Callback invoked for each accepted egg. 每只生成成功的蛋都会触发回调。</param>
     /// <returns>Total count of generated eggs. 生成蛋的总数。</returns>
     public static int GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal, Action<PKM> onGenerated)
+        => sav.GenerateLivingEggDex(personal, onGenerated, CancellationToken.None);
+
+    /// <summary>
+    /// Generates a living egg dex, streams accepted eggs, and supports cooperative cancellation.
+    /// 生成蛋图鉴，流式返回已接受的蛋，并支持协作取消。
+    /// </summary>
+    public static int GenerateLivingEggDex(
+        this ITrainerInfo sav,
+        IPersonalTable personal,
+        Action<PKM> onGenerated,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, 300);
+        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
         try
         {
-            return GenerateLivingEggDexCore(sav, personal, onGenerated);
+            return GenerateLivingEggDexCore(sav, personal, onGenerated, cancellationToken);
         }
         finally
         {
@@ -941,7 +1080,11 @@ public static class ModLogic
         }
     }
 
-    private static int GenerateLivingEggDexCore(ITrainerInfo sav, IPersonalTable personal, Action<PKM> onGenerated)
+    private static int GenerateLivingEggDexCore(
+        ITrainerInfo sav,
+        IPersonalTable personal,
+        Action<PKM> onGenerated,
+        CancellationToken cancellationToken)
     {
         // Use the saved trainer data if configured, otherwise use the save file's trainer directly.
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
@@ -968,6 +1111,9 @@ public static class ModLogic
         // 串行执行：合法化引擎（TryAPIConvert / GenerateEgg）不是线程安全的。
         for (int id = 1; id <= personal.MaxSpeciesID; id++)
         {
+            if (cancellationToken.IsCancellationRequested)
+                break;
+
             var s = (Species)id;
             if (!personal.IsSpeciesInGame((ushort)s))
             {
