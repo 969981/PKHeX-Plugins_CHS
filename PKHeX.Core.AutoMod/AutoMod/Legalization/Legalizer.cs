@@ -109,10 +109,16 @@ public static class Legalizer
             pk.ResetPartyStats();
             pk.SetBoxForm();
             if (almres.Status == LegalizationResult.Failed)
+            {
                 invalidAPISets.Add(regen);
+                continue;
+            }
 
             if (almres.Status == LegalizationResult.Timeout)
+            {
                 timedoutSets.Add(regen);
+                continue;
+            }
 
             var index = emptySlots[i];
             tr.SetBoxSlotAtIndex(pk, index);
@@ -125,7 +131,7 @@ public static class Legalizer
         foreach (var r in invalidAPISets)
             Dump(r, true);
 
-        Debug.WriteLine($"API Generated Sets: {generated - invalidAPISets.Count - timedoutSets.Count}/{sets.Count}, {invalidAPISets.Count} were invalid and {timedoutSets.Count} timed out.");
+        Debug.WriteLine($"API Generated Sets: {generated}/{sets.Count}, {invalidAPISets.Count} were invalid and {timedoutSets.Count} timed out.");
         foreach (var set in invalidAPISets)
             Debug.WriteLine(set.Text);
 

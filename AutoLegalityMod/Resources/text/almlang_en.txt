@@ -166,6 +166,7 @@ ShowdownSetLoader_ParseIssues_Title=Detected {0} set(s) with unsupported or malf
 ShowdownSetLoader_Batch_ResultSummary={0} set(s) timed out and {1} set(s) are invalid.
 ShowdownSetLoader_Batch_InvalidSets=Invalid sets: {0}
 ShowdownSetLoader_Batch_TimeoutSets=Timed out sets: {0}
+ShowdownSetLoader_Batch_SkippedSets=The failed sets were skipped and were not imported.
 ShowdownSetLoader_Fallback_Single_1=Keep `.Moves=$suggest` and relax move, ball, mark, or size constraints.
 ShowdownSetLoader_Fallback_Single_2=Remove the strictest batch lines first, then import the base Showdown set.
 ShowdownSetLoader_Fallback_Single_3=If only a few fields are unsupported, import first and finish them with PKHeX batch editing.

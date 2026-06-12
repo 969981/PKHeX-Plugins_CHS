@@ -70,6 +70,36 @@ Language: ChineseT
     }
 
     [Fact]
+    public static void ImportToExisting_ShouldSkipFailedSetsInsteadOfWritingIllegalPokemon()
+    {
+        const string source = """
+Pikachu (M)
+Language: ChineseT
+.Moves=$suggest
+
+Furret (F)
+Language: ChineseT
+.Moves=$suggest
+""";
+
+        var sav = BlankSaveFile.Get(GameVersion.SW, "ALM");
+        TrainerSettings.Register(sav);
+        RecentTrainerCache.SetRecentTrainer(sav);
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+
+        var sets = ShowdownUtil.ShowdownSets(source);
+        sets.Should().HaveCount(2);
+
+        var result = sav.ImportToExisting(sets, sav.BoxData, out var invalid, out var timeout, overwrite: true);
+
+        result.Should().Be(AutoModErrorCode.None);
+        invalid.Should().HaveCount(1);
+        timeout.Should().BeEmpty();
+        sav.BoxData[0].Species.Should().Be((ushort)Species.Pikachu);
+        sav.BoxData[1].Species.Should().Be(0, "failed sets should be skipped instead of being written as illegal placeholders");
+    }
+
+    [Fact]
     public static void Prepare_ShouldReportRemainingUnsupportedLinesPerSet()
     {
         const string source = """

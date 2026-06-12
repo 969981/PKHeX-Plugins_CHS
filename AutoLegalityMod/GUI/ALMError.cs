@@ -26,6 +26,7 @@ public partial class ALMError : Form
             throw new Exception("Need at least 1 button.");
 
         InitializeComponent();
+        Text = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("ALM_Error_Basic", Text);
         label1.Text = error_txt;
         var btn_ctrls = new[] { BTN1, BTN2, BTN3, BTN4 };
         buttons = [.. buttons.Reverse()];

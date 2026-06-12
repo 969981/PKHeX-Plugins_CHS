@@ -164,6 +164,8 @@ public static class ShowdownSetLoader
                     UseShellExecute = true,
                 });
             }
+
+            return AutoModErrorCode.CODE_SILENT;
         }
 
         Debug.WriteLine("Single Set Genning Complete. Loading final data to tabs.");
@@ -280,6 +282,7 @@ public static class ShowdownSetLoader
             sb.AppendLine().AppendLine().Append(Tf("ShowdownSetLoader_Batch_InvalidSets", "Invalid sets: {0}", string.Join(", ", GetSummaries(invalid))));
         if (timeout.Count > 0)
             sb.AppendLine().Append(Tf("ShowdownSetLoader_Batch_TimeoutSets", "Timed out sets: {0}", string.Join(", ", GetSummaries(timeout))));
+        sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Batch_SkippedSets", "The failed sets were skipped and were not imported."));
         sb.AppendLine().AppendLine().Append(BuildFallbackBlock(GetBatchFallbackSuggestions()));
         sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Help_ReportIssue", "If you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue."));
         return sb.ToString();

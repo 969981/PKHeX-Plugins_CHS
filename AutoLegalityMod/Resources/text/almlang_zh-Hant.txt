@@ -166,6 +166,7 @@ ShowdownSetLoader_ParseIssues_Title=檢測到 {0} 個配置包含不受支援或
 ShowdownSetLoader_Batch_ResultSummary={0} 個配置生成逾時，{1} 個配置不合法。
 ShowdownSetLoader_Batch_InvalidSets=不合法的配置：{0}
 ShowdownSetLoader_Batch_TimeoutSets=生成逾時的配置：{0}
+ShowdownSetLoader_Batch_SkippedSets=失敗的配置已跳過，不會匯入到盒子中。
 ShowdownSetLoader_Fallback_Single_1=保留 `.Moves=$suggest`，並放寬招式、球種、標記或體型大小等限制。
 ShowdownSetLoader_Fallback_Single_2=先移除最嚴格的批量擴充行，再匯入基礎的 Showdown 配置。
 ShowdownSetLoader_Fallback_Single_3=如果只有少數欄位不受支援，可以先匯入，再用 PKHeX 批量編輯補完。
