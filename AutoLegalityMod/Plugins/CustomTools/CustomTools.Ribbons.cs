@@ -1,7 +1,6 @@
 using System;
 using System.Windows.Forms;
 using PKHeX.Core;
-using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
@@ -24,9 +23,14 @@ public partial class CustomTools
             "是否为所有盒子中的宝可梦批量添加所有合规的缎带和标记？\n\n" +
             "此操作将会：\n" +
             "1. 自动识别并添加该宝可梦在当前存档下所有合法的缎带\n" +
-            "2. 对于第 8/9 世代，还会尝试分配一个随机的合法标记 (Mark)");
+            "2. 对于第 8/9 世代，还会尝试分配一个随机的合法标记 (Mark)\n" +
+            "3. 接下来会按需询问是否补齐缎带前置条件，以及在剑盾存档中是否处理 BattleVersion / 洗技能");
 
         if (confirmResult != DialogResult.Yes)
+            return;
+
+        var options = PromptRibbonBatchOptions(sav, forcePrerequisites: false);
+        if (options == null)
             return;
 
         int count = 0;
@@ -39,16 +43,7 @@ public partial class CustomTools
                 var pk = data[j];
                 if (pk.Species == 0) continue;
 
-                var la = new LegalityAnalysis(pk);
-                var set = new ShowdownSet(pk);
-                var enc = la.EncounterMatch;
-
-                // SetSuggestedRibbons will call RibbonApplicator.SetAllValidRibbons internally
-                // We pass true for allValid to ensure it applies them.
-                pk.SetSuggestedRibbons(set, enc, true);
-
-                // Heal to ensure checksum is refreshed and any HP-related issues are fixed (common in batch edits)
-                pk.Heal();
+                data[j] = ApplyRibbonBatchProfile(pk, sav, options.Value);
                 count++;
                 modified = true;
             }

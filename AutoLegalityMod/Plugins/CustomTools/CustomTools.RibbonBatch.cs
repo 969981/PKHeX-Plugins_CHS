@@ -1,0 +1,319 @@
+using System;
+using System.Windows.Forms;
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+
+namespace AutoModPlugins;
+
+public partial class CustomTools
+{
+    internal readonly record struct RibbonBatchOptions(
+        bool MaximizeRibbonPrerequisites,
+        bool SetBattleVersionForSWSH,
+        bool ResetCurrentMovesForBattleVersion);
+
+    internal readonly record struct FriendshipAffectionState(
+        byte OriginalTrainerFriendship,
+        byte HandlingTrainerFriendship,
+        byte? OriginalTrainerAffection,
+        byte? HandlingTrainerAffection);
+
+    internal readonly record struct ContestStatsState(
+        bool HasContestStats,
+        byte ContestCool,
+        byte ContestBeauty,
+        byte ContestCute,
+        byte ContestSmart,
+        byte ContestTough,
+        byte ContestSheen);
+
+    internal readonly record struct SuperTrainingState(
+        bool HasSuperTraining,
+        uint SuperTrainBitFlags,
+        bool SecretSuperTrainingUnlocked,
+        bool SuperTrainSupremelyTrained,
+        ushort DistTrainBitFlags);
+
+    private RibbonBatchOptions? PromptRibbonBatchOptions(SaveFile sav, bool forcePrerequisites)
+    {
+        bool maximizePrerequisites = forcePrerequisites;
+        if (!forcePrerequisites)
+        {
+            var prerequisitePrompt = WinFormsUtil.Prompt(
+                MessageBoxButtons.YesNoCancel,
+                "是否同时补齐缎带前置条件？",
+                "推荐选择“是”：会尽量补齐亲密度、友好度、华丽大赛属性，以及第六世代超级锻炼，帮助补出更多本来就合法但当前缺前置条件的缎带。",
+                "选择“否”则只在不动这些前置状态的情况下补当前可直接判定的合法缎带。");
+
+            if (prerequisitePrompt == DialogResult.Cancel)
+                return null;
+
+            maximizePrerequisites = prerequisitePrompt == DialogResult.Yes;
+        }
+
+        bool setBattleVersionForSWSH = false;
+        bool resetCurrentMovesForBattleVersion = false;
+        if (sav.Version is GameVersion.SW or GameVersion.SH)
+        {
+            var battleVersionPrompt = WinFormsUtil.Prompt(
+                MessageBoxButtons.YesNoCancel,
+                "当前存档是《剑 / 盾》。是否为可转入剑盾的前代宝可梦设置对战版本（BattleVersion）？",
+                "推荐选择“是”：这样在满足条件时，才有机会补齐需要对战就绪状态的大师级缎带。",
+                "选择“否”则完全不处理剑盾对战版本。");
+
+            if (battleVersionPrompt == DialogResult.Cancel)
+                return null;
+
+            setBattleVersionForSWSH = battleVersionPrompt == DialogResult.Yes;
+            if (setBattleVersionForSWSH)
+            {
+                var resetMovesPrompt = WinFormsUtil.Prompt(
+                    MessageBoxButtons.YesNoCancel,
+                    "是否同时清洗当前技能为剑盾对战就绪状态？",
+                    "选择“是”：会重置当前技能与重学技能到剑盾对战就绪状态，更利于前代 3DS 宝可梦补齐相关缎带。",
+                    "选择“否”：只尝试设置 BattleVersion，不改当前技能；如果现有技能在剑盾下不满足对战就绪，相关缎带可能仍无法补齐。");
+
+                if (resetMovesPrompt == DialogResult.Cancel)
+                    return null;
+
+                resetCurrentMovesForBattleVersion = resetMovesPrompt == DialogResult.Yes;
+            }
+        }
+
+        return new RibbonBatchOptions(maximizePrerequisites, setBattleVersionForSWSH, resetCurrentMovesForBattleVersion);
+    }
+
+    internal static PKM ApplyRibbonBatchProfile(PKM source, SaveFile sav, RibbonBatchOptions options)
+    {
+        var pk = source.Clone();
+
+        if (options.MaximizeRibbonPrerequisites)
+            ApplyMaxRibbonPrerequisites(pk);
+
+        if (options.SetBattleVersionForSWSH)
+            pk = TryApplyBattleVersionForSWSH(pk, sav, options.ResetCurrentMovesForBattleVersion);
+
+        ApplySuggestedLegalRibbons(pk);
+        pk.Heal();
+        return pk;
+    }
+
+    internal static void ApplyMaxRibbonPrerequisites(PKM pk)
+    {
+        TryApplyWithRevert(pk, CaptureFriendshipAffectionState, ApplyMaxFriendshipAffection, RestoreFriendshipAffection);
+        TryApplyWithRevert(pk, CaptureContestStatsState, ApplyMaxContestStats, RestoreContestStats);
+        TryApplyWithRevert(pk, CaptureSuperTrainingState, ApplyMaxSuperTraining, RestoreSuperTraining);
+    }
+
+    internal static void ApplyMaxFriendshipAffection(PKM pk)
+    {
+        pk.OriginalTrainerFriendship = byte.MaxValue;
+
+        try { pk.HandlingTrainerFriendship = byte.MaxValue; }
+        catch
+        {
+            // Some formats expose the property but do not support writing it.
+        }
+
+        if (pk is IAffection affection)
+        {
+            affection.OriginalTrainerAffection = byte.MaxValue;
+            affection.HandlingTrainerAffection = byte.MaxValue;
+        }
+    }
+
+    internal static void ApplyMaxContestStats(PKM pk)
+    {
+        if (pk is not IContestStats contest)
+            return;
+
+        contest.ContestCool = byte.MaxValue;
+        contest.ContestBeauty = byte.MaxValue;
+        contest.ContestCute = byte.MaxValue;
+        contest.ContestSmart = byte.MaxValue;
+        contest.ContestTough = byte.MaxValue;
+        contest.ContestSheen = byte.MaxValue;
+    }
+
+    internal static void ApplyMaxSuperTraining(PKM pk)
+    {
+        if (pk is not ISuperTrain train)
+            return;
+
+        train.SuperTrainBitFlags = RibbonRules.SetSuperTrainSupremelyTrained(train.SuperTrainBitFlags);
+        train.SecretSuperTrainingUnlocked = true;
+        train.SuperTrainSupremelyTrained = true;
+
+        if (pk is not ISuperTrainRegimen regimen)
+            return;
+
+        regimen.SuperTrain1_HP = true;
+        regimen.SuperTrain1_ATK = true;
+        regimen.SuperTrain1_DEF = true;
+        regimen.SuperTrain1_SPA = true;
+        regimen.SuperTrain1_SPD = true;
+        regimen.SuperTrain1_SPE = true;
+        regimen.SuperTrain2_HP = true;
+        regimen.SuperTrain2_ATK = true;
+        regimen.SuperTrain2_DEF = true;
+        regimen.SuperTrain2_SPA = true;
+        regimen.SuperTrain2_SPD = true;
+        regimen.SuperTrain2_SPE = true;
+        regimen.SuperTrain3_HP = true;
+        regimen.SuperTrain3_ATK = true;
+        regimen.SuperTrain3_DEF = true;
+        regimen.SuperTrain3_SPA = true;
+        regimen.SuperTrain3_SPD = true;
+        regimen.SuperTrain3_SPE = true;
+        regimen.SuperTrain4_1 = true;
+        regimen.SuperTrain5_1 = true;
+        regimen.SuperTrain5_2 = true;
+        regimen.SuperTrain5_3 = true;
+        regimen.SuperTrain5_4 = true;
+        regimen.SuperTrain6_1 = true;
+        regimen.SuperTrain6_2 = true;
+        regimen.SuperTrain6_3 = true;
+        regimen.SuperTrain7_1 = true;
+        regimen.SuperTrain7_2 = true;
+        regimen.SuperTrain7_3 = true;
+        regimen.SuperTrain8_1 = true;
+    }
+
+    internal static GameVersion GetTargetBattleVersion(GameVersion saveVersion) =>
+        saveVersion == GameVersion.SH ? GameVersion.SH : GameVersion.SW;
+
+    private static PKM TryApplyBattleVersionForSWSH(PKM source, SaveFile sav, bool resetCurrentMoves)
+    {
+        if (sav.Version is not (GameVersion.SW or GameVersion.SH))
+            return source;
+
+        if (source is not PK8 { SWSH: false } pk8)
+            return source;
+
+        var legalityBefore = new LegalityAnalysis(source);
+        if (!legalityBefore.Valid)
+            return source;
+
+        var snapshot = source.Clone();
+        var targetBattleVersion = GetTargetBattleVersion(sav.Version);
+
+        if (resetCurrentMoves)
+        {
+            ((IBattleVersion)pk8).AdaptToBattleVersion(pk8, targetBattleVersion);
+        }
+        else
+        {
+            pk8.ClearRelearnMoves();
+            pk8.BattleVersion = targetBattleVersion;
+        }
+
+        return new LegalityAnalysis(source).Valid ? source : snapshot;
+    }
+
+    private static void ApplySuggestedLegalRibbons(PKM pk)
+    {
+        var la = new LegalityAnalysis(pk);
+        var enc = la.EncounterMatch;
+        if (enc == null)
+            return;
+
+        var set = new ShowdownSet(pk);
+        pk.SetSuggestedRibbons(set, enc, true);
+    }
+
+    private static void TryApplyWithRevert<TState>(PKM pk, Func<PKM, TState> capture, Action<PKM> apply, Action<PKM, TState> restore)
+    {
+        var state = capture(pk);
+        bool originalValid = new LegalityAnalysis(pk).Valid;
+        apply(pk);
+
+        if (originalValid && !new LegalityAnalysis(pk).Valid)
+            restore(pk, state);
+    }
+
+    private static FriendshipAffectionState CaptureFriendshipAffectionState(PKM pk)
+    {
+        byte? otAffection = null;
+        byte? htAffection = null;
+        if (pk is IAffection affection)
+        {
+            otAffection = affection.OriginalTrainerAffection;
+            htAffection = affection.HandlingTrainerAffection;
+        }
+
+        return new FriendshipAffectionState(
+            pk.OriginalTrainerFriendship,
+            pk.HandlingTrainerFriendship,
+            otAffection,
+            htAffection);
+    }
+
+    private static void RestoreFriendshipAffection(PKM pk, FriendshipAffectionState state)
+    {
+        pk.OriginalTrainerFriendship = state.OriginalTrainerFriendship;
+
+        try { pk.HandlingTrainerFriendship = state.HandlingTrainerFriendship; }
+        catch
+        {
+            // Ignore unsupported formats.
+        }
+
+        if (pk is IAffection affection)
+        {
+            affection.OriginalTrainerAffection = state.OriginalTrainerAffection ?? 0;
+            affection.HandlingTrainerAffection = state.HandlingTrainerAffection ?? 0;
+        }
+    }
+
+    private static ContestStatsState CaptureContestStatsState(PKM pk)
+    {
+        if (pk is not IContestStats contest)
+            return default;
+
+        return new ContestStatsState(
+            true,
+            contest.ContestCool,
+            contest.ContestBeauty,
+            contest.ContestCute,
+            contest.ContestSmart,
+            contest.ContestTough,
+            contest.ContestSheen);
+    }
+
+    private static void RestoreContestStats(PKM pk, ContestStatsState state)
+    {
+        if (!state.HasContestStats || pk is not IContestStats contest)
+            return;
+
+        contest.ContestCool = state.ContestCool;
+        contest.ContestBeauty = state.ContestBeauty;
+        contest.ContestCute = state.ContestCute;
+        contest.ContestSmart = state.ContestSmart;
+        contest.ContestTough = state.ContestTough;
+        contest.ContestSheen = state.ContestSheen;
+    }
+
+    private static SuperTrainingState CaptureSuperTrainingState(PKM pk)
+    {
+        if (pk is not ISuperTrain train)
+            return default;
+
+        return new SuperTrainingState(
+            true,
+            train.SuperTrainBitFlags,
+            train.SecretSuperTrainingUnlocked,
+            train.SuperTrainSupremelyTrained,
+            train.DistTrainBitFlags);
+    }
+
+    private static void RestoreSuperTraining(PKM pk, SuperTrainingState state)
+    {
+        if (!state.HasSuperTraining || pk is not ISuperTrain train)
+            return;
+
+        train.SuperTrainBitFlags = state.SuperTrainBitFlags;
+        train.SecretSuperTrainingUnlocked = state.SecretSuperTrainingUnlocked;
+        train.SuperTrainSupremelyTrained = state.SuperTrainSupremelyTrained;
+        train.DistTrainBitFlags = state.DistTrainBitFlags;
+    }
+}
