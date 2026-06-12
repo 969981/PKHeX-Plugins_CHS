@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using AutoModPlugins.GUI;
 using FluentAssertions;
 using PKHeX.Core;
@@ -487,6 +489,15 @@ public class BoxReportGeneratorTests
         return pk;
     }
 
+    private static PKM CreateDecoratedTestPikachu()
+    {
+        var pk = (PK9)CreateTestPikachu();
+        pk.HeldItem = 236; // Light Ball
+        pk.RibbonMarkPartner = true;
+        pk.RibbonChampionPaldea = true;
+        return pk;
+    }
+
     /// <summary>
     /// Tests DOCX report generation.
     /// 测试 DOCX 报告生成。
@@ -534,6 +545,229 @@ public class BoxReportGeneratorTests
             fileBytes[1].Should().Be(0x4B);
             fileBytes[2].Should().Be(0x03);
             fileBytes[3].Should().Be(0x04);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests Markdown export writes sprite, item, and ribbon asset files and references them.
+    /// 测试 Markdown 导出会写出精灵图、道具图、缎带图资源文件并正确引用。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_Markdown_WithImages_CreatesAssetsAndReferences()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = true,
+                IncludeRibbons = true,
+                ExportMarkdown = true,
+                ExportPNG = false,
+                ExportPDF = false,
+                ExportDOCX = false,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateDecoratedTestPikachu();
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+
+            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".md"));
+            var markdownPath = result.GeneratedFiles.Single(f => f.EndsWith(".md"));
+            var content = File.ReadAllText(markdownPath);
+
+            var assetsDir = Directory.GetDirectories(tempDir, "report_*_assets").Single();
+            Directory.GetFiles(assetsDir, "*.png").Should().NotBeEmpty();
+
+            File.Exists(Path.Combine(assetsDir, $"{pk.Species}_{pk.PID:X8}.png")).Should().BeTrue("sprite should be exported");
+            File.Exists(Path.Combine(assetsDir, $"item_{pk.HeldItem}.png")).Should().BeTrue("held item icon should be exported");
+            Directory.GetFiles(assetsDir, "ribbon_*.png").Should().NotBeEmpty("ribbon icons should be exported");
+
+            content.Should().Contain($"{Path.GetFileName(assetsDir)}/{pk.Species}_{pk.PID:X8}.png");
+            content.Should().Contain($"{Path.GetFileName(assetsDir)}/item_{pk.HeldItem}.png");
+            content.Should().Contain("ribbon_");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests PdfSharpCore image-mode PDF export.
+    /// 测试 PdfSharpCore 图片模式 PDF 导出。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_PDF_PdfSharpCoreImageMode_CreatesFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = true,
+                ExportMarkdown = false,
+                ExportPNG = false,
+                ExportPDF = true,
+                PdfEngine = PdfEngine.PdfSharpCore,
+                NativePDF = false,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+
+            var pk = CreateTestPikachu();
+            var pkList = new List<PKM> { pk };
+            var sav = CreateBlankSave();
+
+            var result = generator.GenerateReport(pkList, sav);
+
+            result.ProcessedCount.Should().Be(1);
+            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".pdf"));
+            File.Exists(result.GeneratedFiles.Single(f => f.EndsWith(".pdf"))).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests PdfSharpCore native-mode PDF export.
+    /// 测试 PdfSharpCore 原生模式 PDF 导出。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_PDF_PdfSharpCoreNativeMode_CreatesFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = true,
+                ExportMarkdown = false,
+                ExportPNG = false,
+                ExportPDF = true,
+                PdfEngine = PdfEngine.PdfSharpCore,
+                NativePDF = true,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+
+            var pk = CreateTestPikachu();
+            var pkList = new List<PKM> { pk };
+            var sav = CreateBlankSave();
+
+            var result = generator.GenerateReport(pkList, sav);
+
+            result.ProcessedCount.Should().Be(1);
+            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".pdf"));
+            File.Exists(result.GeneratedFiles.Single(f => f.EndsWith(".pdf"))).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests Markdown still exports item and ribbon images even when sprite export is disabled.
+    /// 测试即使关闭精灵图导出，Markdown 仍会导出道具图和缎带图。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_Markdown_WithoutSprites_StillExportsItemAndRibbonImages()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                IncludeRibbons = true,
+                ExportMarkdown = true,
+                ExportPNG = false,
+                ExportPDF = false,
+                ExportDOCX = false,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateDecoratedTestPikachu();
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+
+            var markdownPath = result.GeneratedFiles.Single(f => f.EndsWith(".md"));
+            var content = File.ReadAllText(markdownPath);
+
+            var assetsDir = Directory.GetDirectories(tempDir, "report_*_assets").Single();
+            File.Exists(Path.Combine(assetsDir, $"item_{pk.HeldItem}.png")).Should().BeTrue("held item icon should not depend on sprite export");
+            Directory.GetFiles(assetsDir, "ribbon_*.png").Should().NotBeEmpty("ribbon icons should not depend on sprite export");
+            content.Should().Contain($"{Path.GetFileName(assetsDir)}/item_{pk.HeldItem}.png");
+            content.Should().Contain("ribbon_");
+            content.Should().NotContain($"{Path.GetFileName(assetsDir)}/{pk.Species}_{pk.PID:X8}.png", "sprite markdown should stay disabled");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests DOCX export embeds sprite, item, and ribbon image media.
+    /// 测试 DOCX 导出会内嵌精灵图、道具图和缎带图媒体资源。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_DOCX_WithImages_EmbedsMediaFiles()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = true,
+                IncludeRibbons = true,
+                ExportMarkdown = false,
+                ExportDOCX = true,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateDecoratedTestPikachu();
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+
+            var docxPath = result.GeneratedFiles.Single(f => f.EndsWith(".docx"));
+            using var archive = ZipFile.OpenRead(docxPath);
+            var mediaEntries = archive.Entries.Where(z => z.FullName.StartsWith("word/media/image", StringComparison.OrdinalIgnoreCase)).ToList();
+            mediaEntries.Should().HaveCountGreaterThanOrEqualTo(3, "sprite, held item, and at least one ribbon image should be embedded");
         }
         finally
         {

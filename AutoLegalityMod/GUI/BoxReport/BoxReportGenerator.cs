@@ -55,8 +55,11 @@ public partial class BoxReportGenerator
         var result = new BoxReportResult();
         var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
-        // Create assets folder for sprites if needed
-        if (_options.IncludeSprite)
+        // Markdown references external asset files for sprites, held items, and ribbon icons.
+        var needsMarkdownAssets = _options.ExportMarkdown &&
+            (_options.IncludeSprite || _options.IncludeRibbons || _options.IncludeBasicInfo);
+
+        if (needsMarkdownAssets)
         {
             _assetsFolder = Path.Combine(_outputFolder, $"report_{timestamp}_assets");
             Directory.CreateDirectory(_assetsFolder);
@@ -132,23 +135,26 @@ public partial class BoxReportGenerator
         var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex);
 
         // Handle sprite generation
-        if (_options.IncludeSprite && _assetsFolder != null)
+        if (_assetsFolder != null)
         {
-            try
+            if (_options.IncludeSprite)
             {
-                var sprite = GetPokemonSprite(pk);
-                if (sprite != null)
+                try
                 {
-                    var spritePath = Path.Combine(_assetsFolder, $"{pk.Species}_{pk.PID:X8}.png");
-                    sprite.Save(spritePath, ImageFormat.Png);
-                    entry.SpritePath = spritePath;
-                    entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), $"{pk.Species}_{pk.PID:X8}.png");
-                    entry.SpriteImage = sprite;
+                    var sprite = GetPokemonSprite(pk);
+                    if (sprite != null)
+                    {
+                        var spritePath = Path.Combine(_assetsFolder, $"{pk.Species}_{pk.PID:X8}.png");
+                        sprite.Save(spritePath, ImageFormat.Png);
+                        entry.SpritePath = spritePath;
+                        entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), $"{pk.Species}_{pk.PID:X8}.png");
+                        entry.SpriteImage = sprite;
+                    }
                 }
-            }
-            catch
-            {
-                // Ignore sprite errors
+                catch
+                {
+                    // Ignore sprite errors
+                }
             }
 
             // Save held item icon
