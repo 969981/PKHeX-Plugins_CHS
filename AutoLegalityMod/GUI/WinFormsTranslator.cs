@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using PKHeX.Core;
 
@@ -47,12 +48,48 @@ public static class WinFormsTranslator
     /// </summary>
     public static TranslationContext GetContext(string lang)
     {
+        lang = NormalizeLanguageCode(lang);
         if (Context.TryGetValue(lang, out var context))
             return context;
 
         var lines = GetTranslationFile(lang);
         Context.Add(lang, context = new TranslationContext(lines));
         return context;
+    }
+
+    private static string NormalizeLanguageCode(string lang)
+    {
+        if (string.IsNullOrWhiteSpace(lang))
+            return GameLanguage.DefaultLanguage;
+
+        System.Globalization.CultureInfo ci;
+        try
+        {
+            ci = string.Equals(lang, "auto", StringComparison.OrdinalIgnoreCase)
+                ? Thread.CurrentThread.CurrentUICulture
+                : new System.Globalization.CultureInfo(lang);
+        }
+        catch (System.Globalization.CultureNotFoundException)
+        {
+            return GameLanguage.IsLanguageValid(lang) ? lang : GameLanguage.DefaultLanguage;
+        }
+
+        var name = ci.Name;
+        var code = ci.TwoLetterISOLanguageName;
+        return code switch
+        {
+            "es" => name switch
+            {
+                "es" or "es-ES" or "es-ES_tradnl" or "es-GQ" => "es",
+                _ => "es-419",
+            },
+            "zh" => name switch
+            {
+                "zh-Hant" or "zh-HK" or "zh-MO" or "zh-TW" => "zh-Hant",
+                _ => "zh-Hans",
+            },
+            _ => GameLanguage.IsLanguageValid(lang) ? lang : GameLanguage.IsLanguageValid(code) ? code : GameLanguage.DefaultLanguage,
+        };
     }
 
     private static void TranslateForm(Control form, TranslationContext context)

@@ -60,6 +60,7 @@ public abstract class AutoModPlugin : IPlugin
         PKMEditor = (IPKMView)(Array.Find(args, z => z is IPKMView) ?? throw new Exception("Null IPKMView"));
         Menu = (ToolStrip)(Array.Find(args, z => z is ToolStrip) ?? throw new Exception("Null ToolStrip"));
         LoadMenuStrip(Menu);
+        ApplyCurrentLanguageToMenu();
 
         // Load settings
         if (File.Exists(_settings.ConfigPath))
@@ -164,6 +165,34 @@ public abstract class AutoModPlugin : IPlugin
         var modmenusearch = toolsitems.Find(ParentMenuName, false);
         var modmenu = GetModMenu(tools, modmenusearch);
         AddPluginControl(modmenu);
+    }
+
+    private void ApplyCurrentLanguageToMenu()
+    {
+        if (Menu.Items.Find(ParentMenuParent, false)[0] is not ToolStripDropDownItem tools)
+            return;
+
+        if (tools.DropDownItems.Find(ParentMenuName, false) is not [ToolStripMenuItem modmenu, ..])
+            return;
+
+        var formName = ((ContainerControl)SaveFileEditor).ParentForm?.Name;
+        if (string.IsNullOrWhiteSpace(formName))
+            formName = "Main";
+
+        var context = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage);
+        TranslateMenuItem(modmenu, formName, context);
+    }
+
+    private static void TranslateMenuItem(ToolStripMenuItem item, string formName, TranslationContext context)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Name) && !string.IsNullOrWhiteSpace(item.Text))
+            item.Text = context.GetTranslatedText($"{formName}.{item.Name}", item.Text) ?? item.Text;
+
+        foreach (var child in item.DropDownItems)
+        {
+            if (child is ToolStripMenuItem subItem)
+                TranslateMenuItem(subItem, formName, context);
+        }
     }
 
     private static ToolStripMenuItem GetModMenu(ToolStripDropDownItem tools, ToolStripItem[] search)
