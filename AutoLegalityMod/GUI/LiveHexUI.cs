@@ -10,10 +10,6 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
-using AutoModPlugins.GUI;
-using PKHeX.Core;
-using PKHeX.Core.Injection;
-using System.Drawing;
 namespace AutoModPlugins;
 
 /// <summary>

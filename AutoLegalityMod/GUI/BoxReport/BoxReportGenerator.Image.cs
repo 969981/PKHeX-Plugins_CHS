@@ -18,7 +18,6 @@ public partial class BoxReportGenerator
         const int cardWidth = 450;
         const int cardHeight = 280;
         const int spriteSize = 68;
-        const int iconSize = 24;
         const int smallIconSize = 16;
         const int columns = 3;
         int rows = (entries.Count + columns - 1) / columns;
@@ -112,7 +111,6 @@ public partial class BoxReportGenerator
             // Main info area (right of sprite)
             int textX = x + spriteSize + 18;
             int textY = y + 8;
-            int textWidth = cardWidth - spriteSize - 28;
 
             // Name line with shiny/alpha marks
             var shinyMark = entry.IsShiny ? " ★" : "";

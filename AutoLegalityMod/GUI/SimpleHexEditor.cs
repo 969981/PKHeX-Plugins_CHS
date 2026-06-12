@@ -1,4 +1,4 @@
-﻿using Microsoft.VisualBasic.Devices;
+using Microsoft.VisualBasic.Devices;
 using PKHeX.Core;
 using PKHeX.Core.Injection;
 using System;
@@ -153,11 +153,11 @@ public partial class SimpleHexEditor : Form
         var bytestring = RTB_RAM.Text.Replace("\t", "").Replace(" ", "").Trim();
         Bytes = Decoder.StringToByteArray(bytestring);
 
-        if (new Keyboard().CtrlKeyDown)
+        if (new Keyboard().CtrlKeyDown && psb?.com is var com && com is not null)
         {
-            if (psb.com is not ICommunicatorNX nx)
+            if (com is not ICommunicatorNX nx)
             {
-                psb.com.WriteBytes(Bytes, address);
+                com.WriteBytes(Bytes, address);
             }
             else if (method == RWMethod.Main)
             {
@@ -169,7 +169,7 @@ public partial class SimpleHexEditor : Form
             }
             else
             {
-                psb.com.WriteBytes(Bytes, address);
+                com.WriteBytes(Bytes, address);
             }
         }
         else
