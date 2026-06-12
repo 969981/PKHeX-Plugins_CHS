@@ -72,6 +72,22 @@ public static class Legalizer
     /// <returns>Result code indicating success or failure</returns>
     public static AutoModErrorCode ImportToExisting(this SaveFile tr, IReadOnlyList<ShowdownSet> sets, IList<PKM> arr, out List<RegenTemplate> invalidAPISets, out List<RegenTemplate> timedoutSets, int start = 0, bool overwrite = true)
     {
+        var preparation = ShowdownImportSupport.Prepare(sets, tr.Generation);
+        if (preparation.Issues.Count != 0)
+        {
+            invalidAPISets = [];
+            timedoutSets = [];
+            return AutoModErrorCode.InvalidLines;
+        }
+
+        return tr.ImportToExisting(preparation.Regens, arr, out invalidAPISets, out timedoutSets, start, overwrite);
+    }
+
+    /// <summary>
+    /// Imports pre-built <see cref="RegenTemplate"/> entries to a provided <see cref="arr"/>, with a context of <see cref="tr"/>.
+    /// </summary>
+    public static AutoModErrorCode ImportToExisting(this SaveFile tr, IReadOnlyList<RegenTemplate> sets, IList<PKM> arr, out List<RegenTemplate> invalidAPISets, out List<RegenTemplate> timedoutSets, int start = 0, bool overwrite = true)
+    {
         var emptySlots = overwrite ? [.. Enumerable.Range(start, sets.Count).Where(set => set < arr.Count)] : FindAllEmptySlots(arr, start);
         invalidAPISets = [];
         timedoutSets = [];
@@ -82,12 +98,9 @@ public static class Legalizer
         var generated = 0;
         for (int i = 0; i < sets.Count; i++)
         {
-            var set = sets[i];
-            var regen = new RegenTemplate(set, tr.Generation);
-            if (set.InvalidLines.Count > 0)
-                return AutoModErrorCode.InvalidLines;
+            var regen = sets[i];
 
-            Debug.WriteLine($"Generating Set: {GameInfo.Strings.Species[set.Species]}");
+            Debug.WriteLine($"Generating Set: {GameInfo.Strings.Species[regen.Species]}");
             var almres = tr.GetLegalFromSet(regen);
             if (almres.Status == LegalizationResult.VersionMismatch)
                 return AutoModErrorCode.VersionMismatch;

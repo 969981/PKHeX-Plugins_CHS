@@ -154,4 +154,25 @@ ALM_Error_Basic=错误
 Commons_Wiki=Wiki
 Commons_Cancel=取消
 Commons_Update=更新
+ShowdownSetLoader_Alert_GeneratingTeams=正在生成以下队伍：
+ShowdownSetLoader_Prompt_Import=要导入这个配置吗？
+ShowdownSetLoader_Single_ResultFailed=该配置生成失败。
+ShowdownSetLoader_Single_ResultTimedOut=该配置生成超时。
+ShowdownSetLoader_Single_ResultInvalid=该配置不合法：{0}
+ShowdownSetLoader_Help_Generation=可前往 Wiki 查看正确生成配置的更多说明。
+ShowdownSetLoader_Help_ReportIssue=如果你确认这个配置本应有效，请前往 GitHub 提交 issue，并附上 error_log.txt 文件。
+ShowdownSetLoader_Fallback_Title=退一步的建议：
+ShowdownSetLoader_ParseIssues_Title=检测到 {0} 个配置包含不受支持或格式错误的行。
+ShowdownSetLoader_Batch_ResultSummary={0} 个配置生成超时，{1} 个配置不合法。
+ShowdownSetLoader_Batch_InvalidSets=不合法的配置：{0}
+ShowdownSetLoader_Batch_TimeoutSets=生成超时的配置：{0}
+ShowdownSetLoader_Fallback_Single_1=保留 `.Moves=$suggest`，并放宽招式、球种、标记或体型大小等限制。
+ShowdownSetLoader_Fallback_Single_2=先移除最严格的批量扩展行，再导入基础的 Showdown 配置。
+ShowdownSetLoader_Fallback_Single_3=如果只有少数字段不受支持，可以先导入，再用 PKHeX 批量编辑补完。
+ShowdownSetLoader_Fallback_Batch_1=优先放宽最严格的合法性条件，特别是标记、缎带、球种、体型大小和捕获日期。
+ShowdownSetLoader_Fallback_Batch_2=保留 `.Moves=$suggest`，在可用遭遇很少时避免手动招式约束过死。
+ShowdownSetLoader_Fallback_Batch_3=如果目标游戏里某个属性根本无法实现，先导入最接近的合法结果，再批量修改那些不影响合法性的字段。
+ShowdownSetLoader_Fallback_Parse_1=先删除上面列出的那些行，然后重试。
+ShowdownSetLoader_Fallback_Parse_2=保留 `.Moves=$suggest`，让 ALM 自动补全招式。
+ShowdownSetLoader_Fallback_Parse_3=如果球种、标记、体型大小或日期限制过严，先导入基础的 Showdown 配置，再用 PKHeX 批量编辑补完附加字段。
 FileDialog_Filter=所有文件|*.*|支持的文件 (*.*)|main;*.bin;{0};*.bak|存档文件 (*.sav)|main|解密 PKM 文件 (*.pkm)|{0}|二进制文件|*.bin|备份文件|*.bak

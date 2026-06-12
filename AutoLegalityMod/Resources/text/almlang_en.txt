@@ -154,4 +154,25 @@ ALM_Error_Basic=Error
 Commons_Wiki=Wiki
 Commons_Cancel=Cancel
 Commons_Update=Update
+ShowdownSetLoader_Alert_GeneratingTeams=Generating the following teams:
+ShowdownSetLoader_Prompt_Import=Import this set?
+ShowdownSetLoader_Single_ResultFailed=Set failed to generate.
+ShowdownSetLoader_Single_ResultTimedOut=Set timed out.
+ShowdownSetLoader_Single_ResultInvalid=Set invalid: {0}
+ShowdownSetLoader_Help_Generation=Refer to the wiki for more help on generating sets correctly.
+ShowdownSetLoader_Help_ReportIssue=If you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue.
+ShowdownSetLoader_Fallback_Title=Fallback suggestions:
+ShowdownSetLoader_ParseIssues_Title=Detected {0} set(s) with unsupported or malformed lines.
+ShowdownSetLoader_Batch_ResultSummary={0} set(s) timed out and {1} set(s) are invalid.
+ShowdownSetLoader_Batch_InvalidSets=Invalid sets: {0}
+ShowdownSetLoader_Batch_TimeoutSets=Timed out sets: {0}
+ShowdownSetLoader_Fallback_Single_1=Keep `.Moves=$suggest` and relax move, ball, mark, or size constraints.
+ShowdownSetLoader_Fallback_Single_2=Remove the strictest batch lines first, then import the base Showdown set.
+ShowdownSetLoader_Fallback_Single_3=If only a few fields are unsupported, import first and finish them with PKHeX batch editing.
+ShowdownSetLoader_Fallback_Batch_1=Relax the strictest legality requirements first, especially marks, ribbons, ball, scale, and met date.
+ShowdownSetLoader_Fallback_Batch_2=Keep `.Moves=$suggest` and avoid over-constraining manual moves when the encounter pool is narrow.
+ShowdownSetLoader_Fallback_Batch_3=If one attribute is impossible in the target game, import the closest legal result first and then batch-edit the non-legality-sensitive fields.
+ShowdownSetLoader_Fallback_Parse_1=Remove the lines listed above and retry.
+ShowdownSetLoader_Fallback_Parse_2=Keep `.Moves=$suggest` and let ALM fill moves automatically.
+ShowdownSetLoader_Fallback_Parse_3=If a ball, mark, scale, or date is too strict, import the base Showdown set first and finish the extra fields with PKHeX batch editing.
 FileDialog_Filter=All Files|*.*|Supported Files (*.*)|main;*.bin;{0};*.bak|Save Files (*.sav)|main|Decrypted PKM File (*.pkm)|{0}|Binary File|*.bin|Backup File|*.bak

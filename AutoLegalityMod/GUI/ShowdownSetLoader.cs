@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -19,6 +20,16 @@ public static class ShowdownSetLoader
     public static ISaveFileProvider SaveFileEditor { private get; set; } = null!;
     public static IPKMView PKMEditor { private get; set; } = null!;
 
+    private static TranslationContext Translation => WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage);
+
+    private static string Tr(string key, string fallback) => Translation.GetTranslatedText(key, fallback) ?? fallback;
+
+    private static string Tf(string key, string fallback, params object[] args) => string.Format(Tr(key, fallback), args);
+
+    private static string CurrentALMVersion => ALMVersion.Versions.AlmVersionCurrent?.ToString() ?? "Unknown";
+
+    private static string CurrentPKHeXVersion => ALMVersion.Versions.CoreVersionCurrent?.ToString() ?? "Unknown";
+
     /// <summary>
     /// Imports <see cref="ShowdownSet"/> list(s) originating from a concatenated list.
     /// 从连接列表导入 <see cref="ShowdownSet"/> 列表。
@@ -30,7 +41,7 @@ public static class ShowdownSetLoader
         {
             var teams = ShowdownTeamSet.GetTeams(source);
             var names = teams.Select(z => z.Summary);
-            WinFormsUtil.Alert("Generating the following teams:", string.Join(Environment.NewLine, names));
+            WinFormsUtil.Alert(Tr("ShowdownSetLoader_Alert_GeneratingTeams", "Generating the following teams:"), string.Join(Environment.NewLine, names));
             Import(teams.SelectMany(z => z.Team).ToList());
             return;
         }
@@ -80,15 +91,17 @@ public static class ShowdownSetLoader
     /// </summary>
     private static AutoModErrorCode ImportSetToTabs(ShowdownSet set, bool skipDialog = false)
     {
-        var regen = new RegenTemplate(set, SaveFileEditor.SAV.Generation);
-        if (!skipDialog && DialogResult.Yes != WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Import this set?", regen.Text))
+        var preparation = ShowdownImportSupport.Prepare([set], SaveFileEditor.SAV.Generation);
+        var regen = preparation.Regens[0];
+        if (preparation.Issues.Count != 0)
         {
-            return AutoModErrorCode.NoSingleImport;
+            ShowParseIssues(preparation.Issues);
+            return AutoModErrorCode.CODE_SILENT;
         }
 
-        if (set.InvalidLines.Count > 0)
+        if (!skipDialog && DialogResult.Yes != WinFormsUtil.Prompt(MessageBoxButtons.YesNo, Tr("ShowdownSetLoader_Prompt_Import", "Import this set?"), regen.Text))
         {
-            return AutoModErrorCode.InvalidLines;
+            return AutoModErrorCode.NoSingleImport;
         }
 
         Debug.WriteLine($"Commencing Import of {GameInfo.Strings.Species[set.Species]}");
@@ -102,10 +115,10 @@ public static class ShowdownSetLoader
 
         if (msg is LegalizationResult.VersionMismatch)
         {
-            var errorstr = "The PKHeX-Plugins version does not match the PKHeX version.\n\n"
-                           + "Refer to the Wiki to fix this error.\n\n"
-                           + $"The current ALM Version is {ALMVersion.Versions.AlmVersionCurrent}\n"
-                           + $"The current PKHeX Version is {ALMVersion.Versions.CoreVersionCurrent}";
+            var errorstr = Tf("ALM_Error_Mismatch",
+                "Version mismatch between ALM and PKHeX.\n\nCurrent ALM version: {0}\nCurrent PKHeX version: {1}\n\nClick the \"Wiki\" button to learn how to fix this error.",
+                CurrentALMVersion,
+                CurrentPKHeXVersion);
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -133,10 +146,12 @@ public static class ShowdownSetLoader
                 analysis = regen.SetAnalysis(sav, legal);
             }
 
-            var errorstr = msg == LegalizationResult.Failed ? "failed to generate" : "timed out";
-            var invalid_set_error = (analysis == null ? $"Set {errorstr}." : $"Set Invalid: {analysis}")
-                                    + "\n\nRefer to the wiki for more help on generating sets correctly."
-                                    + "\n\nIf you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue.";
+            var summary = analysis == null
+                ? (msg == LegalizationResult.Failed
+                    ? Tr("ShowdownSetLoader_Single_ResultFailed", "Set failed to generate.")
+                    : Tr("ShowdownSetLoader_Single_ResultTimedOut", "Set timed out."))
+                : Tf("ShowdownSetLoader_Single_ResultInvalid", "Set Invalid: {0}", analysis);
+            var invalid_set_error = ComposeFailureMessage(summary, GetSingleFallbackSuggestions());
             var error = WinFormsUtil.ALMErrorBasic(invalid_set_error);
             error.ShowDialog();
 
@@ -171,14 +186,19 @@ public static class ShowdownSetLoader
         var sav = SaveFileEditor.SAV;
         var BoxData = sav.BoxData;
         var start = SaveFileEditor.CurrentBox * sav.BoxSlotCount;
+        var preparation = ShowdownImportSupport.Prepare(sets, sav.Generation);
+        if (preparation.Issues.Count != 0)
+        {
+            ShowParseIssues(preparation.Issues);
+            return AutoModErrorCode.CODE_SILENT;
+        }
 
         Debug.WriteLine($"Commencing Import of {sets.Count} set(s).");
-        var result = sav.ImportToExisting(sets, BoxData, out var invalid, out var timeout, start, replace);
+        var result = sav.ImportToExisting(preparation.Regens, BoxData, out var invalid, out var timeout, start, replace);
         if (timeout.Count > 0 || invalid.Count > 0)
         {
-            var errorstr = $"{timeout.Count} set(s) timed out and {invalid.Count} set(s) are invalid."
-                           + "\n\nRefer to the wiki for more help on generating sets correctly."
-                           + "\n\nIf you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue.";
+            var errorstr = Tf("ShowdownSetLoader_Batch_ResultSummary", "{0} set(s) timed out and {1} set(s) are invalid.", timeout.Count, invalid.Count)
+                           + FormatGenerationFallback(timeout, invalid);
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -196,9 +216,10 @@ public static class ShowdownSetLoader
 
         if (result is AutoModErrorCode.VersionMismatch)
         {
-            var errorstr = "The PKHeX-Plugins version does not match the PKHeX version.\nRefer to the Wiki for how to fix this error.\n\n"
-                           + $"The current ALM Version is {ALMVersion.Versions.AlmVersionCurrent}\n"
-                           + $"The current PKHeX Version is {ALMVersion.Versions.CoreVersionCurrent}";
+            var errorstr = Tf("ALM_Error_Mismatch",
+                "Version mismatch between ALM and PKHeX.\n\nCurrent ALM version: {0}\nCurrent PKHeX version: {1}\n\nClick the \"Wiki\" button to learn how to fix this error.",
+                CurrentALMVersion,
+                CurrentPKHeXVersion);
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -228,6 +249,79 @@ public static class ShowdownSetLoader
         Debug.WriteLine($"Time to complete {nameof(ImportSetsToBoxes)}: {timespan.Minutes:00} minutes {timespan.Seconds:00} seconds {timespan.Milliseconds / 10:00} milliseconds");
         return AutoModErrorCode.None;
     }
+
+    private static void ShowParseIssues(IReadOnlyList<ShowdownImportParseIssue> issues)
+    {
+        var localization = BattleTemplateParseErrorLocalization.Get(WinFormsTranslator.CurrentLanguage);
+        var sb = new StringBuilder();
+        foreach (var issue in issues)
+        {
+            sb.AppendLine(issue.Summary);
+            foreach (var error in issue.Errors)
+                sb.AppendLine($"- {error.Humanize(localization)}");
+            sb.AppendLine();
+        }
+
+        WinFormsUtil.Alert(
+            Tf("ShowdownSetLoader_ParseIssues_Title", "Detected {0} set(s) with unsupported or malformed lines.", issues.Count),
+            sb.ToString().TrimEnd(),
+            BuildFallbackBlock(GetParseFallbackSuggestions()));
+    }
+
+    private static string FormatGenerationFallback(IReadOnlyList<RegenTemplate> timeout, IReadOnlyList<RegenTemplate> invalid)
+    {
+        static IEnumerable<string> GetSummaries(IEnumerable<RegenTemplate> templates) =>
+            templates.Take(5).Select(t => t.Text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? GameInfo.Strings.Species[t.Species]);
+
+        var sb = new StringBuilder();
+        sb.AppendLine().AppendLine();
+        sb.Append(Tr("ShowdownSetLoader_Help_Generation", "Refer to the wiki for more help on generating sets correctly."));
+        if (invalid.Count > 0)
+            sb.AppendLine().AppendLine().Append(Tf("ShowdownSetLoader_Batch_InvalidSets", "Invalid sets: {0}", string.Join(", ", GetSummaries(invalid))));
+        if (timeout.Count > 0)
+            sb.AppendLine().Append(Tf("ShowdownSetLoader_Batch_TimeoutSets", "Timed out sets: {0}", string.Join(", ", GetSummaries(timeout))));
+        sb.AppendLine().AppendLine().Append(BuildFallbackBlock(GetBatchFallbackSuggestions()));
+        sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Help_ReportIssue", "If you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue."));
+        return sb.ToString();
+    }
+
+    private static string ComposeFailureMessage(string summary, IReadOnlyList<string> suggestions)
+    {
+        var sb = new StringBuilder(summary);
+        sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Help_Generation", "Refer to the wiki for more help on generating sets correctly."));
+        sb.AppendLine().AppendLine().Append(BuildFallbackBlock(suggestions));
+        sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Help_ReportIssue", "If you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue."));
+        return sb.ToString();
+    }
+
+    private static string BuildFallbackBlock(IReadOnlyList<string> suggestions)
+    {
+        var sb = new StringBuilder(Tr("ShowdownSetLoader_Fallback_Title", "Fallback suggestions:"));
+        for (int i = 0; i < suggestions.Count; i++)
+            sb.AppendLine().Append(i + 1).Append(". ").Append(suggestions[i]);
+        return sb.ToString();
+    }
+
+    private static IReadOnlyList<string> GetSingleFallbackSuggestions() =>
+    [
+        Tr("ShowdownSetLoader_Fallback_Single_1", "Keep `.Moves=$suggest` and relax move, ball, mark, or size constraints."),
+        Tr("ShowdownSetLoader_Fallback_Single_2", "Remove the strictest batch lines first, then import the base Showdown set."),
+        Tr("ShowdownSetLoader_Fallback_Single_3", "If only a few fields are unsupported, import first and finish them with PKHeX batch editing."),
+    ];
+
+    private static IReadOnlyList<string> GetBatchFallbackSuggestions() =>
+    [
+        Tr("ShowdownSetLoader_Fallback_Batch_1", "Relax the strictest legality requirements first, especially marks, ribbons, ball, scale, and met date."),
+        Tr("ShowdownSetLoader_Fallback_Batch_2", "Keep `.Moves=$suggest` and avoid over-constraining manual moves when the encounter pool is narrow."),
+        Tr("ShowdownSetLoader_Fallback_Batch_3", "If one attribute is impossible in the target game, import the closest legal result first and then batch-edit the non-legality-sensitive fields."),
+    ];
+
+    private static IReadOnlyList<string> GetParseFallbackSuggestions() =>
+    [
+        Tr("ShowdownSetLoader_Fallback_Parse_1", "Remove the lines listed above and retry."),
+        Tr("ShowdownSetLoader_Fallback_Parse_2", "Keep `.Moves=$suggest` and let ALM fill moves automatically."),
+        Tr("ShowdownSetLoader_Fallback_Parse_3", "If a ball, mark, scale, or date is too strict, import the base Showdown set first and finish the extra fields with PKHeX batch editing."),
+    ];
 
     /// <summary>
     /// Sets API legality settings.
