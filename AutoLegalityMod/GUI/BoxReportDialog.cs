@@ -26,7 +26,7 @@ public partial class BoxReportDialog : Form
         _pkEditor = pkEditor;
         InitializeComponent();
         InitializeLanguageComboBox();
-        InitializePdfEngineState();
+        InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
         this.Text = "宝可梦报告生成器 (Box Report Generator)";
     }
@@ -50,24 +50,19 @@ public partial class BoxReportDialog : Form
     /// Probes QuestPDF availability and adjusts UI accordingly.
     /// 探测 QuestPDF 可用性并相应调整 UI。
     /// </summary>
-    private void InitializePdfEngineState()
+    private void InitializePdfAvailabilityState()
     {
         if (!QuestPdfHelper.IsAvailable)
         {
-            // QuestPDF is not usable — select PdfSharpCore and disable the QuestPDF option
-            RB_EnginePdfSharp.Checked = true;
-            RB_EngineQuestPDF.Enabled = false;
-
-            // Short label text — full details go to tooltip only
-            RB_EngineQuestPDF.Text = "QuestPDF (不可用)";
-
             var reason = QuestPdfHelper.UnavailableReason ?? "native library load failure";
             _questPdfTooltip = new ToolTip { AutoPopDelay = 15000 };
-            _questPdfTooltip.SetToolTip(RB_EngineQuestPDF,
-                $"QuestPDF 引擎不可用，已自动选择 PdfSharpCore。\n原因: {reason}\n\n请查看插件目录下的 QuestPdfHelper_diagnostic.log 获取详细信息。");
-
-            // Ensure PdfSharpCore defaults to image mode (图片转PDF)
-            RB_PDFImage.Checked = true;
+            CHK_PDF.Enabled = false;
+            CHK_PDF.Checked = false;
+            LBL_PdfEngine.Text = "QuestPDF 当前不可用";
+            _questPdfTooltip.SetToolTip(CHK_PDF,
+                $"QuestPDF 引擎不可用，PDF 导出已禁用。\n原因: {reason}\n\n请查看插件目录下的 QuestPdfHelper_diagnostic.log 获取详细信息。");
+            _questPdfTooltip.SetToolTip(LBL_PdfEngine,
+                $"QuestPDF 引擎不可用，PDF 导出已禁用。\n原因: {reason}");
 
             System.Diagnostics.Debug.WriteLine($"[BoxReport] QuestPDF unavailable: {reason}");
         }
@@ -248,8 +243,8 @@ public partial class BoxReportDialog : Form
             ExportMarkdown = CHK_Markdown.Checked,
             ExportPNG = CHK_PNG.Checked,
             ExportPDF = CHK_PDF.Checked,
-            PdfEngine = RB_EngineQuestPDF.Checked ? PdfEngine.QuestPDF : PdfEngine.PdfSharpCore,
-            NativePDF = RB_PDFNative.Checked,
+            PdfEngine = PdfEngine.QuestPDF,
+            NativePDF = false,
             ExportDOCX = CHK_DOCX.Checked,
             ExportExcel = CHK_Excel.Checked,
             ExcelIncludeImages = CHK_ExcelImages.Checked,
@@ -260,18 +255,7 @@ public partial class BoxReportDialog : Form
 
     private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
     {
-        var pdfChecked = CHK_PDF.Checked;
-        PNL_PdfOptions.Visible = pdfChecked;
-        if (pdfChecked)
-        {
-            RB_EngineQuestPDF.Enabled = QuestPdfHelper.IsAvailable;
-            PNL_PdfSharpMode.Visible = RB_EnginePdfSharp.Checked;
-        }
-    }
-
-    private void RB_PdfEngine_CheckedChanged(object sender, EventArgs e)
-    {
-        PNL_PdfSharpMode.Visible = CHK_PDF.Checked && RB_EnginePdfSharp.Checked;
+        PNL_PdfOptions.Visible = CHK_PDF.Checked;
     }
 
     private void CHK_Excel_CheckedChanged(object sender, EventArgs e)

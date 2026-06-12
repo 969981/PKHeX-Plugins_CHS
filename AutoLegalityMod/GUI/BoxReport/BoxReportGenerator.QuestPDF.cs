@@ -17,6 +17,8 @@ public partial class BoxReportGenerator
     /// </summary>
     private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
+        var text = ReportText;
+
         // License is already configured by QuestPdfHelper.Probe()
 
         var document = Document.Create(container =>
@@ -28,7 +30,7 @@ public partial class BoxReportGenerator
                 page.MarginVertical(30);
                 page.DefaultTextStyle(x => x.FontSize(10).FontFamily(GetQuestPdfFontFamily()));
 
-                page.Header().Text("宝可梦盒子报告 (Pokémon Box Report)")
+                page.Header().Text(text.Title)
                     .FontSize(18).Bold().FontColor(Colors.Black);
 
                 page.Content().Column(col =>
@@ -47,11 +49,12 @@ public partial class BoxReportGenerator
 
                 page.Footer().AlignCenter().Text(t =>
                 {
-                    t.Span("第 ").FontSize(8).FontColor(Colors.Grey.Medium);
+                    t.Span(text.PagePrefix).FontSize(8).FontColor(Colors.Grey.Medium);
                     t.CurrentPageNumber().FontSize(8).FontColor(Colors.Grey.Medium);
                     t.Span(" / ").FontSize(8).FontColor(Colors.Grey.Medium);
                     t.TotalPages().FontSize(8).FontColor(Colors.Grey.Medium);
-                    t.Span(" 页").FontSize(8).FontColor(Colors.Grey.Medium);
+                    if (!string.IsNullOrEmpty(text.PageSuffix))
+                        t.Span(text.PageSuffix).FontSize(8).FontColor(Colors.Grey.Medium);
                 });
             });
         });
@@ -86,18 +89,19 @@ public partial class BoxReportGenerator
 
     private void ComposeQuestSummary(ColumnDescriptor col, ReportSummary summary)
     {
-        col.Item().Text("存档摘要").FontSize(12).Bold().FontColor(Colors.Blue.Darken3);
-        col.Item().Text($"训练家: {summary.TrainerName} ({summary.TrainerGender}) | TID/SID: {summary.TID16}/{summary.SID16}");
+        var text = ReportText;
+        col.Item().Text(text.SaveSummary).FontSize(12).Bold().FontColor(Colors.Blue.Darken3);
+        col.Item().Text($"{text.Trainer}: {summary.TrainerName} ({summary.TrainerGender}) | TID/SID: {summary.TID16}/{summary.SID16}");
         if (summary.TrainerTID7 > 0)
-            col.Item().Text($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}");
-        col.Item().Text($"游戏版本: {summary.GameVersion} | 语言: {summary.Language}");
-        col.Item().Text($"总数: {summary.TotalCount} | ♂: {summary.MaleCount} | ♀: {summary.FemaleCount} | 无性别: {summary.GenderlessCount}");
-        col.Item().Text($"闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}");
-        col.Item().Text($"生成时间: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}").FontSize(8).FontColor(Colors.Grey.Medium);
+            col.Item().Text($"{text.FullId}: {summary.TrainerTID7} / {summary.TrainerSID7}");
+        col.Item().Text($"{text.GameVersion}: {summary.GameVersion} | {text.Language}: {summary.Language}");
+        col.Item().Text($"{text.TotalPokemon}: {summary.TotalCount} | {text.Male}: {summary.MaleCount} | {text.Female}: {summary.FemaleCount} | {text.Genderless}: {summary.GenderlessCount}");
+        col.Item().Text($"{text.Shiny}: {summary.ShinyCount} | {text.Legal}: {summary.LegalCount} | {text.Illegal}: {summary.IllegalCount}");
+        col.Item().Text($"{text.GeneratedAt}: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}").FontSize(8).FontColor(Colors.Grey.Medium);
 
         if (summary.OriginGameCounts.Count > 0)
         {
-            col.Item().Text("来源版本分布:").FontSize(9);
+            col.Item().Text($"{text.OriginGameDistribution}:").FontSize(9);
             foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value).Take(5))
                 col.Item().Text($"  {kvp.Key}: {kvp.Value}").FontSize(8).FontColor(Colors.Grey.Medium);
         }
@@ -107,6 +111,8 @@ public partial class BoxReportGenerator
 
     private void ComposeQuestEntry(IContainer container, PokemonReportEntry entry)
     {
+        var text = ReportText;
+
         container.Column(col =>
         {
             col.Spacing(2);
@@ -139,10 +145,10 @@ public partial class BoxReportGenerator
                         .FontSize(12).Bold();
 
                     if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
-                        nameCol.Item().Text($"昵称: {entry.Nickname}").FontSize(8).FontColor(Colors.Grey.Medium);
+                        nameCol.Item().Text($"{text.Nickname}: {entry.Nickname}").FontSize(8).FontColor(Colors.Grey.Medium);
 
                     if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
-                        nameCol.Item().Text($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}").FontSize(8).FontColor(Colors.Grey.Medium);
+                        nameCol.Item().Text($"{text.Location}: {entry.BoxName} - {text.Slot} {entry.SlotIndex + 1}").FontSize(8).FontColor(Colors.Grey.Medium);
                 });
             });
 
@@ -178,9 +184,10 @@ public partial class BoxReportGenerator
 
     private void ComposeQuestTypeRow(ColumnDescriptor col, PokemonReportEntry entry)
     {
+        var text = ReportText;
         col.Item().Row(row =>
         {
-            row.AutoItem().Text("属性: ").FontSize(8);
+            row.AutoItem().Text($"{text.Type}: ").FontSize(8);
             if (entry.Type1Icon != null)
             {
                 try
@@ -210,21 +217,24 @@ public partial class BoxReportGenerator
         });
     }
 
-    private static void ComposeQuestBasicInfo(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestBasicInfo(ColumnDescriptor col, PokemonReportEntry entry)
     {
-        col.Item().Text($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}").FontSize(8);
+        var text = ReportText;
+        var statLabels = GetReportStatLabels();
+
+        col.Item().Text($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | {text.Gender}: {entry.Gender}").FontSize(8);
 
         var natureText = entry.HasMintNature
-            ? $"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
-            : $"性格: {entry.Nature} ({entry.NatureStatModifier})";
-        col.Item().Text($"{natureText} | 特性: {entry.Ability}").FontSize(8);
+            ? $"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
+            : $"{text.Nature}: {entry.Nature} ({entry.NatureStatModifier})";
+        col.Item().Text($"{natureText} | {text.Ability}: {entry.Ability}").FontSize(8);
 
         // Items & ball — with icons
         col.Item().Row(row =>
         {
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
-                row.AutoItem().AlignMiddle().Text("携带物: ").FontSize(8);
+                row.AutoItem().AlignMiddle().Text($"{text.HeldItem}: ").FontSize(8);
                 if (entry.HeldItemIcon != null)
                 {
                     try
@@ -238,7 +248,7 @@ public partial class BoxReportGenerator
                 row.AutoItem().AlignMiddle().Text($"{entry.HeldItem}  ").FontSize(8);
             }
 
-            row.AutoItem().AlignMiddle().Text("精灵球: ").FontSize(8);
+            row.AutoItem().AlignMiddle().Text($"{text.Ball}: ").FontSize(8);
             if (entry.BallIcon != null)
             {
                 try
@@ -266,15 +276,15 @@ public partial class BoxReportGenerator
 
                 // Header
                 table.Cell().Row(1).Column(1).Text("").FontSize(7);
-                table.Cell().Row(1).Column(2).AlignCenter().Text("HP").FontSize(7).FontColor(Colors.Grey.Medium);
-                table.Cell().Row(1).Column(3).AlignCenter().Text("攻击").FontSize(7).FontColor(Colors.Grey.Medium);
-                table.Cell().Row(1).Column(4).AlignCenter().Text("防御").FontSize(7).FontColor(Colors.Grey.Medium);
-                table.Cell().Row(1).Column(5).AlignCenter().Text("特攻").FontSize(7).FontColor(Colors.Grey.Medium);
-                table.Cell().Row(1).Column(6).AlignCenter().Text("特防").FontSize(7).FontColor(Colors.Grey.Medium);
-                table.Cell().Row(1).Column(7).AlignCenter().Text("速度").FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(2).AlignCenter().Text(statLabels[0]).FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(3).AlignCenter().Text(statLabels[1]).FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(4).AlignCenter().Text(statLabels[2]).FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(5).AlignCenter().Text(statLabels[3]).FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(6).AlignCenter().Text(statLabels[4]).FontSize(7).FontColor(Colors.Grey.Medium);
+                table.Cell().Row(1).Column(7).AlignCenter().Text(statLabels[5]).FontSize(7).FontColor(Colors.Grey.Medium);
 
                 // Base stats
-                table.Cell().Row(2).Column(1).Text("种族值:").FontSize(7);
+                table.Cell().Row(2).Column(1).Text($"{text.BaseStats}:").FontSize(7);
                 table.Cell().Row(2).Column(2).AlignCenter().Text($"{entry.BaseStats.HP}").FontSize(7);
                 table.Cell().Row(2).Column(3).AlignCenter().Text($"{entry.BaseStats.ATK}").FontSize(7);
                 table.Cell().Row(2).Column(4).AlignCenter().Text($"{entry.BaseStats.DEF}").FontSize(7);
@@ -283,7 +293,7 @@ public partial class BoxReportGenerator
                 table.Cell().Row(2).Column(7).AlignCenter().Text($"{entry.BaseStats.SPE}").FontSize(7);
 
                 // IVs
-                table.Cell().Row(3).Column(1).Text("个体值:").FontSize(7);
+                table.Cell().Row(3).Column(1).Text($"{text.IVs}:").FontSize(7);
                 table.Cell().Row(3).Column(2).AlignCenter().Text($"{entry.IV_HP}").FontSize(7);
                 table.Cell().Row(3).Column(3).AlignCenter().Text($"{entry.IV_ATK}").FontSize(7);
                 table.Cell().Row(3).Column(4).AlignCenter().Text($"{entry.IV_DEF}").FontSize(7);
@@ -292,7 +302,7 @@ public partial class BoxReportGenerator
                 table.Cell().Row(3).Column(7).AlignCenter().Text($"{entry.IV_SPE}").FontSize(7);
 
                 // EVs
-                table.Cell().Row(4).Column(1).Text("努力值:").FontSize(7);
+                table.Cell().Row(4).Column(1).Text($"{text.EVs}:").FontSize(7);
                 table.Cell().Row(4).Column(2).AlignCenter().Text($"{entry.EV_HP}").FontSize(7);
                 table.Cell().Row(4).Column(3).AlignCenter().Text($"{entry.EV_ATK}").FontSize(7);
                 table.Cell().Row(4).Column(4).AlignCenter().Text($"{entry.EV_DEF}").FontSize(7);
@@ -301,7 +311,7 @@ public partial class BoxReportGenerator
                 table.Cell().Row(4).Column(7).AlignCenter().Text($"{entry.EV_SPE}").FontSize(7);
 
                 // Actual stats
-                table.Cell().Row(5).Column(1).Text("实际值:").FontSize(7);
+                table.Cell().Row(5).Column(1).Text($"{text.ActualStats}:").FontSize(7);
                 table.Cell().Row(5).Column(2).AlignCenter().Text($"{entry.ActualStats.HP}").FontSize(7);
                 table.Cell().Row(5).Column(3).AlignCenter().Text($"{entry.ActualStats.ATK}").FontSize(7);
                 table.Cell().Row(5).Column(4).AlignCenter().Text($"{entry.ActualStats.DEF}").FontSize(7);
@@ -311,14 +321,15 @@ public partial class BoxReportGenerator
             });
         }
 
-        col.Item().Text($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}").FontSize(8);
+        col.Item().Text($"{text.Trainer}: {entry.OT} ({entry.OriginalTrainerGender}) | {text.Language}: {entry.TrainerLanguageName}").FontSize(8);
         col.Item().Text($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}").FontSize(8);
         if (entry.HomeTracker > 0)
-            col.Item().Text($"HOME追踪码: {entry.HomeTracker}").FontSize(8).FontColor(Colors.Teal.Darken1);
+            col.Item().Text($"{text.HomeTracker}: {entry.HomeTracker}").FontSize(8).FontColor(Colors.Teal.Darken1);
     }
 
     private void ComposeQuestMoves(ColumnDescriptor col, PokemonReportEntry entry)
     {
+        var text = ReportText;
         var validMoves = entry.Moves!.Where(m => m.MoveId != 0).ToList();
         if (validMoves.Count == 0) return;
 
@@ -328,16 +339,17 @@ public partial class BoxReportGenerator
             var pp = move.PPUps > 0 ? $"{move.CurrentPP}/{move.MaxPP}(+{move.PPUps})" : $"{move.CurrentPP}/{move.MaxPP}";
             moveTexts.Add($"{move.Name} PP:{pp}");
         }
-        col.Item().Text($"招式: {string.Join(" | ", moveTexts)}").FontSize(8);
+        col.Item().Text($"{text.Moves}: {string.Join(" | ", moveTexts)}").FontSize(8);
     }
 
-    private static void ComposeQuestGameSpecific(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestGameSpecific(ColumnDescriptor col, PokemonReportEntry entry)
     {
+        var text = ReportText;
         var parts = new List<string>();
         if (entry.Scale > 0)
-            parts.Add($"体型: {entry.Scale}");
+            parts.Add($"{text.Scale}: {entry.Scale}");
         else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
-            parts.Add($"身高/体重: {entry.HeightScalar}/{entry.WeightScalar}");
+            parts.Add($"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}");
 
         if (parts.Count > 0)
             col.Item().Text(string.Join(" | ", parts)).FontSize(8).FontColor(Colors.Purple.Medium);
@@ -345,50 +357,66 @@ public partial class BoxReportGenerator
         if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
         {
             var teraText = entry.HasTeraTypeOverride
-                ? $"太晶: {entry.TeraTypeOriginalName} → {entry.TeraTypeCurrentName}"
-                : $"太晶: {entry.TeraTypeCurrentName}";
+                ? $"{text.TeraType}: {entry.TeraTypeOriginalName} → {entry.TeraTypeCurrentName}"
+                : $"{text.TeraType}: {entry.TeraTypeCurrentName}";
             col.Item().Text(teraText).FontSize(8).FontColor(Colors.Purple.Medium);
         }
 
         var otherParts = new List<string>();
         if (entry.DynamaxLevel > 0)
         {
-            otherParts.Add($"极巨Lv.{entry.DynamaxLevel}");
-            if (entry.CanGigantamax) otherParts.Add("超极巨");
+            otherParts.Add($"{text.DynamaxLevel}: {entry.DynamaxLevel}");
+            if (entry.CanGigantamax) otherParts.Add(text.Gigantamax);
         }
-        if (entry.IsAlpha) otherParts.Add("头目(Alpha)");
+        if (entry.IsAlpha) otherParts.Add(text.Alpha);
         if (otherParts.Count > 0)
             col.Item().Text(string.Join(" | ", otherParts)).FontSize(8).FontColor(Colors.Purple.Medium);
     }
 
-    private static void ComposeQuestAdditionalInfo(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestAdditionalInfo(ColumnDescriptor col, PokemonReportEntry entry)
     {
-        col.Item().Text($"来源: {entry.OriginGame} | 相遇: {entry.MetLocation} Lv.{entry.MetLevel}").FontSize(8).FontColor(Colors.Grey.Medium);
+        var text = ReportText;
+        col.Item().Text($"{text.OriginGame}: {entry.OriginGame} | {text.MetLocation}: {entry.MetLocation} Lv.{entry.MetLevel}").FontSize(8).FontColor(Colors.Grey.Medium);
         var dateStr = entry.MetDate.HasValue ? entry.MetDate.Value.ToString("yyyy/MM/dd") : "-";
-        var fateful = entry.FatefulEncounter ? " | 命中注定" : "";
-        col.Item().Text($"日期: {dateStr} | 亲密度: {entry.Friendship}{fateful}").FontSize(8).FontColor(Colors.Grey.Medium);
+        var fateful = entry.FatefulEncounter ? $" | {text.FatefulEncounter}" : "";
+        col.Item().Text($"{text.MetDate}: {dateStr} | {text.Friendship}: {entry.Friendship}{fateful}").FontSize(8).FontColor(Colors.Grey.Medium);
     }
 
     private void ComposeQuestRibbons(ColumnDescriptor col, PokemonReportEntry entry)
     {
-        // Ribbon icons row
-        col.Item().Row(row =>
-        {
-            row.AutoItem().Text($"缎带({entry.RibbonCount}): ").FontSize(8).FontColor(Colors.Orange.Darken2);
-            foreach (var ribbon in entry.RibbonInfos!)
+        var text = ReportText;
+        col.Item().Text($"{text.Ribbons}({entry.RibbonCount}): ").FontSize(8).FontColor(Colors.Orange.Darken2);
+
+        var ribbonImages = entry.RibbonInfos!
+            .Select(ribbon =>
             {
-                if (ribbon.Icon != null)
+                try
                 {
-                    try
-                    {
-                        using var ms = new MemoryStream();
-                        ribbon.Icon.Save(ms, SysImageFormat.Png);
-                        row.ConstantItem(16).Height(16).Image(ms.ToArray()).FitArea();
-                    }
-                    catch { }
+                    if (ribbon.Icon == null)
+                        return null;
+
+                    using var ms = new MemoryStream();
+                    ribbon.Icon.Save(ms, SysImageFormat.Png);
+                    return ms.ToArray();
                 }
-            }
-        });
+                catch
+                {
+                    return null;
+                }
+            })
+            .Where(bytes => bytes != null)
+            .Cast<byte[]>()
+            .ToList();
+
+        const int iconsPerRow = 12;
+        foreach (var chunk in ribbonImages.Chunk(iconsPerRow))
+        {
+            col.Item().Row(row =>
+            {
+                foreach (var imageBytes in chunk)
+                    row.ConstantItem(16).Height(16).Image(imageBytes).FitArea();
+            });
+        }
 
         // Ribbon names
         if (entry.Ribbons != null && entry.Ribbons.Count > 0)
@@ -397,9 +425,10 @@ public partial class BoxReportGenerator
 
     private void ComposeQuestLegality(ColumnDescriptor col, PokemonReportEntry entry)
     {
+        var text = ReportText;
         var legalColor = entry.IsLegal ? Colors.Green.Darken1 : Colors.Red.Darken1;
-        var legalText = entry.IsLegal ? "✓ 合法" : "✗ 非法";
-        col.Item().Text($"合法性: {legalText}").FontSize(8).FontColor(legalColor);
+        var legalText = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
+        col.Item().Text($"{text.Legality}: {legalText}").FontSize(8).FontColor(legalColor);
 
         if ((_options.VerboseLegalityReport || !entry.IsLegal) && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
         {

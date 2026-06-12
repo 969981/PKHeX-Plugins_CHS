@@ -62,12 +62,12 @@ public class BoxReportGeneratorTests
         options.IncludeAdditionalInfo.Should().BeTrue();
         options.IncludeGameSpecific.Should().BeTrue();
         options.IncludeLocationInfo.Should().BeTrue();
-        options.IncludeRibbons.Should().BeFalse();
+        options.IncludeRibbons.Should().BeTrue();
         options.IncludeRelearnMoves.Should().BeFalse();
         options.VerboseLegalityReport.Should().BeFalse();
-        options.ExportMarkdown.Should().BeTrue();
+        options.ExportMarkdown.Should().BeFalse();
         options.ExportPNG.Should().BeFalse();
-        options.ExportPDF.Should().BeFalse();
+        options.ExportPDF.Should().BeTrue();
         options.ExportDOCX.Should().BeFalse();
         options.NativePDF.Should().BeFalse();
         options.LanguageId.Should().Be(9); // Simplified Chinese
@@ -161,7 +161,7 @@ public class BoxReportGeneratorTests
 
             var content = File.ReadAllText(result.GeneratedFiles[0]);
             content.Should().Contain("Pikachu");
-            content.Should().Contain("宝可梦盒子报告");
+            content.Should().Contain("Pokemon Box Report");
         }
         finally
         {
@@ -393,6 +393,7 @@ public class BoxReportGeneratorTests
             var options = new BoxReportOptions
             {
                 ExportMarkdown = true,
+                ExportPDF = false,
                 LanguageId = 2
             };
 
@@ -419,9 +420,9 @@ public class BoxReportGeneratorTests
     /// 测试不同语言输出。
     /// </summary>
     [Theory]
-    [InlineData(9, "简体中文")] // Chinese has "简体中文" somewhere
-    [InlineData(2, "Pikachu")]  // English has "Pikachu"
-    public void GenerateReport_DifferentLanguages_ContainsExpectedText(int langId, string expectedText)
+    [InlineData(9, "# 宝可梦盒子报告", "## 存档摘要")]
+    [InlineData(2, "# Pokemon Box Report", "## Save Summary")]
+    public void GenerateReport_DifferentLanguages_ContainsExpectedText(int langId, string expectedTitle, string expectedSummaryHeader)
     {
         // Arrange
         var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
@@ -447,8 +448,8 @@ public class BoxReportGeneratorTests
 
             // Assert
             var content = File.ReadAllText(result.GeneratedFiles[0]);
-            // Species name or some expected text
-            content.Should().NotBeEmpty();
+            content.Should().Contain(expectedTitle);
+            content.Should().Contain(expectedSummaryHeader);
         }
         finally
         {
@@ -498,6 +499,19 @@ public class BoxReportGeneratorTests
         return pk;
     }
 
+    private static PKM CreateRibbonHeavyTestPikachu()
+    {
+        var pk = (PK9)CreateDecoratedTestPikachu();
+
+        foreach (var property in typeof(PK9).GetProperties()
+                     .Where(p => p.CanRead && p.CanWrite && p.PropertyType == typeof(bool) && p.Name.StartsWith("Ribbon", StringComparison.Ordinal)))
+        {
+            property.SetValue(pk, true);
+        }
+
+        return pk;
+    }
+
     /// <summary>
     /// Tests DOCX report generation.
     /// 测试 DOCX 报告生成。
@@ -518,6 +532,7 @@ public class BoxReportGeneratorTests
                 IncludeSprite = false,
                 IncludeLegalityReport = true,
                 ExportMarkdown = false,
+                ExportPDF = false,
                 ExportDOCX = true,
                 LanguageId = 2
             };
@@ -545,6 +560,107 @@ public class BoxReportGeneratorTests
             fileBytes[1].Should().Be(0x4B);
             fileBytes[2].Should().Be(0x03);
             fileBytes[3].Should().Be(0x04);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests QuestPDF can export a ribbon-heavy report without layout failure.
+    /// 测试 QuestPDF 在大量缎带场景下也能正常导出，不发生布局失败。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_PDF_WithManyRibbons_CreatesFile()
+    {
+        QuestPdfHelper.IsAvailable.Should().BeTrue("QuestPDF must be available for PDF export tests");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                IncludeRibbons = true,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPNG = false,
+                ExportPDF = true,
+                ExportDOCX = false,
+                LanguageId = 9
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateRibbonHeavyTestPikachu();
+
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+
+            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".pdf"));
+            File.Exists(result.GeneratedFiles[0]).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests PDF export embeds the Pokemon sprite when sprite export is enabled.
+    /// 测试启用精灵图片后，PDF 导出会内嵌宝可梦精灵图。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_PDF_WithSprite_IsLargerThanWithoutSprite()
+    {
+        QuestPdfHelper.IsAvailable.Should().BeTrue("QuestPDF must be available for PDF export tests");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var withSpriteOptions = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = true,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPNG = false,
+                ExportPDF = true,
+                ExportDOCX = false,
+                LanguageId = 9
+            };
+
+            var withoutSpriteOptions = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPNG = false,
+                ExportPDF = true,
+                ExportDOCX = false,
+                LanguageId = 9
+            };
+
+            var pk = CreateDecoratedTestPikachu();
+
+            var withSpriteGenerator = new BoxReportGenerator(withSpriteOptions, tempDir);
+            var withSpriteResult = withSpriteGenerator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+            var withSpritePdf = withSpriteResult.GeneratedFiles.Single(f => f.EndsWith(".pdf"));
+            var withSpriteLength = new FileInfo(withSpritePdf).Length;
+
+            var withoutSpriteGenerator = new BoxReportGenerator(withoutSpriteOptions, tempDir);
+            var withoutSpriteResult = withoutSpriteGenerator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+            var withoutSpritePdf = withoutSpriteResult.GeneratedFiles.Single(f => f.EndsWith(".pdf"));
+            var withoutSpriteLength = new FileInfo(withoutSpritePdf).Length;
+
+            withSpriteLength.Should().BeGreaterThan(withoutSpriteLength, "embedding the Pokemon sprite should increase the PDF size");
         }
         finally
         {
@@ -811,8 +927,8 @@ public class BoxReportGeneratorTests
 
             // Assert
             var content = File.ReadAllText(result.GeneratedFiles[0]);
-            content.Should().Contain("存档摘要");
-            content.Should().Contain("宝可梦总数");
+            content.Should().Contain("Save Summary");
+            content.Should().Contain("Pokemon Count");
             content.Should().Contain("2"); // Count
         }
         finally
@@ -884,7 +1000,7 @@ public class BoxReportGeneratorTests
             // Assert
             var content = File.ReadAllText(result.GeneratedFiles[0]);
             // Verbose report should contain more detailed information
-            content.Should().Contain("合法性:");
+            content.Should().Contain("Legality:");
         }
         finally
         {

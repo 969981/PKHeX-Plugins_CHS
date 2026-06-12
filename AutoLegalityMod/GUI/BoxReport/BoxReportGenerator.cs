@@ -134,29 +134,34 @@ public partial class BoxReportGenerator
         // Use collector for comprehensive data collection
         var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex);
 
-        // Handle sprite generation
-        if (_assetsFolder != null)
+        // Keep the sprite in memory for image-capable exporters such as PDF, PNG, and DOCX.
+        if (_options.IncludeSprite)
         {
-            if (_options.IncludeSprite)
+            try
             {
-                try
+                var sprite = GetPokemonSprite(pk);
+                if (sprite != null)
                 {
-                    var sprite = GetPokemonSprite(pk);
-                    if (sprite != null)
+                    entry.SpriteImage = sprite;
+
+                    if (_assetsFolder != null)
                     {
                         var spritePath = Path.Combine(_assetsFolder, $"{pk.Species}_{pk.PID:X8}.png");
                         sprite.Save(spritePath, ImageFormat.Png);
                         entry.SpritePath = spritePath;
                         entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), $"{pk.Species}_{pk.PID:X8}.png");
-                        entry.SpriteImage = sprite;
                     }
                 }
-                catch
-                {
-                    // Ignore sprite errors
-                }
             }
+            catch
+            {
+                // Ignore sprite errors
+            }
+        }
 
+        // Handle markdown asset generation
+        if (_assetsFolder != null)
+        {
             // Save held item icon
             if (entry.HeldItemIcon != null && entry.HeldItemId > 0)
             {

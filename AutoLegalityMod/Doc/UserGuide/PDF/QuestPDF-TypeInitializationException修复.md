@@ -1,133 +1,74 @@
 # QuestPDF TypeInitializationException 修复说明
 
+更新时间: 2026-06-12
+
 ## 问题描述
 
-使用 QuestPDF 引擎导出 PDF 时，抛出以下异常：
+PDF 导出使用 `QuestPDF` 时，初始化阶段可能抛出：
 
-```
-导出失败: The type initializer for 'QuestPDF.Settings' threw an exception.
-```
-
-QuestPDF 选项在对话框中显示为灰色"不可用"，只能使用 PdfSharpCore 引擎。
-
----
-
-## 根因分析
-
-### 异常链
-
-```
-TypeInitializationException
-  └→ QuestPDF.Settings 静态构造函数
-       └→ QuestPdfSkia.dll P/Invoke 失败
-            └→ DllNotFoundException — 原生库不在 .NET 的默认探测路径中
+```text
+The type initializer for 'QuestPDF.Settings' threw an exception.
 ```
 
-### 为什么在 PKHeX 插件环境中失败？
+当前版本中的表现是：
 
-PKHeX 使用自定义 `PluginLoadContext`（继承 `AssemblyLoadContext`）加载插件：
+- `PDF 文档` 选项被禁用
+- Tooltip 显示不可用原因
+- 不再自动回退到其他 PDF 实现
 
-```csharp
-// PKHeX.WinForms/Util/Plugins/PluginLoadContext.cs（修复前）
-public sealed class PluginLoadContext(string pluginPath) : AssemblyLoadContext(isCollectible: true)
-{
-    private readonly AssemblyDependencyResolver Resolver = new(pluginPath);
+## 根因
 
-    protected override Assembly? Load(AssemblyName assemblyName) { ... } // ✅ 托管程序集
+`QuestPDF.Settings` 的静态初始化依赖原生库：
 
-    // ❌ 没有 override LoadUnmanagedDll — 原生库无法解析！
-}
+- `QuestPdfSkia.dll`
+- `qpdf.dll`
+- `zlib1.dll`
+- `libgcc_s_seh-1.dll`
+- `libstdc++-6.dll`
+- `libwinpthread-1.dll`
+
+如果这些文件未被 `PluginLoadContext` 正确解析，初始化就会失败。
+
+## 当前修复方案
+
+### 1. 独立部署 `QuestPDF.dll`
+
+`QuestPDF.dll` 不通过 Costura 嵌入，而是以独立文件形式随插件部署。
+
+### 2. 部署 `.deps.json`
+
+`AutoModPlugins.deps.json` 必须与插件 DLL 同目录，以便 `AssemblyDependencyResolver` 解析托管依赖和原生库路径。
+
+### 3. 部署原生运行时目录
+
+必须复制：
+
+```text
+runtimes/win-x64/native/
 ```
 
-**问题**：`PluginLoadContext` 重写了 `Load()`（托管程序集解析）但**没有**重写 `LoadUnmanagedDll()`（原生库解析）。
+### 4. 启动前探测
 
-`.NET 的原生库解析流程`：
-1. `NativeLibrary.SetDllImportResolver` 回调
-2. **`AssemblyLoadContext.LoadUnmanagedDll()`** ← 没被重写，返回 `IntPtr.Zero`
-3. 默认探测：应用程序基目录 → 找不到！
+`QuestPdfHelper` 会在 UI 初始化阶段预探测 `QuestPDF` 是否可用，并把原因记录到：
 
-```
-插件目录:
-plugins/santacrab2/
-├── AutoModPlugins.dll
-├── AutoModPlugins.deps.json     ← 包含原生库路径信息
-└── runtimes/win-x64/native/
-    ├── QuestPdfSkia.dll         ← 文件在这里
-    └── ...
+- `QuestPdfHelper_diagnostic.log`
 
-.NET 默认只搜索:
-PKHeX.WinForms/bin/.../          ← 应用程序基目录（没有原生库）
+## 排查重点
 
-AssemblyDependencyResolver 能解析路径，但没人调用它！
-```
+1. `QuestPDF.dll` 是否存在
+2. `AutoModPlugins.deps.json` 是否存在
+3. `runtimes/win-x64/native/` 是否完整
+4. 插件是否复制到了 PKHeX 实际运行目录下
 
----
+## 结论
 
-## 修复方案
+这个异常不再意味着“切到别的 PDF 引擎继续导出”，而是明确表示 **当前 QuestPDF 运行环境不完整**。修复方向应聚焦在：
 
-### 核心修复：`PluginLoadContext.LoadUnmanagedDll()` （5 行代码）
+- 部署路径
+- 原生库完整性
+- `deps.json` 可用性
 
-```csharp
-// PKHeX.WinForms/Util/Plugins/PluginLoadContext.cs
-protected override nint LoadUnmanagedDll(string unmanagedDllName)
-{
-    var path = Resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
-    if (path != null)
-        return LoadUnmanagedDllFromPath(path);
-    return nint.Zero;
-}
-```
+更多背景见：
 
-**工作原理**：
-1. `AssemblyDependencyResolver` 读取插件的 `.deps.json` 文件
-2. `ResolveUnmanagedDllToPath("QuestPdfSkia")` → `runtimes/win-x64/native/QuestPdfSkia.dll`
-3. `LoadUnmanagedDllFromPath()` 加载原生库
-4. QuestPDF 的 P/Invoke 成功
-
-### 必要条件：部署 deps.json
-
-```xml
-<!-- AutoModPlugins.csproj -->
-<Copy SourceFiles="$(OutputPath)$(AssemblyName).deps.json"
-      DestinationFolder="$(PluginOutDir)" />
-```
-
----
-
-## 修改的文件
-
-| 文件 | 变更 | 项目 |
-|------|------|------|
-| `PluginLoadContext.cs` | 添加 `LoadUnmanagedDll()` 重写 | PKHeX.WinForms |
-| `AutoModPlugins.csproj` | 复制 `deps.json` 到插件目录 | 插件 |
-| `QuestPdfHelper.cs` | 简化为安全探测 + 缓存 | 插件 |
-| `FodyWeavers.xml` | 移除 `IncludeUnmanaged="true"` | 插件 |
-
----
-
-## 之前的尝试为什么失败
-
-| 方案 | 问题 |
-|------|------|
-| `NativeLibrary.TryLoad()` 预加载 | P/Invoke 通过 ALC 解析，不查已加载模块 |
-| `SetDllImportResolver()` 注册 | Costura 懒加载，时机无法保证 |
-| `Costura IncludeUnmanaged` | 与 .NET 10 不兼容 |
-
-**正确方案**：让 `AssemblyLoadContext` 自己处理 — 这是 .NET 的标准机制。
-
----
-
-## 部署结构
-
-```
-plugins/santacrab2/
-├── AutoModPlugins.dll           ← Costura 嵌入托管 DLL
-├── AutoModPlugins.deps.json     ← ★ 关键
-└── runtimes/win-x64/native/
-    ├── QuestPdfSkia.dll
-    ├── qpdf.dll
-    ├── zlib1.dll
-    ├── libgcc_s_seh-1.dll
-    ├── libstdc++-6.dll
-    └── libwinpthread-1.dll
-```
+- `QuestPDF单引擎化说明.md`
+- `QuestPDF-Technical-Reference.md`

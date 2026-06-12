@@ -63,12 +63,13 @@ public class PdfEngineTests
     {
         var options = new BoxReportOptions();
 
-        options.ExportPDF.Should().BeFalse("PDF export should be opt-in");
+        options.ExportPDF.Should().BeTrue("PDF should be the default export format");
         options.NativePDF.Should().BeFalse("native PDF should be opt-in");
         options.PdfEngine.Should().Be(PdfEngine.QuestPDF, "QuestPDF should be the default engine");
-        options.ExportMarkdown.Should().BeTrue("Markdown should be default export format");
+        options.ExportMarkdown.Should().BeFalse("Markdown should no longer be the default export format");
         options.IncludeBasicInfo.Should().BeTrue();
         options.IncludeSummary.Should().BeTrue();
+        options.IncludeRibbons.Should().BeTrue("ribbons should be enabled by default");
     }
 
     [Fact]

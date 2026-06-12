@@ -531,19 +531,34 @@ public class ReportDataCollector
         return GameInfo.GetLocationName(isEggLocation, loc, pk.Format, pk.Generation, pk.Version);
     }
 
-    private static string GetLanguageName(int language) => language switch
-    {
-        1 => "日本語",
-        2 => "English",
-        3 => "Français",
-        4 => "Italiano",
-        5 => "Deutsch",
-        7 => "Español",
-        8 => "한국어",
-        9 => "简体中文",
-        10 => "繁體中文",
-        _ => "Unknown"
-    };
+    private string GetLanguageName(int language) =>
+        _languageId is 9 or 10
+            ? language switch
+            {
+                1 => "日本語",
+                2 => "英语",
+                3 => "法语",
+                4 => "意大利语",
+                5 => "德语",
+                7 => "西班牙语",
+                8 => "韩语",
+                9 => "简体中文",
+                10 => "繁體中文",
+                _ => "未知"
+            }
+            : language switch
+            {
+                1 => "Japanese",
+                2 => "English",
+                3 => "French",
+                4 => "Italian",
+                5 => "German",
+                7 => "Spanish",
+                8 => "Korean",
+                9 => "Simplified Chinese",
+                10 => "Traditional Chinese",
+                _ => "Unknown"
+            };
 
     private static string GetMarkingsString7(IAppliedMarkings7 markings)
     {

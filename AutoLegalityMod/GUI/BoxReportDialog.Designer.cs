@@ -45,8 +45,6 @@ partial class BoxReportDialog
         GB_Format = new System.Windows.Forms.GroupBox();
         CHK_DOCX = new System.Windows.Forms.CheckBox();
         CHK_PDF = new System.Windows.Forms.CheckBox();
-        RB_PDFNative = new System.Windows.Forms.RadioButton();
-        RB_PDFImage = new System.Windows.Forms.RadioButton();
         CHK_PNG = new System.Windows.Forms.CheckBox();
         CHK_Markdown = new System.Windows.Forms.CheckBox();
         GB_Language = new System.Windows.Forms.GroupBox();
@@ -297,6 +295,8 @@ partial class BoxReportDialog
         CHK_Ribbons.Name = "CHK_Ribbons";
         CHK_Ribbons.Size = new System.Drawing.Size(75, 21);
         CHK_Ribbons.TabIndex = 7;
+        CHK_Ribbons.Checked = true;
+        CHK_Ribbons.CheckState = System.Windows.Forms.CheckState.Checked;
         CHK_Ribbons.Text = "缎带";
         CHK_Ribbons.UseVisualStyleBackColor = true;
         // 
@@ -358,13 +358,10 @@ partial class BoxReportDialog
         // 
         // GB_Format
         // 
-        RB_EngineQuestPDF = new System.Windows.Forms.RadioButton();
-        RB_EnginePdfSharp = new System.Windows.Forms.RadioButton();
-        PNL_PdfSharpMode = new System.Windows.Forms.Panel();
         PNL_PdfOptions = new System.Windows.Forms.Panel();
+        LBL_PdfEngine = new System.Windows.Forms.Label();
         CHK_Excel = new System.Windows.Forms.CheckBox();
         CHK_ExcelImages = new System.Windows.Forms.CheckBox();
-        PNL_PdfSharpMode.SuspendLayout();
         PNL_PdfOptions.SuspendLayout();
         GB_Format.Controls.Add(CHK_ExcelImages);
         GB_Format.Controls.Add(CHK_Excel);
@@ -383,8 +380,6 @@ partial class BoxReportDialog
         // CHK_Markdown
         // 
         CHK_Markdown.AutoSize = true;
-        CHK_Markdown.Checked = true;
-        CHK_Markdown.CheckState = System.Windows.Forms.CheckState.Checked;
         CHK_Markdown.Location = new System.Drawing.Point(10, 22);
         CHK_Markdown.Name = "CHK_Markdown";
         CHK_Markdown.Size = new System.Drawing.Size(90, 21);
@@ -405,6 +400,8 @@ partial class BoxReportDialog
         // CHK_PDF
         // 
         CHK_PDF.AutoSize = true;
+        CHK_PDF.Checked = true;
+        CHK_PDF.CheckState = System.Windows.Forms.CheckState.Checked;
         CHK_PDF.Location = new System.Drawing.Point(210, 22);
         CHK_PDF.Name = "CHK_PDF";
         CHK_PDF.Size = new System.Drawing.Size(87, 21);
@@ -445,70 +442,22 @@ partial class BoxReportDialog
         CHK_ExcelImages.Visible = false;
         CHK_ExcelImages.UseVisualStyleBackColor = true;
         // 
-        // PNL_PdfOptions — contains PDF engine radios and PdfSharp sub-options (2-row layout)
+        // PNL_PdfOptions — QuestPDF single-engine info panel
         // 
-        PNL_PdfOptions.Controls.Add(RB_EngineQuestPDF);
-        PNL_PdfOptions.Controls.Add(RB_EnginePdfSharp);
-        PNL_PdfOptions.Controls.Add(PNL_PdfSharpMode);
+        PNL_PdfOptions.Controls.Add(LBL_PdfEngine);
         PNL_PdfOptions.Location = new System.Drawing.Point(10, 72);
         PNL_PdfOptions.Name = "PNL_PdfOptions";
-        PNL_PdfOptions.Size = new System.Drawing.Size(440, 52);
-        PNL_PdfOptions.Visible = false;
+        PNL_PdfOptions.Size = new System.Drawing.Size(440, 24);
+        PNL_PdfOptions.Visible = true;
         // 
-        // RB_EngineQuestPDF
+        // LBL_PdfEngine
         // 
-        RB_EngineQuestPDF.AutoSize = true;
-        RB_EngineQuestPDF.Checked = true;
-        RB_EngineQuestPDF.Location = new System.Drawing.Point(0, 2);
-        RB_EngineQuestPDF.Name = "RB_EngineQuestPDF";
-        RB_EngineQuestPDF.Size = new System.Drawing.Size(88, 21);
-        RB_EngineQuestPDF.TabIndex = 0;
-        RB_EngineQuestPDF.TabStop = true;
-        RB_EngineQuestPDF.Text = "QuestPDF";
-        RB_EngineQuestPDF.UseVisualStyleBackColor = true;
-        RB_EngineQuestPDF.CheckedChanged += RB_PdfEngine_CheckedChanged;
-        // 
-        // RB_EnginePdfSharp
-        // 
-        RB_EnginePdfSharp.AutoSize = true;
-        RB_EnginePdfSharp.Location = new System.Drawing.Point(180, 2);
-        RB_EnginePdfSharp.Name = "RB_EnginePdfSharp";
-        RB_EnginePdfSharp.Size = new System.Drawing.Size(106, 21);
-        RB_EnginePdfSharp.TabIndex = 1;
-        RB_EnginePdfSharp.Text = "PdfSharpCore";
-        RB_EnginePdfSharp.UseVisualStyleBackColor = true;
-        RB_EnginePdfSharp.CheckedChanged += RB_PdfEngine_CheckedChanged;
-        // 
-        // PNL_PdfSharpMode — second row of PDF options
-        // 
-        PNL_PdfSharpMode.Controls.Add(RB_PDFImage);
-        PNL_PdfSharpMode.Controls.Add(RB_PDFNative);
-        PNL_PdfSharpMode.Location = new System.Drawing.Point(0, 26);
-        PNL_PdfSharpMode.Name = "PNL_PdfSharpMode";
-        PNL_PdfSharpMode.Size = new System.Drawing.Size(330, 26);
-        PNL_PdfSharpMode.Visible = false;
-        // 
-        // RB_PDFImage
-        // 
-        RB_PDFImage.AutoSize = true;
-        RB_PDFImage.Checked = true;
-        RB_PDFImage.Location = new System.Drawing.Point(0, 2);
-        RB_PDFImage.Name = "RB_PDFImage";
-        RB_PDFImage.Size = new System.Drawing.Size(140, 21);
-        RB_PDFImage.TabIndex = 0;
-        RB_PDFImage.TabStop = true;
-        RB_PDFImage.Text = "图片转PDF (推荐)";
-        RB_PDFImage.UseVisualStyleBackColor = true;
-        // 
-        // RB_PDFNative
-        // 
-        RB_PDFNative.AutoSize = true;
-        RB_PDFNative.Location = new System.Drawing.Point(160, 2);
-        RB_PDFNative.Name = "RB_PDFNative";
-        RB_PDFNative.Size = new System.Drawing.Size(90, 21);
-        RB_PDFNative.TabIndex = 1;
-        RB_PDFNative.Text = "原生PDF";
-        RB_PDFNative.UseVisualStyleBackColor = true;
+        LBL_PdfEngine.AutoSize = true;
+        LBL_PdfEngine.Location = new System.Drawing.Point(0, 3);
+        LBL_PdfEngine.Name = "LBL_PdfEngine";
+        LBL_PdfEngine.Size = new System.Drawing.Size(208, 17);
+        LBL_PdfEngine.TabIndex = 0;
+        LBL_PdfEngine.Text = "PDF 使用 QuestPDF 引擎导出";
         // 
         // GB_Language
         // 
@@ -581,8 +530,6 @@ partial class BoxReportDialog
         GB_Format.PerformLayout();
         PNL_PdfOptions.ResumeLayout(false);
         PNL_PdfOptions.PerformLayout();
-        PNL_PdfSharpMode.ResumeLayout(false);
-        PNL_PdfSharpMode.PerformLayout();
         GB_Language.ResumeLayout(false);
         ResumeLayout(false);
     }
@@ -618,12 +565,8 @@ partial class BoxReportDialog
     private System.Windows.Forms.GroupBox GB_Format;
     private System.Windows.Forms.CheckBox CHK_DOCX;
     private System.Windows.Forms.CheckBox CHK_PDF;
-    private System.Windows.Forms.RadioButton RB_EngineQuestPDF;
-    private System.Windows.Forms.RadioButton RB_EnginePdfSharp;
-    private System.Windows.Forms.Panel PNL_PdfSharpMode;
     private System.Windows.Forms.Panel PNL_PdfOptions;
-    private System.Windows.Forms.RadioButton RB_PDFNative;
-    private System.Windows.Forms.RadioButton RB_PDFImage;
+    private System.Windows.Forms.Label LBL_PdfEngine;
     private System.Windows.Forms.CheckBox CHK_PNG;
     private System.Windows.Forms.CheckBox CHK_Markdown;
     private System.Windows.Forms.CheckBox CHK_Excel;
