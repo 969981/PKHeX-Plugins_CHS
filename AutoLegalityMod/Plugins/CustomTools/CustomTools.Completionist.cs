@@ -19,11 +19,31 @@ public partial class CustomTools
             return;
         }
 
-        var confirmResult = WinFormsUtil.Prompt(
-            MessageBoxButtons.YesNo,
-            "是否为所有盒子中的宝可梦批量设置“完美状态”？",
-            "此操作会固定补齐缎带前置条件：亲密度、友好度、华丽大赛属性，以及第六世代超级锻炼。",
-            "如果当前是《剑 / 盾》存档，接下来还会询问是否处理 BattleVersion / 洗技能，以便尽量补齐大师级缎带。");
+        bool shiftPressed = (Control.ModifierKeys & Keys.Shift) == Keys.Shift;
+        bool useSavedDefaults = ShouldUseSavedRibbonBatchDefaults(AutoModPlugin._settings, shiftPressed);
+        string confirmText;
+        if (useSavedDefaults)
+        {
+            var defaults = GetRibbonBatchOptionsFromSettings(AutoModPlugin._settings, sav, forcePrerequisites: true) with
+            {
+                MaximizeRibbonPrerequisites = true,
+            };
+            confirmText =
+                "是否为所有盒子中的宝可梦批量设置“完美状态”？\n\n" +
+                "此操作会固定补齐缎带前置条件：亲密度、友好度、华丽大赛属性，以及第六世代超级锻炼。\n\n" +
+                "本次将直接按“插件设置”中的默认策略执行：\n" +
+                DescribeRibbonBatchOptions(defaults) +
+                "\n\n按住 Shift 再点此菜单，可临时弹出细项设置。";
+        }
+        else
+        {
+            confirmText =
+                "是否为所有盒子中的宝可梦批量设置“完美状态”？\n\n" +
+                "此操作会固定补齐缎带前置条件：亲密度、友好度、华丽大赛属性，以及第六世代超级锻炼。\n\n" +
+                "如果当前是《剑 / 盾》存档，接下来还会继续询问是否处理 BattleVersion / 洗技能，以便尽量补齐大师级缎带。";
+        }
+
+        var confirmResult = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, confirmText);
 
         if (confirmResult != DialogResult.Yes)
             return;

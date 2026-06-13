@@ -162,6 +162,38 @@ public class PluginSettings
     public bool SetBattleVersion { get; set; } = true;
 
     /// <summary>
+    /// Uses saved defaults for the box ribbon batch tools instead of asking every time.
+    /// 箱子批量缎带工具使用保存的默认值，而不是每次都弹窗询问。
+    /// </summary>
+    [Category(Customization)]
+    [Description("启用后，箱子批量添加全合规缎带 / 完美状态会直接使用下面保存的默认策略，不再每次弹窗询问。")]
+    public bool RibbonBatchUseSavedDefaults { get; set; } = true;
+
+    /// <summary>
+    /// Default prerequisite handling for the box ribbon batch tools.
+    /// 箱子批量缎带工具的默认前置条件处理方式。
+    /// </summary>
+    [Category(Customization)]
+    [Description("箱子批量缎带工具默认是否尽量补齐亲密度、友好度、华丽大赛属性与第六世代超级锻炼，以便解锁更多本来合法但缺前置的缎带。")]
+    public bool RibbonBatchMaximizePrerequisitesByDefault { get; set; } = true;
+
+    /// <summary>
+    /// Default BattleVersion handling for Sword/Shield ribbon batch operations.
+    /// 剑盾箱子批量缎带操作的默认 BattleVersion 处理方式。
+    /// </summary>
+    [Category(Customization)]
+    [Description("在《剑 / 盾》存档中，箱子批量缎带工具默认是否尝试为可转入剑盾的前代宝可梦设置 BattleVersion。")]
+    public bool RibbonBatchSetBattleVersionForSWSHByDefault { get; set; } = true;
+
+    /// <summary>
+    /// Default move reset handling when BattleVersion is applied in Sword/Shield.
+    /// 剑盾设置 BattleVersion 时的默认洗技能处理方式。
+    /// </summary>
+    [Category(Customization)]
+    [Description("在《剑 / 盾》存档中，若默认要设置 BattleVersion，则此项决定是否默认同时重置当前技能与重学技能为对战就绪状态。关闭后只配全合法缎带，不主动改技能。")]
+    public bool RibbonBatchResetMovesForBattleVersionByDefault { get; set; }
+
+    /// <summary>
     /// Attempts to choose a matching Poké Ball based on Pokémon color.
     /// 尝试根据宝可梦的颜色选择匹配的精灵球。
     /// </summary>

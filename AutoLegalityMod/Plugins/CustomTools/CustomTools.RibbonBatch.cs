@@ -1,4 +1,5 @@
 using System;
+using static PKHeX.Core.RibbonIndex;
 using System.Windows.Forms;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -34,8 +35,38 @@ public partial class CustomTools
         bool SuperTrainSupremelyTrained,
         ushort DistTrainBitFlags);
 
+    internal static RibbonBatchOptions GetRibbonBatchOptionsFromSettings(PluginSettings settings, SaveFile sav, bool forcePrerequisites)
+    {
+        var maximizePrerequisites = forcePrerequisites || settings.RibbonBatchMaximizePrerequisitesByDefault;
+        var setBattleVersionForSWSH = sav.Version is GameVersion.SW or GameVersion.SH && settings.RibbonBatchSetBattleVersionForSWSHByDefault;
+        var resetCurrentMovesForBattleVersion = setBattleVersionForSWSH && settings.RibbonBatchResetMovesForBattleVersionByDefault;
+        return new RibbonBatchOptions(maximizePrerequisites, setBattleVersionForSWSH, resetCurrentMovesForBattleVersion);
+    }
+
+    internal static bool ShouldUseSavedRibbonBatchDefaults(PluginSettings settings, bool shiftPressed) =>
+        settings.RibbonBatchUseSavedDefaults && !shiftPressed;
+
+    internal static string DescribeRibbonBatchOptions(RibbonBatchOptions options)
+    {
+        var lines = options.MaximizeRibbonPrerequisites
+            ? "前置条件：按设置自动补齐"
+            : "前置条件：不自动补齐";
+
+        if (!options.SetBattleVersionForSWSH)
+            return lines + "\n剑盾 BattleVersion：不处理";
+
+        return lines + "\n剑盾 BattleVersion：按设置自动处理" +
+               (options.ResetCurrentMovesForBattleVersion
+                   ? "\n技能处理：会同步洗技能"
+                   : "\n技能处理：不动当前技能");
+    }
+
     private RibbonBatchOptions? PromptRibbonBatchOptions(SaveFile sav, bool forcePrerequisites)
     {
+        bool shiftPressed = (Control.ModifierKeys & Keys.Shift) == Keys.Shift;
+        if (ShouldUseSavedRibbonBatchDefaults(AutoModPlugin._settings, shiftPressed))
+            return GetRibbonBatchOptionsFromSettings(AutoModPlugin._settings, sav, forcePrerequisites);
+
         bool maximizePrerequisites = forcePrerequisites;
         if (!forcePrerequisites)
         {
@@ -217,8 +248,55 @@ public partial class CustomTools
         if (enc == null)
             return;
 
+        RibbonApplicator.SetAllValidRibbons(pk);
+        TryApplyRandomLegalMark(pk, enc);
+    }
+
+    private static void TryApplyRandomLegalMark(PKM pk, IEncounterTemplate enc)
+    {
+        if (GetAppliedEncounterMarkCount(pk) != 0)
+            return;
+
         var set = new ShowdownSet(pk);
-        pk.SetSuggestedRibbons(set, enc, true);
+        if (pk is PK8 { Species: not (int)Species.Shedinja } pk8 && pk8.TryGetRandomValidMark(set, enc, out var mark8))
+        {
+            TryApplyMarkWithLegalityRecheck(pk8, mark8);
+            return;
+        }
+
+        if (pk is PK9 { Species: not (int)Species.Shedinja } pk9 && pk9.TryGetRandomValidMark(set, enc, out var mark9))
+            TryApplyMarkWithLegalityRecheck(pk9, mark9);
+    }
+
+    private static void TryApplyMarkWithLegalityRecheck(PKM pk, RibbonIndex mark)
+    {
+        if (pk is not IRibbonIndex ribbons)
+            return;
+
+        var clone = pk.Clone();
+        if (clone is not IRibbonIndex cloneRibbons)
+            return;
+
+        cloneRibbons.SetRibbonIndex(mark, true);
+        if (!new LegalityAnalysis(clone).Valid)
+            return;
+
+        ribbons.SetRibbonIndex(mark, true);
+    }
+
+    private static int GetAppliedEncounterMarkCount(PKM pk)
+    {
+        if (pk is not IRibbonIndex ribbons)
+            return 0;
+
+        int count = 0;
+        for (var mark = MarkLunchtime; mark <= MarkSlump; mark++)
+        {
+            if (ribbons.GetRibbon((int)mark))
+                count++;
+        }
+
+        return count;
     }
 
     private static void TryApplyWithRevert<TState>(PKM pk, Func<PKM, TState> capture, Action<PKM> apply, Action<PKM, TState> restore)

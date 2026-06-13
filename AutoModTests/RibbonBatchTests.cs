@@ -76,4 +76,72 @@ public class RibbonBatchTests
     {
         CustomTools.GetTargetBattleVersion(saveVersion).Should().Be(expected);
     }
+
+    [Fact]
+    public void GetRibbonBatchOptionsFromSettings_UsesSavedSwordShieldDefaults()
+    {
+        var settings = new PluginSettings
+        {
+            RibbonBatchUseSavedDefaults = true,
+            RibbonBatchMaximizePrerequisitesByDefault = false,
+            RibbonBatchSetBattleVersionForSWSHByDefault = true,
+            RibbonBatchResetMovesForBattleVersionByDefault = true,
+        };
+        var sav = BlankSaveFile.Get(GameVersion.SW, "ALM");
+
+        var options = CustomTools.GetRibbonBatchOptionsFromSettings(settings, sav, forcePrerequisites: false);
+
+        options.MaximizeRibbonPrerequisites.Should().BeFalse();
+        options.SetBattleVersionForSWSH.Should().BeTrue();
+        options.ResetCurrentMovesForBattleVersion.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GetRibbonBatchOptionsFromSettings_ForcePrerequisitesOverridesSavedDefault()
+    {
+        var settings = new PluginSettings
+        {
+            RibbonBatchUseSavedDefaults = true,
+            RibbonBatchMaximizePrerequisitesByDefault = false,
+            RibbonBatchSetBattleVersionForSWSHByDefault = false,
+            RibbonBatchResetMovesForBattleVersionByDefault = true,
+        };
+        var sav = BlankSaveFile.Get(GameVersion.SH, "ALM");
+
+        var options = CustomTools.GetRibbonBatchOptionsFromSettings(settings, sav, forcePrerequisites: true);
+
+        options.MaximizeRibbonPrerequisites.Should().BeTrue();
+        options.SetBattleVersionForSWSH.Should().BeFalse();
+        options.ResetCurrentMovesForBattleVersion.Should().BeFalse();
+    }
+
+    [Fact]
+    public void GetRibbonBatchOptionsFromSettings_DisablesBattleVersionOutsideSwordShield()
+    {
+        var settings = new PluginSettings
+        {
+            RibbonBatchUseSavedDefaults = true,
+            RibbonBatchMaximizePrerequisitesByDefault = true,
+            RibbonBatchSetBattleVersionForSWSHByDefault = true,
+            RibbonBatchResetMovesForBattleVersionByDefault = true,
+        };
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+
+        var options = CustomTools.GetRibbonBatchOptionsFromSettings(settings, sav, forcePrerequisites: false);
+
+        options.MaximizeRibbonPrerequisites.Should().BeTrue();
+        options.SetBattleVersionForSWSH.Should().BeFalse();
+        options.ResetCurrentMovesForBattleVersion.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void ShouldUseSavedRibbonBatchDefaults_RespectsShiftOverride(bool enabled, bool shiftPressed, bool expected)
+    {
+        var settings = new PluginSettings { RibbonBatchUseSavedDefaults = enabled };
+
+        CustomTools.ShouldUseSavedRibbonBatchDefaults(settings, shiftPressed).Should().Be(expected);
+    }
 }
