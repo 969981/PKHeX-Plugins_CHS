@@ -7,10 +7,10 @@
 > - `RequestedNatureMatchPolicy` 已实装为 `Ignore / NativeOnly / AllowMintAdjusted`
 > - `MatchRequestedEVs` 已实装
 > - `ConstrainedIVStrategy` 已实装第一版
-> - 已补充对应集成测试，覆盖忽略 EV、仅原生性格、允许薄荷性格，以及旧世代普通遭遇与高相关闪光场景下的高 IV 候选优化与 `0 Atk / 0 Spe` 保留
+> - 已补充对应集成测试，覆盖忽略 EV、仅原生性格、允许薄荷性格，以及旧世代普通遭遇、高相关闪光场景、旧世代配信/特殊蛋场景下的高 IV 候选优化与 `0 Atk / 0 Spe` 保留
 >
 > 仍处于规划阶段的内容：
-> - 更广泛的三四代普通遭遇、蛋、配信与其它特殊来源的高 IV 候选优化
+> - 更广泛的三四代配信本体与其它特殊来源的高 IV 候选优化
 
 ## 1. 背景
 

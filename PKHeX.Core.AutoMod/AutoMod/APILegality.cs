@@ -933,7 +933,6 @@ public static class APILegality
         MatchRequestedBuild &&
         RequiresRequestedNature() &&
         ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
-        set.Shiny &&
         context is EntityContext.Gen3 or EntityContext.Gen4 or EntityContext.Gen5;
 
     private static RegenTemplate GetEffectiveEggTemplate(RegenTemplate set, EntityContext context, byte generation)
@@ -1885,7 +1884,45 @@ public static class APILegality
     public static PKM GenerateEgg(this ITrainerInfo dest, RegenTemplate set, out LegalizationResult result)
     {
         result = LegalizationResult.Failed;
+        var requestedSet = set;
+        bool optimizeConstrainedIVs = ShouldRelaxConstrainedEggIVs(dest.Context, requestedSet);
+        int attempts = optimizeConstrainedIVs ? 24 : 1;
         set = GetEffectiveEggTemplate(set, dest.Context, dest.Generation);
+        PKM? bestLegal = null;
+        int bestLegalScore = int.MinValue;
+        PKM? last = null;
+
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            var candidate = GenerateEggSinglePass(dest, set, out var candidateResult);
+            last = candidate;
+            if (candidateResult != LegalizationResult.Regenerated)
+                continue;
+
+            if (!optimizeConstrainedIVs)
+            {
+                result = LegalizationResult.Regenerated;
+                return candidate;
+            }
+
+            int score = GetConstrainedIVScore(candidate, requestedSet);
+            if (score > bestLegalScore)
+            {
+                bestLegal = candidate;
+                bestLegalScore = score;
+            }
+        }
+        if (bestLegal != null)
+        {
+            result = LegalizationResult.Regenerated;
+            return bestLegal;
+        }
+        return last ?? EntityBlank.GetBlank(dest);
+    }
+
+    private static PKM GenerateEggSinglePass(this ITrainerInfo dest, RegenTemplate set, out LegalizationResult result)
+    {
+        result = LegalizationResult.Failed;
         var template = EntityBlank.GetBlank(dest);
         template.ApplySetDetails(set);
         if (dest.Generation <= 2)
@@ -1895,10 +1932,8 @@ public static class APILegality
 
         var peek = new PeekEnumerator<IEncounterable>(encounters);
         if (!peek.PeekIsNext())
-        {
-            result = LegalizationResult.Failed;
             return template;
-        }
+
         var mutations = EncounterMutationUtil.GetSuggested(dest.Context, set.Level);
         var criteria = EncounterCriteria.GetCriteria(set, template.PersonalInfo, mutations);
         while (peek.MoveNext())
@@ -1960,6 +1995,7 @@ public static class APILegality
                 return raw;
             }
         }
+
         return template;
     }
 }

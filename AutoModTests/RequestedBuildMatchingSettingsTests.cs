@@ -370,6 +370,50 @@ IVs: 31 HP / 0 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
     }
 
     [Fact]
+    public static void GenerateEgg_ShouldPreferHigherLegalIVsForConstrainedGen3EventEggWhenConfigured()
+    {
+        const string setText = """
+Farfetch'd
+Level: 5
+Jolly Nature
+IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
+- Wish
+- Yawn
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var originalConstrainedIVStrategy = APILegality.ConstrainedIVStrategy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+
+            var strictAverage = AverageEggIVSum(GameVersion.FR, setText, attempts: 8);
+
+            TrainerSettings.Clear();
+
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVs;
+
+            var preferredAverage = AverageEggIVSum(GameVersion.FR, setText, attempts: 8);
+
+            preferredAverage.Should().BeGreaterThan(strictAverage + 25, "old-generation event eggs should also resample correlated legal candidates and keep the strongest legal IV spread when higher-IV optimization is enabled");
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            APILegality.ConstrainedIVStrategy = originalConstrainedIVStrategy;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
     public static void GenerateEgg_ShouldPreserveRequestedZeroSpeedWhenCompetitiveZeroStrategyIsUsed()
     {
         const string setText = """
@@ -456,6 +500,15 @@ IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 0 Spe
         int total = 0;
         for (int i = 0; i < attempts; i++)
             total += SumIVs(Generate(version, setText).Created);
+
+        return total / (double)attempts;
+    }
+
+    private static double AverageEggIVSum(GameVersion version, string setText, int attempts)
+    {
+        int total = 0;
+        for (int i = 0; i < attempts; i++)
+            total += SumIVs(GenerateEgg(version, setText).Created);
 
         return total / (double)attempts;
     }

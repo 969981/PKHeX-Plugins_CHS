@@ -74,8 +74,8 @@
     *   **选项**:
         *   `StrictRequestedIVs`: 保持原本的请求 IV 语义，不额外为了高个体而重复挑选候选。
         *   `PreferHighestLegalIVs`: 在强相关场景里保住合法性与请求性格后，额外多找几次合法候选，并优先选择天然 IV 更高的结果。
-        *   `PreferHighestLegalIVsPreserveCompetitiveZeroes`: 在当前已覆盖的强相关闪光场景里，继续追求更高天然 IV，但会优先保住显式请求的 `0 Atk / 0 Spe`。
-    *   **当前覆盖范围**: 目前已经覆盖旧世代普通遭遇，以及高相关的旧世代闪光场景；现代世代与更复杂的旧世代特例还会继续扩。
+        *   `PreferHighestLegalIVsPreserveCompetitiveZeroes`: 在当前已覆盖的强相关旧世代场景里，继续追求更高天然 IV，但会优先保住显式请求的 `0 Atk / 0 Spe`。
+    *   **当前覆盖范围**: 目前已经覆盖旧世代普通遭遇、高相关的旧世代闪光场景，以及旧世代配信/特殊蛋场景；现代世代与更多特殊来源还会继续扩。
 *   **ForceSpecifiedBall**
     *   **含义**: 如果 Showdown 文本里指定了球种（如 `Ball: Love Ball`），强制尝试使用该球种，即使它不合法（这可能导致最终生成的宝可梦不合法）。
     *   **默认**: `True`
@@ -104,12 +104,12 @@
 *   如果 `RequestedNatureMatchPolicy = NativeOnly`，ALM 会尽量保住原生性格，不会额外使用薄荷性格来凑请求性格。
 *   如果 `RequestedNatureMatchPolicy = AllowMintAdjusted`，在支持 `StatNature` 的格式里，会优先尝试保住请求性格效果。
 *   如果 `MatchRequestedEVs = False`，即使模板写了 EV，也不会在最终结果里强制写入这些努力值。
-*   如果 `ConstrainedIVStrategy = PreferHighestLegalIVs`，在当前已覆盖的旧世代普通遭遇与高相关闪光场景里，ALM 不再满足于“第一个合法结果”，而是会继续抽样并优先挑选天然 IV 更高的合法候选。
-*   如果 `ConstrainedIVStrategy = PreferHighestLegalIVsPreserveCompetitiveZeroes`，在当前已覆盖的旧世代场景里，ALM 会尽量同时保住更高天然 IV 与显式请求的 `0 Atk / 0 Spe`。
+*   如果 `ConstrainedIVStrategy = PreferHighestLegalIVs`，在当前已覆盖的旧世代普通遭遇、高相关闪光场景与旧世代配信/特殊蛋场景里，ALM 不再满足于“第一个合法结果”，而是会继续抽样并优先挑选天然 IV 更高的合法候选。
+*   如果 `ConstrainedIVStrategy = PreferHighestLegalIVsPreserveCompetitiveZeroes`，在当前已覆盖的旧世代场景里，ALM 会尽量同时保住更高天然 IV 与显式请求的 `0 Atk / 0 Spe`，包括相同的旧世代配信/特殊蛋路径。
 
 尚未在这轮实装的部分：
 
-*   更广泛的三四代普通遭遇、配信、蛋与其它特殊相关性来源的高 IV 候选优化。
+*   更广泛的三四代配信本体与其它特殊相关性来源的高 IV 候选优化。
 
 ## 5. 活体图鉴设置 (Living Dex Settings)
 
