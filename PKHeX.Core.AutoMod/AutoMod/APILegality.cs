@@ -897,8 +897,7 @@ public static class APILegality
         MatchRequestedBuild &&
         RequiresRequestedNature() &&
         ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
-        enc.Generation is 3 or 4 or 5 &&
-        set.Shiny;
+        enc.Generation is 3 or 4 or 5;
 
     private static int GetConstrainedIVOptimizationAttempts(IEncounterTemplate enc, IBattleTemplate set) =>
         ShouldOptimizeConstrainedIVs(enc, set) ? 24 : 1;
