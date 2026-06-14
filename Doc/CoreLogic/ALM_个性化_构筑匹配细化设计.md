@@ -7,10 +7,9 @@
 > - `RequestedNatureMatchPolicy` 已实装为 `Ignore / NativeOnly / AllowMintAdjusted`
 > - `MatchRequestedEVs` 已实装
 > - `ConstrainedIVStrategy` 已实装第一版
-> - 已补充对应集成测试，覆盖忽略 EV、仅原生性格、允许薄荷性格，以及旧世代高相关闪光场景下的高 IV 候选优化
+> - 已补充对应集成测试，覆盖忽略 EV、仅原生性格、允许薄荷性格，以及旧世代高相关闪光场景下的高 IV 候选优化与 `0 Atk / 0 Spe` 保留
 >
 > 仍处于规划阶段的内容：
-> - `PreferHighestLegalIVsPreserveCompetitiveZeroes` 的专项行为
 > - 更广泛的三四代普通遭遇、蛋、配信与其它特殊来源的高 IV 候选优化
 
 ## 1. 背景
@@ -290,7 +289,7 @@ public enum RequestedNatureMatchPolicy
 - 当前默认值仍为 `StrictRequestedIVs`，保持旧行为兼容
 - `PreferHighestLegalIVs` 已接入设置层与核心逻辑
 - 当前首轮实现聚焦于旧世代高相关闪光场景：当开启请求性格匹配时，不再在第一个合法候选处提前返回，而是会继续抽样并优先保留天然 IV 更高的合法结果
-- `PreferHighestLegalIVsPreserveCompetitiveZeroes` 目前只完成枚举与设置预留，尚未补上专门的保 `0 Atk / 0 Spe` 候选打分
+- `PreferHighestLegalIVsPreserveCompetitiveZeroes` 已完成第一版，当前会在已覆盖的旧世代高相关闪光场景里优先保留显式请求的 `0 Atk / 0 Spe`
 
 建议属性：
 
@@ -699,7 +698,7 @@ UI 与配置层仍保持独立字段，核心层再把它们组装起来。
 
 ### 第八轮：保留竞争低 IV 的策略
 
-当前状态：未开始
+当前状态：部分完成
 
 新增测试：
 

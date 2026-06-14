@@ -292,6 +292,94 @@ Jolly Nature
         }
     }
 
+    [Fact]
+    public static void GenerateEgg_ShouldPreserveRequestedZeroAttackWhenCompetitiveZeroStrategyIsUsed()
+    {
+        const string setText = """
+Magikarp
+Ability: Swift Swim
+Level: 1
+Egg: Yes
+Shiny: Yes
+Jolly Nature
+IVs: 31 HP / 0 Atk / 31 Def / 31 SpA / 31 SpD / 31 Spe
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var originalConstrainedIVStrategy = APILegality.ConstrainedIVStrategy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+
+            var result = GenerateEgg(GameVersion.E, setText);
+
+            result.Status.Should().Be(LegalizationResult.Regenerated);
+            result.Created.IsEgg.Should().BeTrue();
+            result.Created.IsShiny.Should().BeTrue();
+            result.Created.Nature.Should().Be(Nature.Jolly);
+            result.Created.IV_ATK.Should().Be(0, "the competitive-zero preservation strategy should keep the explicitly requested 0 Atk IV in constrained shiny egg scenarios");
+            new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            APILegality.ConstrainedIVStrategy = originalConstrainedIVStrategy;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateEgg_ShouldPreserveRequestedZeroSpeedWhenCompetitiveZeroStrategyIsUsed()
+    {
+        const string setText = """
+Magikarp
+Ability: Swift Swim
+Level: 1
+Egg: Yes
+Shiny: Yes
+Quiet Nature
+IVs: 31 HP / 31 Atk / 31 Def / 31 SpA / 31 SpD / 0 Spe
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var originalConstrainedIVStrategy = APILegality.ConstrainedIVStrategy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+
+            var result = GenerateEgg(GameVersion.E, setText);
+
+            result.Status.Should().Be(LegalizationResult.Regenerated);
+            result.Created.IsEgg.Should().BeTrue();
+            result.Created.IsShiny.Should().BeTrue();
+            result.Created.Nature.Should().Be(Nature.Quiet);
+            result.Created.IV_SPE.Should().Be(0, "the competitive-zero preservation strategy should keep the explicitly requested 0 Spe IV in constrained shiny egg scenarios");
+            new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            APILegality.ConstrainedIVStrategy = originalConstrainedIVStrategy;
+            TrainerSettings.Clear();
+        }
+    }
+
     private static APILegality.AsyncLegalizationResult Generate(GameVersion version, string setText)
     {
         var sav = BlankSaveFile.Get(version, "ALM");
@@ -303,6 +391,26 @@ Jolly Nature
         try
         {
             return sav.GetLegalFromSet(new ShowdownSet(setText));
+        }
+        finally
+        {
+            APILegality.EnableDevMode = originalDevMode;
+        }
+    }
+
+    private static APILegality.AsyncLegalizationResult GenerateEgg(GameVersion version, string setText)
+    {
+        var sav = BlankSaveFile.Get(version, "ALM");
+        var originalDevMode = APILegality.EnableDevMode;
+        APILegality.EnableDevMode = true;
+        TrainerSettings.Register(sav);
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        try
+        {
+            var regen = new RegenTemplate(new ShowdownSet(setText));
+            var created = sav.GenerateEgg(regen, out var status);
+            return new APILegality.AsyncLegalizationResult(created, status);
         }
         finally
         {

@@ -231,7 +231,7 @@ public class PluginSettings
     /// 控制在 PID/个体值相关性受限的旧世代遭遇中，如何放宽请求个体值。
     /// </summary>
     [Category(Customization)]
-    [Description("控制在三至五代等 PID/个体值相关性较强的场景里，是否放宽请求 IV 以优先保住合法性与请求性格。当前首轮实现主要覆盖老世代闪蛋等强相关场景。")]
+    [Description("控制在三至五代等 PID/个体值相关性较强的场景里，如何处理请求 IV。可保持严格请求、优先更高天然个体，或在当前已覆盖的强相关闪光场景中额外保留显式请求的 0 Atk / 0 Spe。")]
     public CorrelationConstrainedIVStrategy ConstrainedIVStrategy { get; set; } = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
 
     // 生成的宝可梦等级都是100级的原因
