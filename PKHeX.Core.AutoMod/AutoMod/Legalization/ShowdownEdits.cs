@@ -56,6 +56,8 @@ public static class ShowdownEdits
     {
         if (pk.Nature == set.Nature || set.Nature == Nature.Random)
             return;
+
+        bool allowMintAdjusted = APILegality.AllowsMintAdjustedNature(pk);
         if (enc.Generation <= 2 && pk.Format >= 7)
         {
             if (pk.MetLevel == 2)
@@ -67,6 +69,9 @@ public static class ShowdownEdits
         var val = set.Nature <= Nature.Quirky ? set.Nature : Nature.Hardy;
         if (pk.Species == (ushort)Species.Toxtricity)
         {
+            if (allowMintAdjusted)
+                pk.StatNature = val;
+
             if (pk.Form == ToxtricityUtil.GetAmpLowKeyResult(val))
                 pk.Nature = val; // StatNature already set
 
@@ -77,26 +82,59 @@ public static class ShowdownEdits
         }
         if (enc is IEncounter9a || enc is WA9)
         {
-            pk.StatNature = val;
-            if (pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
-                pk.StatNature = Nature.Serious;
+            if (allowMintAdjusted)
+            {
+                pk.StatNature = val;
+                if (pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
+                    pk.StatNature = Nature.Serious;
+            }
             return;
         }
-        pk.SetNature(val);
+
         if (enc.Generation is not (3 or 4))
         {
             var orig = pk.Nature;
-            if (orig == val)
-                return;
+            if (!allowMintAdjusted && pk.Format >= 8)
+            {
+                var origStatNature = pk.StatNature;
+                if (orig == val)
+                {
+                    pk.StatNature = val;
+                    return;
+                }
 
-            var la = new LegalityAnalysis(pk);
-            pk.Nature = val;
-            var la2 = new LegalityAnalysis(pk);
-            var enc1 = la.EncounterMatch;
-            var enc2 = la2.EncounterMatch;
-            if (enc is not IEncounterEgg && ((!ReferenceEquals(enc1, enc2) && enc1 is not IEncounterEgg) || la2.Results.Any(z => z.Identifier is CheckIdentifier.Nature or CheckIdentifier.Encounter && !z.Valid)))
-                pk.Nature = orig;
+                var la = new LegalityAnalysis(pk);
+                pk.Nature = val;
+                pk.StatNature = val;
+                var la2 = new LegalityAnalysis(pk);
+                var enc1 = la.EncounterMatch;
+                var enc2 = la2.EncounterMatch;
+                if (enc is not IEncounterEgg && ((!ReferenceEquals(enc1, enc2) && enc1 is not IEncounterEgg) || la2.Results.Any(z => z.Identifier is CheckIdentifier.Nature or CheckIdentifier.Encounter && !z.Valid)))
+                {
+                    pk.Nature = orig;
+                    pk.StatNature = origStatNature;
+                }
+            }
+            else
+            {
+                pk.SetNature(val);
+                if (orig == val)
+                    return;
+
+                var la = new LegalityAnalysis(pk);
+                pk.Nature = val;
+                var la2 = new LegalityAnalysis(pk);
+                var enc1 = la.EncounterMatch;
+                var enc2 = la2.EncounterMatch;
+                if (enc is not IEncounterEgg && ((!ReferenceEquals(enc1, enc2) && enc1 is not IEncounterEgg) || la2.Results.Any(z => z.Identifier is CheckIdentifier.Nature or CheckIdentifier.Encounter && !z.Valid)))
+                    pk.Nature = orig;
+            }
         }
+        else
+        {
+            pk.SetNature(val);
+        }
+
         if (pk.Format >= 8 && pk.StatNature != pk.Nature && pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
             pk.StatNature = Nature.Serious;
     }

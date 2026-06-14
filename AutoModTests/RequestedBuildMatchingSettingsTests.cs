@@ -124,6 +124,174 @@ Timid Nature
         }
     }
 
+    [Fact]
+    public static void GetLegalFromSet_ShouldSkipRequestedEVsWhenMatchRequestedEVsDisabled()
+    {
+        const string setText = """
+Pikachu @ Light Ball
+Ability: Static
+Level: 50
+EVs: 4 Def / 252 SpA / 252 Spe
+Timid Nature
+- Thunderbolt
+- Volt Switch
+- Tera Blast
+- Protect
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = false;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+
+            var result = Generate(GameVersion.SL, setText);
+
+            result.Status.Should().Be(LegalizationResult.Regenerated);
+            result.Created.Nature.Should().Be(Nature.Timid);
+            SumEVs(result.Created).Should().Be(0, "EV matching should be independently disableable while keeping requested nature matching active");
+            result.Created.Move1.Should().Be((int)Move.Thunderbolt);
+            new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
+    [InlineData(Nature.Timid)]
+    [InlineData(Nature.Jolly)]
+    [InlineData(Nature.Modest)]
+    public static void GetLegalFromSet_ShouldKeepNativeNatureOnlyInPLAWhenPolicyRequiresIt(Nature requestedNature)
+    {
+        var setText = $$"""
+Pikachu
+Ability: Static
+Level: 50
+{{requestedNature}} Nature
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+
+            var result = Generate(GameVersion.PLA, setText);
+
+            result.Status.Should().Be(LegalizationResult.Regenerated);
+            result.Created.StatNature.Should().Be(result.Created.Nature, "NativeOnly should not keep a separate mint-adjusted nature");
+            new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
+    [InlineData(Nature.Timid)]
+    [InlineData(Nature.Jolly)]
+    [InlineData(Nature.Modest)]
+    public static void GetLegalFromSet_ShouldApplyRequestedStatNatureInPLAWhenMintAdjustedPolicyIsUsed(Nature requestedNature)
+    {
+        var setText = $$"""
+Pikachu
+Ability: Static
+Level: 50
+{{requestedNature}} Nature
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+
+            var result = Generate(GameVersion.PLA, setText);
+
+            result.Status.Should().Be(LegalizationResult.Regenerated);
+            result.Created.StatNature.Should().Be(requestedNature, "AllowMintAdjusted should preserve the requested competitive nature effect when the target format supports it");
+            new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GetLegalFromSet_ShouldPreferHigherLegalIVsForConstrainedGen3ShinyStaticWhenConfigured()
+    {
+        const string setText = """
+Mew
+Level: 100
+Shiny: Yes
+Jolly Nature
+""";
+
+        var originalBuild = APILegality.MatchRequestedBuild;
+        var originalMatchEVs = APILegality.MatchRequestedEVs;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var originalConstrainedIVStrategy = APILegality.ConstrainedIVStrategy;
+
+        try
+        {
+            APILegality.MatchRequestedBuild = true;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+
+            var strictResult = Generate(GameVersion.E, setText);
+            strictResult.Status.Should().Be(LegalizationResult.Regenerated);
+            strictResult.Created.IsShiny.Should().BeTrue();
+            strictResult.Created.Nature.Should().Be(Nature.Jolly);
+            new LegalityAnalysis(strictResult.Created).Valid.Should().BeTrue();
+
+            TrainerSettings.Clear();
+
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVs;
+
+            var preferredResult = Generate(GameVersion.E, setText);
+
+            preferredResult.Status.Should().Be(LegalizationResult.Regenerated);
+            preferredResult.Created.IsShiny.Should().BeTrue();
+            preferredResult.Created.Nature.Should().Be(Nature.Jolly);
+            SumIVs(preferredResult.Created).Should().BeGreaterThanOrEqualTo(115, "the preferred strategy should keep sampling constrained old-generation candidates until it finds a meaningfully stronger legal IV spread");
+            new LegalityAnalysis(preferredResult.Created).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.MatchRequestedBuild = originalBuild;
+            APILegality.MatchRequestedEVs = originalMatchEVs;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            APILegality.ConstrainedIVStrategy = originalConstrainedIVStrategy;
+            TrainerSettings.Clear();
+        }
+    }
+
     private static APILegality.AsyncLegalizationResult Generate(GameVersion version, string setText)
     {
         var sav = BlankSaveFile.Get(version, "ALM");
@@ -143,4 +311,5 @@ Timid Nature
     }
 
     private static int SumEVs(PKM pk) => pk.EV_HP + pk.EV_ATK + pk.EV_DEF + pk.EV_SPA + pk.EV_SPD + pk.EV_SPE;
+    private static int SumIVs(PKM pk) => pk.IV_HP + pk.IV_ATK + pk.IV_DEF + pk.IV_SPA + pk.IV_SPD + pk.IV_SPE;
 }

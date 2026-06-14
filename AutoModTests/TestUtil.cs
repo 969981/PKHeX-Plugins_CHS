@@ -29,6 +29,9 @@ public static class TestUtil
             Legalizer.EnableEasterEggs = false;
             APILegality.SetAllLegalRibbons = false;
             APILegality.MatchRequestedBuild = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
             APILegality.Timeout = 99999;
             APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
             ParseSettings.Settings.Handler.CheckActiveHandler = false;

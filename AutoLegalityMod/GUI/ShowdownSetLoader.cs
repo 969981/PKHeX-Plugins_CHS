@@ -360,6 +360,9 @@ public static class ShowdownSetLoader
         APILegality.SetMatchingBalls = settings.SetMatchingBalls;
         APILegality.ForceSpecifiedBall = settings.ForceSpecifiedBall;
         APILegality.MatchRequestedBuild = settings.MatchRequestedBuild;
+        APILegality.RequestedNatureMatchPolicy = settings.RequestedNatureMatchPolicy;
+        APILegality.MatchRequestedEVs = settings.MatchRequestedEVs;
+        APILegality.ConstrainedIVStrategy = settings.ConstrainedIVStrategy;
         APILegality.UseCompetitiveMarkings = settings.UseCompetitiveMarkings;
         APILegality.UseMarkings = settings.UseMarkings;
         APILegality.EnableDevMode = settings.EnableDevMode;

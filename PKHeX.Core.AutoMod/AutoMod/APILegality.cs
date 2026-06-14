@@ -44,6 +44,24 @@ public static class APILegality
     public static bool MatchRequestedBuild { get; set; } = true;
 
     /// <summary>
+    /// Controls how requested natures are matched during generation.
+    /// 控制生成过程中如何匹配请求性格。
+    /// </summary>
+    public static RequestedNatureMatchPolicy RequestedNatureMatchPolicy { get; set; } = RequestedNatureMatchPolicy.AllowMintAdjusted;
+
+    /// <summary>
+    /// Whether requested EVs should still be applied after a legal candidate is generated.
+    /// 生成出合法个体后，是否继续应用请求的努力值。
+    /// </summary>
+    public static bool MatchRequestedEVs { get; set; } = true;
+
+    /// <summary>
+    /// Controls how IVs should be handled for correlation-constrained older-generation encounters.
+    /// 控制在相关性受限的旧世代遭遇中如何处理请求个体值。
+    /// </summary>
+    public static CorrelationConstrainedIVStrategy ConstrainedIVStrategy { get; set; } = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+
+    /// <summary>
     /// 是否使用竞技场风格的标记规则（影响标记的算法）。
     /// </summary>
     public static bool UseCompetitiveMarkings { get; set; }
@@ -184,111 +202,143 @@ public static class APILegality
         if (set is { Shiny: true, Species: (ushort)Species.Keldeo }) //Keldeo seems to be the only recent shiny unlock impacted by this encounter order failure, add edge case for it until a better solution can be found
             encounters = encounters.OrderByDescending(e => e.Shiny == Shiny.Always);
         PKM? last = null;
+        PKM? bestLegal = null;
+        int bestLegalScore = int.MinValue;
         var timer = Stopwatch.StartNew();
         foreach (var enc in encounters)
         {
-            // Return out if set times out
-            if (timer.Elapsed.TotalSeconds >= Timeout)
-            {
-                timer.Stop();
-                satisfied = LegalizationResult.Timeout;
-                return template;
-            }
-
-            // Look before we leap -- don't waste time generating invalid / incompatible junk.
             if (!IsEncounterValid(set, enc, abilityreq, destVer))
                 continue;
 
             criteria = SetSpecialCriteria(criteria, enc, set);
+            bool optimizeConstrainedIVs = ShouldOptimizeConstrainedIVs(enc, set);
+            int attempts = GetConstrainedIVOptimizationAttempts(enc, set);
 
-            // Create the PKM from the template.
-            var tr = TradeRestrictions.IsUntradableEncounter(enc) ? dest : GetTrainer(regen, enc, set, dest);
-            var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
-            if (raw.OriginalTrainerName.Length == 0)
+            for (int attempt = 0; attempt < attempts; attempt++)
             {
-                raw.Language = tr.Language;
-                tr.ApplyTo(raw);
-            }
-            raw = raw.SanityCheckLocation(enc);
-            if (raw.IsEgg) // PGF events are sometimes eggs. Force hatch them before proceeding
-                raw.HandleEggEncounters(enc, tr);
-            if (enc is (IGenerateSeed32 or IGenerateSeed64) && regen.SeedFilters.Any())
-            {
-                switch (enc)
+                if (timer.Elapsed.TotalSeconds >= Timeout)
                 {
-                    case IGenerateSeed32 GS32:
-                        var converted = Convert.ToUInt32(regen.SeedFilters[0], 16);
-                        GS32.GenerateSeed32(raw, converted);
-                        if (enc is ITeraRaid9 tr9)
-                        {
-                            var type = Tera9RNG.GetTeraType(converted, tr9.TeraType, enc.Species, enc.Form);
-                            ((PK9)raw).TeraTypeOriginal = (MoveType)type;
-                            if (set.TeraType != MoveType.Any && (MoveType)type != set.TeraType && TeraTypeUtil.CanChangeTeraType(enc.Species))
-                                ((PK9)raw).SetTeraType(set.TeraType);
-                        }
-                        break;
-                    case IGenerateSeed64 GS64:
-                        var converted64 = Convert.ToUInt64(regen.SeedFilters[0], 16);
-                        GS64.GenerateSeed64(raw, converted64); break;
+                    timer.Stop();
+                    satisfied = LegalizationResult.Timeout;
+                    return bestLegal ?? template;
                 }
-            }
-            else
-            {
-                raw.PreSetPIDIV(enc, set, criteria);
-            }
-            // Transfer any VC1 via VC2, as there may be GSC exclusive moves requested.
-            if (dest.Generation >= 7 && raw is PK1 basepk1)
-                raw = basepk1.ConvertToPK2();
 
-            // Bring to the target generation and filter
-            var pk = EntityConverter.ConvertToType(raw, destType, out _);
-            if (pk == null)
-                continue;
+                var tr = TradeRestrictions.IsUntradableEncounter(enc) ? dest : GetTrainer(regen, enc, set, dest);
+                var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
+                if (raw.OriginalTrainerName.Length == 0)
+                {
+                    raw.Language = tr.Language;
+                    tr.ApplyTo(raw);
+                }
 
-            if (dest.Generation >= 8 && HomeTrackerUtil.IsRequired(enc, pk) && !AllowHOME)
-                continue;
+                raw = raw.SanityCheckLocation(enc);
+                if (raw.IsEgg)
+                    raw.HandleEggEncounters(enc, tr);
 
-            // Apply final details
-            ApplySetDetails(pk, set, dest, enc, regen, criteria);
-            // Apply final tweaks to the data.
-            if (pk is IGigantamax gmax && gmax.CanGigantamax != set.CanGigantamax)
-            {
-                if (!Gigantamax.CanToggle(pk.Species, pk.Form, enc.Species, enc.Form))
+                if (enc is (IGenerateSeed32 or IGenerateSeed64) && regen.SeedFilters.Any())
+                {
+                    switch (enc)
+                    {
+                        case IGenerateSeed32 GS32:
+                            var converted = Convert.ToUInt32(regen.SeedFilters[0], 16);
+                            GS32.GenerateSeed32(raw, converted);
+                            if (enc is ITeraRaid9 tr9)
+                            {
+                                var type = Tera9RNG.GetTeraType(converted, tr9.TeraType, enc.Species, enc.Form);
+                                ((PK9)raw).TeraTypeOriginal = (MoveType)type;
+                                if (set.TeraType != MoveType.Any && (MoveType)type != set.TeraType && TeraTypeUtil.CanChangeTeraType(enc.Species))
+                                    ((PK9)raw).SetTeraType(set.TeraType);
+                            }
+                            break;
+                        case IGenerateSeed64 GS64:
+                            var converted64 = Convert.ToUInt64(regen.SeedFilters[0], 16);
+                            GS64.GenerateSeed64(raw, converted64);
+                            break;
+                    }
+                }
+                else
+                {
+                    raw.PreSetPIDIV(enc, set, criteria);
+                }
+
+                if (dest.Generation >= 7 && raw is PK1 basepk1)
+                    raw = basepk1.ConvertToPK2();
+
+                var pk = EntityConverter.ConvertToType(raw, destType, out _);
+                if (pk == null)
                     continue;
 
-                gmax.CanGigantamax = set.CanGigantamax; // soup hax
-            }
-
-            // Try applying batch editor values.
-            if (batchedit)
-            {
-                pk.RefreshChecksum();
-                var b = regen.Batch;
-                EntityBatchEditor.ScreenStrings(b.Filters);
-                EntityBatchEditor.ScreenStrings(b.Instructions);
-                var modified = EntityBatchEditor.Instance.TryModifyIsSuccess(pk, b.Filters, b.Instructions);
-                if (!modified && b.Filters.Count > 0)
+                if (dest.Generation >= 8 && HomeTrackerUtil.IsRequired(enc, pk) && !AllowHOME)
                     continue;
 
-                pk.ApplyPostBatchFixes();
-            }
+                ApplySetDetails(pk, set, dest, enc, regen, criteria);
+                if (pk is IGigantamax gmax && gmax.CanGigantamax != set.CanGigantamax)
+                {
+                    if (!Gigantamax.CanToggle(pk.Species, pk.Form, enc.Species, enc.Form))
+                        continue;
 
-            if (pk is PK1 pk1 && pk1.TradebackValid())
-            {
-                satisfied = LegalizationResult.Regenerated;
-                return pk;
-            }
-            // Verify the Legality of what we generated, and exit if it is valid.
-            var la = new LegalityAnalysis(pk);
-            if (la.Valid && pk.Species == set.Species) // Encounter Trades that evolve may cause higher than expected species
-            {
-                satisfied = LegalizationResult.Regenerated;
-                return pk;
-            }
+                    gmax.CanGigantamax = set.CanGigantamax;
+                }
 
-            last = pk;
-            Debug.WriteLine($"{(Species)pk.Species}\n{la.Report()}\n");
+                if (batchedit)
+                {
+                    pk.RefreshChecksum();
+                    var b = regen.Batch;
+                    EntityBatchEditor.ScreenStrings(b.Filters);
+                    EntityBatchEditor.ScreenStrings(b.Instructions);
+                    var modified = EntityBatchEditor.Instance.TryModifyIsSuccess(pk, b.Filters, b.Instructions);
+                    if (!modified && b.Filters.Count > 0)
+                        continue;
+
+                    pk.ApplyPostBatchFixes();
+                }
+
+                if (pk is PK1 pk1 && pk1.TradebackValid())
+                {
+                    if (!optimizeConstrainedIVs)
+                    {
+                        satisfied = LegalizationResult.Regenerated;
+                        return pk;
+                    }
+
+                    int score = GetConstrainedIVScore(pk, set);
+                    if (score > bestLegalScore)
+                    {
+                        bestLegal = pk;
+                        bestLegalScore = score;
+                    }
+                    continue;
+                }
+
+                var la = new LegalityAnalysis(pk);
+                if (la.Valid && pk.Species == set.Species)
+                {
+                    if (!optimizeConstrainedIVs)
+                    {
+                        satisfied = LegalizationResult.Regenerated;
+                        return pk;
+                    }
+
+                    int score = GetConstrainedIVScore(pk, set);
+                    if (score > bestLegalScore)
+                    {
+                        bestLegal = pk;
+                        bestLegalScore = score;
+                    }
+                    continue;
+                }
+
+                last = pk;
+                Debug.WriteLine($"{(Species)pk.Species}\n{la.Report()}\n");
+            }
         }
+
+        if (bestLegal != null)
+        {
+            satisfied = LegalizationResult.Regenerated;
+            return bestLegal;
+        }
+
         satisfied = LegalizationResult.Failed;
         return last ?? template;
     }
@@ -596,7 +646,7 @@ public static class APILegality
                     return false;
             }
         }
-        if (MatchRequestedBuild && enc.Generation > 2 && set.EVs.Sum() > 510 && destVer is not GameVersion.GP and not GameVersion.GE)
+        if (ShouldMatchRequestedEVs() && enc.Generation > 2 && set.EVs.Sum() > 510 && destVer is not GameVersion.GP and not GameVersion.GE)
             return false;
 
         return destVer.ExistsInGame(set.Species, set.Form);
@@ -760,7 +810,7 @@ public static class APILegality
 
         // Legality Fixing
         pk.SetALMMoves(set, enc);
-        if (MatchRequestedBuild)
+        if (ShouldMatchRequestedEVs())
             pk.SetEV(set);
         pk.SetCorrectMetLevel(enc);
         pk.SetGVs();
@@ -787,17 +837,23 @@ public static class APILegality
 
     internal static IBattleTemplate GetEffectiveTemplate(IBattleTemplate set, byte generation)
     {
-        if (MatchRequestedBuild || set is not RegenTemplate regen)
+        if (set is not RegenTemplate regen)
             return set;
 
-        var clone = new RegenTemplate(new ShowdownSet(regen.Text), generation)
-        {
-            Regen = regen.Regen,
-            Nature = Nature.Random,
-            Moves = [0, 0, 0, 0],
-        };
+        bool relaxBuild = !MatchRequestedBuild;
+        bool relaxNature = !MatchRequestedBuild || RequestedNatureMatchPolicy == RequestedNatureMatchPolicy.Ignore;
+        if (!relaxBuild && !relaxNature)
+            return set;
 
-        Array.Fill(clone.IVs, -1);
+        var clone = new RegenTemplate(new ShowdownSet(regen.Text), generation) { Regen = regen.Regen };
+        if (relaxNature)
+            clone.Nature = Nature.Random;
+
+        if (relaxBuild)
+        {
+            clone.Moves = [0, 0, 0, 0];
+            Array.Fill(clone.IVs, -1);
+        }
         return clone;
     }
 
@@ -807,19 +863,94 @@ public static class APILegality
     private static EncounterCriteria GetRequestedCriteria(IBattleTemplate set, IPersonalInfo pi, EncounterMutation mutations)
     {
         var criteria = EncounterCriteria.GetCriteria(set, pi, mutations);
-        if (MatchRequestedBuild)
-            return criteria;
-
-        return criteria with
+        if (!MatchRequestedBuild)
         {
-            Nature = Nature.Random,
-            IV_HP = -1,
-            IV_ATK = -1,
-            IV_DEF = -1,
-            IV_SPA = -1,
-            IV_SPD = -1,
-            IV_SPE = -1,
-        };
+            return criteria with
+            {
+                Nature = Nature.Random,
+                IV_HP = -1,
+                IV_ATK = -1,
+                IV_DEF = -1,
+                IV_SPA = -1,
+                IV_SPD = -1,
+                IV_SPE = -1,
+            };
+        }
+
+        if (RequestedNatureMatchPolicy == RequestedNatureMatchPolicy.Ignore)
+            return criteria with { Nature = Nature.Random };
+
+        return criteria;
+    }
+
+    private static bool ShouldMatchRequestedEVs() => MatchRequestedBuild && MatchRequestedEVs;
+
+    internal static bool AllowsMintAdjustedNature(PKM pk) =>
+        MatchRequestedBuild &&
+        RequestedNatureMatchPolicy == RequestedNatureMatchPolicy.AllowMintAdjusted &&
+        pk.Format >= 8;
+
+    internal static bool RequiresRequestedNature() =>
+        MatchRequestedBuild && RequestedNatureMatchPolicy != RequestedNatureMatchPolicy.Ignore;
+
+    private static bool ShouldOptimizeConstrainedIVs(IEncounterTemplate enc, IBattleTemplate set) =>
+        MatchRequestedBuild &&
+        RequiresRequestedNature() &&
+        ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
+        enc.Generation is 3 or 4 or 5 &&
+        set.Shiny;
+
+    private static int GetConstrainedIVOptimizationAttempts(IEncounterTemplate enc, IBattleTemplate set) =>
+        ShouldOptimizeConstrainedIVs(enc, set) ? 24 : 1;
+
+    private static int GetConstrainedIVScore(PKM pk, IBattleTemplate set)
+    {
+        int score = 0;
+        if (ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes)
+        {
+            if (set.IVs[1] == 0 && pk.IV_ATK == 0)
+                score += 10_000;
+            if (set.IVs[5] == 0 && pk.IV_SPE == 0)
+                score += 10_000;
+        }
+
+        Span<int> ivs = stackalloc int[6];
+        pk.GetIVs(ivs);
+        int perfectCount = 0;
+        int total = 0;
+        for (int i = 0; i < ivs.Length; i++)
+        {
+            if (ivs[i] == 31)
+                perfectCount++;
+            total += ivs[i];
+        }
+
+        score += perfectCount * 256;
+        score += total;
+        return score;
+    }
+
+    private static bool ShouldRelaxConstrainedEggIVs(EntityContext context, IBattleTemplate set) =>
+        MatchRequestedBuild &&
+        RequiresRequestedNature() &&
+        ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
+        set.Shiny &&
+        context is EntityContext.Gen3 or EntityContext.Gen4 or EntityContext.Gen5;
+
+    private static RegenTemplate GetEffectiveEggTemplate(RegenTemplate set, EntityContext context, byte generation)
+    {
+        if (!ShouldRelaxConstrainedEggIVs(context, set))
+            return set;
+
+        var clone = new RegenTemplate(new ShowdownSet(set.Text), generation) { Regen = set.Regen };
+        for (int i = 0; i < clone.IVs.Length; i++)
+        {
+            if (ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes && clone.IVs[i] == 0)
+                continue;
+
+            clone.IVs[i] = -1;
+        }
+        return clone;
     }
 
     /// <summary>
@@ -1755,6 +1886,7 @@ public static class APILegality
     public static PKM GenerateEgg(this ITrainerInfo dest, RegenTemplate set, out LegalizationResult result)
     {
         result = LegalizationResult.Failed;
+        set = GetEffectiveEggTemplate(set, dest.Context, dest.Generation);
         var template = EntityBlank.GetBlank(dest);
         template.ApplySetDetails(set);
         if (dest.Generation <= 2)

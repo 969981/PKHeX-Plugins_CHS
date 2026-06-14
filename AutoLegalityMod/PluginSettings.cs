@@ -210,6 +210,30 @@ public class PluginSettings
     [Description("严格匹配导入模板中请求的个体值、性格、努力值与技能；关闭后将放宽这些限制以优先生成合法个体。")]
     public bool MatchRequestedBuild { get; set; } = true;
 
+    /// <summary>
+    /// Controls how requested nature should be matched.
+    /// 控制如何匹配请求性格。
+    /// </summary>
+    [Category(Customization)]
+    [Description("控制请求性格的匹配方式：忽略、仅匹配原生性格，或在支持能力修正的版本中允许薄荷性格匹配。")]
+    public RequestedNatureMatchPolicy RequestedNatureMatchPolicy { get; set; } = RequestedNatureMatchPolicy.AllowMintAdjusted;
+
+    /// <summary>
+    /// Applies requested EVs after a legal candidate is generated.
+    /// 在生成出合法个体后，是否继续应用请求的努力值。
+    /// </summary>
+    [Category(Customization)]
+    [Description("在生成出合法个体后应用导入模板中的请求努力值；关闭后仍可匹配性格与其他构筑字段，但不写入请求 EV。")]
+    public bool MatchRequestedEVs { get; set; } = true;
+
+    /// <summary>
+    /// Controls how IVs are relaxed for older encounters with PID/IV correlation constraints.
+    /// 控制在 PID/个体值相关性受限的旧世代遭遇中，如何放宽请求个体值。
+    /// </summary>
+    [Category(Customization)]
+    [Description("控制在三至五代等 PID/个体值相关性较强的场景里，是否放宽请求 IV 以优先保住合法性与请求性格。当前首轮实现主要覆盖老世代闪蛋等强相关场景。")]
+    public CorrelationConstrainedIVStrategy ConstrainedIVStrategy { get; set; } = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+
     // 生成的宝可梦等级都是100级的原因
     /// <summary>
     /// Force Showdown sets with level 50 to level 100.
