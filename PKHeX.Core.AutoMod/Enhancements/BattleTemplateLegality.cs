@@ -65,6 +65,27 @@ public static class BattleTemplateLegality
 
     /// <summary>当昵称、原始训练家名或处理后训练家名包含被过滤词语时的提示文本，参数 {0} 为物种名。</summary>
     public static string BAD_WORDS { get; set; } = "{0} 的昵称、OT 或 HT 包含被过滤的词语。";
+
+    /// <summary>当最终失败结果仍然非法时附加的提示文本，参数 {0} 为简化后的合法性错误。</summary>
+    public static string FINAL_ILLEGAL_RESULT { get; set; } = "最终生成结果仍非法：{0}";
+
+    /// <summary>当检测到多个批量约束分组可分别放宽时的直接冲突结论，参数 {0}、{1} 为约束分组摘要。</summary>
+    public static string CONSTRAINT_CONFLICT_SUMMARY { get; set; } = "检测到可能的约束冲突：{0} 与 {1} 可能无法同时满足。";
+
+    /// <summary>当检测到三个或更多批量约束分组可分别放宽时的直接冲突结论，参数 {0} 为约束分组摘要列表。</summary>
+    public static string CONSTRAINT_CONFLICT_SUMMARY_MULTI { get; set; } = "检测到可能的约束冲突：以下约束分组分别放宽后都可合法生成，说明它们之间至少存在一组组合冲突：{0}。";
+
+    /// <summary>批量约束诊断标题。</summary>
+    public static string BATCH_DIAGNOSTIC_HEADER { get; set; } = "排查详情：";
+
+    /// <summary>当前遭遇筛选统计信息，参数 {0} 为当前剩余候选数量，参数 {1} 为初始候选数量。</summary>
+    public static string ENCOUNTER_REMAINING_SUMMARY { get; set; } = "遭遇筛选统计：当前分析路径保留 {0}/{1} 个候选遭遇。";
+
+    /// <summary>移除某组约束后可生成的提示文本，参数 {0} 为约束分组名，参数 {1} 为约束字段列表。</summary>
+    public static string RELAX_GROUP_SUCCESS { get; set; } = "移除{0}（{1}）后可合法生成。";
+
+    /// <summary>当多个约束分组分别移除后都可生成时的组合冲突提示文本。</summary>
+    public static string MULTI_GROUP_CONFLICT { get; set; } = "说明这些约束很可能存在组合冲突，建议优先逐组放宽后重试。";
     
         
     /// <summary>
@@ -175,7 +196,152 @@ public static class BattleTemplateLegality
             encounters.RemoveAll(enc => !APILegality.IsRequestedBallValid(set, enc));
         }
 
-        return string.Format(EXHAUSTED_ENCOUNTERS, initialcount - encounters.Count, initialcount);
+        return BuildDetailedFailureMessage(set, sav, failed, initialcount, encounters.Count);
+    }
+
+    private static string BuildDetailedFailureMessage(IBattleTemplate set, ITrainerInfo sav, PKM failed, int initialCount, int remainingCount)
+    {
+        var baseMessage = string.Format(EXHAUSTED_ENCOUNTERS, initialCount - remainingCount, initialCount);
+        var legality = new LegalityAnalysis(failed);
+        var invalid = legality.Valid ? null : GetPrimaryInvalidReason(legality.Report(false));
+        if (set is RegenTemplate regen && TryGetRelaxedConstraintDiagnostics(regen, sav, out var diagnostics))
+        {
+            var details = new List<string>();
+            if (BuildConstraintConflictSummary(diagnostics) is { Length: > 0 } summary)
+                details.Add(summary);
+            if (!string.IsNullOrWhiteSpace(invalid))
+                details.Add(string.Format(FINAL_ILLEGAL_RESULT, invalid));
+            details.Add(BATCH_DIAGNOSTIC_HEADER);
+            details.Add(string.Format(ENCOUNTER_REMAINING_SUMMARY, remainingCount, initialCount));
+            details.AddRange(diagnostics.Select(FormatRelaxedConstraintDiagnostic));
+
+            if (diagnostics.Count > 1)
+                details.Add(MULTI_GROUP_CONFLICT);
+
+            return string.Join(Environment.NewLine, details);
+        }
+
+        var fallbackDetails = new List<string>();
+        if (!string.IsNullOrWhiteSpace(invalid))
+            fallbackDetails.Add(string.Format(FINAL_ILLEGAL_RESULT, invalid));
+
+        if (fallbackDetails.Count == 0)
+            return baseMessage;
+
+        return $"{baseMessage}{Environment.NewLine}{string.Join(Environment.NewLine, fallbackDetails)}";
+    }
+
+    private static bool TryGetRelaxedConstraintDiagnostics(RegenTemplate regen, ITrainerInfo sav, out List<RelaxedConstraintDiagnostic> diagnostics)
+    {
+        diagnostics = [];
+        if (!regen.Regen.HasBatchSettings)
+            return false;
+
+        var groups = new (string Label, string[] Properties)[]
+        {
+            ("标记约束", [.. regen.Regen.Batch.Instructions
+                .Where(z => z.PropertyName.StartsWith("RibbonMark", StringComparison.Ordinal))
+                .Select(z => z.PropertyName)
+                .Distinct(StringComparer.Ordinal)]),
+            ("体型约束", [.. regen.Regen.Batch.Instructions
+                .Where(z => z.PropertyName is nameof(PK9.HeightScalar) or nameof(PK9.WeightScalar) or nameof(IScaledSize3.Scale))
+                .Select(z => z.PropertyName)
+                .Distinct(StringComparer.Ordinal)]),
+            ("日期约束", [.. regen.Regen.Batch.Instructions
+                .Where(z => z.PropertyName is nameof(PKM.MetDate))
+                .Select(z => z.PropertyName)
+                .Distinct(StringComparer.Ordinal)]),
+        };
+
+        var successCount = 0;
+        foreach (var group in groups)
+        {
+            if (group.Properties.Length == 0)
+                continue;
+
+            if (!TryGenerateWithoutProperties(regen, sav, group.Properties, out _))
+                continue;
+
+            diagnostics.Add(new RelaxedConstraintDiagnostic(group.Label, group.Properties));
+            successCount++;
+        }
+
+        return successCount != 0;
+    }
+
+    private static string? BuildConstraintConflictSummary(IReadOnlyList<RelaxedConstraintDiagnostic> diagnostics)
+    {
+        if (diagnostics.Count == 0)
+            return null;
+        if (diagnostics.Count == 1)
+            return null;
+        if (diagnostics.Count == 2)
+            return string.Format(CONSTRAINT_CONFLICT_SUMMARY, FormatConstraintGroup(diagnostics[0]), FormatConstraintGroup(diagnostics[1]));
+        return string.Format(CONSTRAINT_CONFLICT_SUMMARY_MULTI, string.Join("；", diagnostics.Select(FormatConstraintGroup)));
+    }
+
+    private static string FormatRelaxedConstraintDiagnostic(RelaxedConstraintDiagnostic diagnostic) =>
+        string.Format(RELAX_GROUP_SUCCESS, diagnostic.Label, string.Join(", ", diagnostic.Properties));
+
+    private static string FormatConstraintGroup(RelaxedConstraintDiagnostic diagnostic) =>
+        $"{diagnostic.Label}（{string.Join(", ", diagnostic.Properties)}）";
+
+    private static bool TryGenerateWithoutProperties(RegenTemplate original, ITrainerInfo sav, IReadOnlyCollection<string> propertyNames, out PKM? generated)
+    {
+        generated = null;
+        var relaxedText = RemoveBatchInstructions(original.Text, propertyNames);
+        if (string.Equals(relaxedText, original.Text, StringComparison.Ordinal))
+            return false;
+
+        var relaxed = new RegenTemplate(new ShowdownSet(relaxedText), sav.Generation);
+        var result = sav.GetLegalFromSet(relaxed);
+        if (result.Status != LegalizationResult.Regenerated)
+            return false;
+
+        generated = result.Created;
+        return new LegalityAnalysis(generated).Valid;
+    }
+
+    private static string RemoveBatchInstructions(string text, IReadOnlyCollection<string> propertyNames)
+    {
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var kept = lines.Where(line => !propertyNames.Any(p => IsInstructionLineForProperty(line, p)));
+        return string.Join(Environment.NewLine, kept).TrimEnd();
+    }
+
+    private static bool IsInstructionLineForProperty(string line, string propertyName)
+    {
+        var trimmed = line.Trim();
+        return trimmed.StartsWith($".{propertyName}=", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? GetPrimaryInvalidReason(string report)
+    {
+        foreach (var line in report.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (TryStripInvalidPrefix(trimmed, out var reason))
+                return reason;
+        }
+
+        return null;
+    }
+
+    private static bool TryStripInvalidPrefix(string line, out string reason)
+    {
+        foreach (var prefix in InvalidPrefixes)
+        {
+            if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            reason = line[prefix.Length..].Trim();
+            if (reason.Length == 0)
+                reason = line.Trim();
+            return true;
+        }
+
+        reason = string.Empty;
+        return false;
     }
     
     /// <summary>
@@ -287,4 +453,15 @@ public static class BattleTemplateLegality
         encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(x, enc));
         return encounters.Any();
     }
+
+    private sealed record RelaxedConstraintDiagnostic(string Label, string[] Properties);
+
+    private static readonly string[] InvalidPrefixes =
+    [
+        "Invalid:",
+        "非法：",
+        "非法:",
+        "無效：",
+        "無效:",
+    ];
 }

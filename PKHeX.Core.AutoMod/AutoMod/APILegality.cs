@@ -38,6 +38,12 @@ public static class APILegality
     public static bool SetAllLegalRibbons { get; set; } = true;
 
     /// <summary>
+    /// 是否严格匹配导入模板请求的个体、性格、努力值与技能。
+    /// 关闭后会放宽这些限制以优先生成合法个体。
+    /// </summary>
+    public static bool MatchRequestedBuild { get; set; } = true;
+
+    /// <summary>
     /// 是否使用竞技场风格的标记规则（影响标记的算法）。
     /// </summary>
     public static bool UseCompetitiveMarkings { get; set; }
@@ -129,6 +135,8 @@ public static class APILegality
     /// <returns>生成并处理后的 <see cref="PKM"/>（若失败则可能返回原模板或最后一次尝试的结果）。</returns>
     public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null)
     {
+        set = GetEffectiveTemplate(set, dest.Generation);
+
         RegenSet regen;
         if (set is RegenTemplate t)
         {
@@ -165,8 +173,8 @@ public static class APILegality
             gamelist = [GameVersion.R, GameVersion.S];
 
         var mutations = EncounterMutationUtil.GetSuggested(dest.Context, set.Level);
-        var encounters = GetAllEncounters(pk: template, dest, moves: new ReadOnlyMemory<ushort>(set.Moves), gamelist);
-        var criteria = EncounterCriteria.GetCriteria(set, template.PersonalInfo, mutations);
+        var encounters = GetAllEncounters(pk: template, dest, moves: GetRequestedMovesForMatching(set), gamelist);
+        var criteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
         if (regen.EncounterFilters.Any())
             encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));
         if (regen.SeedFilters.Any())
@@ -588,7 +596,7 @@ public static class APILegality
                     return false;
             }
         }
-        if (enc.Generation > 2 && set.EVs.Sum() > 510 && destVer is not GameVersion.GP and not GameVersion.GE)
+        if (MatchRequestedBuild && enc.Generation > 2 && set.EVs.Sum() > 510 && destVer is not GameVersion.GP and not GameVersion.GE)
             return false;
 
         return destVer.ExistsInGame(set.Species, set.Form);
@@ -752,7 +760,8 @@ public static class APILegality
 
         // Legality Fixing
         pk.SetALMMoves(set, enc);
-        pk.SetEV(set);
+        if (MatchRequestedBuild)
+            pk.SetEV(set);
         pk.SetCorrectMetLevel(enc);
         pk.SetGVs();
         pk.SetPlusFlags();
@@ -774,6 +783,43 @@ public static class APILegality
         pk.SetSuggestedBall(enc, SetMatchingBalls, ForceSpecifiedBall, regen.Extra.Ball);
         pk.ApplyMarkings(UseMarkings);
         pk.ApplyBattleVersion(handler);
+    }
+
+    internal static IBattleTemplate GetEffectiveTemplate(IBattleTemplate set, byte generation)
+    {
+        if (MatchRequestedBuild || set is not RegenTemplate regen)
+            return set;
+
+        var clone = new RegenTemplate(new ShowdownSet(regen.Text), generation)
+        {
+            Regen = regen.Regen,
+            Nature = Nature.Random,
+            Moves = [0, 0, 0, 0],
+        };
+
+        Array.Fill(clone.IVs, -1);
+        return clone;
+    }
+
+    private static ReadOnlyMemory<ushort> GetRequestedMovesForMatching(IBattleTemplate set) =>
+        MatchRequestedBuild ? new ReadOnlyMemory<ushort>(set.Moves) : ReadOnlyMemory<ushort>.Empty;
+
+    private static EncounterCriteria GetRequestedCriteria(IBattleTemplate set, IPersonalInfo pi, EncounterMutation mutations)
+    {
+        var criteria = EncounterCriteria.GetCriteria(set, pi, mutations);
+        if (MatchRequestedBuild)
+            return criteria;
+
+        return criteria with
+        {
+            Nature = Nature.Random,
+            IV_HP = -1,
+            IV_ATK = -1,
+            IV_DEF = -1,
+            IV_SPA = -1,
+            IV_SPD = -1,
+            IV_SPE = -1,
+        };
     }
 
     /// <summary>

@@ -200,7 +200,7 @@ public static class ShowdownSetLoader
         if (timeout.Count > 0 || invalid.Count > 0)
         {
             var errorstr = Tf("ShowdownSetLoader_Batch_ResultSummary", "{0} set(s) timed out and {1} set(s) are invalid.", timeout.Count, invalid.Count)
-                           + FormatGenerationFallback(timeout, invalid);
+                           + FormatGenerationFallback(sav, timeout, invalid);
 
             var error = WinFormsUtil.ALMErrorBasic(errorstr);
             error.ShowDialog();
@@ -270,7 +270,7 @@ public static class ShowdownSetLoader
             BuildFallbackBlock(GetParseFallbackSuggestions()));
     }
 
-    private static string FormatGenerationFallback(IReadOnlyList<RegenTemplate> timeout, IReadOnlyList<RegenTemplate> invalid)
+    private static string FormatGenerationFallback(SaveFile sav, IReadOnlyList<RegenTemplate> timeout, IReadOnlyList<RegenTemplate> invalid)
     {
         static IEnumerable<string> GetSummaries(IEnumerable<RegenTemplate> templates) =>
             templates.Take(5).Select(t => t.Text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? GameInfo.Strings.Species[t.Species]);
@@ -282,10 +282,30 @@ public static class ShowdownSetLoader
             sb.AppendLine().AppendLine().Append(Tf("ShowdownSetLoader_Batch_InvalidSets", "Invalid sets: {0}", string.Join(", ", GetSummaries(invalid))));
         if (timeout.Count > 0)
             sb.AppendLine().Append(Tf("ShowdownSetLoader_Batch_TimeoutSets", "Timed out sets: {0}", string.Join(", ", GetSummaries(timeout))));
+        AppendInvalidDiagnostics(sb, sav, invalid);
         sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Batch_SkippedSets", "The failed sets were skipped and were not imported."));
         sb.AppendLine().AppendLine().Append(BuildFallbackBlock(GetBatchFallbackSuggestions()));
         sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Help_ReportIssue", "If you are sure this set is valid, please create an issue on GitHub and upload the error_log.txt file in the issue."));
         return sb.ToString();
+    }
+
+    private static void AppendInvalidDiagnostics(StringBuilder sb, SaveFile sav, IReadOnlyList<RegenTemplate> invalid)
+    {
+        if (invalid.Count == 0)
+            return;
+
+        sb.AppendLine().AppendLine().Append(Tr("ShowdownSetLoader_Batch_DiagnosticHeader", "Diagnostic details:"));
+        foreach (var regen in invalid.Take(3))
+        {
+            var attempt = sav.GetLegalFromSet(regen);
+            var summary = regen.Text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? GameInfo.Strings.Species[regen.Species];
+            var analysis = regen.SetAnalysis(sav, attempt.Created).Replace(Environment.NewLine, $"{Environment.NewLine}  ");
+            sb.AppendLine()
+                .Append("- ")
+                .Append(summary)
+                .Append(": ")
+                .Append(analysis);
+        }
     }
 
     private static string ComposeFailureMessage(string summary, IReadOnlyList<string> suggestions)
@@ -339,6 +359,7 @@ public static class ShowdownSetLoader
         APILegality.SetAllLegalRibbons = settings.SetAllLegalRibbons;
         APILegality.SetMatchingBalls = settings.SetMatchingBalls;
         APILegality.ForceSpecifiedBall = settings.ForceSpecifiedBall;
+        APILegality.MatchRequestedBuild = settings.MatchRequestedBuild;
         APILegality.UseCompetitiveMarkings = settings.UseCompetitiveMarkings;
         APILegality.UseMarkings = settings.UseMarkings;
         APILegality.EnableDevMode = settings.EnableDevMode;

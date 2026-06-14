@@ -152,6 +152,10 @@ public static class Legalizer
     /// <returns>Legalization Result (hopefully legal)</returns>
     public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set)
     {
+        if (set is ShowdownSet s)
+            set = new RegenTemplate(s, tr.Generation);
+
+        set = APILegality.GetEffectiveTemplate(set, tr.Generation);
         var template = EntityBlank.GetBlank(tr);
         if (template.Version == 0)
             template.Version = tr.Version;
@@ -170,13 +174,18 @@ public static class Legalizer
     {
         AsyncLegalizationResult GetLegal()
         {
+            var effectiveSet = set;
+            if (effectiveSet is ShowdownSet s)
+                effectiveSet = new RegenTemplate(s, tr.Generation);
+
+            effectiveSet = APILegality.GetEffectiveTemplate(effectiveSet, tr.Generation);
             var template = EntityBlank.GetBlank(tr);
             if (template.Version == 0)
                 template.Version = tr.Version;
 
             EncounterMovesetGenerator.OptimizeCriteria(template, tr);
-            template.ApplySetDetails(set);
-            return tr.GetLegalFromSet(set, template);
+            template.ApplySetDetails(effectiveSet);
+            return tr.GetLegalFromSet(effectiveSet, template);
         }
         return await Task.Run(GetLegal);
     }
@@ -191,9 +200,6 @@ public static class Legalizer
     /// <returns>Legalization Result</returns>
     private static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null)
     {
-        if (set is ShowdownSet s)
-            set = new RegenTemplate(s, tr.Generation);
-
         var almres = tr.TryAPIConvert(set, template, enc: enc);
         if (almres.Status == LegalizationResult.Regenerated)
             return almres;
@@ -288,4 +294,5 @@ public static class Legalizer
         }
         return emptySlots;
     }
+
 }

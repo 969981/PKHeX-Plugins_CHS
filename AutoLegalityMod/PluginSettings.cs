@@ -202,6 +202,14 @@ public class PluginSettings
     [Description("尝试根据宝可梦的颜色选择匹配的精灵球。")]
     public bool SetMatchingBalls { get; set; } = true;
 
+    /// <summary>
+    /// Strictly matches requested IVs, Nature, EVs, and Moves from the import template.
+    /// 严格匹配导入模板中请求的个体值、性格、努力值与技能。
+    /// </summary>
+    [Category(Customization)]
+    [Description("严格匹配导入模板中请求的个体值、性格、努力值与技能；关闭后将放宽这些限制以优先生成合法个体。")]
+    public bool MatchRequestedBuild { get; set; } = true;
+
     // 生成的宝可梦等级都是100级的原因
     /// <summary>
     /// Force Showdown sets with level 50 to level 100.

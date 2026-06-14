@@ -28,6 +28,7 @@ public static class TestUtil
             EncounterEvent.RefreshMGDB();
             Legalizer.EnableEasterEggs = false;
             APILegality.SetAllLegalRibbons = false;
+            APILegality.MatchRequestedBuild = true;
             APILegality.Timeout = 99999;
             APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
             ParseSettings.Settings.Handler.CheckActiveHandler = false;
