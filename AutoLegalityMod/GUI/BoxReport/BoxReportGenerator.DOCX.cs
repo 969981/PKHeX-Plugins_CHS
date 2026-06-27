@@ -384,6 +384,9 @@ public partial class BoxReportGenerator
             else
                 sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} ({entry.NatureStatModifier})"));
 
+            if (!string.IsNullOrEmpty(entry.Characteristic))
+                sb.AppendLine(CreateDocxParagraph($"个性: {entry.Characteristic}"));
+
             sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
 
             // Held item with icon (20x20 for cleaner inline display)

@@ -569,6 +569,132 @@ public class BoxReportGeneratorTests
     }
 
     /// <summary>
+    /// Tests DOCX report exports the Pokemon characteristic text.
+    /// 测试 DOCX 报告会导出宝可梦个性文本。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_DOCX_IncludesCharacteristicText()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = true,
+                LanguageId = 9
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateTestPikachu();
+            var expectedCharacteristic = GetExpectedCharacteristic(pk, options.LanguageId);
+
+            expectedCharacteristic.Should().NotBeNullOrEmpty();
+
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+            var docxPath = result.GeneratedFiles.Single(f => f.EndsWith(".docx"));
+            var documentXml = ReadZipEntryText(docxPath, "word/document.xml");
+
+            documentXml.Should().Contain("个性");
+            documentXml.Should().Contain(expectedCharacteristic);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests Excel report exports the Pokemon characteristic column and value.
+    /// 测试 Excel 报告会导出宝可梦个性列和值。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_Excel_IncludesCharacteristicColumnAndValue()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = false,
+                ExportExcel = true,
+                LanguageId = 9
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateTestPikachu();
+            var expectedCharacteristic = GetExpectedCharacteristic(pk, options.LanguageId);
+
+            expectedCharacteristic.Should().NotBeNullOrEmpty();
+
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+            var xlsxPath = result.GeneratedFiles.Single(f => f.EndsWith(".xlsx"));
+            var sharedStringsXml = ReadZipEntryText(xlsxPath, "xl/sharedStrings.xml");
+
+            sharedStringsXml.Should().Contain("个性");
+            sharedStringsXml.Should().Contain(expectedCharacteristic);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
+    /// Tests Markdown report exports the Pokemon characteristic text.
+    /// 测试 Markdown 报告会导出宝可梦个性文本。
+    /// </summary>
+    [Fact]
+    public void GenerateReport_Markdown_IncludesCharacteristic()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                ExportMarkdown = true,
+                ExportPNG = false,
+                ExportPDF = false,
+                LanguageId = 2
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var pk = CreateTestPikachu();
+            var expectedCharacteristic = GetExpectedCharacteristic(pk, options.LanguageId);
+
+            expectedCharacteristic.Should().NotBeNullOrEmpty();
+
+            var result = generator.GenerateReport(new List<PKM> { pk }, CreateBlankSave());
+            var content = File.ReadAllText(result.GeneratedFiles.Single(f => f.EndsWith(".md")));
+
+            content.Should().Contain("Characteristic");
+            content.Should().Contain(expectedCharacteristic);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    /// <summary>
     /// Tests QuestPDF can export a ribbon-heavy report without layout failure.
     /// 测试 QuestPDF 在大量缎带场景下也能正常导出，不发生布局失败。
     /// </summary>
@@ -1007,5 +1133,24 @@ public class BoxReportGeneratorTests
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, true);
         }
+    }
+
+    private static string GetExpectedCharacteristic(PKM pk, int languageId)
+    {
+        var index = pk.Characteristic;
+        if (index < 0)
+            return "";
+
+        var strings = GameInfo.GetStrings(BoxReportGenerator.GetLanguageCode(languageId));
+        return index < strings.characteristics.Length ? strings.characteristics[index] : "";
+    }
+
+    private static string ReadZipEntryText(string archivePath, string entryName)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        var entry = archive.GetEntry(entryName);
+        entry.Should().NotBeNull();
+        using var reader = new StreamReader(entry!.Open());
+        return reader.ReadToEnd();
     }
 }

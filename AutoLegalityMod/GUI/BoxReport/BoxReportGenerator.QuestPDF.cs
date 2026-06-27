@@ -227,7 +227,10 @@ public partial class BoxReportGenerator
         var natureText = entry.HasMintNature
             ? $"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
             : $"{text.Nature}: {entry.Nature} ({entry.NatureStatModifier})";
-        col.Item().Text($"{natureText} | {text.Ability}: {entry.Ability}").FontSize(8);
+        col.Item().Text(natureText).FontSize(8);
+        if (!string.IsNullOrEmpty(entry.Characteristic))
+            col.Item().Text($"{text.Characteristic}: {entry.Characteristic}").FontSize(8);
+        col.Item().Text($"{text.Ability}: {entry.Ability}").FontSize(8);
 
         // Items & ball — with icons
         col.Item().Row(row =>

@@ -99,6 +99,7 @@ public class ReportDataCollector
 
             // Basic stats
             Nature = _strings.natures[(int)pk.Nature],
+            Characteristic = GetCharacteristicText(pk),
             StatNature = _strings.natures[(int)pk.StatNature],
             HasMintNature = pk.Nature != pk.StatNature,
             NatureStatModifier = GetNatureStatModifier(pk.StatNature),
@@ -189,6 +190,12 @@ public class ReportDataCollector
         entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);
 
         return entry;
+    }
+
+    private string GetCharacteristicText(PKM pk)
+    {
+        var index = pk.Characteristic;
+        return index >= 0 && index < _strings.characteristics.Length ? _strings.characteristics[index] : "";
     }
 
     private void CollectIconData(PKM pk, PokemonReportEntry entry)

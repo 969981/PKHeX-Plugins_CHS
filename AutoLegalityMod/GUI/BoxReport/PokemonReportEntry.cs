@@ -56,6 +56,9 @@ public class PokemonReportEntry
     /// <summary>Nature name / 性格名称</summary>
     public string Nature { get; set; } = "";
 
+    /// <summary>Characteristic text / 个性文本</summary>
+    public string Characteristic { get; set; } = "";
+
     /// <summary>Stat nature name (after mint) / 能力性格名称(薄荷后)</summary>
     public string StatNature { get; set; } = "";
 

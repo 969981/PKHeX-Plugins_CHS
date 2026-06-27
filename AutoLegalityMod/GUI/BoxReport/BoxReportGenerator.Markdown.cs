@@ -130,6 +130,9 @@ public partial class BoxReportGenerator
             else
                 sb.AppendLine($"- **{text.Nature}**: {entry.Nature}");
 
+            if (!string.IsNullOrEmpty(entry.Characteristic))
+                sb.AppendLine($"- **{text.Characteristic}**: {entry.Characteristic}");
+
             sb.AppendLine($"- **{text.Ability}**: {entry.Ability}");
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {

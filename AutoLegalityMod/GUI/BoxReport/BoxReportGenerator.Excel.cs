@@ -116,7 +116,7 @@ public partial class BoxReportGenerator
             sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="10" customWidth="1"/>""");
             colIdx++;
         }
-        int[] dataWidths = [5, 6, 12, 8, 6, 6, 8, 10, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
+        int[] dataWidths = [5, 6, 12, 8, 6, 6, 8, 10, 12, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
         for (int i = 0; i < dataWidths.Length; i++)
         {
             sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="{dataWidths[i]}" customWidth="1"/>""");
@@ -132,7 +132,7 @@ public partial class BoxReportGenerator
             headerList.Add("图片");
         headerList.AddRange([
             "序号", "编号", "种类", "形态", "等级", "性别", "闪光",
-            "性格", "性格修正", "能力性格", "特性", "携带物", "精灵球",
+            "性格", "个性", "性格修正", "能力性格", "特性", "携带物", "精灵球",
             "属性1", "属性2",
             "个体值", "努力值", "HP", "攻击", "防御", "特攻", "特防", "速度",
             "HP", "攻击", "防御", "特攻", "特防", "速度",
@@ -181,6 +181,8 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.IsShiny ? "★" : "");
             // Nature
             AppendStrCell(sb, row, ref c, sst, e.Nature);
+            // Characteristic
+            AppendStrCell(sb, row, ref c, sst, e.Characteristic);
             // Nature stat modifier
             AppendStrCell(sb, row, ref c, sst, e.NatureStatModifier);
             // Stat Nature
