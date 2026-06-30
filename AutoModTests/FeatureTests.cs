@@ -6,6 +6,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public static class FeatureTests
 {
     static FeatureTests() => TestUtil.InitializePKHeXEnvironment();
@@ -50,6 +51,7 @@ public static class FeatureTests
     [Fact]
     public static void FallbackFound()
     {
+        ResetFeatureTrainerContext();
         const string set = "Ditto";
         var showdown = new RegenTemplate(new ShowdownSet(set));
         showdown.Regen.HasTrainerSettings.Should().BeFalse();
@@ -62,6 +64,7 @@ public static class FeatureTests
     [Fact]
     public static void FallbackCreated()
     {
+        ResetFeatureTrainerContext();
         // Creates extra requirements for generating without specifying Trainer Details
         const string set = "Ditto\nLanguage: Japanese";
         var dev = APILegality.EnableDevMode;
@@ -100,6 +103,7 @@ public static class FeatureTests
     [Fact]
     public static void FallbackNotUsed()
     {
+        ResetFeatureTrainerContext();
         const string set = "Ditto\nLanguage: English";
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
@@ -121,7 +125,7 @@ public static class FeatureTests
             tr.Language.Should().Be((int)LanguageID.English);
 
             // Register a fake trainer
-            var sti = new SimpleTrainerInfo
+            var sti = new SimpleTrainerInfo(GameVersion.VL)
             {
                 OT = "Test",
                 TID16 = 123,
@@ -150,6 +154,7 @@ public static class FeatureTests
     [Fact]
     public static void FallbackNotUsed2()
     {
+        ResetFeatureTrainerContext();
         const string set = "Ditto\nLanguage: Japanese";
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
@@ -171,7 +176,7 @@ public static class FeatureTests
             tr.Language.Should().Be((int)LanguageID.English);
 
             // Register a fake trainer
-            var sti = new SimpleTrainerInfo
+            var sti = new SimpleTrainerInfo(GameVersion.VL)
             {
                 OT = "Test",
                 TID16 = 123,
@@ -232,5 +237,11 @@ public static class FeatureTests
 
         APILegality.EnableDevMode = set_dev;
         APILegality.LatestAllowedVersion = set_allowed;
+    }
+
+    private static void ResetFeatureTrainerContext()
+    {
+        TrainerSettings.Clear();
+        RecentTrainerCache.SetRecentTrainer(TrainerSettings.DefaultFallback(GameVersion.VL));
     }
 }

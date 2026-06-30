@@ -12,6 +12,157 @@
 > 仍处于规划阶段的内容：
 > - 更广泛的三四代配信本体与其它特殊来源的高 IV 候选优化
 
+## 0. 下一轮扩面规划（2026-06-14）
+
+这一轮不直接预设“配信本体 / 特殊交换 / 脚本赠送”一定还要补实现，而是先把它们拆成两个验证问题：
+
+1. 旧世代 `Mystery Gift` 本体，是否已经完整走到 `GetLegalFromTemplate(...)` 的通用重采样评分逻辑？
+2. 游戏内特殊交换、脚本赠送、Ranch Gift 一类来源，是否虽然进入主循环，但在更靠后的 `SetPINGA(...)` 或遭遇专用逻辑里被单独短路，从而形成另一类“尚未真正受控”的路径？
+
+### 0.1 当前静态结论
+
+从 `APILegality.GetLegalFromTemplate(...)` 当前实现可以先得到两个重要结论：
+
+- 普通遭遇、旧世代配信本体、旧世代特殊交换，默认都会先进入同一个 `encounters` 枚举与合法性主循环。
+- 当前“是否启用高 IV 取优”的入口判断仍然很宽：
+  - `MatchRequestedBuild == true`
+  - `RequestedNatureMatchPolicy != Ignore`
+  - `ConstrainedIVStrategy != StrictRequestedIVs`
+  - `enc.Generation is 3 or 4 or 5`
+
+这意味着：
+
+- 旧世代 `Mystery Gift` 本体理论上已经在覆盖面之内。
+- 旧世代特殊交换 / 脚本赠送也理论上已经会触发“多次候选 + 评分取优”。
+
+但“理论进入主循环”不等于“最终真的受同一策略控制”，因为后续还有遭遇专用分支。
+
+### 0.2 旧世代 Mystery Gift 本体的静态分析
+
+`Mystery Gift` 本体当前至少有两层特殊行为：
+
+1. `HandleEggEncounters(...)`
+   - 只处理“以蛋分发的 Mystery Gift”。
+   - 这部分已经在上一轮通过 `GenerateEgg(...)` 扩面覆盖。
+2. `SetPINGA(...)`
+   - 当 `enc is MysteryGift` 且不是 `Manaphy` 时，会先把配信卡自身要求的固定 IV 写回到 `pk`。
+   - 之后如果不是 Gen3/4，会直接返回。
+   - 如果是 Gen3/4，则仍会继续进入后续 PID/IV 相关路径。
+
+因此，旧世代 `Mystery Gift` 本体最需要确认的是：
+
+- 在“先应用礼物自身 IV 约束”之后，Gen3/4 事件是否仍然会被通用重采样明显拉高。
+
+### 0.3 2026-06-14 手工探针结果：旧世代 Mystery Gift 本体
+
+为了避免下一轮 tracer bullet 选型踩空，已对若干明确的旧世代配信本体做过一次手工抽样。方法是：
+
+- 强制 `EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Mystery]`
+- 保持 `MatchRequestedBuild = true`
+- 保持 `RequestedNatureMatchPolicy = NativeOnly`
+- 比较 `StrictRequestedIVs` 与 `PreferHighestLegalIVs`
+
+样本结果如下（8 次平均 IV 总和）：
+
+| 样本 | 严格策略 | 高 IV 策略 |
+| --- | ---: | ---: |
+| Aura Mew | 99.00 | 135.50 |
+| WISHMKR Jirachi | 83.62 | 133.50 |
+| 10ANNIV Charizard | 85.50 | 130.88 |
+| 10ANNIV Raikou | 83.25 | 142.12 |
+| ROCKS Metang | 90.50 | 136.38 |
+
+这组结果说明：
+
+- 旧世代 `Mystery Gift` 本体当前**大概率已经被通用重采样完整覆盖**。
+- 下一轮最合适的 tracer bullet 不是“为了发现 bug 而盲选”，而是“补一个自动化测试，把这件已经发生的事固定下来，防止未来回退”。
+
+### 0.4 下一轮推荐的 Mystery Gift tracer bullet
+
+推荐优先补：
+
+- `WISHMKR Jirachi`
+
+原因：
+
+- 来源语义最明确，几乎不会和普通野生 / 定点来源混淆。
+- 样本中严格策略与高 IV 策略差距足够大，测试信号强。
+- 它属于典型的旧世代配信本体，正好能验证“旧世代 Mystery Gift 本体已被主循环重采样覆盖”这一判断。
+
+备选：
+
+- `Aura Mew`
+- `10ANNIV Raikou`
+
+### 0.5 特殊交换 / 脚本赠送的静态分析
+
+对这类来源，关键不是“有没有经过 `GetLegalFromTemplate(...)`”，而是“进入主循环后，IV 是否又被专用逻辑重新接管”。
+
+当前代码中，`SetPINGA(...)` 存在这段重要分支：
+
+- `EncounterTrade3`
+- `EncounterTrade4PID`
+- `EncounterTrade4RanchGift`
+
+它们会调用：
+
+- `pk.SetEncounterTradeIVs()`
+
+而 `SetEncounterTradeIVs()` 当前实现是：
+
+- `pk.SetRandomIVs(minFlawless: 3);`
+
+然后直接 `return`。
+
+这意味着：
+
+- 这些特殊交换 / 脚本赠送虽然仍在主循环里被多次尝试，
+- 但它们的 IV 生成方式并不是普通旧世代遭遇那套，
+- 而是“遭遇交易专用的随机 3V 下限逻辑”。
+
+所以它们后续要回答的问题并不是：
+
+- “有没有进入通用重采样？”
+
+而是：
+
+- “这个专用 trade IV 逻辑与当前的候选评分组合后，是否已经足够、是否稳定、是否仍有来源被固定模板短路掉？”
+
+### 0.6 特殊交换 / 脚本赠送下一轮应如何选 tracer bullet
+
+这里不建议直接用“物种名 + 等级 + 性格”的极简 Showdown 文本当 tracer bullet。
+
+原因是 2026-06-14 的一次手工探针已经说明：
+
+- 对 `EncounterTypeGroup.Trade` 强制优先后，
+- 像 `Plusle / Abra / Onix / Eevee` 这种“只写物种”的测试文本，很多会直接落到 `Failed`，
+- 这类失败更像是“测试文本没精确命中具体交换模板”，而不是“高 IV 策略有无生效”的有效信号。
+
+因此下一轮更合理的做法是：
+
+1. 直接从遭遇表抄一条完整的交换 / 赠送模板做测试输入。
+2. 把版本、等级、必要招式、必要形态、必要球种一起写死。
+3. 先确认该来源能稳定 `Regenerated`。
+4. 再比较 `StrictRequestedIVs` 与 `PreferHighestLegalIVs` 的结果差。
+
+推荐优先候选：
+
+- `TradeGift_HGSS` 里的 `Webster's Spearow`
+- `TradeGift_HGSS` 里的 `Kirk's Shuckle`
+- `TradeGift_DPPtIngame` 里的 `Abra`
+- `RanchGifts` 里带完整招式签名的 `Eevee / Pachirisu / Buneary`
+
+### 0.7 下一轮实施顺序建议
+
+建议按下面顺序推进，而不是并行乱扩：
+
+1. 先补一个旧世代 `Mystery Gift` 本体自动化 tracer bullet。
+   - 目标：把“旧世代配信本体已被通用重采样覆盖”固化成测试事实。
+2. 再补一个“特殊交换 / 脚本赠送”可稳定再生的 tracer bullet。
+   - 目标：确认这类来源是否仍能从现有评分中获益，还是被 trade 专用逻辑完全主导。
+3. 最后才决定是否需要新增更细的 encounter 分类判断。
+   - 只有在测试证明现有路径不够时，才值得继续改实现。
+
 ## 1. 背景
 
 当前仓库已经有一个总开关 `MatchRequestedBuild`，并且实现与测试都已存在：

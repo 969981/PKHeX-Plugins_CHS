@@ -246,6 +246,56 @@ public static class LivingDexTests
             "eligible targets requested by a shiny Living Dex must not silently fall back to non-shiny");
     }
 
+    [Fact]
+    public static void VioletShinyAllFormsLivingDex_CoversSpecialLegalForms()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(VL) { OT = "ALMUT", Language = (int)LanguageID.ChineseS };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var generated = new List<PKM>();
+        var cfg = new LivingDexConfig { IncludeForms = true, SetShiny = true };
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(VL),
+            cfg,
+            generated.Add,
+            CancellationToken.None);
+
+        var target = new LivingDexTarget((ushort)Species.Vivillon, 19, 0);
+        report.FailedTargets.Should().NotContain(target);
+        var vivillon = generated.SingleOrDefault(pk => pk.Species == (ushort)Species.Vivillon && pk.Form == 19);
+        vivillon.Should().NotBeNull("Poke Ball Pattern Vivillon is still a requested all-forms target");
+        vivillon!.IsShiny.Should().BeFalse("Poke Ball Pattern Vivillon is shiny locked");
+        new LegalityAnalysis(vivillon).Valid.Should().BeTrue();
+
+        var alcremie = generated.Where(pk => pk.Species == (ushort)Species.Alcremie).ToArray();
+        alcremie.Should().NotBeEmpty();
+        var expectedDecorations = Enumerable.Range(0, (int)AlcremieDecoration.Ribbon + 1).Select(z => (uint)z);
+        foreach (var formGroup in alcremie.GroupBy(pk => pk.Form))
+        {
+            formGroup
+                .Select(pk => ((IFormArgument)pk).FormArgument)
+                .Should().BeEquivalentTo(expectedDecorations, $"Alcremie form {formGroup.Key} should include every decoration");
+        }
+    }
+
+    [Fact]
+    public static void ChineseVioletTrainer_GeneratesLegalPokeBallVivillon()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(VL) { OT = "ALMUT", Language = (int)LanguageID.ChineseS };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var set = new ShowdownSet("Vivillon-Pokeball\nLevel: 100");
+
+        var result = trainer.GetLegalFromSet(set);
+        var legality = new LegalityAnalysis(result.Created);
+
+        result.Status.Should().Be(LegalizationResult.Regenerated, legality.Report(true));
+        result.Created.Form.Should().Be(19);
+        result.Created.IsShiny.Should().BeFalse("Poke Ball Pattern Vivillon is shiny locked");
+        legality.Valid.Should().BeTrue(legality.Report());
+    }
+
     private static void ConfigureGeneration()
     {
         Legalizer.EnableEasterEggs = false;

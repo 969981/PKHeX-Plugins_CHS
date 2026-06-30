@@ -9,6 +9,7 @@ using static PKHeX.Core.GameVersion;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public static class TransferDexTests
 {
     static TransferDexTests() => TestUtil.InitializePKHeXEnvironment();
@@ -92,6 +93,81 @@ public static class TransferDexTests
         res.Success.Should().BeTrue($"GameVersion: {game}\n{cfg}\nExpected: {res.Expected}\nGenerated: {res.Generated}");
     }
 
+    [Fact]
+    public static void Gen2UnownPunctuationForm_IsRejectedWithoutSearchingForever()
+    {
+        var sav = BlankSaveFile.Get(C, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        var valid = sav.GetRandomEncounter((ushort)Species.Unown, 26, false, false, out var pk);
+
+        valid.Should().BeFalse();
+        pk.Should().BeNull();
+    }
+
+    [Fact]
+    public static void GenerateTransferLivingDex_Gen2UnownFormsStayWithinSourceGameForms()
+    {
+        APILegality.Timeout = 99999;
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.EnableDevMode = true;
+
+        var sav = BlankSaveFile.Get(C, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = true, TransferVersion = BD };
+
+        var unownForms = sav.GenerateTransferLivingDex(cfg)
+            .Where(z => z.Species == (ushort)Species.Unown)
+            .Select(z => z.Form)
+            .ToArray();
+
+        unownForms.Should().NotBeEmpty();
+        unownForms.Should().OnlyContain(z => z < 26);
+    }
+
+    [Fact]
+    public static void GenerateTransferLivingDex_PlatinumToBlackShinyAllFormsUsesLegalFallbackCount()
+    {
+        APILegality.Timeout = 99999;
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.EnableDevMode = true;
+
+        var sav = BlankSaveFile.Get(Pt, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = true, SetShiny = true, TransferVersion = B };
+
+        var expected = sav.GetExpectedDexCount(cfg);
+        var pkms = sav.GenerateTransferLivingDex(cfg).ToArray();
+
+        pkms.Length.Should().Be(expected);
+        pkms.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+        pkms.Should().Contain(pk => !pk.IsShiny, "finite fallback keeps legal shiny-locked or otherwise non-shiny-only transfer targets instead of dropping them");
+    }
+
+    [Fact]
+    public static void SetShiny_Gen3PidSearchKeepsPidDerivedConstraints()
+    {
+        var trainer = new SimpleTrainerInfo(E) { OT = "ALMUT", TID16 = 54321, SID16 = 12345 };
+        var pk = EntityBlank.GetBlank(trainer);
+        pk.Species = (ushort)Species.Flygon;
+        pk.Version = E;
+        pk.TID16 = trainer.TID16;
+        pk.SID16 = trainer.SID16;
+        pk.PID = EntityPID.GetRandomPID(new Random(1), pk.Species, 0, pk.Version, Nature.Adamant, pk.Form, 0);
+        var nature = pk.Nature;
+        var gender = pk.Gender;
+        var abilityBit = pk.PID & 1;
+
+        pk.SetShiny();
+
+        pk.IsShiny.Should().BeTrue();
+        pk.Nature.Should().Be(nature);
+        pk.Gender.Should().Be(gender);
+        (pk.PID & 1).Should().Be(abilityBit);
+    }
+
     private readonly record struct GenerateResult(bool Success, int Expected, int Generated);
 
     /// <summary>
@@ -120,11 +196,20 @@ public static class TransferDexTests
 
             for (byte f = 0; f < formCount; f++)
             {
-                if (!destpersonal.Personal.IsPresentInGame(s, f) || FormInfo.IsFusedForm(s, f, sav.Generation) || FormInfo.IsBattleOnlyForm(s, f, sav.Generation) || (FormInfo.IsTotemForm(s, f) && sav.Context is not EntityContext.Gen7) || FormInfo.IsLordForm(s, f, sav.Context))
+                if (!personal.IsPresentInGame(s, f) || !destpersonal.Personal.IsPresentInGame(s, f) || FormInfo.IsFusedForm(s, f, sav.Generation) || FormInfo.IsBattleOnlyForm(s, f, sav.Generation) || (FormInfo.IsTotemForm(s, f) && sav.Context is not EntityContext.Gen7) || FormInfo.IsLordForm(s, f, sav.Context))
                     continue;
 
-                var valid = sav.GetRandomEncounter(s, f, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
-                if (pk is not null && valid && pk.Species == s && (!cfg.IncludeForms || pk.Form == f))
+                var requestShiny = cfg.SetShiny == true;
+                var valid = sav.GetRandomEncounter(s, f, requestShiny, cfg.SetAlpha, out PKM? pk);
+                if ((pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != f)) &&
+                    requestShiny)
+                {
+                    valid = sav.GetRandomEncounter(s, f, false, cfg.SetAlpha, out pk);
+                }
+                if (pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != f))
+                    pk = TryGetCoreFallback(sav, s, f, cfg.IncludeForms);
+
+                if (pk is not null && pk.Species == s && (!cfg.IncludeForms || pk.Form == f))
                 {
                     var formToAdd = cfg.IncludeForms ? f : pk.Form;
                     if (!forms.Contains(formToAdd))
@@ -139,5 +224,18 @@ public static class TransferDexTests
         }
 
         return cfg.IncludeForms ? speciesDict.Values.Sum(x => x.Count) : speciesDict.Count;
+    }
+
+    private static PKM? TryGetCoreFallback(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    {
+        var blank = EntityBlank.GetBlank(sav);
+        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
+        if (pk is null || pk.Species != species || (requireExactForm && pk.Form != form))
+            return null;
+
+        if (pk is IHandlerUpdate handler)
+            handler.UpdateHandler(sav);
+
+        return new LegalityAnalysis(pk).Valid ? pk : null;
     }
 }

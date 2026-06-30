@@ -80,11 +80,14 @@ public sealed class RegenSet
         VersionFilters = [verFilter!];
 
         List<string> modified = [];
-        var ribbons = RibbonInfo.GetRibbonInfo(pk);
-        foreach (var rib in ribbons)
+        if (HasAnyRibbonOrMark(pk))
         {
-            if (rib.HasRibbon)
-                modified.Add($".{rib.Name}=true");
+            var ribbons = RibbonInfo.GetRibbonInfo(pk);
+            foreach (var rib in ribbons)
+            {
+                if (rib.HasRibbon)
+                    modified.Add($".{rib.Name}=true");
+            }
         }
 
         modified.Add($".MetLocation={pk.MetLocation}");
@@ -97,6 +100,10 @@ public sealed class RegenSet
         if (modified.Count > 0)
             Batch = new StringInstructionSet(modified.ToArray().AsSpan());
     }
+
+    private static bool HasAnyRibbonOrMark(PKM pk) =>
+        pk is IRibbonSetRibbons { RibbonCount: > 0 } ||
+        pk is IRibbonSetMarks { RibbonMarkCount: > 0 };
 
     /// <summary>
     /// 从解析得到的战斗模板行集合构造 <see cref="RegenSet"/>。

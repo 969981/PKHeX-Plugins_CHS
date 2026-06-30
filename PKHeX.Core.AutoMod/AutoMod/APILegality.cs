@@ -13,6 +13,8 @@ namespace PKHeX.Core.AutoMod;
 /// </summary>
 public static class APILegality
 {
+    private const int ConstrainedEggIVOptimizationAttempts = 512;
+
     /// <summary>
     /// Settings
     /// </summary>
@@ -271,7 +273,7 @@ public static class APILegality
                 if (dest.Generation >= 8 && HomeTrackerUtil.IsRequired(enc, pk) && !AllowHOME)
                     continue;
 
-                ApplySetDetails(pk, set, dest, enc, regen, criteria);
+                ApplySetDetails(pk, set, dest, enc, regen, criteria, tr);
                 if (pk is IGigantamax gmax && gmax.CanGigantamax != set.CanGigantamax)
                 {
                     if (!Gigantamax.CanToggle(pk.Species, pk.Form, enc.Species, enc.Form))
@@ -582,13 +584,25 @@ public static class APILegality
             mutate = (LanguageID)idx;
 
         if (AllowTrainerOverride && regen is { HasTrainerSettings: true, Trainer: not null })
-            return regen.Trainer.MutateLanguage(mutate, ver);
+            return mutate is null
+                ? regen.Trainer
+                : regen.Trainer.MutateLanguage(GetSafeTrainerLanguage(mutate.Value, ver), ver);
 
-        var language = mutate ?? (LanguageID)dest.Language;
+        var language = GetSafeTrainerLanguage(mutate ?? (LanguageID)dest.Language, ver);
         return UseTrainerData
             ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(language, ver)
             : TrainerSettings.DefaultFallback(ver, language);
     }
+
+    private static LanguageID GetSafeTrainerLanguage(LanguageID language, GameVersion version) => version.Context switch
+    {
+        EntityContext.Gen1 => Language.GetSafeLanguage1(language, version),
+        EntityContext.Gen2 => Language.GetSafeLanguage2(language),
+        EntityContext.Gen3 => Language.GetSafeLanguage3(language),
+        EntityContext.Gen4 or EntityContext.Gen5 or EntityContext.Gen6 => Language.GetSafeLanguage456(language),
+        EntityContext.Gen9a => Language.GetSafeLanguage9a(language),
+        _ => Language.GetSafeLanguage789(language),
+    };
 
     /// <summary>
     /// Checks if the encounter is even valid before processing it
@@ -610,6 +624,9 @@ public static class APILegality
     /// <returns>如果遭遇有效则返回 true，否则 false。</returns>
     private static bool IsEncounterValid(IBattleTemplate set, IEncounterTemplate enc, AbilityRequest abilityreq, GameVersion destVer)
     {
+        if (enc is EncounterShadow3Colo { IsEReader: true } && set is not RegenTemplate { Regen.EncounterFilters.Count: > 0 })
+            return false;
+
         if (enc is EncounterSlot3 && enc.Species == (ushort)Species.Unown && enc.Form != set.Form)
             return false;
         // Don't process if encounter min level is higher than requested level
@@ -625,7 +642,7 @@ public static class APILegality
             return false;
 
         // Don't process if the requested set is Alpha and the Encounter is not
-        if (!IsRequestedAlphaValid(set, enc))
+        if (!IsRequestedAlphaValid(set, enc, destVer))
             return false;
 
         // Don't process if the gender does not match the set
@@ -692,7 +709,10 @@ public static class APILegality
     /// <param name="set">战斗模板，可能为 RegenTemplate。</param>
     /// <param name="enc">遭遇模板，可能实现 <see cref="IAlphaReadOnly"/>。</param>
     /// <returns>如果 Alpha 请求与遭遇一致或未指定则返回 true。</returns>
-    public static bool IsRequestedAlphaValid(IBattleTemplate set, IEncounterTemplate enc)
+    public static bool IsRequestedAlphaValid(IBattleTemplate set, IEncounterTemplate enc) =>
+        IsRequestedAlphaValid(set, enc, GameVersion.Any);
+
+    public static bool IsRequestedAlphaValid(IBattleTemplate set, IEncounterTemplate enc, GameVersion destVer)
     {
         // No Alpha setting in base showdown
         if (set is not RegenTemplate rt)
@@ -703,9 +723,13 @@ public static class APILegality
         if (rt.Regen.HasExtraSettings)
             requested = rt.Regen.Extra.Alpha;
 
-        // Requested alpha but encounter isn't an alpha
-        return enc is not IAlphaReadOnly a ? !requested : a.IsAlpha == requested;
+        if (enc is not IAlphaReadOnly a)
+            return !requested || !IsAlphaSupportedDestination(destVer);
+
+        return requested ? a.IsAlpha : !a.IsAlpha;
     }
+
+    private static bool IsAlphaSupportedDestination(GameVersion destVer) => destVer is GameVersion.PLA or GameVersion.ZA;
 
     /// <summary>
     /// 检查所请求的 shiny 类型是否与遭遇允许的 shiny 类型兼容（包括 Regen 中的额外类型过滤）。
@@ -787,14 +811,15 @@ public static class APILegality
     /// <param name="enc">Encounter details matched to the Pokémon</param>
     /// <param name="regen">Regeneration information</param>
     /// <param name="criteria"></param>
-    private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria)
+    private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria, ITrainerInfo? origin = null)
     {
-        // Faraway Island Mew is Japanese-only; other encounters inherit the destination trainer language.
-        // 远方孤岛梦幻仅限日语；其他遭遇继续继承目标训练家语言。
+        // Faraway Island Mew is Japanese-only; other encounters inherit the origin trainer language.
+        // 远方孤岛梦幻仅限日语；其他遭遇继承来源训练家语言，当前处理人仍使用目标存档。
+        var originLanguage = (LanguageID)(origin?.Language ?? handler.Language);
         var language = regen.Extra.Language ??
             (enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 }
                 ? LanguageID.Japanese
-                : (LanguageID)handler.Language);
+                : originLanguage);
         var pidiv = MethodFinder.Analyze(pk);
 
         pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
@@ -1848,6 +1873,7 @@ public static class APILegality
         if (completedTask != task)
             return null;
 
+        cts.Cancel();
         return await task.ConfigureAwait(false); // will re-fire exception if present
     }
 
@@ -1886,7 +1912,7 @@ public static class APILegality
         result = LegalizationResult.Failed;
         var requestedSet = set;
         bool optimizeConstrainedIVs = ShouldRelaxConstrainedEggIVs(dest.Context, requestedSet);
-        int attempts = optimizeConstrainedIVs ? 24 : 1;
+        int attempts = optimizeConstrainedIVs ? ConstrainedEggIVOptimizationAttempts : 1;
         set = GetEffectiveEggTemplate(set, dest.Context, dest.Generation);
         PKM? bestLegal = null;
         int bestLegalScore = int.MinValue;
@@ -1902,7 +1928,7 @@ public static class APILegality
             if (!optimizeConstrainedIVs)
             {
                 result = LegalizationResult.Regenerated;
-                return candidate;
+                return FinalizeGeneratedEgg(candidate, dest);
             }
 
             int score = GetConstrainedIVScore(candidate, requestedSet);
@@ -1915,9 +1941,19 @@ public static class APILegality
         if (bestLegal != null)
         {
             result = LegalizationResult.Regenerated;
-            return bestLegal;
+            return FinalizeGeneratedEgg(bestLegal, dest);
         }
         return last ?? EntityBlank.GetBlank(dest);
+    }
+
+    private static PKM FinalizeGeneratedEgg(PKM egg, ITrainerInfo dest)
+    {
+        if (!egg.IsEgg || egg.Language != (int)LanguageID.None)
+            return egg;
+
+        egg.Language = dest.Language;
+        SetEggNicknameTrash(egg);
+        return egg;
     }
 
     private static PKM GenerateEggSinglePass(this ITrainerInfo dest, RegenTemplate set, out LegalizationResult result)
@@ -1927,8 +1963,23 @@ public static class APILegality
         template.ApplySetDetails(set);
         if (dest.Generation <= 2)
             template.EXP = 0; // no relearn moves in gen 1/2 so pass level 1 to generator
-        var encounters = GetAllEncounters(template, dest, template.Moves, dest.Version);
-        encounters = encounters.Where(z => z.IsEgg);
+        var destVer = dest.GetSingleVersion();
+        if (destVer <= 0 && dest is SaveFile s)
+            destVer = s.Version;
+        var gamelist = FilteredGameList(template, destVer, AllowBatchCommands, set);
+        if (gamelist is [GameVersion.DP])
+            gamelist = [GameVersion.D, GameVersion.P];
+        if (gamelist is [GameVersion.RS])
+            gamelist = [GameVersion.R, GameVersion.S];
+
+        var regen = set.Regen;
+        var encounters = GetAllEncounters(template, dest, template.Moves, gamelist);
+        encounters = encounters.Where(IsGenerateEggCandidate);
+        if (regen.EncounterFilters.Any())
+            encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));
+        encounters = encounters
+            .OrderByDescending(enc => enc.Generation == dest.Generation)
+            .ThenByDescending(enc => IsPreferredEggVersion(enc.Version, destVer));
 
         var peek = new PeekEnumerator<IEncounterable>(encounters);
         if (!peek.PeekIsNext())
@@ -1940,9 +1991,10 @@ public static class APILegality
         {
             var enc = peek.Current;
             criteria = SetSpecialCriteria(criteria, enc, set);
+            var tr = GetTrainer(regen, enc, set, dest);
 
             // Create the PKM from the template.
-            var raw = enc.GetPokemonFromEncounter(dest, criteria, set);
+            var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
             raw.IsEgg = true;
             raw.SetEggMoves(set, enc);
             raw.CurrentFriendship = (byte)EggStateLegality.GetMinimumEggHatchCycles(raw);
@@ -1950,34 +2002,40 @@ public static class APILegality
             // if egg wasn't originally obtained by OT => Link Trade, else => None
             if (raw.Format >= 4)
             {
-                var sav = dest;
+                var sav = raw is PB8 ? tr : dest;
                 bool isTraded = sav.OT != raw.OriginalTrainerName || sav.TID16 != raw.TID16 || sav.SID16 != raw.SID16;
                 var loc = isTraded
                     ? Locations.TradedEggLocation(sav.Generation, sav.Version)
                     : LocationEdits.GetNoneLocation(raw);
                 raw.MetLocation = loc;
+                if (raw is PB8 && raw.MetLocation == Locations.Default8bNone)
+                    raw.MetDate = null;
             }
             else if (raw is PK3)
             {
                 raw.Language = (int)LanguageID.Japanese; // Gen 3 eggs require Japanese for legality
             }
-            if (raw is PB8)
-                raw.NicknameTrash.Clear();
+            else if (raw.Language == (int)LanguageID.None)
+            {
+                raw.Language = tr.Language != (int)LanguageID.None ? tr.Language : dest.Language;
+            }
             raw.IsNicknamed = EggStateLegality.IsNicknameFlagSet(raw);
-            raw.Nickname = SpeciesName.GetEggName(raw.Language, raw.Format);
-
-            // Wipe met date
-            if (raw.Format >= 5)
-                raw.MetDate = null;
+            SetEggNicknameTrash(raw);
 
             // Wipe egg memories
             if (raw.Format >= 6)
                 raw.ClearMemories();
 
-            if (raw is PK9) // Eggs in S/V have a Version value of 0 until hatched.
-                raw.Version = 0;
+            if (raw is PK9 pk9) // Eggs in S/V have a Version value of 0 until hatched.
+            {
+                pk9.Version = 0;
+                if (pk9.IsTradedEgg)
+                    SetTradedEggHandlerTrash(pk9, dest);
+            }
 
             raw.SetSuggestedBall(enc, SetMatchingBalls, ForceSpecifiedBall, set.Regen.Extra.Ball);
+            var pidiv = MethodFinder.Analyze(raw);
+            raw.SetShinyBoolean(set.Shiny, enc, set.Regen.Extra.ShinyType, pidiv.Type, criteria);
 
             var st = set.Regen.Extra.ShinyType;
             if (raw.IsShiny && st is Shiny.AlwaysSquare or Shiny.AlwaysStar)
@@ -1997,5 +2055,46 @@ public static class APILegality
         }
 
         return template;
+    }
+
+    private static bool IsGenerateEggCandidate(IEncounterable enc)
+    {
+        if (!enc.IsEgg)
+            return false;
+
+        // Manaphy eggs are Ranger event transfers, not breedable egg targets.
+        return enc.Species != (ushort)Species.Manaphy;
+    }
+
+    private static bool IsPreferredEggVersion(GameVersion encounterVersion, GameVersion destinationVersion) =>
+        destinationVersion > 0 &&
+        (encounterVersion == destinationVersion ||
+         encounterVersion.Contains(destinationVersion) ||
+         destinationVersion.Contains(encounterVersion));
+
+    private static void SetEggNicknameTrash(PKM pk)
+    {
+        var language = pk.Language == (int)LanguageID.None ? (int)LanguageID.English : pk.Language;
+        var eggName = SpeciesName.GetEggName(language, pk.Format);
+        if (pk.Context is EntityContext.Gen8b)
+        {
+            pk.NicknameTrash.Clear();
+            pk.Nickname = eggName;
+            return;
+        }
+
+        if (pk.Format >= 8)
+        {
+            var speciesName = SpeciesName.GetSpeciesNameGeneration(pk.Species, language, pk.Format);
+            pk.SetString(pk.NicknameTrash, speciesName, pk.MaxStringLengthNickname, StringConverterOption.ClearZero);
+        }
+        pk.Nickname = eggName;
+    }
+
+    private static void SetTradedEggHandlerTrash(PK9 pk, ITrainerInfo handler)
+    {
+        pk.HandlingTrainerName = handler.OT;
+        pk.HandlingTrainerGender = handler.Gender;
+        pk.HandlingTrainerLanguage = (byte)handler.Language;
     }
 }

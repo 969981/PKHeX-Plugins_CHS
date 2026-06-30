@@ -12,6 +12,72 @@ public static class ShowdownImportRegressionTests
     static ShowdownImportRegressionTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public static void ShowdownSet_ShouldIgnoreLeadingBlankLines()
+    {
+        const string source = @"
+Tinkaton @ Leftovers
+Ability: Mold Breaker
+Adamant Nature
+- Gigaton Hammer";
+
+        var spanSet = new ShowdownSet(source);
+        spanSet.Species.Should().Be((ushort)Species.Tinkaton);
+        spanSet.InvalidLines.Should().BeEmpty();
+
+        var lineSet = new ShowdownSet(source.Replace("\r\n", "\n").Split('\n'));
+        lineSet.Species.Should().Be((ushort)Species.Tinkaton);
+        lineSet.InvalidLines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public static void GetLegalFromSet_ShouldClearInvalidSuggestedMovesWhenSomeMovesAreRequested()
+    {
+        const string source = """
+Metapod (F)
+Ability: Shed Skin
+Level: 10
+Modest Nature
+IVs: 28 HP / 21 Atk / 15 Def / 1 SpA / 1 SpD / 29 Spe
+Ball: Master Ball
+.Version=44
+~=Location=122
+~=Version=SWSH
+- Harden
+""";
+
+        var sav = BlankSaveFile.Get(GameVersion.SW, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        var result = sav.GetLegalFromSet(new RegenTemplate(new ShowdownSet(source), sav.Generation));
+        result.Status.Should().Be(LegalizationResult.Regenerated);
+        new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        result.Created.Move1.Should().Be((ushort)Move.Harden);
+    }
+
+    [Fact]
+    public static void GetLegalFromSet_ShouldExpandCombinedHGSSVersionFilter()
+    {
+        const string source = """
+Charmander (M)
+Ability: Blaze
+Level: 40
+Hardy Nature
+~=Version=HGSS
+.Version=7
+""";
+
+        var sav = BlankSaveFile.Get(GameVersion.US, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        var result = sav.GetLegalFromSet(new RegenTemplate(new ShowdownSet(source), sav.Generation));
+
+        result.Status.Should().Be(LegalizationResult.Regenerated);
+        new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
+        result.Created.Species.Should().Be((ushort)Species.Charmander);
+        result.Created.Version.Should().BeOneOf(GameVersion.HG, GameVersion.SS);
+    }
+
+    [Fact]
     public static void RegenTemplate_ShouldConsumeSupportedBatchExtensionLines()
     {
         const string source = """
@@ -85,18 +151,29 @@ Language: ChineseT
         var sav = BlankSaveFile.Get(GameVersion.SW, "ALM");
         TrainerSettings.Register(sav);
         RecentTrainerCache.SetRecentTrainer(sav);
-        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+        var originalPriority = APILegality.GameVersionPriority;
+        var originalOrder = APILegality.PriorityOrder.ToArray();
 
-        var sets = ShowdownUtil.ShowdownSets(source);
-        sets.Should().HaveCount(2);
+        try
+        {
+            APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
 
-        var result = sav.ImportToExisting(sets, sav.BoxData, out var invalid, out var timeout, overwrite: true);
+            var sets = ShowdownUtil.ShowdownSets(source);
+            sets.Should().HaveCount(2);
 
-        result.Should().Be(AutoModErrorCode.None);
-        invalid.Should().HaveCount(1);
-        timeout.Should().BeEmpty();
-        sav.BoxData[0].Species.Should().Be((ushort)Species.Pikachu);
-        sav.BoxData[1].Species.Should().Be(0, "failed sets should be skipped instead of being written as illegal placeholders");
+            var result = sav.ImportToExisting(sets, sav.BoxData, out var invalid, out var timeout, overwrite: true);
+
+            result.Should().Be(AutoModErrorCode.None);
+            invalid.Should().HaveCount(1);
+            timeout.Should().BeEmpty();
+            sav.BoxData[0].Species.Should().Be((ushort)Species.Pikachu);
+            sav.BoxData[1].Species.Should().Be(0, "failed sets should be skipped instead of being written as illegal placeholders");
+        }
+        finally
+        {
+            APILegality.GameVersionPriority = originalPriority;
+            APILegality.PriorityOrder = [.. originalOrder];
+        }
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public class TrashAndTerminatorLegalizeTests
 {
     static TrashAndTerminatorLegalizeTests()
@@ -30,8 +31,8 @@ public class TrashAndTerminatorLegalizeTests
         repaired.Should().BeTrue();
 
         var after = new LegalityAnalysis(pk);
-        after.HasTrashOrFinalTerminatorIssues().Should().BeFalse();
-        after.Valid.Should().BeTrue();
+        after.HasTrashOrFinalTerminatorIssues().Should().BeFalse(after.Report());
+        after.Valid.Should().BeTrue(after.Report());
     }
 
     [Fact]

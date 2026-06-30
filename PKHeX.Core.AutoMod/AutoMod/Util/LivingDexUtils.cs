@@ -20,6 +20,14 @@ public sealed record LivingDexGenerationSummary(
 /// </summary>
 public readonly record struct LivingDexConfig
 {
+    public LivingDexConfig()
+    {
+        UseRecommendedBattleNature = true;
+        UseRecommendedBattleIVs = true;
+        UseRecommendedBattleEVs = true;
+        UseRecommendedBattleMoves = true;
+    }
+
     /// <summary>
     /// 指示是否包含宝可梦的形态（forms）在内。
     /// 值通过位标志初始化或通过对象初始化器设置。
@@ -30,13 +38,61 @@ public readonly record struct LivingDexConfig
     /// 指示是否将宝可梦设置为闪光（Shiny）。
     /// 值通过位标志初始化或通过对象初始化器设置。
     /// </summary>
-    public bool SetShiny { get; init; }
+    public bool? SetShiny { get; init; }
     
     /// <summary>
     /// 指示是否将宝可梦设置为觉醒/阿尔法（Alpha）。
     /// 值通过位标志初始化或通过对象初始化器设置。
     /// </summary>
     public bool SetAlpha { get; init; }
+
+    /// <summary>
+    /// Indicates whether Living Dex generation should request a recommended battle build.
+    /// 指示 Living Dex 生成时是否请求推荐对战构筑。
+    /// </summary>
+    public bool UseRecommendedBattleBuild { get; init; }
+
+    /// <summary>
+    /// Indicates whether recommended Living Dex battle builds should request a nature.
+    /// 指示推荐构筑是否请求性格。
+    /// </summary>
+    public bool UseRecommendedBattleNature { get; init; } = true;
+
+    /// <summary>
+    /// Indicates whether recommended Living Dex battle builds should request IVs.
+    /// 指示推荐构筑是否请求个体值。
+    /// </summary>
+    public bool UseRecommendedBattleIVs { get; init; } = true;
+
+    /// <summary>
+    /// Indicates whether recommended Living Dex battle builds should request EVs.
+    /// 指示推荐构筑是否请求努力值。
+    /// </summary>
+    public bool UseRecommendedBattleEVs { get; init; } = true;
+
+    /// <summary>
+    /// Indicates whether recommended Living Dex battle builds should request moves.
+    /// 指示推荐构筑是否请求招式。
+    /// </summary>
+    public bool UseRecommendedBattleMoves { get; init; } = true;
+
+    /// <summary>
+    /// Optional custom Showdown sets used to override recommended Living Dex builds by species/form.
+    /// 可选自定义 Showdown 构筑，按物种/形态覆盖 Living Dex 推荐构筑。
+    /// </summary>
+    public string? CustomShowdownSets { get; init; }
+
+    /// <summary>
+    /// Optional target game version for regular Living Dex generation.
+    /// 普通 Living Dex 生成的可选目标游戏版本；Any 表示沿用存档版本和全局优先级。
+    /// </summary>
+    public GameVersion LivingDexTargetVersion { get; init; } = GameVersion.Any;
+
+    /// <summary>
+    /// Optional origin generation preference for regular Living Dex generation.
+    /// 普通 Living Dex 生成的可选来源世代偏好；0 表示自动。
+    /// </summary>
+    public byte LivingDexTargetGeneration { get; init; }
 
     /// <summary>
     /// 使用单字节位掩码构造一个 <see cref="LivingDexConfig"/> 实例。
@@ -53,6 +109,10 @@ public readonly record struct LivingDexConfig
         IncludeForms = (bitValue & 1) != 0;
         SetShiny = (bitValue & 2) != 0;
         SetAlpha = (bitValue & 4) != 0;
+        UseRecommendedBattleNature = true;
+        UseRecommendedBattleIVs = true;
+        UseRecommendedBattleEVs = true;
+        UseRecommendedBattleMoves = true;
     }
 
     /// <summary>
@@ -85,6 +145,6 @@ public readonly record struct LivingDexConfig
     /// <returns>描述当前配置各字段的换行分隔字符串。</returns>
     public override string ToString()
     {
-        return $"TransferVersion: {TransferVersion}\nIncludeForms: {IncludeForms}\nSetShiny: {SetShiny}\nSetAlpha: {SetAlpha}\nUseMultiProcessWorker: {UseMultiProcessWorker}\nWorkerCount: {WorkerCount}\nWorkerExecutablePath: {WorkerExecutablePath}\n";
+        return $"TransferVersion: {TransferVersion}\nLivingDexTargetVersion: {LivingDexTargetVersion}\nLivingDexTargetGeneration: {LivingDexTargetGeneration}\nIncludeForms: {IncludeForms}\nSetShiny: {SetShiny}\nSetAlpha: {SetAlpha}\nUseRecommendedBattleBuild: {UseRecommendedBattleBuild}\nUseRecommendedBattleNature: {UseRecommendedBattleNature}\nUseRecommendedBattleIVs: {UseRecommendedBattleIVs}\nUseRecommendedBattleEVs: {UseRecommendedBattleEVs}\nUseRecommendedBattleMoves: {UseRecommendedBattleMoves}\nCustomShowdownSets: {(string.IsNullOrWhiteSpace(CustomShowdownSets) ? 0 : CustomShowdownSets.Length)} chars\nUseMultiProcessWorker: {UseMultiProcessWorker}\nWorkerCount: {WorkerCount}\nWorkerExecutablePath: {WorkerExecutablePath}\n";
     }
 }

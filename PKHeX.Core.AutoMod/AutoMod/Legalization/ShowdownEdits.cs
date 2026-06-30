@@ -461,6 +461,17 @@ public static class ShowdownEdits
 
         }
         la = new LegalityAnalysis(pk);
+        if (set.Moves[0] != 0 && la.Info.Moves.Any(z => z.Judgement == Severity.Invalid))
+        {
+            for (int i = 0; i < la.Info.Moves.Length; i++)
+            {
+                if (set.Moves[i] == 0 && la.Info.Moves[i].Judgement == Severity.Invalid)
+                    pk.SetMove(i, 0);
+            }
+            pk.FixMoves();
+            la = new LegalityAnalysis(pk);
+        }
+
         // Remove invalid encounter moves (eg. Kyurem Encounter -> Requested Kyurem black)
         if (set.Moves[0] == 0 && la.Info.Moves.Any(z => z.Judgement == Severity.Invalid))
         {

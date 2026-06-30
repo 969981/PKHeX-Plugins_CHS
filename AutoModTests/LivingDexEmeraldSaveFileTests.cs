@@ -88,8 +88,11 @@ public static class LivingDexEmeraldSaveFileTests
                     FormInfo.IsLordForm(s, form, context))
                     continue;
 
-                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
+                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny == true, cfg.SetAlpha, out PKM? pk);
                 if (!valid || pk is null || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
+                    pk = TryGetCoreFallback(sav, s, form, cfg.IncludeForms);
+
+                if (pk is null || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
                     continue;
 
                 expected.Add((s, cfg.IncludeForms ? form : pk.Form));
@@ -99,6 +102,19 @@ public static class LivingDexEmeraldSaveFileTests
         }
 
         return expected;
+    }
+
+    private static PKM? TryGetCoreFallback(SaveFile sav, ushort species, byte form, bool requireExactForm)
+    {
+        var blank = EntityBlank.GetBlank(sav);
+        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
+        if (pk is null || pk.Species != species || (requireExactForm && pk.Form != form))
+            return null;
+
+        if (pk is IHandlerUpdate handler)
+            handler.UpdateHandler(sav);
+
+        return new LegalityAnalysis(pk).Valid ? pk : null;
     }
 
     private static string GetWorkspaceFile(params string[] relativeSegments)

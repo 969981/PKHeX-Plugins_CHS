@@ -85,11 +85,16 @@ namespace AutoModTests
             _output.WriteLine($"Starting generation...");
             
             var sw = Stopwatch.StartNew();
-            var pkms = trainer.GenerateLivingDex(personal, cfg).ToList();
+            var pkms = new List<PKM>();
+            var report = trainer.GenerateLivingDex(personal, cfg, pkms.Add, System.Threading.CancellationToken.None);
             sw.Stop();
             
             _output.WriteLine($"\n--- Results ---");
             _output.WriteLine($"Total Generated: {pkms.Count} Pokemon");
+            _output.WriteLine($"Processed Targets: {report.ProcessedTargets}");
+            _output.WriteLine($"Failed Targets: {report.FailedTargets.Length}");
+            foreach (var failure in report.FailedTargets.Take(40))
+                _output.WriteLine($"Failed Target: {failure.Species}:{failure.Form} arg={failure.FormArgument}");
             _output.WriteLine($"Total Time: {sw.ElapsedMilliseconds} ms ({sw.Elapsed.TotalSeconds:F2} seconds)");
             _output.WriteLine($"Average per Pokemon: {(pkms.Count > 0 ? sw.ElapsedMilliseconds / (double)pkms.Count : 0):F2} ms");
             
@@ -101,7 +106,9 @@ namespace AutoModTests
             var uniqueForms = pkms.GroupBy(p => (p.Species, p.Form)).Count();
             _output.WriteLine($"Unique Species/Form combinations: {uniqueForms}");
             
-            Assert.True(pkms.Count > 1000, $"Expected >1000 Pokemon, got {pkms.Count}");
+            Assert.Empty(report.FailedTargets);
+            Assert.Equal(report.ProcessedTargets, pkms.Count);
+            Assert.True(pkms.Count >= 995, $"Expected at least 995 current Violet all-form targets, got {pkms.Count}");
         }
 
         /// <summary>

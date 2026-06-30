@@ -121,8 +121,11 @@ public static class LivingDexEmeraldRegressionTests
                 if (!personal.IsPresentInGame(s, form) || FormInfo.IsFusedForm(s, form, generation) || FormInfo.IsBattleOnlyForm(s, form, generation) || (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7) || FormInfo.IsLordForm(s, form, context))
                     continue;
 
-                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
+                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny == true, cfg.SetAlpha, out PKM? pk);
                 if (pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
+                    pk = TryGetCoreFallback(sav, s, form, cfg.IncludeForms);
+
+                if (pk is null || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
                     continue;
 
                 forms.Add(cfg.IncludeForms ? form : pk.Form);
@@ -135,5 +138,18 @@ public static class LivingDexEmeraldRegressionTests
         }
 
         return cfg.IncludeForms ? speciesDict.Values.Sum(x => x.Count) : speciesDict.Count;
+    }
+
+    private static PKM? TryGetCoreFallback(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    {
+        var blank = EntityBlank.GetBlank(sav);
+        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
+        if (pk is null || pk.Species != species || (requireExactForm && pk.Form != form))
+            return null;
+
+        if (pk is IHandlerUpdate handler)
+            handler.UpdateHandler(sav);
+
+        return new LegalityAnalysis(pk).Valid ? pk : null;
     }
 }

@@ -36,7 +36,8 @@ public sealed class RegenTemplate : IBattleTemplate
     public RegenSet Regen { get; set; } = RegenSet.Default;
     public string Text => GetSummary();
 
-    private readonly string ParentLines;
+    private string? ParentLines;
+    private readonly PKM? ParentPKM;
 
     /// <summary>
     /// 使用给定的 ShowdownSet 构造 RegenTemplate（内部构造器）。
@@ -103,8 +104,52 @@ public sealed class RegenTemplate : IBattleTemplate
     /// </summary>
     /// <param name="pk">源 PKM 实例。</param>
     /// <param name="gen">目标世代。</param>
-    public RegenTemplate(PKM pk, byte gen = Latest.Generation) : this(new ShowdownSet(pk), gen)
+    public RegenTemplate(PKM pk, byte gen = Latest.Generation)
     {
+        Species = pk.Species;
+        Context = pk.Context;
+        Nickname = pk.Nickname;
+        Gender = pk.Gender < 2 ? pk.Gender : (byte)2;
+        HeldItem = pk.HeldItem;
+        Ability = pk.Ability;
+        Level = pk.CurrentLevel == 50 && APILegality.ForceLevel100for50 ? (byte)100 : pk.CurrentLevel;
+        Shiny = pk.IsShiny;
+        Friendship = pk.CurrentFriendship;
+        Nature = pk.StatNature;
+        TeraType = MoveType.Any;
+        DynamaxLevel = 10;
+        Form = pk.Form;
+        FormName = ShowdownParsing.GetStringFromForm(Form, BattleTemplateLocalization.Default.Strings, Species, Context);
+        EVs = new int[6];
+        IVs = new int[6];
+        pk.GetEVs(EVs);
+        pk.GetIVs(IVs);
+        Moves = new ushort[4];
+        pk.GetMoves(Moves);
+        if (Moves.Contains((ushort)Move.HiddenPower))
+            HiddenPowerType = (sbyte)HiddenPower.GetType(IVs, Context);
+        else
+            HiddenPowerType = -1;
+        if (pk is PK8 g)
+        {
+            CanGigantamax = g.CanGigantamax;
+            DynamaxLevel = g.DynamaxLevel;
+        }
+        if (pk is ITeraType t)
+            TeraType = t.TeraType;
+        if (pk is IHyperTrain h)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                if (h.IsHyperTrained(i))
+                    IVs[i] = pk.MaxIV;
+            }
+        }
+
+        this.SanitizeForm(gen);
+        this.SanitizeBattleMoves();
+        this.SanitizeTeraTypes();
+        ParentPKM = pk;
         this.FixGender(pk.PersonalInfo);
         if (!pk.IsNicknamed)
             Nickname = string.Empty;
@@ -158,7 +203,7 @@ public sealed class RegenTemplate : IBattleTemplate
     private string GetSummary()
     {
         var sb = new StringBuilder();
-        var text = ParentLines;
+        var text = GetParentLines();
         var regen = Regen.GetSummary();
         bool hasRegen = !string.IsNullOrWhiteSpace(regen);
 
@@ -179,6 +224,19 @@ public sealed class RegenTemplate : IBattleTemplate
             sb.AppendJoin(Environment.NewLine, group[1]).AppendLine(); // Moves
 
         return sb.ToString();
+    }
+
+    private string GetParentLines()
+    {
+        if (ParentLines is not null)
+            return ParentLines;
+        if (ParentPKM is null)
+            return string.Empty;
+
+        var settings = APILegality.ExportFormat == BattleTemplateDisplayStyle.Legacy
+            ? BattleTemplateExportSettings.CommunityStandard
+            : BattleTemplateExportSettings.Showdown;
+        return ParentLines = new ShowdownSet(ParentPKM).GetText(settings);
     }
 
     /// <summary>

@@ -1,0 +1,578 @@
+using System.Linq;
+using System;
+using System.Threading;
+using FluentAssertions;
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+using Xunit;
+using static PKHeX.Core.Species;
+
+namespace AutoModTests;
+
+public sealed class LivingDexRecommendedBuildTests : IDisposable
+{
+    public LivingDexRecommendedBuildTests()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        ResetALMState();
+    }
+
+    private static void ResetALMState()
+    {
+        Legalizer.EnableEasterEggs = false;
+        APILegality.UseTrainerData = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
+        APILegality.PriorityOrder = [];
+        APILegality.AllowBatchCommands = true;
+        APILegality.Timeout = 99999;
+    }
+
+    public void Dispose()
+    {
+        Legalizer.EnableEasterEggs = false;
+        APILegality.UseTrainerData = true;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
+        APILegality.PriorityOrder = [];
+        APILegality.AllowBatchCommands = true;
+        APILegality.Timeout = 99999;
+    }
+
+    [Fact]
+    public void GenerateLivingDex_WithRecommendedBattleBuildAppliesSpecialTankDefaults()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+        blissey.Nature.Should().Be(Nature.Careful);
+        blissey.EV_HP.Should().Be(252);
+        blissey.EV_SPD.Should().Be(252);
+        blissey.EV_DEF.Should().Be(4);
+        blissey.IV_HP.Should().Be(31);
+        blissey.IV_ATK.Should().Be(31);
+        blissey.IV_DEF.Should().Be(31);
+        blissey.IV_SPA.Should().Be(31);
+        blissey.IV_SPD.Should().Be(31);
+        blissey.IV_SPE.Should().Be(31);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_WithRecommendedBattleBuildStillRespectsShinyPreference()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = true,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SL), cfg).ToList();
+
+        generated.Should().NotBeEmpty();
+        generated.Should().OnlyContain(pk => pk.IsShiny || SimpleEdits.IsShinyLockedSpeciesForm(pk.Species, pk.Form));
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBattleBuildCanDisableRecommendedEVs()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = false,
+            UseRecommendedBattleMoves = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+        blissey.Nature.Should().Be(Nature.Careful);
+        blissey.EV_HP.Should().Be(0);
+        blissey.EV_ATK.Should().Be(0);
+        blissey.EV_DEF.Should().Be(0);
+        blissey.EV_SPA.Should().Be(0);
+        blissey.EV_SPD.Should().Be(0);
+        blissey.EV_SPE.Should().Be(0);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBattleBuildCanDisableRecommendedIVs()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = false,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+        var ivs = new[] { blissey.IV_HP, blissey.IV_ATK, blissey.IV_DEF, blissey.IV_SPA, blissey.IV_SPD, blissey.IV_SPE };
+
+        blissey.Nature.Should().Be(Nature.Careful);
+        ivs.Should().Contain(iv => iv != 31);
+        blissey.EV_HP.Should().Be(252);
+        blissey.EV_SPD.Should().Be(252);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBattleBuildCanDisableRecommendedNature()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = false,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = true,
+        };
+
+        var blisseyRuns = Enumerable.Range(0, 5)
+            .Select(_ => trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).Single(pk => pk.Species == (ushort)Blissey))
+            .ToArray();
+        var blissey = blisseyRuns[0];
+
+        blisseyRuns.Should().Contain(pk => pk.Nature != Nature.Careful);
+        blissey.EV_HP.Should().Be(252);
+        blissey.EV_SPD.Should().Be(252);
+        blisseyRuns.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBattleBuildCanDisableRecommendedMoves()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var withMoves = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = true,
+        }).Single(pk => pk.Species == (ushort)Blissey);
+
+        var withoutMoves = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = false,
+        }).Single(pk => pk.Species == (ushort)Blissey);
+
+        withMoves.Moves.Should().NotEqual(withoutMoves.Moves);
+        new LegalityAnalysis(withMoves).Valid.Should().BeTrue();
+        new LegalityAnalysis(withoutMoves).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBattleBuildUsesZeroSpeedIVForTrickRoomProfile()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var snorlax = generated.Single(pk => pk.Species == (ushort)Snorlax);
+
+        snorlax.Nature.Should().Be(Nature.Brave);
+        snorlax.EV_HP.Should().Be(252);
+        snorlax.EV_ATK.Should().Be(252);
+        snorlax.IV_SPE.Should().Be(0);
+        new LegalityAnalysis(snorlax).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_CustomShowdownBuildOverridesProvidedFieldsAndCompletesMissingRecommendations()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Blissey\nBold Nature",
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+        blissey.Nature.Should().Be(Nature.Bold);
+        blissey.EV_HP.Should().Be(252);
+        blissey.EV_DEF.Should().Be(4);
+        blissey.EV_SPD.Should().Be(252);
+        blissey.IV_HP.Should().Be(31);
+        blissey.IV_ATK.Should().Be(31);
+        blissey.Moves.Should().Contain(move => move != 0);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_CustomShowdownBuildKeepsNatureIVsEVsAndMoves()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = """
+                Pikachu
+                Timid Nature
+                EVs: 4 HP / 252 SpA / 252 Spe
+                IVs: 0 Atk
+                - Thunderbolt
+                - Quick Attack
+                - Iron Tail
+                - Nasty Plot
+                """,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        pikachu.Nature.Should().Be(Nature.Timid);
+        pikachu.IV_ATK.Should().Be(0);
+        pikachu.EV_HP.Should().Be(4);
+        pikachu.EV_SPA.Should().Be(252);
+        pikachu.EV_SPE.Should().Be(252);
+        pikachu.Moves.Should().Contain([(ushort)Move.Thunderbolt, (ushort)Move.QuickAttack]);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_CustomShowdownBuildMatchesSpeciesAndForm()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Meowstic-F\nBold Nature",
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var meowsticForms = generated.Where(pk => pk.Species == (ushort)Meowstic).ToArray();
+
+        meowsticForms.Should().Contain(pk => pk.Form == 0);
+        meowsticForms.Should().Contain(pk => pk.Form == 1);
+        meowsticForms.Single(pk => pk.Form == 1).Nature.Should().Be(Nature.Bold);
+        meowsticForms.Single(pk => pk.Form == 0).Nature.Should().NotBe(Nature.Bold);
+        meowsticForms.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+    }
+
+    [Fact]
+    public void GenerateLivingDex_InvalidCustomShowdownBuildFallsBackWithoutStoppingGeneration()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Pikachu\n- Explosion",
+        };
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.SW),
+            cfg,
+            generated.Add,
+            CancellationToken.None);
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty();
+        pikachu.Moves.Should().NotContain((ushort)Move.Explosion);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_InvalidCustomAbilityFallsBackWithoutStoppingGeneration()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = """
+                Pikachu
+                Ability: Wonder Guard
+                Timid Nature
+                """,
+        };
+
+        var generated = new System.Collections.Generic.List<PKM>();
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.SW),
+            cfg,
+            generated.Add,
+            CancellationToken.None);
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty();
+        pikachu.Ability.Should().NotBe((int)Ability.WonderGuard);
+        pikachu.Nature.Should().Be(Nature.Timid);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_CustomShowdownShinyIsUsedWhenGlobalShinyDoesNotForceOff()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = null,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = """
+                Pikachu
+                Shiny: Yes
+                Timid Nature
+                """,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        pikachu.IsShiny.Should().BeTrue();
+        pikachu.Nature.Should().Be(Nature.Timid);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_GlobalNonShinyOverridesCustomShowdownShiny()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = """
+                Pikachu
+                Shiny: Yes
+                Timid Nature
+                """,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        pikachu.IsShiny.Should().BeFalse();
+        pikachu.Nature.Should().Be(Nature.Timid);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_GlobalShinySurvivesIllegalCustomBuildFallback()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = true,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Pikachu\n- Explosion",
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
+
+        pikachu.IsShiny.Should().BeTrue();
+        pikachu.Moves.Should().NotContain((ushort)Move.Explosion);
+        new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_ShinyLockedTargetUsesLegalNonShiny()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = true,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var capPikachu = generated.Single(pk => pk.Species == (ushort)Pikachu && pk.Form == 1);
+
+        SimpleEdits.IsShinyLockedSpeciesForm(capPikachu.Species, capPikachu.Form).Should().BeTrue();
+        capPikachu.IsShiny.Should().BeFalse();
+        new LegalityAnalysis(capPikachu).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBuildPrioritizesConfiguredTargetVersion()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var originalPriority = APILegality.GameVersionPriority;
+        var originalOrder = APILegality.PriorityOrder.ToArray();
+        try
+        {
+            APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+            APILegality.PriorityOrder = [GameVersion.SW, GameVersion.SH];
+
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = false,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+                LivingDexTargetVersion = GameVersion.SH,
+            };
+
+            var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+            var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+            blissey.Version.Should().Be(GameVersion.SH);
+            new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+        }
+        finally
+        {
+            APILegality.GameVersionPriority = originalPriority;
+            APILegality.PriorityOrder = [.. originalOrder];
+        }
+    }
+
+    [Fact]
+    public void GenerateLivingDex_RecommendedBuildPrioritizesConfiguredTargetGeneration()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            LivingDexTargetGeneration = 7,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+        blissey.Version.Generation.Should().Be(7);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_ConfiguredTargetVersionWinsWhenGenerationConflicts()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            LivingDexTargetVersion = GameVersion.SH,
+            LivingDexTargetGeneration = 7,
+        };
+
+        var generated = trainer.GenerateLivingDex(GameData.GetPersonal(GameVersion.SW), cfg).ToList();
+        var blissey = generated.Single(pk => pk.Species == (ushort)Blissey);
+
+        blissey.Version.Should().Be(GameVersion.SH);
+        new LegalityAnalysis(blissey).Valid.Should().BeTrue();
+    }
+}

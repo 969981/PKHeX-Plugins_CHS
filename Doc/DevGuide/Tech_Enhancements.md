@@ -124,7 +124,7 @@ public static LivingDexConfig Config { get; set; }
 /// <summary>
 /// Gets a living dex (one per species, not every form)
 /// 生成活图鉴（每个物种一只，可选择是否包含所有形态）。
-/// 支持并行生成以提高性能，包含对特殊物种（如 Alcremie）的特殊处理。
+/// 使用串行流式生成以避免合法化共享状态污染，包含对特殊物种（如 Alcremie）的特殊处理。
 /// </summary>
 /// <param name="sav">Save File to receive the generated <see cref="PKM"/>. 
 /// 接收生成的 <see cref="PKM"/> 的存档文件。</param>
@@ -137,8 +137,8 @@ public static LivingDexConfig Config { get; set; }
 ```
 
 **特殊处理：**
-- ? Alcremie（霜奶仙）：处理9种形态 × 6种装饰 = 54种组合
-- ? 并行生成（Parallel.For）提高性能
+- ? Alcremie（霜奶仙）：处理9种口味 × 7种糖饰 = 63种组合
+- ? 串行流式生成，单只成功后即可写入
 - ? 过滤掉霸主形态、战斗专属形态、融合形态
 - ? 支持地区形态（阿罗拉、伽勒尔、洗翠、帕底亚）
 
@@ -516,7 +516,7 @@ private static bool IsRegionalSV(Species s) => s is Tauros or Wooper;
 /// Generates a living egg dex (one egg per species) for the given trainer 
 /// and personal table.
 /// 为给定的训练家和个体表生成活蛋图鉴（每个物种一个蛋）。
-/// 使用并行处理提高生成速度，仅包含可以产蛋的物种。
+/// 使用串行流式生成，仅包含可以产蛋的物种。
 /// </summary>
 /// <param name="sav">Trainer information to use for generating eggs. 
 /// 用于生成蛋的训练家信息。</param>
@@ -527,7 +527,7 @@ private static bool IsRegionalSV(Species s) => s is Tauros or Wooper;
 ```
 
 **特点：**
-- 并行生成（Parallel.For）
+- 串行生成并按物种ID排序输出
 - 每个物种生成一个蛋
 - 仅包含可以产蛋的物种
 - 自动过滤无性别/无法产蛋的物种
@@ -669,25 +669,25 @@ var eggDex = trainer.GenerateLivingEggDex(personalTable);
 
 ## ?? 技术特点
 
-### 1. 并行处理
+### 1. 串行流式处理
 
 ```csharp
-Parallel.For(1, personal.MaxSpeciesID + 1, id =>
+for (int id = 1; id <= personal.MaxSpeciesID; id++)
 {
-    // 并行生成每个物种
-});
+    // 按顺序生成每个物种，成功后可立即回调写入
+}
 ```
 
 **优势：**
-- 充分利用多核CPU
-- 大幅提升生成速度
-- 使用 ConcurrentBag 保证线程安全
+- 避免合法化引擎共享状态并发污染
+- 支持进度回调和流式写盒子
+- 使用 HashSet 保证目标去重效率
 
 ### 2. 特殊物种处理
 
 | 物种              | 特殊逻辑                 |
 | ----------------- | ------------------------ |
-| Alcremie          | 9形态 × 6装饰 = 54种组合 |
+| Alcremie          | 9口味 × 7糖饰 = 63种组合 |
 | Meowstic/Indeedee | 性别 = 形态              |
 | Keldeo            | 形态1需要神秘之剑        |
 | Zygarde           | 形态后缀处理             |

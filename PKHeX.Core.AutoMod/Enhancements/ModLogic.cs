@@ -18,7 +18,17 @@ public static class ModLogic
 {
     private const int LivingDexGenerateAttempts = 5;
     private const int LivingDexCoreLegalizeAttempts = 3;
-    private const int LivingDexTimeoutSeconds = 60;
+    private const int LivingDexTimeoutSeconds = 15;
+    private const int AlcremieDecorationCount = (int)AlcremieDecoration.Ribbon + 1;
+
+    private enum LivingDexBuildFallbackStage
+    {
+        FullBuild,
+        WithoutMoves,
+        WithoutHeldItem,
+        WithoutAbility,
+        WithoutVersionFilters,
+    }
 
     /// <summary>
     /// Living Dex configuration settings.
@@ -30,6 +40,11 @@ public static class ModLogic
         IncludeForms = false,
         SetShiny = false,
         SetAlpha = false,
+        UseRecommendedBattleBuild = false,
+        UseRecommendedBattleNature = true,
+        UseRecommendedBattleIVs = true,
+        UseRecommendedBattleEVs = true,
+        UseRecommendedBattleMoves = true,
         TransferVersion = GameVersion.SL,
     };
 
@@ -110,16 +125,21 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
+        var origGameVersionPriority = APILegality.GameVersionPriority;
+        var origPriorityOrder = APILegality.PriorityOrder.ToArray();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
+            ApplyLivingDexGenerationContext(cfg);
             GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
             return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
         }
         finally
         {
             APILegality.Timeout = origTimeout;
+            APILegality.GameVersionPriority = origGameVersionPriority;
+            APILegality.PriorityOrder = [.. origPriorityOrder];
         }
     }
 
@@ -160,14 +180,19 @@ public static class ModLogic
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
+        var origGameVersionPriority = APILegality.GameVersionPriority;
+        var origPriorityOrder = APILegality.PriorityOrder.ToArray();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
+            ApplyLivingDexGenerationContext(cfg);
             return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
         }
         finally
         {
             APILegality.Timeout = origTimeout;
+            APILegality.GameVersionPriority = origGameVersionPriority;
+            APILegality.PriorityOrder = [.. origPriorityOrder];
         }
     }
 
@@ -196,6 +221,7 @@ public static class ModLogic
         var generation = sav.Generation;
         var seen = new HashSet<(ushort Species, byte Form)>();
         var failures = new List<LivingDexTarget>();
+        var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
         int generated = 0;
         int processedTargets = 0;
 
@@ -219,10 +245,9 @@ public static class ModLogic
                 FormInfo.HasFormSelection(personal[s], s, generation))
                 numForms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
             if (s == (ushort)Alcremie)
-                numForms = (byte)(numForms * 6);
+                numForms = (byte)(numForms * AlcremieDecorationCount);
 
             uint formarg = 0;
-            byte acform = 0;
             LivingDexTarget? firstFailure = null;
             bool generatedForSpecies = false;
             for (byte f = 0; f < numForms; f++)
@@ -233,16 +258,8 @@ public static class ModLogic
                 var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, sav);
                 if (s == (ushort)Alcremie)
                 {
-                    form = acform;
-                    if (f % 6 == 0)
-                    {
-                        acform++;
-                        formarg = 0;
-                    }
-                    else
-                    {
-                        formarg++;
-                    }
+                    form = (byte)(f / AlcremieDecorationCount);
+                    formarg = (uint)(f % AlcremieDecorationCount);
                 }
 
                 if (!personal.IsPresentInGame(s, form) ||
@@ -254,7 +271,8 @@ public static class ModLogic
                     continue;
 
                 processedTargets++;
-                var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha, cfg.IncludeForms);
+                var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
+                var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg, customBuild);
                 if (pk is null)
                 {
                     var failure = new LivingDexTarget(s, form, formarg);
@@ -293,6 +311,45 @@ public static class ModLogic
             cancellationToken.IsCancellationRequested);
     }
 
+    private static void ApplyLivingDexGenerationContext(LivingDexConfig cfg)
+    {
+        if (cfg.LivingDexTargetVersion != GameVersion.Any)
+        {
+            if (!cfg.LivingDexTargetVersion.IsValidSavedVersion())
+            {
+                Debug.WriteLine($"Living Dex target version {cfg.LivingDexTargetVersion} is not a saved game version; keeping caller save version and global priority.");
+                return;
+            }
+
+            if (cfg.LivingDexTargetGeneration != 0 && cfg.LivingDexTargetVersion.Generation != cfg.LivingDexTargetGeneration)
+                Debug.WriteLine($"Living Dex target conflict: version {cfg.LivingDexTargetVersion} (generation {cfg.LivingDexTargetVersion.Generation}) overrides requested generation {cfg.LivingDexTargetGeneration}.");
+
+            var priorityVersions = SettingsUtil.SanitizePriorityOrder([.. APILegality.PriorityOrder]);
+            Debug.WriteLine($"Living Dex target version override active: {cfg.LivingDexTargetVersion}; prepending it to the version priority order for this run.");
+            APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+            APILegality.PriorityOrder = [cfg.LivingDexTargetVersion, .. priorityVersions.Where(z => z != cfg.LivingDexTargetVersion)];
+            return;
+        }
+
+        if (cfg.LivingDexTargetGeneration == 0)
+        {
+            Debug.WriteLine("Living Dex target version and generation: using caller save version and global game version priority.");
+            return;
+        }
+
+        var allVersions = SettingsUtil.SanitizePriorityOrder([.. APILegality.PriorityOrder]);
+        var preferredVersions = allVersions.Where(z => z.Generation == cfg.LivingDexTargetGeneration).ToArray();
+        if (preferredVersions.Length == 0)
+        {
+            Debug.WriteLine($"Living Dex target generation {cfg.LivingDexTargetGeneration} has no valid saved game versions; keeping caller save version and global priority.");
+            return;
+        }
+
+        Debug.WriteLine($"Living Dex target generation override active: generation {cfg.LivingDexTargetGeneration}; prioritizing {preferredVersions.Length} compatible saved game version(s) for this run.");
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [.. preferredVersions, .. allVersions.Where(z => z.Generation != cfg.LivingDexTargetGeneration)];
+    }
+
     /// <summary>
     /// Generates a living dex for transfer between games, considering both source and destination game restrictions.
     /// 生成用于游戏间传输的活图鉴，同时考虑源游戏和目标游戏的限制。
@@ -312,19 +369,20 @@ public static class ModLogic
     public static IEnumerable<PKM> GenerateTransferLivingDex(this ITrainerInfo src, LivingDexConfig cfg)
     {
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, 300);
+        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
             var srcPersonal = GameData.GetPersonal(src.Version);
+            var sourceContext = src.Context;
+            var sourceGeneration = src.Generation;
 
             // Destination restrictions
             var destPersonal = GameData.GetPersonal(cfg.TransferVersion);
-            var context = cfg.TransferVersion.Context;
-            var generation = cfg.TransferVersion.Generation;
 
             var pklist = new List<PKM>(srcPersonal.MaxSpeciesID);
             var seen = new HashSet<(ushort Species, byte Form)>();
             var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+            var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
 
             for (int id = 1; id <= srcPersonal.MaxSpeciesID; id++)
             {
@@ -336,14 +394,17 @@ public static class ModLogic
                 var num_forms = srcPersonal[s].FormCount;
                 var str = GameInfo.Strings;
                 if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
-                    num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
+                    num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, sourceContext).Length;
 
                 for (byte f = 0; f < num_forms; f++)
                 {
-                    if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, context) || FormInfo.IsBattleOnlyForm(s, f, generation) || FormInfo.IsFusedForm(s, f, generation) || (FormInfo.IsTotemForm(s, f) && context is not EntityContext.Gen7))
+                    if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, sourceContext) || FormInfo.IsBattleOnlyForm(s, f, sourceGeneration) || FormInfo.IsFusedForm(s, f, sourceGeneration) || (FormInfo.IsTotemForm(s, f) && sourceContext is not EntityContext.Gen7))
                         continue;
                     var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
-                    var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg.SetShiny, cfg.SetAlpha, cfg.IncludeForms);
+                    if (!srcPersonal.IsPresentInGame(s, form) || !destPersonal.IsPresentInGame(s, form))
+                        continue;
+                    var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
+                    var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild);
                     if (pk is null)
                         continue;
                     var accepted = pk!;
@@ -436,9 +497,9 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha (PLA/ZA). 是否生成为头目（PLA/ZA）。</param>
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
-    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
+    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
     {
-        if (sav.GetRandomEncounter(species, form, shiny, alpha, out var pk) && pk is { Species: not 0 })
+        if (sav.GetRandomEncounter(species, form, cfg, customBuild, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
             return pk;
@@ -450,16 +511,27 @@ public static class ModLogic
             return null;
 
         tr = new SimpleTrainerInfo(GameVersion.YW) { Language = tr.Language, OT = tr.OT, TID16 = tr.TID16 };
-        var enc = tr.GetRandomEncounter(species, form, shiny, alpha, out var pkm);
+        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, out var pkm);
         if (enc && pkm is PK1 pk1)
             return pk1.ConvertToPK2();
         return null;
     }
 
     public static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha, out PKM? pk)
+        => tr.GetRandomEncounter(species, form, shiny, alpha, false, out pk);
+
+    public static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha, bool useRecommendedBattleBuild, out PKM? pk)
+        => tr.GetRandomEncounter(species, form, new LivingDexConfig
+        {
+            SetShiny = shiny,
+            SetAlpha = alpha,
+            UseRecommendedBattleBuild = useRecommendedBattleBuild,
+        }, null, out pk);
+
+    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out PKM? pk)
     {
         var blank = EntityBlank.GetBlank(tr);
-        pk = GetRandomEncounter(blank, tr, species, form, shiny, alpha);
+        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild);
         if (pk is null)
             return false;
 
@@ -479,8 +551,11 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
     /// <returns>Result legal pkm, null if data should be ignored. 合法的 PKM 结果，若应忽略数据则返回 null。</returns>
-    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha)
+    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
     {
+        if (IsImpossibleGBUnownForm(blank, species, form))
+            return null;
+
         blank.Species = species;
         blank.Gender = blank.GetSaneGender();
         if (species is ((ushort)Meowstic) or ((ushort)Indeedee))
@@ -493,7 +568,6 @@ public static class ModLogic
             blank.Form = form;
         }
 
-        var template = EntityBlank.GetBlank(tr);
         var item = GetFormSpecificItem(tr.Version, tr.Generation, blank.Species, blank.Form);
         if (item is not null)
             blank.HeldItem = (int)item;
@@ -505,58 +579,204 @@ public static class ModLogic
             return null;
 
         var baseSetText = GetShowdownFirstLine(blank);
-        var setText = baseSetText;
-        if (species == (ushort)Zygarde && form == 2)
-            setText += "-C";
-        if (species == (ushort)Zygarde && form == 3)
-            setText += "-50%-C";
-        // Only add Shiny if requested AND the species is not shiny-locked.
-        // Special case: Gen 6 Pokeball Vivillon (form 18) is shiny-locked but not in the IsShinyLockedSpeciesForm list.
-        // 仅在请求闪光且物种不是闪光锁定时添加。
-        // 特殊情况：Gen 6 的精灵球花纹蝶（form 18）是闪光锁定的，但不在 IsShinyLockedSpeciesForm 列表中。
-        bool requireShiny = shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, blank.Form);
-        if (requireShiny)
+        var stages = cfg.UseRecommendedBattleBuild || customBuild is not null
+            ? Enum.GetValues<LivingDexBuildFallbackStage>()
+            : [LivingDexBuildFallbackStage.FullBuild];
+        foreach (var stage in stages)
         {
-            if (!(tr.Generation == 6 && blank.Species == (ushort)Vivillon && blank.Form == 18))
-                setText += Environment.NewLine + "Shiny: Yes";
-        }
+            var template = EntityBlank.GetBlank(tr);
+            var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage);
+            var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
+                ? cfg with { UseRecommendedBattleMoves = false }
+                : cfg;
+            var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
+                ? customBuild with { HasMoves = false }
+                : customBuild;
+            var set = CreateLivingDexTemplate(setText, stageCfg, stageBuild);
+            template.ApplySetDetails(set);
+            var t = template.Clone();
+            var almres = TryAPIConvertLivingDex(tr, set, t);
+            if (almres.Status != LegalizationResult.Regenerated)
+            {
+                if (stage != LivingDexBuildFallbackStage.FullBuild)
+                    Debug.WriteLine($"Living Dex fallback {stage} failed for {GameInfo.Strings.Species[species]}:{form}.");
+                continue;
+            }
 
-        // Alpha tag only for PLA/ZA and if the template supports it
-        // 头目标识仅适用于 PLA/ZA 且模板支持它
-        if (template is IAlphaReadOnly && alpha && tr.Version >= GameVersion.PLA)
-            setText += Environment.NewLine + "Alpha: Yes";
-
-        var sset = new ShowdownSet(setText);
-        var set = new RegenTemplate(sset) { Nickname = string.Empty };
-        template.ApplySetDetails(set);
-        var t = template.Clone();
-        var almres = tr.TryAPIConvert(set, t);
-        if (almres.Status == LegalizationResult.Regenerated)
-            return almres.Created;
-
-        if (setText == baseSetText || requireShiny)
-            return null;
-
-        // Fallback: try converting with base set (non-shiny)
-        // 回退方案：尝试转换基础集（非闪光）
-        sset = new ShowdownSet(baseSetText);
-        set = new RegenTemplate(sset) { Nickname = string.Empty };
-        template.ApplySetDetails(set);
-        var tFallback = template.Clone();
-        var almresFallback = tr.TryAPIConvert(set, tFallback);
-        if (almresFallback.Status == LegalizationResult.Regenerated)
-        {
-            var pk = almresFallback.Created;
+            var pk = almres.Created;
             if (pk.Species is (ushort)Gholdengo)
             {
                 pk.SetSuggestedFormArgument(pk.Species, pk.Form, pk.Context, new LegalityAnalysis(pk).Info.EvoChainsAllGens);
                 pk.SetSuggestedMoves();
             }
+
+            if (stage != LivingDexBuildFallbackStage.FullBuild)
+                Debug.WriteLine($"Living Dex fallback {stage} succeeded for {GameInfo.Strings.Species[species]}:{form}.");
             return pk;
         }
 
         return null;
     }
+
+    private static bool IsImpossibleGBUnownForm(PKM blank, ushort species, byte form) =>
+        blank is GBPKM && species == (ushort)Unown && form >= 26;
+
+    private static int GetBoundedLivingDexTimeout(int timeout) =>
+        timeout <= 0 ? LivingDexTimeoutSeconds : Math.Min(timeout, LivingDexTimeoutSeconds);
+
+    private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template)
+    {
+        var originalTimeout = APILegality.Timeout;
+        APILegality.Timeout = GetBoundedLivingDexTimeout(originalTimeout);
+        try
+        {
+            LegalizationResult status;
+            bool isEggRequest = set is RegenTemplate rs &&
+                (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
+
+            var res = isEggRequest
+                ? tr.GenerateEgg((RegenTemplate)set, out status)
+                : tr.GetLegalFromTemplate(template, set, out status);
+
+            var result = new APILegality.AsyncLegalizationResult(res ?? template, status);
+            if (result.Status == LegalizationResult.Regenerated)
+                result.Created.SetAllTrainerData(tr);
+            return result;
+        }
+        catch (MissingMethodException)
+        {
+            return new APILegality.AsyncLegalizationResult(template, LegalizationResult.VersionMismatch);
+        }
+        finally
+        {
+            APILegality.Timeout = originalTimeout;
+        }
+    }
+
+    private static string CreateLivingDexSetText(
+        string baseSetText,
+        PKM blank,
+        PKM template,
+        ITrainerInfo tr,
+        LivingDexConfig cfg,
+        LivingDexCustomShowdownBuild? customBuild,
+        LivingDexBuildFallbackStage stage)
+    {
+        var stageBaseText = stage >= LivingDexBuildFallbackStage.WithoutHeldItem
+            ? RemoveHeldItemFromFirstLine(baseSetText)
+            : baseSetText;
+        var setText = customBuild is null ? stageBaseText : GetCustomShowdownText(customBuild, stageBaseText, cfg, blank.Species, blank.Form);
+
+        if (blank.Species == (ushort)Zygarde && blank.Form == 2)
+            setText += "-C";
+        if (blank.Species == (ushort)Zygarde && blank.Form == 3)
+            setText += "-50%-C";
+
+        setText = ApplyLivingDexFallbackStage(setText, stage);
+        bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, blank.Species, blank.Form);
+        if (requireShiny && !(tr.Generation == 6 && blank.Species == (ushort)Vivillon && blank.Form == 18))
+            setText += Environment.NewLine + "Shiny: Yes";
+
+        var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
+            ? cfg with { UseRecommendedBattleMoves = false }
+            : cfg;
+        var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
+            ? customBuild with { HasMoves = false }
+            : customBuild;
+        if (stageCfg.UseRecommendedBattleBuild)
+            setText = AddRecommendedBattleBuild(setText, blank, stageCfg, stageBuild);
+
+        if (template is IAlphaReadOnly && cfg.SetAlpha && tr.Version >= GameVersion.PLA)
+            setText += Environment.NewLine + "Alpha: Yes";
+        return setText;
+    }
+
+    private static string ApplyLivingDexFallbackStage(string setText, LivingDexBuildFallbackStage stage)
+    {
+        if (stage == LivingDexBuildFallbackStage.FullBuild)
+            return setText;
+
+        var lines = setText
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToArray();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (i == 0 && stage >= LivingDexBuildFallbackStage.WithoutHeldItem)
+                lines[i] = RemoveHeldItemFromFirstLine(lines[i]);
+        }
+
+        return string.Join(Environment.NewLine, lines.Where(line => ShouldKeepLivingDexFallbackLine(line, stage)));
+    }
+
+    private static bool ShouldKeepLivingDexFallbackLine(string line, LivingDexBuildFallbackStage stage)
+    {
+        var trimmed = line.TrimStart();
+        if (stage >= LivingDexBuildFallbackStage.WithoutMoves &&
+            (trimmed.StartsWith("-", StringComparison.Ordinal) || trimmed.StartsWith("–", StringComparison.Ordinal)))
+            return false;
+        if (stage >= LivingDexBuildFallbackStage.WithoutAbility &&
+            (trimmed.StartsWith("Ability:", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith(".Ability=", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith(".AbilityNumber=", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (stage >= LivingDexBuildFallbackStage.WithoutVersionFilters &&
+            (trimmed.StartsWith(".Version=", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith("~ Version=", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith("~Version=", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return true;
+    }
+
+    private static string RemoveHeldItemFromFirstLine(string line)
+    {
+        var itemIndex = line.IndexOf(" @ ", StringComparison.Ordinal);
+        return itemIndex < 0 ? line : line[..itemIndex];
+    }
+
+    private static RegenTemplate CreateLivingDexTemplate(string setText, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    {
+        var set = new RegenTemplate(new ShowdownSet(setText)) { Nickname = string.Empty };
+        if (cfg.UseRecommendedBattleBuild && !cfg.UseRecommendedBattleIVs && customBuild is not { HasIVs: true })
+            Array.Fill(set.IVs, -1);
+        return set;
+    }
+
+    private static LivingDexCustomShowdownBuild? FindCustomShowdownBuild(IReadOnlyList<LivingDexCustomShowdownBuild> builds, ushort species, byte form)
+    {
+        foreach (var build in builds)
+        {
+            if (build.Set.Species == species && build.Set.Form == form)
+                return build;
+        }
+
+        return null;
+    }
+
+    private static string GetCustomShowdownText(LivingDexCustomShowdownBuild customBuild, string fallbackFirstLine, LivingDexConfig cfg, ushort species, byte form)
+    {
+        var lines = customBuild.Set.Text
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line =>
+            {
+                if (cfg.SetShiny is null)
+                    return true;
+
+                if (!IsShowdownShinyLine(line))
+                    return true;
+
+                Debug.WriteLine($"Living Dex custom build for {GameInfo.Strings.Species[species]}:{form} ignored custom Shiny line because the global shiny preference is explicitly set to {cfg.SetShiny}.");
+                return false;
+            })
+            .ToArray();
+        return lines.Length == 0 ? fallbackFirstLine : string.Join(Environment.NewLine, lines);
+    }
+
+    private static bool IsShowdownShinyLine(ReadOnlySpan<char> line) =>
+        line.TrimStart().StartsWith("Shiny:", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsLivingDexShinyLocked(ITrainerInfo tr, ushort species, byte form) =>
+        SimpleEdits.IsShinyLockedSpeciesForm(species, form) ||
+        species == (ushort)Vivillon && form is 18 or 19;
 
     private static string GetShowdownFirstLine(PKM pk)
     {
@@ -567,25 +787,127 @@ public static class ModLogic
         return index >= 0 ? text[..index] : text;
     }
 
+    private static string AddRecommendedBattleBuild(string setText, PKM pk, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    {
+        var profile = LivingDexRecommendedBuild.GetProfile(pk);
+        var builder = new System.Text.StringBuilder(setText);
+        if (cfg.UseRecommendedBattleEVs && customBuild is not { HasEVs: true })
+            builder.AppendLine().Append("EVs: ").Append(profile.GetEVLine());
+        if (cfg.UseRecommendedBattleIVs && customBuild is not { HasIVs: true })
+            builder.AppendLine().Append("IVs: ").Append(profile.GetIVLine());
+        if (cfg.UseRecommendedBattleNature && customBuild is not { HasNature: true })
+            builder.AppendLine().Append(profile.Nature).Append(" Nature");
+
+        if (cfg.UseRecommendedBattleMoves && customBuild is not { HasMoves: true })
+        {
+            Span<ushort> moves = stackalloc ushort[4];
+            pk.GetMoveSet(moves);
+            var moveNames = GameInfo.GetStrings("en").Move;
+            foreach (var move in moves)
+            {
+                if (move == 0)
+                    continue;
+
+                builder.AppendLine().Append("- ").Append(moveNames[move]);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private sealed record LivingDexCustomShowdownBuild(
+        ShowdownSet Set,
+        bool HasNature,
+        bool HasIVs,
+        bool HasEVs,
+        bool HasMoves)
+    {
+        public static IReadOnlyList<LivingDexCustomShowdownBuild> Parse(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return [];
+
+            var result = new List<LivingDexCustomShowdownBuild>();
+            var memory = text.AsMemory();
+            var start = 0;
+            while (start < memory.Length)
+            {
+                var slice = memory[start..];
+                var set = ShowdownParsing.GetShowdownSet(slice.Span, out var length);
+                if (length <= 0)
+                    break;
+
+                var block = slice[..Math.Min(length, slice.Length)].ToString();
+                start += length;
+                if (set.Species == 0)
+                    continue;
+
+                if (set.InvalidLines.Count != 0)
+                {
+                    Debug.WriteLine($"Skipping custom Living Dex Showdown set for species {set.Species}: {set.InvalidLines.Count} invalid line(s).");
+                    continue;
+                }
+
+                result.Add(new LivingDexCustomShowdownBuild(
+                    set,
+                    HasNatureLine(block),
+                    HasTokenLine(block, "IVs:"),
+                    HasTokenLine(block, "EVs:"),
+                    HasMoveLine(block)));
+            }
+
+            return result;
+        }
+
+        private static bool HasTokenLine(string block, string token) =>
+            GetLines(block).Any(line => line.StartsWith(token, StringComparison.OrdinalIgnoreCase));
+
+        private static bool HasNatureLine(string block) =>
+            GetLines(block).Any(line => line.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase));
+
+        private static bool HasMoveLine(string block) =>
+            GetLines(block).Any(line => line.StartsWith("-", StringComparison.Ordinal) || line.StartsWith("–", StringComparison.Ordinal));
+
+        private static IEnumerable<string> GetLines(string block) =>
+            block.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
     private static bool IsRequestedDexResult(PKM? pk, ushort species, byte form, bool requireExactForm) =>
         pk is not null &&
         pk.Species == species &&
         (!requireExactForm || pk.Form == form);
 
-    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, bool shiny, bool alpha, bool requireExactForm)
+    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
     {
-        bool requireShiny = shiny && !SimpleEdits.IsShinyLockedSpeciesForm(species, form);
+        bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, species, form);
+        if (cfg.SetShiny == true && !requireShiny)
+            Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
         for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
         {
-            var pk = AddPKM(sav, tr, species, form, shiny, alpha);
-            if (IsRequestedDexResult(pk, species, form, requireExactForm) &&
-                (!requireShiny || pk!.IsShiny) &&
-                (!shiny && !alpha || new LegalityAnalysis(pk!).Valid))
+            var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
+            if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
                 return pk;
         }
 
-        return TryGenerateCoreLivingEntry(sav, species, form, requireExactForm);
+        var coreFallback = TryGenerateCoreLivingEntry(sav, species, form, cfg.IncludeForms);
+        if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
+            return coreFallback;
+
+        if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false))
+        {
+            Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed after finite fallback because no legal shiny result was produced.");
+            return coreFallback;
+        }
+
+        if (coreFallback is not null)
+            Debug.WriteLine($"Living Dex core fallback rejected for {GameInfo.Strings.Species[species]}:{form} because it did not satisfy requested shiny/legal constraints.");
+        return null;
     }
+
+    private static bool IsAcceptedLivingDexResult(PKM? pk, ushort species, byte form, bool requireExactForm, bool requireShiny) =>
+        IsRequestedDexResult(pk, species, form, requireExactForm) &&
+        (!requireShiny || pk!.IsShiny) &&
+        new LegalityAnalysis(pk!).Valid;
 
     private static PKM? TryGenerateCoreLivingEntry(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
     {
@@ -816,14 +1138,13 @@ public static class ModLogic
         if (la.Valid)
             return pk;
 
-        var repaired = pk.Clone();
-        if (repaired.TryRepairTrashAndTerminatorInPlace(la))
+        if (pk.TryRepairTrashAndTerminatorInPlace(la))
         {
-            var afterRepair = new LegalityAnalysis(repaired);
+            var afterRepair = new LegalityAnalysis(pk);
             if (afterRepair.Valid)
-                return repaired;
+                return pk;
 
-            return sav.Legalize(repaired, afterRepair);
+            return sav.Legalize(pk, afterRepair);
         }
 
         return sav.Legalize(pk, la);
@@ -849,29 +1170,36 @@ public static class ModLogic
         if (!analysis.HasTrashOrFinalTerminatorIssues())
             return false;
 
+        var needsFinalTerminator = analysis.Results.Any(static z => z.Result == TrashBytesMissingTerminatorFinal);
+        var shouldClearTrash = analysis.Results.Any(static z => z.Result == TrashBytesShouldBeEmpty);
+        if (!needsFinalTerminator && !shouldClearTrash)
+            return false;
+
         var changed = false;
 
-        // Re-encode visible strings to normalize string buffers.
-        var nickname = pk.Nickname;
-        pk.Nickname = nickname;
-        var ot = pk.OriginalTrainerName;
-        pk.OriginalTrainerName = ot;
-        changed = true;
-
-        if (pk.HandlingTrainerTrash.Length != 0)
+        if (shouldClearTrash)
         {
-            var ht = pk.HandlingTrainerName;
-            pk.HandlingTrainerName = ht;
+            // Re-encode visible strings only when legality expects empty trash.
+            NormalizeNicknameTrash(pk);
+            var ot = pk.OriginalTrainerName;
+            pk.OriginalTrainerName = ot;
+            changed = true;
+
+            if (pk.HandlingTrainerTrash.Length != 0)
+            {
+                var ht = pk.HandlingTrainerName;
+                pk.HandlingTrainerName = ht;
+            }
         }
 
-        // HOME / modern formats: enforce final UTF-16 terminator (00 00) at the tail.
-        if (pk.Format >= 8 || pk.Context == EntityContext.Gen7b)
+        if (needsFinalTerminator && (pk.Format >= 8 || pk.Context == EntityContext.Gen7b))
         {
+            // HOME / modern formats: enforce final UTF-16 terminator (00 00) at the tail.
             changed |= EnsureUTF16FinalTerminator(pk.NicknameTrash);
             changed |= EnsureUTF16FinalTerminator(pk.OriginalTrainerTrash);
             changed |= EnsureUTF16FinalTerminator(pk.HandlingTrainerTrash);
         }
-        else if (pk is PK3 pk3)
+        else if (needsFinalTerminator && pk is PK3 pk3)
         {
             // Gen3 OT follows FF-prefill + zero tail pattern in legality checks.
             changed |= EnsureGen3FinalTerminator(pk3.OriginalTrainerTrash, pk3.Japanese ? 6 : 7);
@@ -880,6 +1208,16 @@ public static class ModLogic
         if (changed)
             pk.RefreshChecksum();
         return changed;
+    }
+
+    private static void NormalizeNicknameTrash(PKM pk)
+    {
+        var isNicknamed = pk.IsNicknamed;
+        var nickname = isNicknamed
+            ? pk.Nickname
+            : SpeciesName.GetSpeciesNameGeneration(pk.Species, pk.Language, pk.Format);
+        pk.SetString(pk.NicknameTrash, nickname, nickname.Length, StringConverterOption.ClearZero);
+        pk.IsNicknamed = isNicknamed;
     }
 
     private static bool EnsureUTF16FinalTerminator(Span<byte> trash)
@@ -1056,7 +1394,7 @@ public static class ModLogic
         // Temporarily increase timeout for dex generation
         // 临时增加超时时间用于图鉴生成
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
+        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
@@ -1093,7 +1431,7 @@ public static class ModLogic
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = Math.Max(origTimeout, LivingDexTimeoutSeconds);
+        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
             return GenerateLivingEggDexCore(sav, personal, onGenerated, cancellationToken);
@@ -1110,8 +1448,10 @@ public static class ModLogic
         Action<PKM> onGenerated,
         CancellationToken cancellationToken)
     {
-        // Use the saved trainer data if configured, otherwise use the save file's trainer directly.
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // Use saved trainer data when configured, but preserve the source save's language.
+        var tr = APILegality.UseTrainerData
+            ? TrainerSettings.GetSavedTrainerData(sav.Context, sav.Version, fallback: sav, lang: (LanguageID)sav.Language)
+            : sav;
         var context = sav.Context;
         var generator = EncounterGenerator.GetGenerator(sav.Version, sav.Generation);
         

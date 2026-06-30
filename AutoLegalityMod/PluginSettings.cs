@@ -317,6 +317,70 @@ public class PluginSettings
     public bool SetAlpha { get; set; }
 
     /// <summary>
+    /// Requests a recommended battle build for Living Dex entries.
+    /// 为 Living Dex 个体请求推荐对战构筑。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用后，Living Dex 会按种族值请求推荐性格、努力值、满个体与建议招式；若不合法则按现有合法化回退。")]
+    public bool UseRecommendedBattleBuild { get; set; }
+
+    /// <summary>
+    /// Requests the recommended nature when recommended Living Dex battle builds are enabled.
+    /// 启用推荐构筑时请求推荐性格。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用推荐构筑时，是否请求推荐性格。总开关关闭时此项不生效。")]
+    public bool UseRecommendedBattleNature { get; set; } = true;
+
+    /// <summary>
+    /// Requests recommended IVs when recommended Living Dex battle builds are enabled.
+    /// 启用推荐构筑时请求推荐个体值。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用推荐构筑时，是否请求推荐 IV。总开关关闭时此项不生效。")]
+    public bool UseRecommendedBattleIVs { get; set; } = true;
+
+    /// <summary>
+    /// Requests recommended EVs when recommended Living Dex battle builds are enabled.
+    /// 启用推荐构筑时请求推荐努力值。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用推荐构筑时，是否请求推荐 EV。总开关关闭时此项不生效。")]
+    public bool UseRecommendedBattleEVs { get; set; } = true;
+
+    /// <summary>
+    /// Requests recommended moves when recommended Living Dex battle builds are enabled.
+    /// 启用推荐构筑时请求推荐招式。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用推荐构筑时，是否请求推荐招式。总开关关闭时此项不生效。")]
+    public bool UseRecommendedBattleMoves { get; set; } = true;
+
+    /// <summary>
+    /// Optional custom Showdown sets for Living Dex recommended builds.
+    /// Living Dex 推荐构筑使用的可选自定义 Showdown 文本。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("可选：为 Living Dex 推荐构筑提供自定义 Showdown 文本；按物种/形态匹配，自定义字段优先，缺失字段由推荐构筑补齐。")]
+    public string LivingDexCustomShowdownSets { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional target version for regular Living Dex generation.
+    /// 普通 Living Dex 生成的可选目标版本。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("普通 Living Dex 的可选目标版本。Any 表示沿用当前存档版本和全局版本优先级；选择具体版本时会优先按该版本生成。")]
+    public GameVersion LivingDexTargetVersion { get; set; } = GameVersion.Any;
+
+    /// <summary>
+    /// Optional origin generation preference for regular Living Dex generation.
+    /// 普通 Living Dex 生成的可选来源世代偏好。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("普通 Living Dex 的可选来源世代偏好。0 表示自动；指定具体游戏版本时，具体版本优先。")]
+    public byte LivingDexTargetGeneration { get; set; }
+
+    /// <summary>
     /// Enable the multi-process workerized Living Dex generation path.
     /// 启用多进程 Worker 化的 Living Dex 生成路径。
     /// </summary>

@@ -27,7 +27,7 @@ public static class RegenUtil
     /// <returns>如果至少解析出一项有意义的信息并且包含 TID 或 SID（或两者），则返回 <c>true</c>；否则返回 <c>false</c>（并可能仍返回部分解析的 <see cref="ITrainerInfo"/>）。</returns>
     public static bool GetTrainerInfo(IList<BattleTemplateParseError> lines, byte format, out ITrainerInfo tr)
     {
-        var sti = new SimpleTrainerInfo { Generation = format };
+        var sti = new SimpleTrainerInfo(GetConcreteVersionFromFormat(format)) { Generation = format };
 
         bool any = false;
         int TID7 = -1;
@@ -381,4 +381,10 @@ public static class RegenUtil
         9 => GameVersion.SV,
         _ => throw new Exception($"Invalid generation: {gen}"),
     };
+
+    private static GameVersion GetConcreteVersionFromFormat(byte format)
+    {
+        var version = GetGameVersionFromGen(format);
+        return version.IsValidSavedVersion() ? version : GameUtil.GameVersions.First(z => version.Contains(z));
+    }
 }

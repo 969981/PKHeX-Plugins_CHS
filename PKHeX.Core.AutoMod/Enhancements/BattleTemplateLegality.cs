@@ -162,10 +162,10 @@ public static class BattleTemplateLegality
         encounters.RemoveAll(enc => !APILegality.IsRequestedShinyValid(set, enc));
 
         // Alpha checks
-        if (encounters.All(z => !APILegality.IsRequestedAlphaValid(set, z)))
+        if (encounters.All(z => !APILegality.IsRequestedAlphaValid(set, z, destVer)))
             return ALPHA_INVALID;
 
-        encounters.RemoveAll(enc => !APILegality.IsRequestedAlphaValid(set, enc));
+        encounters.RemoveAll(enc => !APILegality.IsRequestedAlphaValid(set, enc, destVer));
         if (WordFilter.IsFiltered(failed.Nickname, failed.Context, out _, out _) || WordFilter.IsFiltered(failed.OriginalTrainerName, failed.Context, out _, out _) || WordFilter.IsFiltered(failed.HandlingTrainerName, failed.Context, out _, out _))
             return string.Format(BAD_WORDS, species_name);
 

@@ -6,7 +6,7 @@
 
 活体图鉴生成的核心逻辑位于 `PKHeX.Core.AutoMod.Enhancements.ModLogic.cs` 中。它旨在为当前游戏生成一套合法、完整且可存储的宝可梦集合。
 
-*   **并行处理 (Parallel Processing)**: 为了提高速度，程序使用 `Parallel.For` 并行循环遍历所有物种ID (1 到 MaxSpeciesID)。这意味着数千只宝可梦是同时生成的，而不是一只接一只。
+*   **串行流式生成 (Sequential Streaming)**: 为了避免合法化引擎的共享状态互相污染，核心循环按物种顺序生成；插件层可以在每只成功后立即写入盒子和更新进度。
 *   **配置项 (Configuration)**:
     *   `IncludeForms`: 是否包含所有形态（如未知图腾A-Z，地区形态等）。若关闭，则每个物种只生成一只。
     *   `SetShiny`: 是否强制生成闪光。
@@ -25,7 +25,7 @@
 
 #### 形态数量判定
 *   通常直接读取 `PersonalTable` 中的形态数。
-*   **霜奶仙 (Alcremie) 特例**: 霜奶仙有 9 种糖饰 x 7 种口味 = 63 种形态。程序通过特殊逻辑 `num_forms * 6` 将迭代范围扩大，以生成所有组合。
+*   **霜奶仙 (Alcremie) 特例**: 霜奶仙有 9 种口味 x 7 种糖饰 = 63 种组合。程序按 `FormCount * 7` 扩大迭代范围，并用 `FormArgument` 区分糖饰。
 
 #### 基础形态选择 (`GetBaseForm`)
 如果用户**未开启** "Include Forms"（只想要单只活体图鉴），程序需要决定生成哪一种形态。
@@ -80,11 +80,11 @@
 ### 5.1 全物种与形态遍历 (Species & Form Iteration)
 
 ```csharp
-Parallel.For(1, personal.MaxSpeciesID+1, id => 
+for (int id = 1; id <= personal.MaxSpeciesID; id++)
 {
     var s = (ushort)id;
     if (!personal.IsSpeciesInGame(s))
-        return;
+        continue;
 
     var num_forms = personal[s].FormCount;
     // ... (处理 Alcremie 等特殊情况)
@@ -100,12 +100,12 @@ Parallel.For(1, personal.MaxSpeciesID+1, id =>
             FormInfo.IsBattleOnlyForm(s, form, generation) || ... )
             continue;
 
-        // 生成宝可梦
+        // 生成宝可梦并通过回调流式写入
         var pk = AddPKM(sav, tr, s, form, cfg.SetShiny, cfg.SetAlpha);
         
-        // ... (添加到列表)
+        // ... (校验目标命中后 onGenerated(pk))
     }
-});
+}
 ```
 
 ### 5.2 地区形态判断 (Regional Form Logic)
@@ -137,19 +137,19 @@ public static byte GetBaseForm(Species s, byte f, ITrainerInfo sav)
 ### 5.3 活蛋图鉴生成 (Egg Generation)
 
 ```csharp
-Parallel.For(1, personal.MaxSpeciesID + 1, id =>
+for (int id = 1; id <= personal.MaxSpeciesID; id++)
 {
     var s = (Species)id;
     if (!personal.IsSpeciesInGame((ushort)s))
-        return;
+        continue;
 
     // 构建 Showdown 文本，强制等级1且为蛋
     var showdownText = $"{s}\nLevel: 1\nEgg: Yes";
     var pk = tr.GenerateEgg(new RegenTemplate(new ShowdownSet(showdownText)), out var result);
     
     if (result == LegalizationResult.Regenerated && pk.IsEgg)
-    }
-});
+        onGenerated(pk);
+}
 ```
 
 ## 6. 性能分析与优化 (Performance Analysis)
@@ -166,14 +166,14 @@ Parallel.For(1, personal.MaxSpeciesID + 1, id =>
 当开启 `Include Forms` 时，计算量不是线性增加，而是爆炸式增长。
 *   **基数庞大**: 1000+ 种宝可梦。
 *   **多形态物种**: 未知图腾 (28种), 彩粉蝶 (20种), 霜奶仙 (63种)。
-*   **总量**: 包含所有形态的活体图鉴可能高达 2000-3000 只。每只都需要完整的合法性校验循环。
+*   **总量**: 包含所有可装盒形态的活体图鉴会显著多于普通图鉴；每只都需要完整的合法性校验循环。
 
 ### 6.3 内存与垃圾回收 (Memory & GC)
-*   **高并发对象创建**: `Parallel.For` 尽管利用了多核 CPU，但也意味着同时有数十个线程在高速创建 `PKM`, `ShowdownSet`, `RegenTemplate` 等临时对象。
-*   **GC 压力**: 这会给 .NET 的垃圾回收器 (Garbage Collector) 带来巨大压力，导致程序不定期的微卡顿 (STW - Stop The World) 以清理内存。
+*   **短生命周期对象创建**: 每只目标都会创建 `PKM`, `ShowdownSet`, `RegenTemplate` 等临时对象。
+*   **GC 压力**: 大量临时对象会给 .NET 的垃圾回收器 (Garbage Collector) 带来压力，导致程序不定期的微卡顿 (STW - Stop The World) 以清理内存。
 
 ### 6.4 优化建议 (Optimization Tips)
 1.  **关闭 `Include Forms`**: 如果只需要全图鉴开眼，关闭此选项可将生成速度提升 2-3 倍。
-2.  **使用高性能 CPU**: 该算法对多核性能极为敏感，更多核心 = 更快速度。
+2.  **使用高性能 CPU**: 当前核心路径以串行合法化为主，单线程性能和稳定的散热更重要。
 3.  **分批生成**: 如果目标是全形态，可以先生成前 493 号 (Gen 1-4)，再生成后续世代，虽然插件本身是一键生成，但了解瓶颈有助于耐心等待。
 

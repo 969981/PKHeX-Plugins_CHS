@@ -11,6 +11,7 @@ namespace AutoModTests;
 /// Comprehensive tests for the Convert All to Eggs feature.
 /// 蛋转换功能的全面测试。
 /// </summary>
+[Collection(GlobalStateTestCollection.Name)]
 public static class ConvertToEggTests
 {
     static ConvertToEggTests() => TestUtil.InitializePKHeXEnvironment();

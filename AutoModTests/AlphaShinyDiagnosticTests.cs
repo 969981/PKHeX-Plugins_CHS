@@ -12,6 +12,7 @@ namespace AutoModTests;
 /// Diagnostic tests to investigate the Alpha and Shiny application bug in GetLegal().
 /// 诊断测试：调查 GetLegal() 中 Alpha 和 Shiny 属性未正确应用的问题。
 /// </summary>
+[Collection(GlobalStateTestCollection.Name)]
 public class AlphaShinyDiagnosticTests
 {
     private readonly ITestOutputHelper _output;
@@ -176,7 +177,7 @@ public class AlphaShinyDiagnosticTests
     public void ZAAlphaGeneration_ShouldPreserveAlphaStatus()
     {
         var game = GameVersion.ZA;
-        const string set = "Oinkologne\nLevel: 100\nAlpha: Yes";
+        const string set = "Weedle\nLevel: 45\nAlpha: Yes";
 
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
@@ -447,6 +448,7 @@ public class AlphaShinyDiagnosticTests
                 Language = (int)LanguageID.ChineseS, // Chinese Simplified
             };
 
+            TrainerSettings.Clear();
             TrainerSettings.Register(trainer);
             RecentTrainerCache.SetRecentTrainer(trainer);
 
@@ -484,6 +486,7 @@ public class AlphaShinyDiagnosticTests
         finally
         {
             APILegality.EnableDevMode = dev;
+            TrainerSettings.Clear();
         }
     }
 

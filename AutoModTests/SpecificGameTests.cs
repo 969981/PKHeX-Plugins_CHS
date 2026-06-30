@@ -5,6 +5,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public static class SpecificGameTests
 {
     static SpecificGameTests() => TestUtil.InitializePKHeXEnvironment();
@@ -78,9 +79,7 @@ Jolly Nature
 
         var sav = BlankSaveFile.Get(game, "ALM");
         TrainerSettings.Register(sav);
-
-        var trainer = TrainerSettings.GetSavedTrainerData(game);
-        RecentTrainerCache.SetRecentTrainer(trainer);
+        RecentTrainerCache.SetRecentTrainer(sav);
 
         var set = new ShowdownSet(txt);
         var pkm = sav.GenerateEgg(new RegenTemplate(set), out var almres);
@@ -88,7 +87,7 @@ Jolly Nature
         APILegality.EnableDevMode = dev;
 
         var la = new LegalityAnalysis(pkm);
-        la.Valid.Should().BeTrue("Egg should be legal");
+        la.Valid.Should().BeTrue($"Egg should be legal. {DescribeLegalityFailures(la)}");
         pkm.IsEgg.Should().BeTrue("Result should be an egg");
     }
 
@@ -165,9 +164,7 @@ Language: ChineseS
 
         var sav = BlankSaveFile.Get(game, "ALM");
         TrainerSettings.Register(sav);
-
-        var trainer = TrainerSettings.GetSavedTrainerData(game);
-        RecentTrainerCache.SetRecentTrainer(trainer);
+        RecentTrainerCache.SetRecentTrainer(sav);
 
         var set = new ShowdownSet(txt);
         var pkm = sav.GenerateEgg(new RegenTemplate(set), out var almres);
@@ -175,26 +172,84 @@ Language: ChineseS
         APILegality.EnableDevMode = dev;
 
         var la = new LegalityAnalysis(pkm);
-        la.Valid.Should().BeTrue("Egg should be legal");
+        la.Valid.Should().BeTrue($"Egg should be legal. {DescribeLegalityFailures(la)}");
         pkm.IsEgg.Should().BeTrue("Result should be an egg");
     }
 
     private static void VerifyLegal(GameVersion game, string txt)
     {
         var dev = APILegality.EnableDevMode;
-        APILegality.EnableDevMode = true;
+        var useTrainerData = APILegality.UseTrainerData;
+        var setMatchingBalls = APILegality.SetMatchingBalls;
+        var forceSpecifiedBall = APILegality.ForceSpecifiedBall;
+        var setAllLegalRibbons = APILegality.SetAllLegalRibbons;
+        var matchRequestedBuild = APILegality.MatchRequestedBuild;
+        var requestedNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var matchRequestedEVs = APILegality.MatchRequestedEVs;
+        var constrainedIVStrategy = APILegality.ConstrainedIVStrategy;
+        var priority = APILegality.GameVersionPriority;
+        var priorityOrder = APILegality.PriorityOrder.ToArray();
+        var setBattleVersion = APILegality.SetBattleVersion;
+        var allowTrainerOverride = APILegality.AllowTrainerOverride;
+        var allowBatchCommands = APILegality.AllowBatchCommands;
+        var forceLevel100for50 = APILegality.ForceLevel100for50;
+        var encounterPriority = EncounterMovesetGenerator.PriorityList;
 
-        var sav = BlankSaveFile.Get(game, "ALM");
-        TrainerSettings.Register(sav);
+        try
+        {
+            APILegality.EnableDevMode = true;
+            APILegality.UseTrainerData = false;
+            APILegality.SetMatchingBalls = true;
+            APILegality.ForceSpecifiedBall = false;
+            APILegality.SetAllLegalRibbons = false;
+            APILegality.MatchRequestedBuild = true;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+            APILegality.MatchRequestedEVs = true;
+            APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+            APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
+            APILegality.PriorityOrder = [];
+            APILegality.SetBattleVersion = false;
+            APILegality.AllowTrainerOverride = false;
+            APILegality.AllowBatchCommands = true;
+            APILegality.ForceLevel100for50 = true;
 
-        var trainer = TrainerSettings.GetSavedTrainerData(game);
-        RecentTrainerCache.SetRecentTrainer(trainer);
+            var sav = BlankSaveFile.Get(game, "ALM");
+            TrainerSettings.Register(sav);
+            RecentTrainerCache.SetRecentTrainer(sav);
+            EncounterMovesetGenerator.ResetFilters();
 
-        var set = new ShowdownSet(txt);
-        var almres = sav.GetLegalFromSet(set);
-        APILegality.EnableDevMode = dev;
+            var set = new ShowdownSet(txt);
+            var almres = sav.GetLegalFromSet(set);
+            var la = new LegalityAnalysis(almres.Created);
+            la.Valid.Should().BeTrue($"Set for {game} should be legal. SetSpecies={set.Species}; SetForm={set.Form}; Status={almres.Status}; Species={almres.Created.Species}; Version={almres.Created.Version}; {DescribeLegalityFailures(la)}");
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+            APILegality.UseTrainerData = useTrainerData;
+            APILegality.SetMatchingBalls = setMatchingBalls;
+            APILegality.ForceSpecifiedBall = forceSpecifiedBall;
+            APILegality.SetAllLegalRibbons = setAllLegalRibbons;
+            APILegality.MatchRequestedBuild = matchRequestedBuild;
+            APILegality.RequestedNatureMatchPolicy = requestedNaturePolicy;
+            APILegality.MatchRequestedEVs = matchRequestedEVs;
+            APILegality.ConstrainedIVStrategy = constrainedIVStrategy;
+            APILegality.GameVersionPriority = priority;
+            APILegality.PriorityOrder = [.. priorityOrder];
+            APILegality.SetBattleVersion = setBattleVersion;
+            APILegality.AllowTrainerOverride = allowTrainerOverride;
+            APILegality.AllowBatchCommands = allowBatchCommands;
+            APILegality.ForceLevel100for50 = forceLevel100for50;
+            EncounterMovesetGenerator.PriorityList = encounterPriority;
+        }
+    }
 
-        var la = new LegalityAnalysis(almres.Created);
-        la.Valid.Should().BeTrue($"Set for {game} should be legal");
+    private static string DescribeLegalityFailures(LegalityAnalysis analysis)
+    {
+        var messages = System.Linq.Enumerable.Select(
+            System.Linq.Enumerable.Where(analysis.Results, z => z.Judgement != Severity.Valid),
+            z => $"{z.Identifier}:{z.Judgement}:{z.Result}");
+
+        return string.Join("; ", messages);
     }
 }

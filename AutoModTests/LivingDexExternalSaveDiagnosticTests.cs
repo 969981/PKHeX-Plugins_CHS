@@ -145,7 +145,7 @@ public class LivingDexExternalSaveDiagnosticTests
                     FormInfo.IsLordForm(s, form, context))
                     continue;
 
-                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny, cfg.SetAlpha, out PKM? pk);
+                var valid = sav.GetRandomEncounter(s, form, cfg.SetShiny == true, cfg.SetAlpha, out PKM? pk);
                 if (!valid || pk is null || pk.Species != s || (cfg.IncludeForms && pk.Form != form))
                     continue;
 

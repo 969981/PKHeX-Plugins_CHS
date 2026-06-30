@@ -15,6 +15,7 @@ namespace AutoModTests;
 /// <summary>
 /// Class to test multiple pastebins of eggs to ensure they are parsed and regenerated correctly for each generation.
 /// </summary>
+[Collection(GlobalStateTestCollection.Name)]
 public static class EggTests
 {
     static EggTests() => TestUtil.InitializePKHeXEnvironment();
@@ -36,7 +37,10 @@ public static class EggTests
         {
             var result = new TestResult(s);
             results.Add(result);
-            var sav = BlankSaveFile.Get(s.Context, "ALMUT");
+            var sav = s.IsValidSavedVersion()
+                ? BlankSaveFile.Get(s, "ALMUT")
+                : BlankSaveFile.Get(s.Context, "ALMUT");
+            sav.Language = (int)LanguageID.English;
             RecentTrainerCache.SetRecentTrainer(sav);
 
             var lines = File.ReadAllLines(file).Where(z => !z.StartsWith("====="));
@@ -97,10 +101,20 @@ public static class EggTests
         Directory.CreateDirectory(LogDirectory);
         var full = Path.Combine(TestPath, path);
         var dev = APILegality.EnableDevMode;
+        var useTrainerData = APILegality.UseTrainerData;
         APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
 
-        var res = RunVerification(full, testversions);
-        APILegality.EnableDevMode = dev;
+        List<TestResult> res;
+        try
+        {
+            res = RunVerification(full, testversions);
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+            APILegality.UseTrainerData = useTrainerData;
+        }
 
         var msg = new StringBuilder();
         var error = new StringBuilder();
@@ -430,7 +444,8 @@ public static class EggTests
         result.Should().Be(LegalizationResult.Regenerated, $"Egg generation should succeed for {context}");
         egg.IsEgg.Should().BeTrue($"Generated PKM should be an egg for {context}");
         egg.IsShiny.Should().BeTrue($"Generated egg should be shiny for {context}");
-        egg.Language.Should().Be((int)lang, $"Egg language should match {lang}");
+        egg.Language.Should().Be((int)lang,
+            $"Egg language should match {lang}; type={egg.GetType().Name}, format={egg.Format}, generation={egg.Generation}, version={egg.Version}, saveLanguage={sav.Language}, report={new LegalityAnalysis(egg).Report()}");
 
         var la = new LegalityAnalysis(egg);
         la.Valid.Should().BeTrue($"Generated shiny egg should be legal for {context}. Report: {la.Report()}");
