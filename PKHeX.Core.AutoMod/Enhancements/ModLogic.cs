@@ -45,6 +45,8 @@ public static class ModLogic
         UseRecommendedBattleIVs = true,
         UseRecommendedBattleEVs = true,
         UseRecommendedBattleMoves = true,
+        UseLivingDexMinimumLevel = false,
+        LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMoves,
         TransferVersion = GameVersion.SL,
     };
 
@@ -579,43 +581,90 @@ public static class ModLogic
             return null;
 
         var baseSetText = GetShowdownFirstLine(blank);
-        var stages = cfg.UseRecommendedBattleBuild || customBuild is not null
-            ? Enum.GetValues<LivingDexBuildFallbackStage>()
-            : [LivingDexBuildFallbackStage.FullBuild];
+        var stages = GetLivingDexFallbackStages(cfg, customBuild);
+        if (cfg.UseLivingDexMinimumLevel && cfg.LivingDexMinimumLevelPriority == LivingDexMinimumLevelPriority.PreferMinimumLevel)
+        {
+            foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
+            {
+                foreach (var stage in stages)
+                {
+                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel);
+                    if (pk is not null)
+                        return pk;
+                }
+            }
+
+            return null;
+        }
+
         foreach (var stage in stages)
         {
-            var template = EntityBlank.GetBlank(tr);
-            var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage);
-            var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
-                ? cfg with { UseRecommendedBattleMoves = false }
-                : cfg;
-            var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
-                ? customBuild with { HasMoves = false }
-                : customBuild;
-            var set = CreateLivingDexTemplate(setText, stageCfg, stageBuild);
-            template.ApplySetDetails(set);
-            var t = template.Clone();
-            var almres = TryAPIConvertLivingDex(tr, set, t);
-            if (almres.Status != LegalizationResult.Regenerated)
+            foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
             {
-                if (stage != LivingDexBuildFallbackStage.FullBuild)
-                    Debug.WriteLine($"Living Dex fallback {stage} failed for {GameInfo.Strings.Species[species]}:{form}.");
-                continue;
+                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel);
+                if (pk is not null)
+                    return pk;
             }
-
-            var pk = almres.Created;
-            if (pk.Species is (ushort)Gholdengo)
-            {
-                pk.SetSuggestedFormArgument(pk.Species, pk.Form, pk.Context, new LegalityAnalysis(pk).Info.EvoChainsAllGens);
-                pk.SetSuggestedMoves();
-            }
-
-            if (stage != LivingDexBuildFallbackStage.FullBuild)
-                Debug.WriteLine($"Living Dex fallback {stage} succeeded for {GameInfo.Strings.Species[species]}:{form}.");
-            return pk;
         }
 
         return null;
+    }
+
+    private static LivingDexBuildFallbackStage[] GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
+        cfg.UseRecommendedBattleBuild || customBuild is not null
+            ? Enum.GetValues<LivingDexBuildFallbackStage>()
+            : [LivingDexBuildFallbackStage.FullBuild];
+
+    private static IEnumerable<byte?> GetLivingDexLevelCandidates(LivingDexConfig cfg)
+    {
+        if (!cfg.UseLivingDexMinimumLevel)
+        {
+            yield return null;
+            yield break;
+        }
+
+        for (byte level = 1; level <= 100; level++)
+            yield return level;
+    }
+
+    private static PKM? TryGenerateLivingDexCandidate(
+        string baseSetText,
+        PKM blank,
+        ITrainerInfo tr,
+        LivingDexConfig cfg,
+        LivingDexCustomShowdownBuild? customBuild,
+        LivingDexBuildFallbackStage stage,
+        byte? requestedLevel)
+    {
+        var template = EntityBlank.GetBlank(tr);
+        var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage, requestedLevel);
+        var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
+            ? cfg with { UseRecommendedBattleMoves = false }
+            : cfg;
+        var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
+            ? customBuild with { HasMoves = false }
+            : customBuild;
+        var set = CreateLivingDexTemplate(setText, stageCfg, stageBuild);
+        template.ApplySetDetails(set);
+        var t = template.Clone();
+        var almres = TryAPIConvertLivingDex(tr, set, t);
+        if (almres.Status != LegalizationResult.Regenerated)
+        {
+            if (stage != LivingDexBuildFallbackStage.FullBuild)
+                Debug.WriteLine($"Living Dex fallback {stage} failed for {GameInfo.Strings.Species[blank.Species]}:{blank.Form} at level {requestedLevel?.ToString() ?? "default"}.");
+            return null;
+        }
+
+        var pk = almres.Created;
+        if (pk.Species is (ushort)Gholdengo)
+        {
+            pk.SetSuggestedFormArgument(pk.Species, pk.Form, pk.Context, new LegalityAnalysis(pk).Info.EvoChainsAllGens);
+            pk.SetSuggestedMoves();
+        }
+
+        if (stage != LivingDexBuildFallbackStage.FullBuild)
+            Debug.WriteLine($"Living Dex fallback {stage} succeeded for {GameInfo.Strings.Species[blank.Species]}:{blank.Form} at level {requestedLevel?.ToString() ?? "default"}.");
+        return pk;
     }
 
     private static bool IsImpossibleGBUnownForm(PKM blank, ushort species, byte form) =>
@@ -660,7 +709,8 @@ public static class ModLogic
         ITrainerInfo tr,
         LivingDexConfig cfg,
         LivingDexCustomShowdownBuild? customBuild,
-        LivingDexBuildFallbackStage stage)
+        LivingDexBuildFallbackStage stage,
+        byte? requestedLevel)
     {
         var stageBaseText = stage >= LivingDexBuildFallbackStage.WithoutHeldItem
             ? RemoveHeldItemFromFirstLine(baseSetText)
@@ -671,6 +721,9 @@ public static class ModLogic
             setText += "-C";
         if (blank.Species == (ushort)Zygarde && blank.Form == 3)
             setText += "-50%-C";
+
+        if (requestedLevel is not null)
+            setText = ApplyLivingDexLevelOverride(setText, requestedLevel.Value);
 
         setText = ApplyLivingDexFallbackStage(setText, stage);
         bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, blank.Species, blank.Form);
@@ -706,6 +759,22 @@ public static class ModLogic
         }
 
         return string.Join(Environment.NewLine, lines.Where(line => ShouldKeepLivingDexFallbackLine(line, stage)));
+    }
+
+    private static string ApplyLivingDexLevelOverride(string setText, byte level)
+    {
+        var lines = setText
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToArray();
+        if (lines.Length == 0)
+            return $"Level: {level}";
+
+        var filtered = lines
+            .Skip(1)
+            .Where(line => !IsShowdownLevelLine(line))
+            .ToArray();
+
+        return string.Join(Environment.NewLine, [lines[0], $"Level: {level}", .. filtered]);
     }
 
     private static bool ShouldKeepLivingDexFallbackLine(string line, LivingDexBuildFallbackStage stage)
@@ -773,6 +842,9 @@ public static class ModLogic
 
     private static bool IsShowdownShinyLine(ReadOnlySpan<char> line) =>
         line.TrimStart().StartsWith("Shiny:", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsShowdownLevelLine(ReadOnlySpan<char> line) =>
+        line.TrimStart().StartsWith("Level:", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsLivingDexShinyLocked(ITrainerInfo tr, ushort species, byte form) =>
         SimpleEdits.IsShinyLockedSpeciesForm(species, form) ||

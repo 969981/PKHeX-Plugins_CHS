@@ -357,6 +357,22 @@ public class PluginSettings
     public bool UseRecommendedBattleMoves { get; set; } = true;
 
     /// <summary>
+    /// Requests the lowest legal level for regular Living Dex entries.
+    /// 普通 Living Dex 生成时请求最低合法等级。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("启用后，普通 Living Dex 会从低等级开始尝试生成合法个体；关闭时保持旧行为。")]
+    public bool UseLivingDexMinimumLevel { get; set; }
+
+    /// <summary>
+    /// Controls whether requested moves or the lower level should win when both cannot be legal together.
+    /// 控制请求招式与最低等级不能同时合法时，优先保留哪一边。
+    /// </summary>
+    [Category(LivingDex)]
+    [Description("最低等级生成的冲突策略：PreferMoves 会先保留技能并按需提高等级；PreferMinimumLevel 会先保留低等级并允许去掉冲突技能。")]
+    public LivingDexMinimumLevelPriority LivingDexMinimumLevelPriority { get; set; } = LivingDexMinimumLevelPriority.PreferMoves;
+
+    /// <summary>
     /// Optional custom Showdown sets for Living Dex recommended builds.
     /// Living Dex 推荐构筑使用的可选自定义 Showdown 文本。
     /// </summary>

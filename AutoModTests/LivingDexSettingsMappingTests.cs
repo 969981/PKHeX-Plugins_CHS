@@ -35,6 +35,8 @@ public static class LivingDexSettingsMappingTests
                 UseRecommendedBattleIVs = false,
                 UseRecommendedBattleEVs = true,
                 UseRecommendedBattleMoves = false,
+                UseLivingDexMinimumLevel = true,
+                LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMinimumLevel,
                 LivingDexCustomShowdownSets = "Pikachu\nTimid Nature",
                 LivingDexTargetVersion = GameVersion.SH,
                 LivingDexTargetGeneration = 7,
@@ -60,6 +62,8 @@ public static class LivingDexSettingsMappingTests
             ModLogic.Config.UseRecommendedBattleIVs.Should().BeFalse();
             ModLogic.Config.UseRecommendedBattleEVs.Should().BeTrue();
             ModLogic.Config.UseRecommendedBattleMoves.Should().BeFalse();
+            ModLogic.Config.UseLivingDexMinimumLevel.Should().BeTrue();
+            ModLogic.Config.LivingDexMinimumLevelPriority.Should().Be(LivingDexMinimumLevelPriority.PreferMinimumLevel);
             ModLogic.Config.CustomShowdownSets.Should().Be("Pikachu\nTimid Nature");
             ModLogic.Config.LivingDexTargetVersion.Should().Be(GameVersion.SH);
             ModLogic.Config.LivingDexTargetGeneration.Should().Be(7);
@@ -108,6 +112,8 @@ public static class LivingDexSettingsMappingTests
         settings.UseRecommendedBattleIVs.Should().BeTrue();
         settings.UseRecommendedBattleEVs.Should().BeTrue();
         settings.UseRecommendedBattleMoves.Should().BeTrue();
+        settings.UseLivingDexMinimumLevel.Should().BeFalse();
+        settings.LivingDexMinimumLevelPriority.Should().Be(LivingDexMinimumLevelPriority.PreferMoves);
         settings.LivingDexCustomShowdownSets.Should().BeEmpty();
         settings.LivingDexTargetVersion.Should().Be(GameVersion.Any);
         settings.LivingDexTargetGeneration.Should().Be(0);

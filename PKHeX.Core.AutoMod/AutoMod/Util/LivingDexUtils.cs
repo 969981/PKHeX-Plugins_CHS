@@ -15,6 +15,25 @@ public sealed record LivingDexGenerationSummary(
     bool Cancelled);
 
 /// <summary>
+/// Controls how Living Dex minimum-level generation resolves conflicts with requested moves.
+/// 控制 Living Dex 最低等级生成遇到请求招式冲突时的优先级。
+/// </summary>
+public enum LivingDexMinimumLevelPriority
+{
+    /// <summary>
+    /// Try to preserve requested/recommended moves first, raising the level only as needed.
+    /// 优先保留请求/推荐招式，必要时提高等级。
+    /// </summary>
+    PreferMoves,
+
+    /// <summary>
+    /// Try lower levels first, allowing move fallback before raising the level.
+    /// 优先更低等级，必要时先放宽招式再提高等级。
+    /// </summary>
+    PreferMinimumLevel,
+}
+
+/// <summary>
 /// 表示用于构建/导出 Living Dex 的配置选项的不可变值类型。
 /// 使用位值构造器快速从单字节标志初始化常见选项（包含形态、设置闪光、设置觉醒/阿尔法等）。
 /// </summary>
@@ -26,6 +45,7 @@ public readonly record struct LivingDexConfig
         UseRecommendedBattleIVs = true;
         UseRecommendedBattleEVs = true;
         UseRecommendedBattleMoves = true;
+        LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMoves;
     }
 
     /// <summary>
@@ -77,6 +97,18 @@ public readonly record struct LivingDexConfig
     public bool UseRecommendedBattleMoves { get; init; } = true;
 
     /// <summary>
+    /// Indicates whether regular Living Dex generation should search for the lowest legal level.
+    /// 指示普通 Living Dex 生成是否搜索最低合法等级。
+    /// </summary>
+    public bool UseLivingDexMinimumLevel { get; init; }
+
+    /// <summary>
+    /// Controls whether move preservation or lower level wins when both cannot be satisfied.
+    /// 控制请求招式与更低等级不能同时满足时的优先级。
+    /// </summary>
+    public LivingDexMinimumLevelPriority LivingDexMinimumLevelPriority { get; init; } = LivingDexMinimumLevelPriority.PreferMoves;
+
+    /// <summary>
     /// Optional custom Showdown sets used to override recommended Living Dex builds by species/form.
     /// 可选自定义 Showdown 构筑，按物种/形态覆盖 Living Dex 推荐构筑。
     /// </summary>
@@ -113,6 +145,7 @@ public readonly record struct LivingDexConfig
         UseRecommendedBattleIVs = true;
         UseRecommendedBattleEVs = true;
         UseRecommendedBattleMoves = true;
+        LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMoves;
     }
 
     /// <summary>
@@ -145,6 +178,6 @@ public readonly record struct LivingDexConfig
     /// <returns>描述当前配置各字段的换行分隔字符串。</returns>
     public override string ToString()
     {
-        return $"TransferVersion: {TransferVersion}\nLivingDexTargetVersion: {LivingDexTargetVersion}\nLivingDexTargetGeneration: {LivingDexTargetGeneration}\nIncludeForms: {IncludeForms}\nSetShiny: {SetShiny}\nSetAlpha: {SetAlpha}\nUseRecommendedBattleBuild: {UseRecommendedBattleBuild}\nUseRecommendedBattleNature: {UseRecommendedBattleNature}\nUseRecommendedBattleIVs: {UseRecommendedBattleIVs}\nUseRecommendedBattleEVs: {UseRecommendedBattleEVs}\nUseRecommendedBattleMoves: {UseRecommendedBattleMoves}\nCustomShowdownSets: {(string.IsNullOrWhiteSpace(CustomShowdownSets) ? 0 : CustomShowdownSets.Length)} chars\nUseMultiProcessWorker: {UseMultiProcessWorker}\nWorkerCount: {WorkerCount}\nWorkerExecutablePath: {WorkerExecutablePath}\n";
+        return $"TransferVersion: {TransferVersion}\nLivingDexTargetVersion: {LivingDexTargetVersion}\nLivingDexTargetGeneration: {LivingDexTargetGeneration}\nIncludeForms: {IncludeForms}\nSetShiny: {SetShiny}\nSetAlpha: {SetAlpha}\nUseRecommendedBattleBuild: {UseRecommendedBattleBuild}\nUseRecommendedBattleNature: {UseRecommendedBattleNature}\nUseRecommendedBattleIVs: {UseRecommendedBattleIVs}\nUseRecommendedBattleEVs: {UseRecommendedBattleEVs}\nUseRecommendedBattleMoves: {UseRecommendedBattleMoves}\nUseLivingDexMinimumLevel: {UseLivingDexMinimumLevel}\nLivingDexMinimumLevelPriority: {LivingDexMinimumLevelPriority}\nCustomShowdownSets: {(string.IsNullOrWhiteSpace(CustomShowdownSets) ? 0 : CustomShowdownSets.Length)} chars\nUseMultiProcessWorker: {UseMultiProcessWorker}\nWorkerCount: {WorkerCount}\nWorkerExecutablePath: {WorkerExecutablePath}\n";
     }
 }

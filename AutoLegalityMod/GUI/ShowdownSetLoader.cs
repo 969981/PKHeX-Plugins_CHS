@@ -386,6 +386,8 @@ public static class ShowdownSetLoader
             UseRecommendedBattleIVs = settings.UseRecommendedBattleIVs,
             UseRecommendedBattleEVs = settings.UseRecommendedBattleEVs,
             UseRecommendedBattleMoves = settings.UseRecommendedBattleMoves,
+            UseLivingDexMinimumLevel = settings.UseLivingDexMinimumLevel,
+            LivingDexMinimumLevelPriority = settings.LivingDexMinimumLevelPriority,
             CustomShowdownSets = settings.LivingDexCustomShowdownSets,
             LivingDexTargetVersion = settings.LivingDexTargetVersion,
             LivingDexTargetGeneration = settings.LivingDexTargetGeneration,

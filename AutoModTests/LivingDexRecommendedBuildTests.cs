@@ -575,4 +575,86 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         blissey.Version.Should().Be(GameVersion.SH);
         new LegalityAnalysis(blissey).Valid.Should().BeTrue();
     }
+
+    [Fact]
+    public void GenerateLivingDex_MinimumLevelPriorityCanDropRequestedMovesToKeepLowerLevel()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        const string customSet = """
+            Charizard
+            - Inferno
+            """;
+
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.SW), (ushort)Charizard);
+        var preferMoves = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseLivingDexMinimumLevel = true,
+            LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMoves,
+            CustomShowdownSets = customSet,
+        }).Single(pk => pk.Species == (ushort)Charizard);
+
+        var preferMinimumLevel = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+            UseLivingDexMinimumLevel = true,
+            LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMinimumLevel,
+            CustomShowdownSets = customSet,
+        }).Single(pk => pk.Species == (ushort)Charizard);
+
+        preferMoves.Moves.Should().Contain((ushort)Move.Inferno);
+        preferMoves.CurrentLevel.Should().BeGreaterThan(preferMinimumLevel.CurrentLevel);
+        preferMinimumLevel.Moves.Should().NotContain((ushort)Move.Inferno);
+        new LegalityAnalysis(preferMoves).Valid.Should().BeTrue();
+        new LegalityAnalysis(preferMinimumLevel).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_MinimumLevelSettingPreservesDefaultLevelWhenDisabled()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.SW), (ushort)Charizard);
+
+        var defaultResult = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseLivingDexMinimumLevel = false,
+        }).Single(pk => pk.Species == (ushort)Charizard);
+
+        var minimumLevelResult = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            SetAlpha = false,
+            UseLivingDexMinimumLevel = true,
+            LivingDexMinimumLevelPriority = LivingDexMinimumLevelPriority.PreferMinimumLevel,
+        }).Single(pk => pk.Species == (ushort)Charizard);
+
+        defaultResult.CurrentLevel.Should().Be(100);
+        minimumLevelResult.CurrentLevel.Should().BeLessThan(defaultResult.CurrentLevel);
+        new LegalityAnalysis(defaultResult).Valid.Should().BeTrue();
+        new LegalityAnalysis(minimumLevelResult).Valid.Should().BeTrue();
+    }
+
+    private sealed class SingleSpeciesPersonalTable(IPersonalTable inner, ushort species) : IPersonalTable
+    {
+        public ushort MaxSpeciesID => species;
+        public int Count => inner.Count;
+        public PersonalInfo this[int index] => inner[index];
+        public PersonalInfo this[ushort species, byte form] => inner[species, form];
+        public int GetFormIndex(ushort species, byte form) => inner.GetFormIndex(species, form);
+        public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
+        public bool IsSpeciesInGame(ushort requestedSpecies) => requestedSpecies == species && inner.IsSpeciesInGame(requestedSpecies);
+        public bool IsPresentInGame(ushort requestedSpecies, byte form) => requestedSpecies == species && inner.IsPresentInGame(requestedSpecies, form);
+    }
 }
