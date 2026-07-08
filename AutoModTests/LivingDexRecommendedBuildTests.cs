@@ -646,6 +646,154 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         new LegalityAnalysis(minimumLevelResult).Valid.Should().BeTrue();
     }
 
+    [Fact]
+    public void GenerateLivingDex_LeafGreenWithAnyTargetVersionDoesNotStopBeforeFirstEntry()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.LG), (ushort)Bulbasaur);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = false,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+                LivingDexTargetVersion = GameVersion.Any,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        generated.Should().ContainSingle(pk => pk.Species == (ushort)Bulbasaur);
+        new LegalityAnalysis(generated.Single()).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_GlobalShinyDoesNotAcceptNonShinyCoreFallback()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.LG),
+            new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = true,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("LG shiny Living Dex should not randomly lose legal shiny targets");
+        generated
+            .Where(pk => !pk.IsShiny && !IsExpectedLivingDexNonShinyLock(trainer, pk))
+            .Should().BeEmpty("global shiny Living Dex must not silently accept non-shiny core fallback results");
+    }
+
+    [Fact]
+    public void GenerateLivingDex_LeafGreenShinyMewUsesCompatibleFarawayIsland()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.LG), (ushort)Mew);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = true,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("Faraway Island Mew should be allowed as a compatible Gen 3 shiny source for a LeafGreen Living Dex");
+        var mew = generated.Should().ContainSingle(pk => pk.Species == (ushort)Mew).Subject;
+        mew.IsShiny.Should().BeTrue();
+        new LegalityAnalysis(mew).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void LeafGreenShinyMewDirectShowdownUsesCompatibleFarawayIsland()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        var set = new ShowdownSet("Mew\nLevel: 100\nShiny: Yes");
+
+        var result = trainer.GetLegalFromSet(set);
+        var legality = new LegalityAnalysis(result.Created);
+
+        result.Status.Should().Be(LegalizationResult.Regenerated, legality.Report(true));
+        result.Created.IsShiny.Should().BeTrue();
+        legality.Valid.Should().BeTrue(legality.Report());
+    }
+
+    [Fact]
+    public void GenerateLivingDex_LeafGreenShinyCelebiFallsBackToLegalNonShinyEvent()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.LG), (ushort)Celebi);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = true,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("Gen 3 Celebi has no legal shiny event source, so Living Dex should keep legality and generate the non-shiny event");
+        var celebi = generated.Should().ContainSingle(pk => pk.Species == (ushort)Celebi).Subject;
+        celebi.IsShiny.Should().BeFalse();
+        new LegalityAnalysis(celebi).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_LeafGreenNativeOnlyFallsBackToCompatibleVersionForShinyRegirock()
+    {
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+        var trainer = new SimpleTrainerInfo(GameVersion.LG) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.LG), (ushort)Regirock);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig
+            {
+                IncludeForms = false,
+                SetShiny = true,
+                SetAlpha = false,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("Living Dex should prefer LeafGreen but still try compatible Gen 3 sources when a target is not native to LeafGreen");
+        var regirock = generated.Should().ContainSingle(pk => pk.Species == (ushort)Regirock).Subject;
+        regirock.IsShiny.Should().BeTrue();
+        new LegalityAnalysis(regirock).Valid.Should().BeTrue();
+    }
+
     private sealed class SingleSpeciesPersonalTable(IPersonalTable inner, ushort species) : IPersonalTable
     {
         public ushort MaxSpeciesID => species;
@@ -657,4 +805,8 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         public bool IsSpeciesInGame(ushort requestedSpecies) => requestedSpecies == species && inner.IsSpeciesInGame(requestedSpecies);
         public bool IsPresentInGame(ushort requestedSpecies, byte form) => requestedSpecies == species && inner.IsPresentInGame(requestedSpecies, form);
     }
+
+    private static bool IsExpectedLivingDexNonShinyLock(ITrainerInfo trainer, PKM pk) =>
+        SimpleEdits.IsShinyLockedSpeciesForm(pk.Species, pk.Form) ||
+        trainer.Context == EntityContext.Gen3 && pk.Species == (ushort)Celebi;
 }

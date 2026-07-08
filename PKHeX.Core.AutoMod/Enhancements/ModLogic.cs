@@ -27,6 +27,7 @@ public static class ModLogic
         WithoutMoves,
         WithoutHeldItem,
         WithoutAbility,
+        WithoutCompetitiveStats,
         WithoutVersionFilters,
     }
 
@@ -133,7 +134,7 @@ public static class ModLogic
         try
         {
             var pklist = new List<PKM>(personal.MaxSpeciesID);
-            ApplyLivingDexGenerationContext(cfg);
+            ApplyLivingDexGenerationContext(sav, cfg);
             GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
             return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
         }
@@ -187,7 +188,7 @@ public static class ModLogic
         APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
         try
         {
-            ApplyLivingDexGenerationContext(cfg);
+            ApplyLivingDexGenerationContext(sav, cfg);
             return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
         }
         finally
@@ -313,7 +314,7 @@ public static class ModLogic
             cancellationToken.IsCancellationRequested);
     }
 
-    private static void ApplyLivingDexGenerationContext(LivingDexConfig cfg)
+    private static void ApplyLivingDexGenerationContext(ITrainerInfo sav, LivingDexConfig cfg)
     {
         if (cfg.LivingDexTargetVersion != GameVersion.Any)
         {
@@ -335,7 +336,17 @@ public static class ModLogic
 
         if (cfg.LivingDexTargetGeneration == 0)
         {
-            Debug.WriteLine("Living Dex target version and generation: using caller save version and global game version priority.");
+            var callerVersion = sav.Version.IsValidSavedVersion() ? sav.Version : sav.Version.GetSingleVersion();
+            if (!callerVersion.IsValidSavedVersion())
+            {
+                Debug.WriteLine("Living Dex target version and generation: using global game version priority because caller save version is not a saved game version.");
+                return;
+            }
+
+            var priorityVersions = SettingsUtil.SanitizePriorityOrder([.. APILegality.PriorityOrder]);
+            Debug.WriteLine($"Living Dex target version and generation: prioritizing caller save version {callerVersion}, then compatible versions from the global priority order.");
+            APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+            APILegality.PriorityOrder = [callerVersion, .. priorityVersions.Where(z => z != callerVersion)];
             return;
         }
 
@@ -532,7 +543,7 @@ public static class ModLogic
 
     private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out PKM? pk)
     {
-        var blank = EntityBlank.GetBlank(tr);
+        var blank = GetLivingDexBlank(tr);
         pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild);
         if (pk is null)
             return false;
@@ -636,11 +647,20 @@ public static class ModLogic
         LivingDexBuildFallbackStage stage,
         byte? requestedLevel)
     {
-        var template = EntityBlank.GetBlank(tr);
+        var template = GetLivingDexBlank(tr);
         var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage, requestedLevel);
         var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
             ? cfg with { UseRecommendedBattleMoves = false }
             : cfg;
+        if (stage >= LivingDexBuildFallbackStage.WithoutCompetitiveStats)
+        {
+            stageCfg = stageCfg with
+            {
+                UseRecommendedBattleNature = false,
+                UseRecommendedBattleIVs = false,
+                UseRecommendedBattleEVs = false,
+            };
+        }
         var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
             ? customBuild with { HasMoves = false }
             : customBuild;
@@ -672,6 +692,14 @@ public static class ModLogic
 
     private static int GetBoundedLivingDexTimeout(int timeout) =>
         timeout <= 0 ? LivingDexTimeoutSeconds : Math.Min(timeout, LivingDexTimeoutSeconds);
+
+    private static PKM GetLivingDexBlank(ITrainerInfo tr)
+    {
+        var blank = EntityBlank.GetBlank(tr);
+        if (blank.Version == GameVersion.Any)
+            blank.Version = tr.Version.IsValidSavedVersion() ? tr.Version : tr.Version.GetSingleVersion();
+        return blank;
+    }
 
     private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template)
     {
@@ -733,6 +761,15 @@ public static class ModLogic
         var stageCfg = stage >= LivingDexBuildFallbackStage.WithoutMoves
             ? cfg with { UseRecommendedBattleMoves = false }
             : cfg;
+        if (stage >= LivingDexBuildFallbackStage.WithoutCompetitiveStats)
+        {
+            stageCfg = stageCfg with
+            {
+                UseRecommendedBattleNature = false,
+                UseRecommendedBattleIVs = false,
+                UseRecommendedBattleEVs = false,
+            };
+        }
         var stageBuild = stage >= LivingDexBuildFallbackStage.WithoutMoves && customBuild is not null
             ? customBuild with { HasMoves = false }
             : customBuild;
@@ -787,6 +824,11 @@ public static class ModLogic
             (trimmed.StartsWith("Ability:", StringComparison.OrdinalIgnoreCase) ||
              trimmed.StartsWith(".Ability=", StringComparison.OrdinalIgnoreCase) ||
              trimmed.StartsWith(".AbilityNumber=", StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (stage >= LivingDexBuildFallbackStage.WithoutCompetitiveStats &&
+            (trimmed.StartsWith("IVs:", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.StartsWith("EVs:", StringComparison.OrdinalIgnoreCase) ||
+             trimmed.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase)))
             return false;
         if (stage >= LivingDexBuildFallbackStage.WithoutVersionFilters &&
             (trimmed.StartsWith(".Version=", StringComparison.OrdinalIgnoreCase) ||
@@ -848,6 +890,7 @@ public static class ModLogic
 
     private static bool IsLivingDexShinyLocked(ITrainerInfo tr, ushort species, byte form) =>
         SimpleEdits.IsShinyLockedSpeciesForm(species, form) ||
+        tr.Context == EntityContext.Gen3 && species == (ushort)Celebi ||
         species == (ushort)Vivillon && form is 18 or 19;
 
     private static string GetShowdownFirstLine(PKM pk)
@@ -964,12 +1007,6 @@ public static class ModLogic
         var coreFallback = TryGenerateCoreLivingEntry(sav, species, form, cfg.IncludeForms);
         if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
             return coreFallback;
-
-        if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false))
-        {
-            Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed after finite fallback because no legal shiny result was produced.");
-            return coreFallback;
-        }
 
         if (coreFallback is not null)
             Debug.WriteLine($"Living Dex core fallback rejected for {GameInfo.Strings.Species[species]}:{form} because it did not satisfy requested shiny/legal constraints.");

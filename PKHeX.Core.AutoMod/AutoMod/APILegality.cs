@@ -575,7 +575,8 @@ public static class APILegality
         var ver = enc.Version;
         var mutate = regen.Extra.Language;
 
-        if (enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 })
+        bool isFarawayIslandMew = enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 };
+        if (isFarawayIslandMew)
             mutate = LanguageID.Japanese;
 
         // Edge case override for Meister Magikarp
@@ -589,9 +590,44 @@ public static class APILegality
                 : regen.Trainer.MutateLanguage(GetSafeTrainerLanguage(mutate.Value, ver), ver);
 
         var language = GetSafeTrainerLanguage(mutate ?? (LanguageID)dest.Language, ver);
-        return UseTrainerData
-            ? TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(language, ver)
+        if (UseTrainerData)
+            return TrainerSettings.GetSavedTrainerData(ver).MutateLanguage(language, ver);
+
+        return isFarawayIslandMew
+            ? GetFallbackTrainerForEventSource(ver, language, dest)
             : TrainerSettings.DefaultFallback(ver, language);
+    }
+
+    private static ITrainerInfo GetFallbackTrainerForEventSource(GameVersion version, LanguageID language, ITrainerInfo dest)
+    {
+        if (!version.IsValidSavedVersion())
+            version = GameUtil.GameVersions.First(z => version.Contains(z));
+
+        var consoleRegion = (byte)1;
+        var country = (byte)49;
+        var region = (byte)7;
+        if (dest is IRegionOrigin origin)
+        {
+            consoleRegion = origin.ConsoleRegion;
+            country = origin.Country;
+            region = origin.Region;
+        }
+
+        var trainer = new SimpleTrainerInfo(version)
+        {
+            OT = dest.OT,
+            TID16 = dest.TID16,
+            SID16 = dest.SID16,
+            Gender = dest.Gender,
+            Language = (int)language,
+            Context = version.Context,
+            Generation = version.Generation,
+            ConsoleRegion = consoleRegion,
+            Country = country,
+            Region = region,
+        };
+
+        return trainer.MutateLanguage(language, version);
     }
 
     private static LanguageID GetSafeTrainerLanguage(LanguageID language, GameVersion version) => version.Context switch
