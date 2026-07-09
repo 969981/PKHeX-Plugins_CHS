@@ -160,11 +160,11 @@ public partial class CustomTools
         if (pk.Format >= 8)
         {
             pk.Nature = targetNature;
-            pk.StatNature = targetNature;
+            pk.StatAlignment = targetNature;
             if (!new LegalityAnalysis(pk).Valid)
             {
                 pk.Nature = origNature;
-                pk.StatNature = targetNature;
+                pk.StatAlignment = targetNature;
             }
         }
         else

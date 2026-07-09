@@ -192,7 +192,7 @@ Level: 50
             var result = Generate(GameVersion.PLA, setText);
 
             result.Status.Should().Be(LegalizationResult.Regenerated);
-            result.Created.StatNature.Should().Be(result.Created.Nature, "NativeOnly should not keep a separate mint-adjusted nature");
+            result.Created.StatAlignment.Should().Be(result.Created.Nature, "NativeOnly should not keep a separate mint-adjusted nature");
             new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
         }
         finally
@@ -230,7 +230,7 @@ Level: 50
             var result = Generate(GameVersion.PLA, setText);
 
             result.Status.Should().Be(LegalizationResult.Regenerated);
-            result.Created.StatNature.Should().Be(requestedNature, "AllowMintAdjusted should preserve the requested competitive nature effect when the target format supports it");
+            result.Created.StatAlignment.Should().Be(requestedNature, "AllowMintAdjusted should preserve the requested competitive nature effect when the target format supports it");
             new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
         }
         finally

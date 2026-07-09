@@ -54,8 +54,8 @@ public class SmartStatTests
 
         CustomTools.ApplyArchetype(pk, CustomTools.Archetype.SpecialSweeper); // Target: Timid
 
-        // Verify that StatNature was set to Timid (the mint worked).
-        pk.StatNature.Should().Be(Nature.Timid, "StatNature (Mint) should always be applied for Gen 8+.");
+        // Verify that StatAlignment was set to Timid (the mint worked).
+        pk.StatAlignment.Should().Be(Nature.Timid, "StatAlignment (Mint) should always be applied for Gen 8+.");
 
         // Note: pk.Nature might be reverted to Hardy if LA fails, which verifies the "try-and-revert" logic.
     }

@@ -539,7 +539,7 @@ public static class ConvertToEggTests
         var pk = EntityBlank.GetBlank(sav);
         pk.Species = (ushort)Species.Bulbasaur;
         pk.Nature = nature;
-        pk.StatNature = nature;
+        pk.StatAlignment = nature;
         pk.CurrentLevel = 50;
 
         // Generate using RegenTemplate(PKM)
@@ -657,7 +657,7 @@ public static class ConvertToEggTests
         pk.Species = (ushort)Species.Eevee;
         pk.Ball = (byte)Ball.Love;
         pk.Nature = Nature.Jolly;
-        pk.StatNature = Nature.Jolly;
+        pk.StatAlignment = Nature.Jolly;
         pk.IV_HP = 31;
         pk.IV_ATK = 31;
         pk.IV_DEF = 31;

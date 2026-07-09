@@ -100,9 +100,9 @@ public class ReportDataCollector
             // Basic stats
             Nature = _strings.natures[(int)pk.Nature],
             Characteristic = GetCharacteristicText(pk),
-            StatNature = _strings.natures[(int)pk.StatNature],
-            HasMintNature = pk.Nature != pk.StatNature,
-            NatureStatModifier = GetNatureStatModifier(pk.StatNature),
+            StatNature = _strings.natures[(int)pk.StatAlignment],
+            HasMintNature = pk.Nature != pk.StatAlignment,
+            NatureStatModifier = GetNatureStatModifier(pk.StatAlignment),
             Ability = GetAbilityDisplayName(pk),
             AbilityNumber = pk.AbilityNumber,
             Gender = pk.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },

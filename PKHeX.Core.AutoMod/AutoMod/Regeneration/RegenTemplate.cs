@@ -115,7 +115,7 @@ public sealed class RegenTemplate : IBattleTemplate
         Level = pk.CurrentLevel == 50 && APILegality.ForceLevel100for50 ? (byte)100 : pk.CurrentLevel;
         Shiny = pk.IsShiny;
         Friendship = pk.CurrentFriendship;
-        Nature = pk.StatNature;
+        Nature = pk.StatAlignment;
         TeraType = MoveType.Any;
         DynamaxLevel = 10;
         Form = pk.Form;

@@ -70,13 +70,13 @@ public static class ShowdownEdits
         if (pk.Species == (ushort)Species.Toxtricity)
         {
             if (allowMintAdjusted)
-                pk.StatNature = val;
+                pk.StatAlignment = val;
 
             if (pk.Form == ToxtricityUtil.GetAmpLowKeyResult(val))
-                pk.Nature = val; // StatNature already set
+                pk.Nature = val; // StatAlignment already set
 
-            if (pk.Format >= 8 && pk.StatNature != pk.Nature && pk.StatNature != Nature.Serious && (pk.StatNature > Nature.Quirky || (int)pk.StatNature % 6 == 0)) // Only Serious Mint for Neutral Natures
-                pk.StatNature = Nature.Serious;
+            if (pk.Format >= 8 && pk.StatAlignment != pk.Nature && pk.StatAlignment != Nature.Serious && (pk.StatAlignment > Nature.Quirky || (int)pk.StatAlignment % 6 == 0)) // Only Serious Mint for Neutral Natures
+                pk.StatAlignment = Nature.Serious;
 
             return;
         }
@@ -84,9 +84,9 @@ public static class ShowdownEdits
         {
             if (allowMintAdjusted)
             {
-                pk.StatNature = val;
-                if (pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
-                    pk.StatNature = Nature.Serious;
+                pk.StatAlignment = val;
+                if (pk.StatAlignment is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
+                    pk.StatAlignment = Nature.Serious;
             }
             return;
         }
@@ -96,23 +96,23 @@ public static class ShowdownEdits
             var orig = pk.Nature;
             if (!allowMintAdjusted && pk.Format >= 8)
             {
-                var origStatNature = pk.StatNature;
+                var origStatAlignment = pk.StatAlignment;
                 if (orig == val)
                 {
-                    pk.StatNature = val;
+                    pk.StatAlignment = val;
                     return;
                 }
 
                 var la = new LegalityAnalysis(pk);
                 pk.Nature = val;
-                pk.StatNature = val;
+                pk.StatAlignment = val;
                 var la2 = new LegalityAnalysis(pk);
                 var enc1 = la.EncounterMatch;
                 var enc2 = la2.EncounterMatch;
                 if (enc is not IEncounterEgg && ((!ReferenceEquals(enc1, enc2) && enc1 is not IEncounterEgg) || la2.Results.Any(z => z.Identifier is CheckIdentifier.Nature or CheckIdentifier.Encounter && !z.Valid)))
                 {
                     pk.Nature = orig;
-                    pk.StatNature = origStatNature;
+                    pk.StatAlignment = origStatAlignment;
                 }
             }
             else
@@ -135,8 +135,8 @@ public static class ShowdownEdits
             pk.SetNature(val);
         }
 
-        if (pk.Format >= 8 && pk.StatNature != pk.Nature && pk.StatNature is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
-            pk.StatNature = Nature.Serious;
+        if (pk.Format >= 8 && pk.StatAlignment != pk.Nature && pk.StatAlignment is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures
+            pk.StatAlignment = Nature.Serious;
     }
 
     private static bool IsValidNatureMetLevel2(PKM pk, Nature nature)
@@ -252,7 +252,7 @@ public static class ShowdownEdits
             sv.WeightAbsolute = sv.CalcWeightAbsolute;
         }
 
-        // Don't allow invalid Toxtricity nature, set random Nature first and then StatNature later
+        // Don't allow invalid Toxtricity nature, set random Nature first and then StatAlignment later
         if (pk.Species == (int)Species.Toxtricity)
         {
             while (true)
