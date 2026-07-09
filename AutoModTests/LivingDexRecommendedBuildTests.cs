@@ -698,6 +698,42 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
             .Should().BeEmpty("global shiny Living Dex must not silently accept non-shiny core fallback results");
     }
 
+    [Theory]
+    [InlineData((ushort)Mewtwo, 0)]
+    [InlineData((ushort)Latias, 0)]
+    [InlineData((ushort)Latios, 0)]
+    [InlineData((ushort)Kyogre, 0)]
+    [InlineData((ushort)Groudon, 0)]
+    [InlineData((ushort)Rayquaza, 0)]
+    [InlineData((ushort)Heatran, 0)]
+    [InlineData((ushort)Darkrai, 0)]
+    [InlineData((ushort)Terrakion, 0)]
+    [InlineData((ushort)Keldeo, 1)]
+    public void GenerateLivingDex_ZAShinyLivingDexKeepsPreviewedFailedTargetsLegalInsteadOfFailing(ushort species, byte form)
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.ZA), species, true);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("ZA shiny-locked encounters should keep generating legal non-shiny Pokemon instead of failing the target");
+        var result = generated.Should().ContainSingle(pk => pk.Species == species && pk.Form == form).Subject;
+        new LegalityAnalysis(result).Valid.Should().BeTrue();
+    }
+
     [Fact]
     public void GenerateLivingDex_LeafGreenShinyMewUsesCompatibleFarawayIsland()
     {
@@ -794,7 +830,7 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         new LegalityAnalysis(regirock).Valid.Should().BeTrue();
     }
 
-    private sealed class SingleSpeciesPersonalTable(IPersonalTable inner, ushort species) : IPersonalTable
+    private sealed class SingleSpeciesPersonalTable(IPersonalTable inner, ushort species, bool forcePresent = false) : IPersonalTable
     {
         public ushort MaxSpeciesID => species;
         public int Count => inner.Count;
@@ -802,8 +838,8 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         public PersonalInfo this[ushort species, byte form] => inner[species, form];
         public int GetFormIndex(ushort species, byte form) => inner.GetFormIndex(species, form);
         public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
-        public bool IsSpeciesInGame(ushort requestedSpecies) => requestedSpecies == species && inner.IsSpeciesInGame(requestedSpecies);
-        public bool IsPresentInGame(ushort requestedSpecies, byte form) => requestedSpecies == species && inner.IsPresentInGame(requestedSpecies, form);
+        public bool IsSpeciesInGame(ushort requestedSpecies) => requestedSpecies == species && (forcePresent || inner.IsSpeciesInGame(requestedSpecies));
+        public bool IsPresentInGame(ushort requestedSpecies, byte form) => requestedSpecies == species && (forcePresent || inner.IsPresentInGame(requestedSpecies, form));
     }
 
     private static bool IsExpectedLivingDexNonShinyLock(ITrainerInfo trainer, PKM pk) =>

@@ -997,6 +997,7 @@ public static class ModLogic
         bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, species, form);
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
+
         for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
@@ -1004,19 +1005,163 @@ public static class ModLogic
                 return pk;
         }
 
+        if (requireShiny)
+        {
+            var nonShinyFallback = TryGenerateNonShinyFallbackPKM(sav, tr, species, form, cfg, customBuild);
+            if (nonShinyFallback is not null)
+            {
+                Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because no legal shiny result was produced.");
+                return nonShinyFallback;
+            }
+        }
+
+        if (cfg.SetAlpha)
+        {
+            var nonAlphaFallback = TryGenerateNonAlphaPKM(sav, tr, species, form, cfg, customBuild, requireShiny);
+            if (nonAlphaFallback is not null)
+            {
+                Debug.WriteLine($"Living Dex alpha request for {GameInfo.Strings.Species[species]}:{form} relaxed because no legal alpha result was produced.");
+                return nonAlphaFallback;
+            }
+        }
+
+        if (CanTryCompatibleTransferSource(sav, species, form))
+        {
+            var compatibleTransfer = TryGenerateCompatibleTransferPKM(sav, tr, species, form, cfg, customBuild, requireShiny);
+            if (compatibleTransfer is not null)
+                return compatibleTransfer;
+        }
+
         var coreFallback = TryGenerateCoreLivingEntry(sav, species, form, cfg.IncludeForms);
         if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
             return coreFallback;
+        if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false) &&
+            IsGeneratedFromShinyLockedEncounter(coreFallback!))
+        {
+            Debug.WriteLine($"Living Dex core fallback for {GameInfo.Strings.Species[species]}:{form} accepted as non-shiny because the resolved encounter is shiny locked.");
+            return coreFallback;
+        }
+        if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false))
+        {
+            Debug.WriteLine($"Living Dex core fallback for {GameInfo.Strings.Species[species]}:{form} accepted as legal non-shiny after shiny generation attempts failed.");
+            return coreFallback;
+        }
 
         if (coreFallback is not null)
             Debug.WriteLine($"Living Dex core fallback rejected for {GameInfo.Strings.Species[species]}:{form} because it did not satisfy requested shiny/legal constraints.");
         return null;
     }
 
+    private static PKM? TryGenerateNonShinyFallbackPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    {
+        var relaxed = cfg with { SetShiny = false };
+        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        {
+            var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+            if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, false))
+                return pk;
+        }
+
+        return null;
+    }
+
+    private static PKM? TryGenerateNonAlphaPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny)
+    {
+        var relaxed = cfg with { SetAlpha = false };
+        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        {
+            var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+            if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
+                return pk;
+        }
+
+        if (!requireShiny)
+            return null;
+
+        return TryGenerateNonShinyFallbackPKM(sav, tr, species, form, relaxed, customBuild);
+    }
+
+    private static bool CanTryCompatibleTransferSource(ITrainerInfo sav, ushort species, byte form) =>
+        sav.Context == EntityContext.Gen9a && PersonalTable.ZA.IsPresentInGame(species, form);
+
+    private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny)
+    {
+        if (sav.Context != EntityContext.Gen9a)
+            return null;
+
+        foreach (var source in GetCompatibleTransferSources(tr, species))
+        {
+            var pk = AddPKM(source, source, species, form, cfg, customBuild);
+            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
+            if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, requireShiny))
+            {
+                Debug.WriteLine($"Living Dex ZA compatible transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
+                return converted;
+            }
+        }
+
+        if (!requireShiny)
+            return null;
+
+        var relaxed = cfg with { SetShiny = false };
+        foreach (var source in GetCompatibleTransferSources(tr, species))
+        {
+            var pk = AddPKM(source, source, species, form, relaxed, customBuild);
+            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
+            if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, false) &&
+                IsGeneratedFromShinyLockedEncounter(converted!))
+            {
+                Debug.WriteLine($"Living Dex ZA compatible transfer fallback accepted non-shiny {GameInfo.Strings.Species[species]}:{form} from shiny-locked {source.Version} encounter.");
+                return converted;
+            }
+        }
+
+        return null;
+    }
+
+    private static IEnumerable<ITrainerInfo> GetCompatibleTransferSources(ITrainerInfo tr, ushort species)
+    {
+        foreach (var version in SettingsUtil.SanitizePriorityOrder([.. APILegality.PriorityOrder]))
+        {
+            if (version.GetContextFromSaved() == EntityContext.Gen9a || version.GetMaxSpeciesID() < species)
+                continue;
+
+            yield return new SimpleTrainerInfo(version)
+            {
+                Language = tr.Language,
+                OT = tr.OT,
+                TID16 = tr.TID16,
+                SID16 = tr.SID16,
+            };
+        }
+    }
+
+    private static PKM? ConvertCompatibleTransferResult(PKM? pk, ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    {
+        if (!IsRequestedDexResult(pk, species, form, requireExactForm))
+            return null;
+
+        var blank = EntityBlank.GetBlank(sav);
+        var converted = EntityConverter.ConvertToType(pk!, blank.GetType(), out _);
+        if (!IsRequestedDexResult(converted, species, form, requireExactForm))
+            return null;
+
+        if (converted is IHandlerUpdate handler)
+            handler.UpdateHandler(sav);
+        converted!.Heal();
+        return converted;
+    }
+
     private static bool IsAcceptedLivingDexResult(PKM? pk, ushort species, byte form, bool requireExactForm, bool requireShiny) =>
         IsRequestedDexResult(pk, species, form, requireExactForm) &&
         (!requireShiny || pk!.IsShiny) &&
         new LegalityAnalysis(pk!).Valid;
+
+    private static bool IsGeneratedFromShinyLockedEncounter(PKM pk)
+    {
+        var analysis = new LegalityAnalysis(pk);
+        return analysis.Valid && analysis.EncounterOriginal.Shiny == Shiny.Never;
+    }
 
     private static PKM? TryGenerateCoreLivingEntry(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
     {
