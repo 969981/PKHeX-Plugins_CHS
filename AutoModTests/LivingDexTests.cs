@@ -247,6 +247,29 @@ public static class LivingDexTests
     }
 
     [Fact]
+    public static void Gholdengo_IsNotShinyLocked()
+    {
+        SimpleEdits.IsShinyLockedSpeciesForm((ushort)Species.Gholdengo, 0).Should().BeFalse();
+        SimpleEdits.IsShinyLockedSpeciesForm((ushort)Species.Gimmighoul, 1).Should().BeTrue();
+    }
+
+    [Fact]
+    public static void Scarlet_GholdengoCanBeGeneratedAsShiny()
+    {
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(SL) { OT = "ALMUT" };
+        var result = trainer.GetLegalFromSet(new ShowdownSet("Gholdengo\nLevel: 100\nShiny: Yes"));
+        var legality = new LegalityAnalysis(result.Created);
+
+        result.Status.Should().Be(LegalizationResult.Regenerated, legality.Report(true));
+        result.Created.Species.Should().Be((ushort)Species.Gholdengo);
+        result.Created.IsShiny.Should().BeTrue(legality.Report(true));
+        legality.EncounterOriginal.Should().NotBeNull(legality.Report(true));
+        legality.EncounterOriginal!.Shiny.Should().NotBe(Shiny.Never, legality.Report(true));
+        legality.Valid.Should().BeTrue(legality.Report(true));
+    }
+
+    [Fact]
     public static void VioletShinyAllFormsLivingDex_CoversSpecialLegalForms()
     {
         ConfigureGeneration();

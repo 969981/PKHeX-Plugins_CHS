@@ -58,7 +58,11 @@ public static class LivingDexShinyTests
         generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
         generated
             .Where(pk => !pk.IsShiny && !IsExpectedShinyPreferenceFallback(trainer, pk))
-            .Select(pk => $"{GameInfo.Strings.Species[pk.Species]}:{pk.Form}")
+            .Select(pk =>
+            {
+                var analysis = new LegalityAnalysis(pk);
+                return $"{GameInfo.Strings.Species[pk.Species]}:{pk.Form} format={pk.Format} encounter={analysis.EncounterOriginal?.GetType().Name} encounterShiny={analysis.EncounterOriginal?.Shiny}";
+            })
             .Should()
             .BeEmpty("global shiny Living Dex should only fall back to non-shiny for locked or encounter-constrained targets");
 

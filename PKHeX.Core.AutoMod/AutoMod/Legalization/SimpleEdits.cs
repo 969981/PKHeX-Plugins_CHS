@@ -61,7 +61,6 @@ public static class SimpleEdits
         Glastrier or Spectrier or Calyrex => true,
         Enamorus => true,
         Gimmighoul => form is 1,
-        Gholdengo => true,
 
         WoChien or ChienPao or TingLu or ChiYu => true,
         Koraidon or Miraidon => true,

@@ -78,6 +78,24 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
     }
 
     [Fact]
+    public void GenerateLivingDex_WithRecommendedNaturePrefersNativeNatureWhenLegal()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.ZA), (ushort)Mewtwo);
+
+        var mewtwo = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            SetShiny = false,
+            UseRecommendedBattleBuild = true,
+        }).Single(pk => pk.Species == (ushort)Mewtwo);
+
+        mewtwo.Nature.Should().Be(Nature.Timid);
+        mewtwo.StatAlignment.Should().Be(Nature.Timid);
+        new LegalityAnalysis(mewtwo).Valid.Should().BeTrue();
+    }
+
+    [Fact]
     public void GenerateLivingDex_WithRecommendedBattleBuildStillRespectsShinyPreference()
     {
         var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };
@@ -732,6 +750,32 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         report.FailedTargets.Should().BeEmpty("ZA shiny-locked encounters should keep generating legal non-shiny Pokemon instead of failing the target");
         var result = generated.Should().ContainSingle(pk => pk.Species == species && pk.Form == form).Subject;
         new LegalityAnalysis(result).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateLivingDex_ZAShinyAlphaAllFormsRecommendedBuildCompletes()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var generated = new System.Collections.Generic.List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.ZA),
+            new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                UseRecommendedBattleBuild = true,
+            },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty("ZA shiny Alpha all-form Living Dex should prefer legal fallback over failed targets");
+        report.Generated.Should().Be(generated.Count);
+        report.ProcessedTargets.Should().Be(generated.Count);
+        generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
     }
 
     [Fact]

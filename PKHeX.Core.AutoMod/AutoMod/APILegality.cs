@@ -775,9 +775,6 @@ public static class APILegality
     /// <returns>如果 shiny 匹配/兼容则返回 true。</returns>
     public static bool IsRequestedShinyValid(IBattleTemplate set, IEncounterTemplate enc)
     {
-        if (enc is MysteryGift { CardID: >= 9000 })
-            return true;
-
         // Don't process if shiny value doesn't match
         if (set.Shiny && enc.Shiny == Shiny.Never)
             return false;

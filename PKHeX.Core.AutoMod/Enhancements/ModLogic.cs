@@ -676,11 +676,6 @@ public static class ModLogic
         }
 
         var pk = almres.Created;
-        if (pk.Species is (ushort)Gholdengo)
-        {
-            pk.SetSuggestedFormArgument(pk.Species, pk.Form, pk.Context, new LegalityAnalysis(pk).Info.EvoChainsAllGens);
-            pk.SetSuggestedMoves();
-        }
 
         if (stage != LivingDexBuildFallbackStage.FullBuild)
             Debug.WriteLine($"Living Dex fallback {stage} succeeded for {GameInfo.Strings.Species[blank.Species]}:{blank.Form} at level {requestedLevel?.ToString() ?? "default"}.");
@@ -998,6 +993,32 @@ public static class ModLogic
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
 
+        if (ShouldPreferNativeRecommendedNature(cfg, customBuild))
+        {
+            var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            try
+            {
+                for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+                {
+                    var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
+                    if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny) && IsNativeRecommendedNature(pk!))
+                        return pk;
+                }
+
+                if (CanTryCompatibleTransferSource(sav, species, form))
+                {
+                    var compatibleTransfer = TryGenerateCompatibleTransferPKM(sav, tr, species, form, cfg, customBuild, requireShiny, true);
+                    if (compatibleTransfer is not null)
+                        return compatibleTransfer;
+                }
+            }
+            finally
+            {
+                APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            }
+        }
+
         for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
@@ -1007,6 +1028,13 @@ public static class ModLogic
 
         if (requireShiny)
         {
+            var shinyBuildFallback = TryGenerateShinyBuildFallbackPKM(sav, tr, species, form, cfg, customBuild);
+            if (shinyBuildFallback is not null)
+            {
+                Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} kept shiny after relaxing the requested battle build.");
+                return shinyBuildFallback;
+            }
+
             var nonShinyFallback = TryGenerateNonShinyFallbackPKM(sav, tr, species, form, cfg, customBuild);
             if (nonShinyFallback is not null)
             {
@@ -1052,6 +1080,26 @@ public static class ModLogic
         return null;
     }
 
+    private static PKM? TryGenerateShinyBuildFallbackPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    {
+        var relaxed = cfg with
+        {
+            UseRecommendedBattleBuild = false,
+            UseRecommendedBattleNature = false,
+            UseRecommendedBattleIVs = false,
+            UseRecommendedBattleEVs = false,
+            UseRecommendedBattleMoves = false,
+        };
+        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        {
+            var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+            if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, true))
+                return pk;
+        }
+
+        return null;
+    }
+
     private static PKM? TryGenerateNonShinyFallbackPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
     {
         var relaxed = cfg with { SetShiny = false };
@@ -1084,7 +1132,7 @@ public static class ModLogic
     private static bool CanTryCompatibleTransferSource(ITrainerInfo sav, ushort species, byte form) =>
         sav.Context == EntityContext.Gen9a && PersonalTable.ZA.IsPresentInGame(species, form);
 
-    private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny)
+    private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny, bool requireNativeNature = false)
     {
         if (sav.Context != EntityContext.Gen9a)
             return null;
@@ -1093,7 +1141,8 @@ public static class ModLogic
         {
             var pk = AddPKM(source, source, species, form, cfg, customBuild);
             var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
-            if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, requireShiny))
+            if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, requireShiny) &&
+                (!requireNativeNature || IsNativeRecommendedNature(converted!)))
             {
                 Debug.WriteLine($"Living Dex ZA compatible transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
                 return converted;
@@ -1162,6 +1211,12 @@ public static class ModLogic
         var analysis = new LegalityAnalysis(pk);
         return analysis.Valid && analysis.EncounterOriginal.Shiny == Shiny.Never;
     }
+
+    private static bool ShouldPreferNativeRecommendedNature(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
+        cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature && customBuild is not { HasNature: true };
+
+    private static bool IsNativeRecommendedNature(PKM pk) =>
+        pk.Nature == LivingDexRecommendedBuild.GetProfile(pk).Nature;
 
     private static PKM? TryGenerateCoreLivingEntry(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
     {
@@ -1269,7 +1324,13 @@ public static class ModLogic
             Floette when form == 5 && context < EntityContext.Gen9a => true,
             Shaymin or Furfrou or Hoopa when form != 0 && generation <= 6 => true,
             Arceus when generation == 4 && form == 9 => true,
+            Greninja when context == EntityContext.Gen9a && form == 1 => true,
+            Scatterbug when context == EntityContext.Gen9a && form != 4 => true,
+            Spewpa or Vivillon when context == EntityContext.Gen9a && form is not (4 or 8) => true,
             Scatterbug or Spewpa when form == 19 => true,
+            Zygarde when context == EntityContext.Gen9a && form is 0 or 1 => true,
+            Magearna when context == EntityContext.Gen9a && form == 1 => true,
+            Gimmighoul when context == EntityContext.Gen9a && form == 1 => true,
             Koraidon or Miraidon when form != 0 => true,
             _ => false,
         };
