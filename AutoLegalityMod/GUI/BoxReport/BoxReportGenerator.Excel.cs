@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace AutoModPlugins.GUI;
@@ -25,6 +26,7 @@ public partial class BoxReportGenerator
     {
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
         var images = new Dictionary<int, byte[]>(); // row index (0-based from data) -> png bytes
+        var imageCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
 
         if (includeImages)
         {
@@ -37,9 +39,20 @@ public partial class BoxReportGenerator
                     {
                         using var imgMs = new MemoryStream();
                         e.SpriteImage.Save(imgMs, ImageFormat.Png);
-                        images[i] = imgMs.ToArray();
+                        var bytes = imgMs.ToArray();
+                        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+                        if (!imageCache.TryGetValue(hash, out var cached))
+                        {
+                            cached = bytes;
+                            imageCache[hash] = cached;
+                        }
+
+                        images[i] = cached;
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        AddWarning($"Excel精灵图片导出失败（第 {i + 1} 行）: {ex.Message}");
+                    }
                 }
             }
         }

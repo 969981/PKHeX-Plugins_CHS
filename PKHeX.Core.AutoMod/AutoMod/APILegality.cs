@@ -129,6 +129,12 @@ public static class APILegality
     public static int Timeout { get; set; } = 15;
 
     /// <summary>
+    /// Enters a serialized scope for temporary APILegality setting changes.
+    /// 进入临时合法化配置变更的串行作用域。
+    /// </summary>
+    public static APILegalitySettingsScope EnterSettingsScope() => new();
+
+    /// <summary>
     /// 判断是否允许通过 HOME 转移（基于解析设置）。
     /// </summary>
     public static bool AllowHOME => ParseSettings.Settings.HOMETransfer.HOMETransferTrackerNotPresent != Severity.Invalid;

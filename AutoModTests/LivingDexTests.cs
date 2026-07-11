@@ -61,6 +61,38 @@ public static class LivingDexTests
         APILegality.Timeout.Should().Be(15, "generation must restore the caller's timeout");
     }
 
+    [Fact]
+    public static void APILegalitySettingsScope_RestoresAllMutableSettings()
+    {
+        var originalTimeout = APILegality.Timeout;
+        var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
+        var originalPriority = APILegality.PriorityOrder.ToArray();
+        var originalRandomTypes = APILegality.RandTypes.ToArray();
+
+        try
+        {
+            using (APILegality.EnterSettingsScope())
+            {
+                APILegality.Timeout = 1;
+                APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+                APILegality.PriorityOrder = [GameVersion.SW];
+                APILegality.RandTypes = [MoveType.Fire];
+            }
+
+            APILegality.Timeout.Should().Be(originalTimeout);
+            APILegality.RequestedNatureMatchPolicy.Should().Be(originalNaturePolicy);
+            APILegality.PriorityOrder.Should().Equal(originalPriority);
+            APILegality.RandTypes.Should().Equal(originalRandomTypes);
+        }
+        finally
+        {
+            APILegality.Timeout = originalTimeout;
+            APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
+            APILegality.PriorityOrder = [.. originalPriority];
+            APILegality.RandTypes = [.. originalRandomTypes];
+        }
+    }
+
     [Theory]
     [InlineData(SL, true, false, false)]
     [InlineData(SL, false, true, false)]

@@ -11,5 +11,6 @@ public class BoxReportResult
     public int ProcessedCount { get; set; }
     public int FailedCount { get; set; }
     public List<string> Failures { get; set; } = [];
+    public List<string> Warnings { get; set; } = [];
     public List<string> GeneratedFiles { get; set; } = [];
 }

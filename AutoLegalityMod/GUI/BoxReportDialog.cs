@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using PKHeX.Core;
 
@@ -20,6 +22,9 @@ public partial class BoxReportDialog : Form
     private readonly CheckBox _chkAdvancedRng = new();
     private readonly CheckBox _chkAdvancedEncounter = new();
     private readonly CheckBox _chkAdvancedLegality = new();
+    private readonly ProgressBar _exportProgress = new();
+    private readonly Label _exportStatus = new();
+    private CancellationTokenSource? _exportCancellation;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportDialog"/> class.
@@ -30,13 +35,32 @@ public partial class BoxReportDialog : Form
         _saveProvider = saveProvider;
         _pkEditor = pkEditor;
         InitializeComponent();
+        InitializeExportProgress();
         InitializeContentTabs();
         InitializeLanguageComboBox();
         InitializeImageOptions();
         InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
         UpdateImageOptionsState();
+        FormClosing += BoxReportDialog_FormClosing;
         this.Text = "宝可梦报告生成器 (Box Report Generator)";
+    }
+
+    private void InitializeExportProgress()
+    {
+        _exportStatus.AutoSize = true;
+        _exportStatus.Location = new Point(12, 464);
+        _exportStatus.Text = "";
+        _exportStatus.Visible = false;
+
+        _exportProgress.Location = new Point(12, 484);
+        _exportProgress.Size = new Size(350, 20);
+        _exportProgress.Minimum = 0;
+        _exportProgress.Maximum = 100;
+        _exportProgress.Visible = false;
+
+        Controls.Add(_exportStatus);
+        Controls.Add(_exportProgress);
     }
 
     private void InitializeContentTabs()
@@ -116,7 +140,7 @@ public partial class BoxReportDialog : Form
         CB_ImageFormat.Items.Add(new ComboItem("PNG（无损）", (int)ImageReportFormat.Png));
         CB_ImageFormat.Items.Add(new ComboItem("JPG（照片）", (int)ImageReportFormat.Jpeg));
         CB_ImageFormat.Items.Add(new ComboItem("BMP（位图）", (int)ImageReportFormat.Bmp));
-        CB_ImageFormat.Items.Add(new ComboItem("GIF（动图兼容）", (int)ImageReportFormat.Gif));
+        CB_ImageFormat.Items.Add(new ComboItem("GIF（兼容格式）", (int)ImageReportFormat.Gif));
         CB_ImageFormat.SelectedIndex = 0;
     }
 
@@ -165,7 +189,7 @@ public partial class BoxReportDialog : Form
         PNL_BoxRange.Visible = RB_BoxRange.Checked;
     }
 
-    private void B_Export_Click(object sender, EventArgs e)
+    private async void B_Export_Click(object sender, EventArgs e)
     {
         var sav = _saveProvider.SAV;
         if (sav == null)
@@ -193,6 +217,10 @@ public partial class BoxReportDialog : Form
 
         var outputFolder = fbd.SelectedPath;
 
+        var cancellation = new CancellationTokenSource();
+        _exportCancellation = cancellation;
+        SetExporting(true);
+
         try
         {
             // Gather Pokémon based on scope
@@ -206,20 +234,71 @@ public partial class BoxReportDialog : Form
             // Build report options
             var options = BuildReportOptions();
 
-            // Generate reports
-            var generator = new BoxReportGenerator(options, outputFolder);
-            var result = generator.GenerateReport(pkWithLocation, sav);
+            var progress = new Progress<int>(value =>
+            {
+                if (IsDisposed)
+                    return;
+
+                _exportProgress.Value = Math.Clamp(value, 0, 100);
+                _exportStatus.Text = $"正在导出报告... {_exportProgress.Value}%";
+            });
+
+            // Keep expensive report generation off the WinForms UI thread.
+            var result = await Task.Run(() =>
+                new BoxReportGenerator(options, outputFolder).GenerateReport(
+                    pkWithLocation, sav, cancellation.Token, progress), cancellation.Token);
 
             var failureText = result.FailedCount > 0 ? $"\n失败 {result.FailedCount} 只。" : string.Empty;
-            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{failureText}\n导出目录: {outputFolder}",
+            var warningText = result.Warnings.Count > 0 ? $"\n警告 {result.Warnings.Count} 条。" : string.Empty;
+            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{failureText}{warningText}\n导出目录: {outputFolder}",
                 "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
+            SetExporting(false);
+            _exportCancellation = null;
+            cancellation.Dispose();
             Close();
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            if (!IsDisposed)
+                MessageBox.Show("报告导出已取消。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
             MessageBox.Show($"导出失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+        finally
+        {
+            if (ReferenceEquals(_exportCancellation, cancellation))
+            {
+                _exportCancellation = null;
+                SetExporting(false);
+                cancellation.Dispose();
+            }
+        }
+    }
+
+    private void SetExporting(bool exporting)
+    {
+        B_Export.Enabled = !exporting;
+        B_Cancel.Text = exporting ? "取消导出" : "取消";
+        _exportProgress.Visible = exporting;
+        _exportStatus.Visible = exporting;
+        if (exporting)
+        {
+            _exportProgress.Value = 0;
+            _exportStatus.Text = "准备导出...";
+        }
+    }
+
+    private void BoxReportDialog_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_exportCancellation is null)
+            return;
+
+        _exportCancellation.Cancel();
+        e.Cancel = true;
     }
 
     private List<(PKM pk, int boxIndex, int slotIndex)> GatherPokemonWithLocation(SaveFile sav)
@@ -374,6 +453,13 @@ public partial class BoxReportDialog : Form
 
     private void B_Cancel_Click(object sender, EventArgs e)
     {
+        if (_exportCancellation is not null)
+        {
+            _exportCancellation.Cancel();
+            _exportStatus.Text = "正在取消导出...";
+            return;
+        }
+
         Close();
     }
 }

@@ -17,8 +17,9 @@
         </Reference>
     </ItemGroup>
 
-    <Target Name="CopyDeps" AfterTargets="Build" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
-        <Message Importance="High" Text="Copying modified PKHeX dependencies to deps..." />
+    <!-- Fallback DLLs are tracked release artifacts. Refresh them only when explicitly requested. -->
+    <Target Name="SyncFallbackDependencies" AfterTargets="Build" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj') and '$(SyncFallbackDependencies)' == 'true'">
+        <Message Importance="High" Text="Synchronizing fallback PKHeX dependencies to deps..." />
         <ItemGroup>
             <DepsToCopy Include="..\..\..\PKHeX.Core\bin\$(Configuration)\net10.0\PKHeX.Core.dll" />
             <!-- <DepsToCopy Include="..\..\..\PKHeX.Core\bin\$(Configuration)\net10.0\PKHeX.Core.pdb" /> -->

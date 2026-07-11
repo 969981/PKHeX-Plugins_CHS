@@ -665,7 +665,10 @@ public class PdfEngineTests
                                     .FontSize(9);
                                 inner.Item().Text($"个体值: {entry.IVs}").FontSize(9);
                                 inner.Item().Text($"努力值: {entry.EVs}").FontSize(9);
-                                inner.Item().Text($"招式: {string.Join(" / ", entry.Moves.Select(m => m.Name))}")
+                                var moveText = entry.Moves is { Length: > 0 } moves
+                                    ? string.Join(" / ", moves.Select(m => m.Name))
+                                    : "-";
+                                inner.Item().Text($"招式: {moveText}")
                                     .FontSize(9);
                                 inner.Item().Text($"合法性: {entry.LegalityReportSimple}").FontSize(8);
                             });

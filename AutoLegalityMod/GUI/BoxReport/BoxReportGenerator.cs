@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using PKHeX.Core;
 using PKHeX.Drawing.Misc;
 using PKHeX.Drawing.PokeSprite;
@@ -20,6 +21,7 @@ public partial class BoxReportGenerator
     private readonly BoxReportOptions _options;
     private readonly string _outputFolder;
     private readonly GameStrings _strings;
+    private readonly List<string> _warnings = [];
     private string? _assetsFolder;
 
     /// <summary>
@@ -37,10 +39,10 @@ public partial class BoxReportGenerator
     /// Generates reports for the given list of Pokémon (without location info).
     /// 为给定的宝可梦列表生成报告（无位置信息）。
     /// </summary>
-    public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav)
+    public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
     {
         var pkListWithLocation = pkList.ConvertAll(pk => (pk, -1, -1));
-        return GenerateReport(pkListWithLocation, sav);
+        return GenerateReport(pkListWithLocation, sav, cancellationToken, progress);
     }
 
     /// <summary>
@@ -50,10 +52,16 @@ public partial class BoxReportGenerator
     /// <param name="pkListWithLocation">List of Pokémon with box/slot info.</param>
     /// <param name="sav">The save file context.</param>
     /// <returns>Result containing processed count and generated file paths.</returns>
-    public BoxReportResult GenerateReport(List<(PKM pk, int boxIndex, int slotIndex)> pkListWithLocation, SaveFile sav)
+    public BoxReportResult GenerateReport(
+        List<(PKM pk, int boxIndex, int slotIndex)> pkListWithLocation,
+        SaveFile sav,
+        CancellationToken cancellationToken = default,
+        IProgress<int>? progress = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        _warnings.Clear();
         var result = new BoxReportResult();
-        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        var reportStem = CreateReportStem(_outputFolder);
 
         // Markdown references external asset files for sprites, held items, and ribbon icons.
         var needsMarkdownAssets = _options.ExportMarkdown &&
@@ -61,7 +69,7 @@ public partial class BoxReportGenerator
 
         if (needsMarkdownAssets)
         {
-            _assetsFolder = Path.Combine(_outputFolder, $"report_{timestamp}_assets");
+            _assetsFolder = Path.Combine(_outputFolder, $"{reportStem}_assets");
             Directory.CreateDirectory(_assetsFolder);
         }
 
@@ -78,8 +86,10 @@ public partial class BoxReportGenerator
 
         // Collect report entries with location info
         var entries = new List<PokemonReportEntry>();
-        foreach (var (pk, boxIndex, slotIndex) in pkListWithLocation)
+        for (var index = 0; index < pkListWithLocation.Count; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
             try
             {
                 var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex);
@@ -90,20 +100,36 @@ public partial class BoxReportGenerator
                 result.FailedCount++;
                 result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
             }
+
+            progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
         }
 
         result.ProcessedCount = entries.Count;
+        progress?.Report(80);
+
+        var formatCount = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
+            (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) + (_options.ExportExcel ? 1 : 0);
+        var completedFormats = 0;
+
+        void ReportFormatProgress()
+        {
+            completedFormats++;
+            progress?.Report(80 + completedFormats * 20 / Math.Max(1, formatCount));
+        }
 
         // Generate output files based on options
         if (_options.ExportMarkdown)
         {
-            var mdPath = Path.Combine(_outputFolder, $"report_{timestamp}.md");
-            GenerateMarkdown(entries, mdPath, timestamp, summary);
+            cancellationToken.ThrowIfCancellationRequested();
+            var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
+            GenerateMarkdown(entries, mdPath, reportStem, summary);
             result.GeneratedFiles.Add(mdPath);
+            ReportFormatProgress();
         }
 
         if (_options.ExportPNG)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var imageExtension = _options.ImageFormat switch
             {
                 ImageReportFormat.Jpeg => "jpg",
@@ -111,34 +137,50 @@ public partial class BoxReportGenerator
                 ImageReportFormat.Gif => "gif",
                 _ => "png",
             };
-            var imagePath = Path.Combine(_outputFolder, $"report_{timestamp}.{imageExtension}");
+            var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
             GenerateImage(entries, imagePath, summary);
             result.GeneratedFiles.Add(imagePath);
+            ReportFormatProgress();
         }
 
         if (_options.ExportPDF)
         {
-            var pdfPath = Path.Combine(_outputFolder, $"report_{timestamp}.pdf");
+            cancellationToken.ThrowIfCancellationRequested();
+            var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
             GeneratePDF(entries, pdfPath, summary);
             result.GeneratedFiles.Add(pdfPath);
+            ReportFormatProgress();
         }
 
         if (_options.ExportDOCX)
         {
-            var docxPath = Path.Combine(_outputFolder, $"report_{timestamp}.docx");
+            cancellationToken.ThrowIfCancellationRequested();
+            var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
             GenerateDOCX(entries, docxPath, summary);
             result.GeneratedFiles.Add(docxPath);
+            ReportFormatProgress();
         }
 
         if (_options.ExportExcel)
         {
-            var xlsxPath = Path.Combine(_outputFolder, $"report_{timestamp}.xlsx");
+            cancellationToken.ThrowIfCancellationRequested();
+            var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
             GenerateExcel(entries, xlsxPath, summary);
             result.GeneratedFiles.Add(xlsxPath);
+            ReportFormatProgress();
         }
 
+        result.Warnings.AddRange(_warnings);
         return result;
     }
+
+    private static string CreateReportStem(string outputFolder)
+    {
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+        return $"report_{timestamp}_{Guid.NewGuid():N}";
+    }
+
+    private void AddWarning(string message) => _warnings.Add(message);
 
     /// <summary>
     /// Builds a report entry for a single Pokémon.
@@ -168,9 +210,9 @@ public partial class BoxReportGenerator
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore sprite errors
+                AddWarning($"Species {(Species)pk.Species} (PID {pk.PID:X8}) sprite export failed: {ex.Message}");
             }
         }
 
@@ -187,7 +229,10 @@ public partial class BoxReportGenerator
                         entry.HeldItemIcon.Save(itemPath, ImageFormat.Png);
                     entry.HeldItemIconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"item_{entry.HeldItemId}.png");
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    AddWarning($"Held item {entry.HeldItemId} export failed: {ex.Message}");
+                }
             }
 
             // Save ribbon icons
@@ -204,7 +249,10 @@ public partial class BoxReportGenerator
                                 ribbon.Icon.Save(ribbonPath, ImageFormat.Png);
                             ribbon.IconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"ribbon_{ribbon.Index}.png");
                         }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            AddWarning($"Ribbon {ribbon.Index} export failed: {ex.Message}");
+                        }
                     }
                 }
             }
@@ -238,8 +286,9 @@ public partial class BoxReportGenerator
             var shiny = ShinyExtensions.GetType(pk);
             return SpriteUtil.GetSprite(pk.Species, pk.Form, pk.Gender, formarg, pk.SpriteItem, pk.IsEgg, shiny, pk.Context);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[BoxReport] Sprite generation failed for {(Species)pk.Species}: {ex.Message}");
             return null;
         }
     }

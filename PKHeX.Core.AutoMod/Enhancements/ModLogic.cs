@@ -127,23 +127,12 @@ public static class ModLogic
     /// <returns>Consumable list of newly generated <see cref="PKM"/> data.</returns>
     public static IEnumerable<PKM> GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg)
     {
-        var origTimeout = APILegality.Timeout;
-        var origGameVersionPriority = APILegality.GameVersionPriority;
-        var origPriorityOrder = APILegality.PriorityOrder.ToArray();
-        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
-        try
-        {
-            var pklist = new List<PKM>(personal.MaxSpeciesID);
-            ApplyLivingDexGenerationContext(sav, cfg);
-            GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
-            return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
-        }
-        finally
-        {
-            APILegality.Timeout = origTimeout;
-            APILegality.GameVersionPriority = origGameVersionPriority;
-            APILegality.PriorityOrder = [.. origPriorityOrder];
-        }
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
+        var pklist = new List<PKM>(personal.MaxSpeciesID);
+        ApplyLivingDexGenerationContext(sav, cfg);
+        GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
+        return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
     }
 
     /// <summary>
@@ -182,21 +171,10 @@ public static class ModLogic
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
-        var origTimeout = APILegality.Timeout;
-        var origGameVersionPriority = APILegality.GameVersionPriority;
-        var origPriorityOrder = APILegality.PriorityOrder.ToArray();
-        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
-        try
-        {
-            ApplyLivingDexGenerationContext(sav, cfg);
-            return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
-        }
-        finally
-        {
-            APILegality.Timeout = origTimeout;
-            APILegality.GameVersionPriority = origGameVersionPriority;
-            APILegality.PriorityOrder = [.. origPriorityOrder];
-        }
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
+        ApplyLivingDexGenerationContext(sav, cfg);
+        return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
     }
 
     /// <summary>
@@ -381,60 +359,53 @@ public static class ModLogic
     /// <returns>An enumerable of generated <see cref="PKM"/> objects valid for transfer.</returns>
     public static IEnumerable<PKM> GenerateTransferLivingDex(this ITrainerInfo src, LivingDexConfig cfg)
     {
-        var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
-        try
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
+        var srcPersonal = GameData.GetPersonal(src.Version);
+        var sourceContext = src.Context;
+        var sourceGeneration = src.Generation;
+
+        // Destination restrictions
+        var destPersonal = GameData.GetPersonal(cfg.TransferVersion);
+
+        var pklist = new List<PKM>(srcPersonal.MaxSpeciesID);
+        var seen = new HashSet<(ushort Species, byte Form)>();
+        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+        var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
+
+        for (int id = 1; id <= srcPersonal.MaxSpeciesID; id++)
         {
-            var srcPersonal = GameData.GetPersonal(src.Version);
-            var sourceContext = src.Context;
-            var sourceGeneration = src.Generation;
+            var s = (ushort)id;
+            if (!srcPersonal.IsSpeciesInGame(s))
+                continue;
+            if (!destPersonal.IsSpeciesInGame(s))
+                continue;
+            var num_forms = srcPersonal[s].FormCount;
+            var str = GameInfo.Strings;
+            if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
+                num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, sourceContext).Length;
 
-            // Destination restrictions
-            var destPersonal = GameData.GetPersonal(cfg.TransferVersion);
-
-            var pklist = new List<PKM>(srcPersonal.MaxSpeciesID);
-            var seen = new HashSet<(ushort Species, byte Form)>();
-            var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
-            var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
-
-            for (int id = 1; id <= srcPersonal.MaxSpeciesID; id++)
+            for (byte f = 0; f < num_forms; f++)
             {
-                var s = (ushort)id;
-                if (!srcPersonal.IsSpeciesInGame(s))
+                if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, sourceContext) || FormInfo.IsBattleOnlyForm(s, f, sourceGeneration) || FormInfo.IsFusedForm(s, f, sourceGeneration) || (FormInfo.IsTotemForm(s, f) && sourceContext is not EntityContext.Gen7))
                     continue;
-                if (!destPersonal.IsSpeciesInGame(s))
+                var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
+                if (!srcPersonal.IsPresentInGame(s, form) || !destPersonal.IsPresentInGame(s, form))
                     continue;
-                var num_forms = srcPersonal[s].FormCount;
-                var str = GameInfo.Strings;
-                if (num_forms == 1 && cfg.IncludeForms) // Validate through form lists
-                    num_forms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, sourceContext).Length;
+                var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
+                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild);
+                if (pk is null)
+                    continue;
+                var accepted = pk!;
+                if (!seen.Add((accepted.Species, accepted.Form)))
+                    continue;
 
-                for (byte f = 0; f < num_forms; f++)
-                {
-                    if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, sourceContext) || FormInfo.IsBattleOnlyForm(s, f, sourceGeneration) || FormInfo.IsFusedForm(s, f, sourceGeneration) || (FormInfo.IsTotemForm(s, f) && sourceContext is not EntityContext.Gen7))
-                        continue;
-                    var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
-                    if (!srcPersonal.IsPresentInGame(s, form) || !destPersonal.IsPresentInGame(s, form))
-                        continue;
-                    var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                    var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild);
-                    if (pk is null)
-                        continue;
-                    var accepted = pk!;
-                    if (!seen.Add((accepted.Species, accepted.Form)))
-                        continue;
-
-                    pklist.Add(accepted);
-                    if (!cfg.IncludeForms)
-                        break;
-                }
+                pklist.Add(accepted);
+                if (!cfg.IncludeForms)
+                    break;
             }
-            return pklist;
         }
-        finally
-        {
-            APILegality.Timeout = origTimeout;
-        }
+        return pklist;
     }
 
     /// <summary>
@@ -1706,20 +1677,11 @@ public static class ModLogic
     /// <returns>An enumerable of generated <see cref="PKM"/> egg objects, one per species. 生成的 <see cref="PKM"/> 蛋对象的可枚举集合，每个物种一个。</returns>
     public static IEnumerable<PKM> GenerateLivingEggDex(this ITrainerInfo sav, IPersonalTable personal)
     {
-        // Temporarily increase timeout for dex generation
-        // 临时增加超时时间用于图鉴生成
-        var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
-        try
-        {
-            var pklist = new List<PKM>(personal.MaxSpeciesID);
-            GenerateLivingEggDexCore(sav, personal, pklist.Add, CancellationToken.None);
-            return pklist;
-        }
-        finally
-        {
-            APILegality.Timeout = origTimeout;
-        }
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
+        var pklist = new List<PKM>(personal.MaxSpeciesID);
+        GenerateLivingEggDexCore(sav, personal, pklist.Add, CancellationToken.None);
+        return pklist;
     }
 
     /// <summary>
@@ -1745,16 +1707,9 @@ public static class ModLogic
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
-        var origTimeout = APILegality.Timeout;
-        APILegality.Timeout = GetBoundedLivingDexTimeout(origTimeout);
-        try
-        {
-            return GenerateLivingEggDexCore(sav, personal, onGenerated, cancellationToken);
-        }
-        finally
-        {
-            APILegality.Timeout = origTimeout;
-        }
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
+        return GenerateLivingEggDexCore(sav, personal, onGenerated, cancellationToken);
     }
 
     private static int GenerateLivingEggDexCore(

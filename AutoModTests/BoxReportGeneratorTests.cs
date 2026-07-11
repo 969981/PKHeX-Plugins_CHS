@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using System.Xml.Linq;
 using AutoModPlugins.GUI;
 using FluentAssertions;
@@ -121,8 +122,125 @@ public class BoxReportGeneratorTests
         result.ProcessedCount.Should().Be(0);
         result.FailedCount.Should().Be(0);
         result.Failures.Should().BeEmpty();
+        result.Warnings.Should().NotBeNull();
+        result.Warnings.Should().BeEmpty();
         result.GeneratedFiles.Should().NotBeNull();
         result.GeneratedFiles.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GenerateReport_RepeatedExports_UseDifferentOutputNames()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeBasicInfo = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = true,
+                ExportPDF = false,
+                LanguageId = 2,
+            };
+            var pkList = new List<PKM> { CreateTestPikachu() };
+            var sav = CreateBlankSave();
+
+            var first = new BoxReportGenerator(options, tempDir).GenerateReport(pkList, sav);
+            var second = new BoxReportGenerator(options, tempDir).GenerateReport(pkList, sav);
+
+            first.GeneratedFiles.Should().ContainSingle();
+            second.GeneratedFiles.Should().ContainSingle();
+            second.GeneratedFiles[0].Should().NotBe(first.GeneratedFiles[0]);
+            File.Exists(first.GeneratedFiles[0]).Should().BeTrue();
+            File.Exists(second.GeneratedFiles[0]).Should().BeTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_PreCancelledRequest_StopsBeforeWriting()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = true,
+                ExportPDF = false,
+            };
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+
+            var action = () => new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave(), cancellation.Token);
+
+            action.Should().Throw<OperationCanceledException>();
+            Directory.GetFiles(tempDir).Should().BeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_OfficePackages_ContainRequiredParts()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = true,
+                ExportExcel = true,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+
+            var docxPath = result.GeneratedFiles.Single(path => path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase));
+            var xlsxPath = result.GeneratedFiles.Single(path => path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase));
+
+            AssertZipContains(docxPath,
+                "[Content_Types].xml",
+                "_rels/.rels",
+                "word/document.xml",
+                "word/styles.xml",
+                "word/_rels/document.xml.rels");
+            AssertZipContains(xlsxPath,
+                "[Content_Types].xml",
+                "_rels/.rels",
+                "xl/workbook.xml",
+                "xl/styles.xml",
+                "xl/worksheets/sheet1.xml",
+                "xl/_rels/workbook.xml.rels");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
     }
 
     /// <summary>
@@ -1474,5 +1592,20 @@ public class BoxReportGeneratorTests
         entry.Should().NotBeNull();
         using var reader = new StreamReader(entry!.Open());
         return reader.ReadToEnd();
+    }
+
+    private static void AssertZipContains(string archivePath, params string[] entryNames)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        foreach (var entryName in entryNames)
+        {
+            var entry = archive.GetEntry(entryName);
+            entry.Should().NotBeNull($"{archivePath} should contain {entryName}");
+            if (entryName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                using var reader = new StreamReader(entry!.Open());
+                XDocument.Parse(reader.ReadToEnd()).Root.Should().NotBeNull();
+            }
+        }
     }
 }

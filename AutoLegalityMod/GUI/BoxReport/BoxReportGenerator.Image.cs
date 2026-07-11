@@ -11,8 +11,8 @@ namespace AutoModPlugins.GUI;
 public partial class BoxReportGenerator
 {
     /// <summary>
-    /// Generates a PNG image report.
-    /// 生成 PNG 图片报告。
+    /// Generates an image report in the selected bitmap format.
+    /// 按所选位图格式生成图片报告。
     /// </summary>
     private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
@@ -112,18 +112,21 @@ public partial class BoxReportGenerator
 
             if (_options.IncludeSprite && entry.SpriteImage != null)
             {
-                try { g.DrawImage(entry.SpriteImage, spriteX, spriteY, spriteSize, spriteSize); } catch { }
+                try { g.DrawImage(entry.SpriteImage, spriteX, spriteY, spriteSize, spriteSize); }
+                catch (Exception ex) { AddWarning($"图片报告精灵绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
             }
 
             // Ball and item icons below sprite
             int iconY = spriteY + spriteSize + 2;
             if (entry.BallIcon != null)
             {
-                try { g.DrawImage(entry.BallIcon, spriteX, iconY, smallIconSize, smallIconSize); } catch { }
+                try { g.DrawImage(entry.BallIcon, spriteX, iconY, smallIconSize, smallIconSize); }
+                catch (Exception ex) { AddWarning($"图片报告精灵球绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
             }
             if (entry.HeldItemIcon != null)
             {
-                try { g.DrawImage(entry.HeldItemIcon, spriteX + smallIconSize + 2, iconY, smallIconSize, smallIconSize); } catch { }
+                try { g.DrawImage(entry.HeldItemIcon, spriteX + smallIconSize + 2, iconY, smallIconSize, smallIconSize); }
+                catch (Exception ex) { AddWarning($"图片报告持有物绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
             }
 
             // Main info area (right of sprite)
@@ -143,11 +146,13 @@ public partial class BoxReportGenerator
             lineX += 60;
             if (entry.Type1Icon != null)
             {
-                try { g.DrawImage(entry.Type1Icon, lineX, textY, 32, 14); lineX += 34; } catch { }
+                try { g.DrawImage(entry.Type1Icon, lineX, textY, 32, 14); lineX += 34; }
+                catch (Exception ex) { AddWarning($"图片报告主属性绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
             }
             if (entry.Type2Icon != null)
             {
-                try { g.DrawImage(entry.Type2Icon, lineX, textY, 32, 14); } catch { }
+                try { g.DrawImage(entry.Type2Icon, lineX, textY, 32, 14); }
+                catch (Exception ex) { AddWarning($"图片报告副属性绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
             }
             textY += 16;
 
@@ -190,7 +195,8 @@ public partial class BoxReportGenerator
                 {
                     if (move.TypeIcon != null)
                     {
-                        try { g.DrawImage(move.TypeIcon, lineX, textY, 14, 10); lineX += 15; } catch { }
+                        try { g.DrawImage(move.TypeIcon, lineX, textY, 14, 10); lineX += 15; }
+                        catch (Exception ex) { AddWarning($"图片报告招式属性绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
                     }
                     var moveName = move.Name.Length > 5 ? move.Name[..4] + ".." : move.Name;
                     g.DrawString(moveName, tinyFont, Brushes.Black, lineX, textY - 1);
@@ -211,7 +217,8 @@ public partial class BoxReportGenerator
                 {
                     if (ribbon.Icon != null)
                     {
-                        try { g.DrawImage(ribbon.Icon, lineX, textY - 2, smallIconSize, smallIconSize); lineX += smallIconSize + 1; ribbonShown++; } catch { }
+                        try { g.DrawImage(ribbon.Icon, lineX, textY - 2, smallIconSize, smallIconSize); lineX += smallIconSize + 1; ribbonShown++; }
+                        catch (Exception ex) { AddWarning($"图片报告缎带绘制失败 ({entry.SpeciesName}): {ex.Message}"); }
                     }
                 }
                 if (entry.RibbonCount > ribbonShown)

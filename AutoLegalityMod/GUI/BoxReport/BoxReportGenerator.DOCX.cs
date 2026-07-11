@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace AutoModPlugins.GUI;
@@ -17,66 +19,27 @@ public partial class BoxReportGenerator
     {
         // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons, move type icons
         var images = new Dictionary<string, byte[]>();
+        var imageCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
 
         foreach (var entry in entries)
         {
             // Sprite
             if (_options.IncludeSprite && entry.SpriteImage != null)
-            {
-                try
-                {
-                    using var ms = new MemoryStream();
-                    entry.SpriteImage.Save(ms, ImageFormat.Png);
-                    images[$"sprite_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                }
-                catch { }
-            }
+                AddDocxImage(images, imageCache, $"sprite_{entry.Species}_{entry.PID:X8}", entry.SpriteImage, "精灵");
 
             // Type icons
             if (entry.Type1Icon != null)
-            {
-                try
-                {
-                    using var ms = new MemoryStream();
-                    entry.Type1Icon.Save(ms, ImageFormat.Png);
-                    images[$"type1_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                }
-                catch { }
-            }
+                AddDocxImage(images, imageCache, $"type1_{entry.Species}_{entry.PID:X8}", entry.Type1Icon, "主属性");
             if (entry.Type2Icon != null)
-            {
-                try
-                {
-                    using var ms = new MemoryStream();
-                    entry.Type2Icon.Save(ms, ImageFormat.Png);
-                    images[$"type2_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                }
-                catch { }
-            }
+                AddDocxImage(images, imageCache, $"type2_{entry.Species}_{entry.PID:X8}", entry.Type2Icon, "副属性");
 
             // Ball icon
             if (entry.BallIcon != null)
-            {
-                try
-                {
-                    using var ms = new MemoryStream();
-                    entry.BallIcon.Save(ms, ImageFormat.Png);
-                    images[$"ball_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                }
-                catch { }
-            }
+                AddDocxImage(images, imageCache, $"ball_{entry.Species}_{entry.PID:X8}", entry.BallIcon, "精灵球");
 
             // Held item icon
             if (entry.HeldItemIcon != null)
-            {
-                try
-                {
-                    using var ms = new MemoryStream();
-                    entry.HeldItemIcon.Save(ms, ImageFormat.Png);
-                    images[$"item_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                }
-                catch { }
-            }
+                AddDocxImage(images, imageCache, $"item_{entry.Species}_{entry.PID:X8}", entry.HeldItemIcon, "持有物");
 
             // Move type icons
             if (_options.IncludeMoves && entry.Moves != null)
@@ -85,15 +48,7 @@ public partial class BoxReportGenerator
                 {
                     var move = entry.Moves[i];
                     if (move.MoveId != 0 && move.TypeIcon != null)
-                    {
-                        try
-                        {
-                            using var ms = new MemoryStream();
-                            move.TypeIcon.Save(ms, ImageFormat.Png);
-                            images[$"movetype_{entry.Species}_{entry.PID:X8}_{i}"] = ms.ToArray();
-                        }
-                        catch { }
-                    }
+                        AddDocxImage(images, imageCache, $"movetype_{entry.Species}_{entry.PID:X8}_{i}", move.TypeIcon, "招式属性");
                 }
             }
 
@@ -105,14 +60,8 @@ public partial class BoxReportGenerator
                 {
                     if (ribbon.Icon != null)
                     {
-                        try
-                        {
-                            using var ms = new MemoryStream();
-                            ribbon.Icon.Save(ms, ImageFormat.Png);
-                            images[$"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}"] = ms.ToArray();
-                            ribbonIdx++;
-                        }
-                        catch { }
+                        AddDocxImage(images, imageCache, $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}", ribbon.Icon, "缎带");
+                        ribbonIdx++;
                     }
                 }
             }
@@ -121,25 +70,9 @@ public partial class BoxReportGenerator
             if (_options.IncludeGameSpecific)
             {
                 if (entry.TeraTypeOriginalIcon != null)
-                {
-                    try
-                    {
-                        using var ms = new MemoryStream();
-                        entry.TeraTypeOriginalIcon.Save(ms, ImageFormat.Png);
-                        images[$"tera_orig_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                    }
-                    catch { }
-                }
+                    AddDocxImage(images, imageCache, $"tera_orig_{entry.Species}_{entry.PID:X8}", entry.TeraTypeOriginalIcon, "原始太晶属性");
                 if (entry.TeraTypeCurrentIcon != null)
-                {
-                    try
-                    {
-                        using var ms = new MemoryStream();
-                        entry.TeraTypeCurrentIcon.Save(ms, ImageFormat.Png);
-                        images[$"tera_curr_{entry.Species}_{entry.PID:X8}"] = ms.ToArray();
-                    }
-                    catch { }
-                }
+                    AddDocxImage(images, imageCache, $"tera_curr_{entry.Species}_{entry.PID:X8}", entry.TeraTypeCurrentIcon, "当前太晶属性");
             }
         }
 
@@ -196,6 +129,33 @@ public partial class BoxReportGenerator
 
         ms2.Seek(0, SeekOrigin.Begin);
         File.WriteAllBytes(path, ms2.ToArray());
+    }
+
+    private void AddDocxImage(
+        Dictionary<string, byte[]> images,
+        Dictionary<string, byte[]> imageCache,
+        string key,
+        Image image,
+        string description)
+    {
+        try
+        {
+            using var ms = new MemoryStream();
+            image.Save(ms, ImageFormat.Png);
+            var bytes = ms.ToArray();
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            if (!imageCache.TryGetValue(hash, out var cached))
+            {
+                cached = bytes;
+                imageCache[hash] = cached;
+            }
+
+            images[key] = cached;
+        }
+        catch (Exception ex)
+        {
+            AddWarning($"DOCX {description}图片导出失败 ({key}): {ex.Message}");
+        }
     }
 
     private static string GetDocxContentTypes(bool hasImages)

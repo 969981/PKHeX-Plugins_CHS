@@ -62,6 +62,36 @@ Jolly Nature
         VerifyLegal(game, txt);
     }
 
+    [Theory]
+    [InlineData(GameVersion.ZA)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.GP)]
+    [InlineData(GameVersion.GE)]
+    public static void ShinyRequest_IsPreservedAcrossTargetGames(GameVersion game)
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        APILegality.SetMatchingBalls = true;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.PriorityOrder = [];
+
+        var sav = BlankSaveFile.Get(game, "ALM");
+        TrainerSettings.Register(sav);
+        RecentTrainerCache.SetRecentTrainer(sav);
+
+        var set = new ShowdownSet("Magikarp\nLevel: 50\nShiny: Yes");
+        var result = sav.GetLegalFromSet(set);
+        var analysis = new LegalityAnalysis(result.Created);
+
+        result.Created.IsShiny.Should().BeTrue($"{game} should preserve an explicit shiny request. Status={result.Status}");
+        analysis.Valid.Should().BeTrue($"{game} shiny Magikarp should be legal: {DescribeLegalityFailures(analysis)}");
+    }
+
     [Fact]
     public static void VerifyEgg()
     {
