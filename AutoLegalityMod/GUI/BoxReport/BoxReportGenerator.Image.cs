@@ -14,7 +14,7 @@ public partial class BoxReportGenerator
     /// Generates a PNG image report.
     /// 生成 PNG 图片报告。
     /// </summary>
-    private void GeneratePNG(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         // Card dimensions - larger for more detailed info
         int cardWidth = _options.ImageLayout == ImageReportLayout.SingleColumn ? 900 : 450;
@@ -300,7 +300,31 @@ public partial class BoxReportGenerator
             }
         }
 
-        bitmap.Save(path, ImageFormat.Png);
+        SaveImage(bitmap, path, _options.ImageFormat);
+    }
+
+    private static void SaveImage(Bitmap bitmap, string path, ImageReportFormat format)
+    {
+        switch (format)
+        {
+            case ImageReportFormat.Jpeg:
+                var jpegCodec = ImageCodecInfo.GetImageEncoders().First(codec => codec.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
+                using (var quality = new EncoderParameters(1))
+                {
+                    quality.Param[0] = new EncoderParameter(Encoder.Quality, 92L);
+                    bitmap.Save(path, jpegCodec, quality);
+                }
+                break;
+            case ImageReportFormat.Bmp:
+                bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Bmp);
+                break;
+            case ImageReportFormat.Gif:
+                bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Gif);
+                break;
+            default:
+                bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                break;
+        }
     }
 
     private int GetAdvancedImageHeight()

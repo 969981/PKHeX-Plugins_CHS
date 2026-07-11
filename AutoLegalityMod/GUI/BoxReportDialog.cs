@@ -32,6 +32,7 @@ public partial class BoxReportDialog : Form
         InitializeComponent();
         InitializeContentTabs();
         InitializeLanguageComboBox();
+        InitializeImageOptions();
         InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
         UpdateImageOptionsState();
@@ -107,6 +108,16 @@ public partial class BoxReportDialog : Form
         CB_Language.Items.Add(new ComboItem("Español", 7));
         CB_Language.Items.Add(new ComboItem("Italiano", 4));
         CB_Language.SelectedIndex = 0;
+    }
+
+    private void InitializeImageOptions()
+    {
+        CB_ImageFormat.Items.Clear();
+        CB_ImageFormat.Items.Add(new ComboItem("PNG（无损）", (int)ImageReportFormat.Png));
+        CB_ImageFormat.Items.Add(new ComboItem("JPG（照片）", (int)ImageReportFormat.Jpeg));
+        CB_ImageFormat.Items.Add(new ComboItem("BMP（位图）", (int)ImageReportFormat.Bmp));
+        CB_ImageFormat.Items.Add(new ComboItem("GIF（动图兼容）", (int)ImageReportFormat.Gif));
+        CB_ImageFormat.SelectedIndex = 0;
     }
 
     /// <summary>
@@ -315,6 +326,7 @@ public partial class BoxReportDialog : Form
             ExportExcel = CHK_Excel.Checked,
             ExcelIncludeImages = CHK_ExcelImages.Checked,
             ImageLayout = RB_ImageSingleColumn.Checked ? ImageReportLayout.SingleColumn : ImageReportLayout.Grid,
+            ImageFormat = GetSelectedImageFormat(),
 
             LanguageId = langId
         };
@@ -352,6 +364,12 @@ public partial class BoxReportDialog : Form
     private void UpdateImageOptionsState()
     {
         GB_ImageOptions.Enabled = CHK_PNG.Checked;
+    }
+
+    private ImageReportFormat GetSelectedImageFormat()
+    {
+        var item = (ComboItem?)CB_ImageFormat.SelectedItem;
+        return item is null ? ImageReportFormat.Png : (ImageReportFormat)item.Value;
     }
 
     private void B_Cancel_Click(object sender, EventArgs e)

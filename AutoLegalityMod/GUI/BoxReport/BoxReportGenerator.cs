@@ -104,9 +104,16 @@ public partial class BoxReportGenerator
 
         if (_options.ExportPNG)
         {
-            var pngPath = Path.Combine(_outputFolder, $"report_{timestamp}.png");
-            GeneratePNG(entries, pngPath, summary);
-            result.GeneratedFiles.Add(pngPath);
+            var imageExtension = _options.ImageFormat switch
+            {
+                ImageReportFormat.Jpeg => "jpg",
+                ImageReportFormat.Bmp => "bmp",
+                ImageReportFormat.Gif => "gif",
+                _ => "png",
+            };
+            var imagePath = Path.Combine(_outputFolder, $"report_{timestamp}.{imageExtension}");
+            GenerateImage(entries, imagePath, summary);
+            result.GeneratedFiles.Add(imagePath);
         }
 
         if (_options.ExportPDF)

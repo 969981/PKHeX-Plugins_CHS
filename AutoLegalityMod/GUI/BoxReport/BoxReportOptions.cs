@@ -39,6 +39,18 @@ public enum ImageReportLayout
 }
 
 /// <summary>
+/// File format used by the image report exporter.
+/// 图片报告导出的文件格式。
+/// </summary>
+public enum ImageReportFormat
+{
+    Png,
+    Jpeg,
+    Bmp,
+    Gif,
+}
+
+/// <summary>
 /// Options for box report generation.
 /// 盒子报告生成选项。
 /// </summary>
@@ -106,6 +118,9 @@ public class BoxReportOptions
 
     /// <summary>PNG image report layout / PNG 图片报告布局</summary>
     public ImageReportLayout ImageLayout { get; set; } = ImageReportLayout.Grid;
+
+    /// <summary>Image report file format / 图片报告文件格式</summary>
+    public ImageReportFormat ImageFormat { get; set; } = ImageReportFormat.Png;
 
     /// <summary>Optional advanced report fields / 可选高级报告字段</summary>
     public ReportAdvancedFields AdvancedFields { get; set; }

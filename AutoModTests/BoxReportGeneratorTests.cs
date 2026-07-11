@@ -74,6 +74,7 @@ public class BoxReportGeneratorTests
         options.NativePDF.Should().BeFalse();
         options.LanguageId.Should().Be(9); // Simplified Chinese
         options.ImageLayout.Should().Be(ImageReportLayout.Grid);
+        options.ImageFormat.Should().Be(ImageReportFormat.Png);
         options.AdvancedFields.Should().Be(ReportAdvancedFields.None);
     }
 
@@ -713,6 +714,42 @@ public class BoxReportGeneratorTests
             using var bitmap = new Bitmap(pngPath);
             bitmap.Width.Should().BeGreaterThan(850);
             bitmap.Height.Should().BeGreaterThan(600);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_Image_JpegUsesJpegExtensionAndSignature()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = false,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportPNG = true,
+                ExportPDF = false,
+                ImageFormat = ImageReportFormat.Jpeg,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var result = generator.GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var imagePath = result.GeneratedFiles.Single();
+            imagePath.Should().EndWith(".jpg");
+
+            var bytes = File.ReadAllBytes(imagePath);
+            bytes.Should().HaveCountGreaterThan(3);
+            bytes[0].Should().Be(0xFF);
+            bytes[1].Should().Be(0xD8);
+            bytes[2].Should().Be(0xFF);
         }
         finally
         {
