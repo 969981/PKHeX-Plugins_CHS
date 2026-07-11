@@ -10,6 +10,13 @@ namespace AutoModPlugins.GUI;
 
 public partial class BoxReportGenerator
 {
+    private const int ExcelStyleCentered = 1;
+    private const int ExcelStyleHeader = 2;
+    private const int ExcelStyleWrap = 4;
+    private const int ExcelStyleShiny = 5;
+    private const int ExcelStyleLegal = 6;
+    private const int ExcelStyleIllegal = 7;
+
     /// <summary>
     /// Generates an Excel (.xlsx) spreadsheet report using Open XML format.
     /// 使用 Open XML 格式生成 Excel (.xlsx) 电子表格报告。
@@ -108,47 +115,41 @@ public partial class BoxReportGenerator
 
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
 
-        // Column widths — prepend image column if needed, then 序号 + data columns
-        sb.AppendLine("<cols>");
-        int colIdx = 1;
+        var headerList = new List<string>();
         if (includeImages)
+            headerList.Add("图片");
+        headerList.AddRange([
+            "序号", "编号", "种类", "形态", "等级", "性别", "闪光", "蛋",
+            "性格", "个性", "性格修正", "能力性格", "特性", "特性编号", "携带物", "精灵球",
+            "属性1", "属性2", "个体值", "努力值",
+            "HP IV", "攻击 IV", "防御 IV", "特攻 IV", "特防 IV", "速度 IV",
+            "HP EV", "攻击 EV", "防御 EV", "特攻 EV", "特防 EV", "速度 EV",
+            "招式", "TID", "SID", "训练家", "训练家性别", "训练家语言", "TSV",
+            "来源版本", "相遇地点", "相遇等级", "相遇日期", "孵化地点", "亲密度", "命中注定", "HOME追踪码",
+            "太晶属性(原始)", "太晶属性(当前)", "极巨化等级", "超极巨化", "头目", "体型", "身高比例", "体重比例",
+            "缎带数", "合法性", "合法性说明", "盒子", "槽位", "昵称", "回忆技能"
+        ]);
+        var headers = headerList.ToArray();
+
+        // Worksheet child order follows the SpreadsheetML schema: views and row defaults precede columns.
+        sb.AppendLine("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\" activeCell=\"A2\" sqref=\"A2\"/></sheetView></sheetViews>");
+        sb.AppendLine("<sheetFormatPr defaultRowHeight=\"20\"/>");
+        // Column widths are derived from the semantic column name so new fields do not silently drift.
+        sb.AppendLine("<cols>");
+        for (int i = 0; i < headers.Length; i++)
         {
-            sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="10" customWidth="1"/>""");
-            colIdx++;
-        }
-        int[] dataWidths = [5, 6, 12, 8, 6, 6, 8, 10, 12, 12, 10, 20, 20, 20, 10, 12, 20, 20, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 15, 8, 8, 15, 15, 8, 15, 12, 10, 10, 20];
-        for (int i = 0; i < dataWidths.Length; i++)
-        {
-            sb.AppendLine($"""<col min="{colIdx}" max="{colIdx}" width="{dataWidths[i]}" customWidth="1"/>""");
-            colIdx++;
+            sb.AppendLine($"""<col min="{i + 1}" max="{i + 1}" width="{GetExcelColumnWidth(headers[i], i)}" customWidth="1"/>""");
         }
         sb.AppendLine("</cols>");
 
         sb.AppendLine("<sheetData>");
 
-        // Build header list
-        var headerList = new List<string>();
-        if (includeImages)
-            headerList.Add("图片");
-        headerList.AddRange([
-            "序号", "编号", "种类", "形态", "等级", "性别", "闪光",
-            "性格", "个性", "性格修正", "能力性格", "特性", "携带物", "精灵球",
-            "属性1", "属性2",
-            "个体值", "努力值", "HP", "攻击", "防御", "特攻", "特防", "速度",
-            "HP", "攻击", "防御", "特攻", "特防", "速度",
-            "招式",
-            "TID", "SID", "训练家", "训练家语言", "TSV",
-            "来源版本", "合法性",
-            "盒子", "槽位", "昵称"
-        ]);
-        var headers = headerList.ToArray();
-
-        // Header row (row 1, style 2 = bold)
-        sb.Append("<row r=\"1\">");
+        // Header row: wrapped, centered and visually distinct.
+        sb.Append("<row r=\"1\" ht=\"34\" customHeight=\"1\">");
         for (int c = 0; c < headers.Length; c++)
         {
             var col = GetColRef(c);
-            sb.Append($"""<c r="{col}1" t="s" s="2"><v>{sst.GetIndex(headers[c])}</v></c>""");
+            sb.Append($"""<c r="{col}1" t="s" s="{ExcelStyleHeader}"><v>{sst.GetIndex(headers[c])}</v></c>""");
         }
         sb.AppendLine("</row>");
 
@@ -157,20 +158,21 @@ public partial class BoxReportGenerator
         int seq = 1;
         foreach (var e in entries)
         {
-            sb.Append($"<row r=\"{row}\">");
+            var rowHeight = includeImages ? 58 : 22;
+            sb.Append($"<row r=\"{row}\" ht=\"{rowHeight}\" customHeight=\"1\">");
             int c = 0;
 
             // Image column (empty cell — image placed via drawing)
             if (includeImages)
             {
-                AppendStrCell(sb, row, ref c, sst, "");
+                AppendStrCell(sb, row, ref c, sst, "", ExcelStyleCentered);
             }
             // Sequence number
             AppendNumCell(sb, row, ref c, seq);
             // Species number
             AppendNumCell(sb, row, ref c, e.Species);
             // Species name
-            AppendStrCell(sb, row, ref c, sst, e.SpeciesName);
+            AppendStrCell(sb, row, ref c, sst, e.SpeciesName, ExcelStyleWrap);
             // Form
             AppendStrCell(sb, row, ref c, sst, e.FormName);
             // Level
@@ -178,7 +180,9 @@ public partial class BoxReportGenerator
             // Gender
             AppendStrCell(sb, row, ref c, sst, e.Gender);
             // Shiny
-            AppendStrCell(sb, row, ref c, sst, e.IsShiny ? "★" : "");
+            AppendStrCell(sb, row, ref c, sst, e.IsShiny ? "★ 闪光" : "", e.IsShiny ? ExcelStyleShiny : ExcelStyleCentered);
+            // Egg
+            AppendStrCell(sb, row, ref c, sst, e.IsEgg ? "是" : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
             // Nature
             AppendStrCell(sb, row, ref c, sst, e.Nature);
             // Characteristic
@@ -188,7 +192,8 @@ public partial class BoxReportGenerator
             // Stat Nature
             AppendStrCell(sb, row, ref c, sst, e.HasMintNature ? e.StatNature : "");
             // Ability
-            AppendStrCell(sb, row, ref c, sst, e.Ability);
+            AppendStrCell(sb, row, ref c, sst, e.Ability, ExcelStyleWrap);
+            AppendNumCell(sb, row, ref c, e.AbilityNumber);
             // Held Item
             AppendStrCell(sb, row, ref c, sst, e.HeldItem);
             // Ball
@@ -218,23 +223,43 @@ public partial class BoxReportGenerator
             var movesText = e.Moves != null
                 ? string.Join(" / ", e.Moves.Where(m => m.MoveId != 0).Select(m => m.Name))
                 : "";
-            AppendStrCell(sb, row, ref c, sst, movesText);
+            AppendStrCell(sb, row, ref c, sst, movesText, ExcelStyleWrap);
             // Trainer info
             AppendNumCell(sb, row, ref c, e.TID);
             AppendNumCell(sb, row, ref c, e.SID);
             AppendStrCell(sb, row, ref c, sst, e.OT);
+            AppendStrCell(sb, row, ref c, sst, e.OriginalTrainerGender);
             AppendStrCell(sb, row, ref c, sst, e.TrainerLanguageName);
             AppendNumCell(sb, row, ref c, (int)e.TSV);
             // Origin
             AppendStrCell(sb, row, ref c, sst, e.OriginGame);
+            AppendStrCell(sb, row, ref c, sst, e.MetLocation, ExcelStyleWrap);
+            AppendNumCell(sb, row, ref c, e.MetLevel);
+            AppendStrCell(sb, row, ref c, sst, e.MetDate?.ToString("yyyy-MM-dd") ?? "");
+            AppendStrCell(sb, row, ref c, sst, e.EggLocation, ExcelStyleWrap);
+            AppendNumCell(sb, row, ref c, e.Friendship);
+            AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? "是" : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.HomeTracker == 0 ? "" : e.HomeTracker.ToString());
+            AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
+            AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
+            AppendNumCell(sb, row, ref c, e.DynamaxLevel);
+            AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? "是" : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? "是" : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendNumCell(sb, row, ref c, e.Scale);
+            AppendNumCell(sb, row, ref c, e.HeightScalar);
+            AppendNumCell(sb, row, ref c, e.WeightScalar);
+            AppendNumCell(sb, row, ref c, e.RibbonCount);
             // Legality
-            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? "✅ 合法" : "❌ 非法");
+            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? "✓ 合法" : "✗ 非法", e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
+            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? e.LegalityReportSimple : e.LegalityReportVerbose, ExcelStyleWrap);
             // Location
             AppendStrCell(sb, row, ref c, sst, e.BoxName);
             AppendNumCell(sb, row, ref c, e.SlotIndex >= 0 ? e.SlotIndex + 1 : 0);
             // Nickname
             var nick = (!string.IsNullOrEmpty(e.Nickname) && e.Nickname != e.SpeciesName) ? e.Nickname : "";
             AppendStrCell(sb, row, ref c, sst, nick);
+            var relearnText = e.RelearnMoves != null ? string.Join(" / ", e.RelearnMoves.Where(m => !string.IsNullOrWhiteSpace(m) && m != "-")) : "";
+            AppendStrCell(sb, row, ref c, sst, relearnText, ExcelStyleWrap);
 
             sb.AppendLine("</row>");
             row++;
@@ -256,60 +281,86 @@ public partial class BoxReportGenerator
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
+        sb.AppendLine("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>");
+        sb.AppendLine("<sheetFormatPr defaultRowHeight=\"22\"/>");
         sb.AppendLine("<cols>");
-        sb.AppendLine("""<col min="1" max="1" width="20" customWidth="1"/>""");
-        sb.AppendLine("""<col min="2" max="2" width="30" customWidth="1"/>""");
+        sb.AppendLine("""<col min="1" max="1" width="22" customWidth="1"/>""");
+        sb.AppendLine("""<col min="2" max="2" width="28" customWidth="1"/>""");
+        sb.AppendLine("""<col min="3" max="3" width="22" customWidth="1"/>""");
+        sb.AppendLine("""<col min="4" max="4" width="28" customWidth="1"/>""");
         sb.AppendLine("</cols>");
         sb.AppendLine("<sheetData>");
 
         int row = 1;
-        void AddRow(string label, string value, bool bold = false)
+        void AddTitle(string value)
         {
-            var s = bold ? "2" : "0";
-            sb.AppendLine($"""<row r="{row}"><c r="A{row}" t="s" s="{s}"><v>{sst.GetIndex(label)}</v></c><c r="B{row}" t="s" s="0"><v>{sst.GetIndex(value)}</v></c></row>""");
+            sb.AppendLine($"""<row r="{row}" ht="32" customHeight="1"><c r="A{row}" t="s" s="8"><v>{sst.GetIndex(value)}</v></c></row>""");
             row++;
         }
 
-        AddRow("存档摘要", "", true);
-        AddRow("训练家", $"{summary.TrainerName} ({summary.TrainerGender})");
-        AddRow("TID / SID", $"{summary.TID16} / {summary.SID16}");
+        void AddPair(string leftLabel, string leftValue, string? rightLabel = null, string? rightValue = null)
+        {
+            var rightLabelCell = rightLabel is null ? "" : $"<c r=\"C{row}\" t=\"s\" s=\"10\"><v>{sst.GetIndex(rightLabel)}</v></c>";
+            var rightValueCell = rightValue is null ? "" : $"<c r=\"D{row}\" t=\"s\" s=\"11\"><v>{sst.GetIndex(rightValue)}</v></c>";
+            sb.AppendLine($"<row r=\"{row}\"><c r=\"A{row}\" t=\"s\" s=\"10\"><v>{sst.GetIndex(leftLabel)}</v></c><c r=\"B{row}\" t=\"s\" s=\"11\"><v>{sst.GetIndex(leftValue)}</v></c>{rightLabelCell}{rightValueCell}</row>");
+            row++;
+        }
+
+        void AddSection(string title)
+        {
+            sb.AppendLine($"<row r=\"{row}\"><c r=\"A{row}\" t=\"s\" s=\"9\"><v>{sst.GetIndex(title)}</v></c></row>");
+            row++;
+        }
+
+        AddTitle("存档摘要");
+        AddPair("训练家", $"{summary.TrainerName} ({summary.TrainerGender})", "游戏版本", summary.GameVersion);
+        AddPair("TID / SID", $"{summary.TID16} / {summary.SID16}", "语言", summary.Language);
         if (summary.TrainerTID7 > 0)
-            AddRow("完整ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}");
-        AddRow("游戏版本", summary.GameVersion);
-        AddRow("语言", summary.Language);
-        AddRow("生成时间", summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
+            AddPair("完整 ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}", "生成时间", summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
+        else
+            AddPair("生成时间", summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
         row++;
-        AddRow("统计", "", true);
-        AddRow("宝可梦总数", summary.TotalCount.ToString());
-        AddRow("♂ / ♀ / 无性别", $"{summary.MaleCount} / {summary.FemaleCount} / {summary.GenderlessCount}");
-        AddRow("闪光", summary.ShinyCount.ToString());
-        AddRow("合法 / 非法", $"{summary.LegalCount} / {summary.IllegalCount}");
+        AddSection("统计");
+        AddPair("宝可梦总数", summary.TotalCount.ToString(), "闪光", summary.ShinyCount.ToString());
+        AddPair("♂ / ♀ / 无性别", $"{summary.MaleCount} / {summary.FemaleCount} / {summary.GenderlessCount}", "合法 / 非法", $"{summary.LegalCount} / {summary.IllegalCount}");
 
         if (summary.OriginGameCounts.Count > 0)
         {
             row++;
-            AddRow("来源版本分布", "", true);
+            AddSection("来源版本分布");
             foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
-                AddRow(kvp.Key, kvp.Value.ToString());
+                AddPair(kvp.Key, kvp.Value.ToString());
         }
 
         sb.AppendLine("</sheetData>");
+        sb.AppendLine("<mergeCells count=\"1\"><mergeCell ref=\"A1:D1\"/></mergeCells>");
         sb.AppendLine("</worksheet>");
         return sb.ToString();
     }
 
     #region Excel XML Helpers
 
-    private static void AppendNumCell(StringBuilder sb, int row, ref int col, int value)
+    private static void AppendNumCell(StringBuilder sb, int row, ref int col, int value, int style = ExcelStyleCentered)
     {
-        sb.Append($"""<c r="{GetColRef(col)}{row}"><v>{value}</v></c>""");
+        sb.Append($"""<c r="{GetColRef(col)}{row}" s="{style}"><v>{value}</v></c>""");
         col++;
     }
 
-    private static void AppendStrCell(StringBuilder sb, int row, ref int col, SharedStringTable sst, string value)
+    private static void AppendStrCell(StringBuilder sb, int row, ref int col, SharedStringTable sst, string value, int style = ExcelStyleWrap)
     {
-        sb.Append($"""<c r="{GetColRef(col)}{row}" t="s"><v>{sst.GetIndex(value)}</v></c>""");
+        sb.Append($"""<c r="{GetColRef(col)}{row}" t="s" s="{style}"><v>{sst.GetIndex(value)}</v></c>""");
         col++;
+    }
+
+    private static int GetExcelColumnWidth(string header, int index)
+    {
+        if (header == "图片") return 11;
+        if (header is "种类" or "招式" or "合法性说明") return header == "招式" ? 32 : 28;
+        if (header is "训练家" or "昵称" or "相遇地点" or "孵化地点") return 18;
+        if (header is "能力性格" or "特性" or "携带物" or "精灵球" or "来源版本" or "盒子") return 16;
+        if (header.Contains("IV") || header.Contains("EV") || header is "等级" or "性别" or "闪光" or "蛋") return 9;
+        if (header.Contains("属性") || header.Contains("比例") || header is "性格" or "个性" or "性格修正") return 14;
+        return 12;
     }
 
     private static string GetColRef(int index)
@@ -384,22 +435,40 @@ public partial class BoxReportGenerator
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-              <fonts count="2">
-                <font><sz val="11"/><name val="Calibri"/></font>
-                <font><b/><sz val="11"/><name val="Calibri"/></font>
+              <numFmts count="0"/>
+              <fonts count="4">
+                <font><sz val="10"/><name val="Aptos"/><family val="2"/></font>
+                <font><b/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
+                <font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
+                <font><b/><color rgb="FF9C0006"/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
               </fonts>
-              <fills count="2">
+              <fills count="7">
                 <fill><patternFill patternType="none"/></fill>
                 <fill><patternFill patternType="gray125"/></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFEAF2F8"/><bgColor indexed="64"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFE2F0D9"/><bgColor indexed="64"/></patternFill></fill>
+                <fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor indexed="64"/></patternFill></fill>
               </fills>
-              <borders count="1">
+              <borders count="2">
                 <border><left/><right/><top/><bottom/><diagonal/></border>
+                <border><left style="thin"><color rgb="FFD9E2F3"/></left><right style="thin"><color rgb="FFD9E2F3"/></right><top style="thin"><color rgb="FFD9E2F3"/></top><bottom style="thin"><color rgb="FFD9E2F3"/></bottom><diagonal/></border>
               </borders>
               <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-              <cellXfs count="3">
+              <cellXfs count="12">
                 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-                <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
-                <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+                <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+                <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="3" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+                <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+                <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
               </cellXfs>
             </styleSheet>
             """;

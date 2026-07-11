@@ -28,103 +28,116 @@ public partial class CustomTools : AutoModPlugin
         boxToolsMenu.Name = "Menu_BoxTools";
         parentMenu.DropDownItems.Add(boxToolsMenu);
 
-        // Add sub-menu: Box OT Replacement
+        // Group box actions by intent so the second-level menu stays scannable.
+        var legalizationMenu = new ToolStripMenuItem("Legalization & Battle Build") { Image = Resources.legalizeboxes };
+        legalizationMenu.Name = "Menu_BoxLegalization";
+        boxToolsMenu.DropDownItems.Add(legalizationMenu);
+
+        var cleanupMenu = new ToolStripMenuItem("Cleanup & Repair") { Image = Resources.icon_clear_trash };
+        cleanupMenu.Name = "Menu_BoxCleanup";
+        boxToolsMenu.DropDownItems.Add(cleanupMenu);
+
+        var attributesMenu = new ToolStripMenuItem("Gender & Eggs") { Image = Resources.icon_gender_random };
+        attributesMenu.Name = "Menu_BoxAttributes";
+        boxToolsMenu.DropDownItems.Add(attributesMenu);
+
+        // Cleanup & Repair: identity, date, terminator, and tracker maintenance.
         var otReplaceMenu = new ToolStripMenuItem("Box OT Replacement") { Image = Resources.icon_ot_replace };
         otReplaceMenu.Click += ReplaceAllOT;
         otReplaceMenu.Name = "Menu_BoxOTReplace";
-        boxToolsMenu.DropDownItems.Add(otReplaceMenu);
+        cleanupMenu.DropDownItems.Add(otReplaceMenu);
 
         // Add sub-menu: Clear Box Trainer Trash
         var clearTrashMenu = new ToolStripMenuItem("Clear Box Trainer Trash") { Image = Resources.icon_clear_trash };
         clearTrashMenu.Click += ClearAllTrainerTrash;
         clearTrashMenu.Name = "Menu_ClearTrainerTrash";
-        boxToolsMenu.DropDownItems.Add(clearTrashMenu);
+        cleanupMenu.DropDownItems.Add(clearTrashMenu);
 
         // Add sub-menu: Fix Missing Final Terminator for Boxes
         var fixFinalTerminatorMenu = new ToolStripMenuItem("Fix Missing Final Terminator for Boxes") { Image = Resources.icon_fix_terminator };
         fixFinalTerminatorMenu.Click += FixMissingFinalTerminatorBoxes;
         fixFinalTerminatorMenu.Name = "Menu_FixMissingFinalTerminatorBoxes";
-        boxToolsMenu.DropDownItems.Add(fixFinalTerminatorMenu);
+        cleanupMenu.DropDownItems.Add(fixFinalTerminatorMenu);
 
-        // Add sub-menu: Legalize All Boxes
+        // Legalization & Battle Build.
         var legalizeMenu = new ToolStripMenuItem("Legalize All Boxes") { Image = Resources.legalizeboxes };
         legalizeMenu.Click += LegalizeAllBoxes;
         legalizeMenu.Name = "Menu_LegalizeAllBoxes";
-        boxToolsMenu.DropDownItems.Add(legalizeMenu);
+        legalizationMenu.DropDownItems.Add(legalizeMenu);
 
         // Add sub-menu: Set All Legal Ribbons for Boxes
         var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.icon_ribbons };
         ribbonsMenu.Click += SetAllRibbonsBoxes;
         ribbonsMenu.Name = "Menu_SetAllRibbonsBoxes";
-        boxToolsMenu.DropDownItems.Add(ribbonsMenu);
+        legalizationMenu.DropDownItems.Add(ribbonsMenu);
 
         // Add sub-menu: Set All Legal Relearn Moves for Boxes
         var relearnMenu = new ToolStripMenuItem("Set All Legal Relearn Moves for Boxes") { Image = Resources.icon_relearn_moves };
         relearnMenu.Click += SetAllRelearnMovesBoxes;
         relearnMenu.Name = "Menu_SetAllRelearnMovesBoxes";
-        boxToolsMenu.DropDownItems.Add(relearnMenu);
+        legalizationMenu.DropDownItems.Add(relearnMenu);
 
         // Add sub-menu: Set Completionist Status for Boxes
         var completionistMenu = new ToolStripMenuItem("Set Completionist Status for Boxes") { Image = Resources.livingdex };
         completionistMenu.Click += SetCompletionistStatusBoxes;
         completionistMenu.Name = "Menu_SetCompletionistStatusBoxes";
-        boxToolsMenu.DropDownItems.Add(completionistMenu);
+        legalizationMenu.DropDownItems.Add(completionistMenu);
 
         // Add sub-menu: Set Smart EVs & Nature for Boxes
         var smartStatMenu = new ToolStripMenuItem("Set Smart EVs & Nature for Boxes") { Image = Resources.icon_smart_evs };
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
-        boxToolsMenu.DropDownItems.Add(smartStatMenu);
+        legalizationMenu.DropDownItems.Add(smartStatMenu);
 
-        // Add sub-menu: Randomize Met Date for Boxes
+        // Cleanup & Repair: metadata maintenance.
         var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.icon_random_date };
         randDateMenu.Click += RandomizeMetDateBoxes;
         randDateMenu.Name = "Menu_RandomizeMetDateBoxes";
-        boxToolsMenu.DropDownItems.Add(randDateMenu);
+        cleanupMenu.DropDownItems.Add(randDateMenu);
 
-        // Add sub-menu: Convert All to Eggs
+        // Gender & Eggs.
         var convertToEggMenu = new ToolStripMenuItem("Convert All to Eggs") { Image = Resources.icon_convert_egg };
         convertToEggMenu.Click += ConvertAllToEggs;
         convertToEggMenu.Name = "Menu_ConvertAllToEggs";
-        boxToolsMenu.DropDownItems.Add(convertToEggMenu);
+        attributesMenu.DropDownItems.Add(convertToEggMenu);
 
         // Add sub-menu: Set All Male for Boxes
         var setMaleMenu = new ToolStripMenuItem("Set All Male for Boxes") { Image = Resources.icon_gender_male };
         setMaleMenu.Click += SetGenderMaleBoxes;
         setMaleMenu.Name = "Menu_SetGenderMaleBoxes";
-        boxToolsMenu.DropDownItems.Add(setMaleMenu);
+        attributesMenu.DropDownItems.Add(setMaleMenu);
 
         // Add sub-menu: Set All Female for Boxes
         var setFemaleMenu = new ToolStripMenuItem("Set All Female for Boxes") { Image = Resources.icon_gender_female };
         setFemaleMenu.Click += SetGenderFemaleBoxes;
         setFemaleMenu.Name = "Menu_SetGenderFemaleBoxes";
-        boxToolsMenu.DropDownItems.Add(setFemaleMenu);
+        attributesMenu.DropDownItems.Add(setFemaleMenu);
 
         // Add sub-menu: Randomize Gender for Boxes
         var randGenderMenu = new ToolStripMenuItem("Randomize Gender for Boxes") { Image = Resources.icon_gender_random };
         randGenderMenu.Click += RandomizeGenderBoxes;
         randGenderMenu.Name = "Menu_RandomizeGenderBoxes";
-        boxToolsMenu.DropDownItems.Add(randGenderMenu);
+        attributesMenu.DropDownItems.Add(randGenderMenu);
 
         // Add sub-menu: Flip Gender for Boxes
         var flipGenderMenu = new ToolStripMenuItem("Flip Gender for Boxes") { Image = Resources.icon_gender_flip };
         flipGenderMenu.Click += FlipGenderBoxes;
         flipGenderMenu.Name = "Menu_FlipGenderBoxes";
-        boxToolsMenu.DropDownItems.Add(flipGenderMenu);
+        attributesMenu.DropDownItems.Add(flipGenderMenu);
 
-        // Add sub-menu: Clear Native Tracker for Boxes
+        // Cleanup & Repair: tracker maintenance.
         var clearNativeTrackerMenu = new ToolStripMenuItem("Clear Native Tracker for Boxes") { Image = Resources.icon_tracker_native };
         clearNativeTrackerMenu.Click += ClearNativeTrackerBoxes;
         clearNativeTrackerMenu.Name = "Menu_ClearNativeTrackerBoxes";
-        boxToolsMenu.DropDownItems.Add(clearNativeTrackerMenu);
+        cleanupMenu.DropDownItems.Add(clearNativeTrackerMenu);
 
         // Add sub-menu: Clear All Trackers for Boxes
         var clearAllTrackerMenu = new ToolStripMenuItem("Clear All Trackers for Boxes") { Image = Resources.icon_tracker_clear_all };
         clearAllTrackerMenu.Click += ClearAllTrackerBoxes;
         clearAllTrackerMenu.Name = "Menu_ClearAllTrackerBoxes";
-        boxToolsMenu.DropDownItems.Add(clearAllTrackerMenu);
+        cleanupMenu.DropDownItems.Add(clearAllTrackerMenu);
 
-        // Add sub-menu: Export Box Report
+        // Keep the report dialog as a direct Custom Tools action; it is not a batch mutation.
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
         boxReportMenu.Click += ShowBoxReportDialog;
         boxReportMenu.Name = "Menu_ExportBoxReport";

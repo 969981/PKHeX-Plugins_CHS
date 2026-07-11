@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Xml.Linq;
 using AutoModPlugins.GUI;
 using FluentAssertions;
 using PKHeX.Core;
@@ -694,6 +695,47 @@ public class BoxReportGeneratorTests
         }
     }
 
+    [Fact]
+    public void GenerateReport_Markdown_UsesContentsAndStructuredEntrySections()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = true,
+                ExportPDF = false,
+                ExportDOCX = false,
+                LanguageId = 9,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var entries = new List<PKM> { CreateTestPikachu(), CreateTestPikachu() };
+            var result = generator.GenerateReport(entries, CreateBlankSave());
+            var markdown = File.ReadAllText(result.GeneratedFiles.Single(f => f.EndsWith(".md")));
+
+            markdown.Should().Contain("### 目录");
+            markdown.Should().Contain("<a id=\"pokemon-25-");
+            markdown.Should().Contain("| 宝可梦总数 | 闪光 | 合法 | 非法 |");
+            markdown.Should().Contain("### 基础信息");
+            markdown.Should().Contain("### 招式");
+            markdown.Should().Contain("语言");
+            markdown.Should().Contain("来源版本");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
     /// <summary>
     /// Tests QuestPDF can export a ribbon-heavy report without layout failure.
     /// 测试 QuestPDF 在大量缎带场景下也能正常导出，不发生布局失败。
@@ -1127,6 +1169,96 @@ public class BoxReportGeneratorTests
             var content = File.ReadAllText(result.GeneratedFiles[0]);
             // Verbose report should contain more detailed information
             content.Should().Contain("Legality:");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_DOCX_UsesStructuredSummaryAndEntryLayout()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = true,
+                LanguageId = 9,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var result = generator.GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var docxPath = result.GeneratedFiles.Single(f => f.EndsWith(".docx"));
+            var documentXml = ReadZipEntryText(docxPath, "word/document.xml");
+            var stylesXml = ReadZipEntryText(docxPath, "word/styles.xml");
+
+            var document = XDocument.Parse(documentXml);
+            document.Root.Should().NotBeNull();
+            documentXml.Should().Contain("w:tblLayout w:type=\"fixed\"");
+            documentXml.Should().Contain("w:pgSz w:w=\"11906\" w:h=\"16838\"");
+            documentXml.Should().Contain("Pikachu");
+            documentXml.Should().Contain("存档摘要");
+            stylesXml.Should().Contain("Microsoft YaHei");
+            stylesXml.Should().Contain("Heading2");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_Excel_UsesFrozenStyledDataSheetAndCompleteFields()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = true,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = false,
+                ExportExcel = true,
+                LanguageId = 9,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var result = generator.GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var xlsxPath = result.GeneratedFiles.Single(f => f.EndsWith(".xlsx"));
+            var sheetXml = ReadZipEntryText(xlsxPath, "xl/worksheets/sheet1.xml");
+            var summaryXml = ReadZipEntryText(xlsxPath, "xl/worksheets/sheet2.xml");
+            var sharedStringsXml = ReadZipEntryText(xlsxPath, "xl/sharedStrings.xml");
+            var stylesXml = ReadZipEntryText(xlsxPath, "xl/styles.xml");
+
+            XDocument.Parse(sheetXml).Root.Should().NotBeNull();
+            XDocument.Parse(summaryXml).Root.Should().NotBeNull();
+            sheetXml.Should().Contain("state=\"frozen\"");
+            sheetXml.Should().Contain("<autoFilter");
+            sharedStringsXml.Should().Contain("HOME追踪码");
+            sharedStringsXml.Should().Contain("回忆技能");
+            summaryXml.Should().Contain("A1:D1");
+            stylesXml.Should().Contain("FF1F4E78");
+            stylesXml.Should().Contain("wrapText=\"1\"");
         }
         finally
         {

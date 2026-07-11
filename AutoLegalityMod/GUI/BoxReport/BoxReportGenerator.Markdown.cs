@@ -16,8 +16,11 @@ public partial class BoxReportGenerator
     private void GenerateMarkdown(List<PokemonReportEntry> entries, string path, string timestamp, ReportSummary? summary)
     {
         var text = ReportText;
+        var generatedAt = summary?.GeneratedAt ?? DateTime.Now;
         var sb = new StringBuilder();
         sb.AppendLine($"# {text.Title}");
+        sb.AppendLine();
+        sb.AppendLine($"> {text.GeneratedAt}: {generatedAt:yyyy-MM-dd HH:mm:ss}");
         sb.AppendLine();
 
         // Summary section
@@ -38,25 +41,27 @@ public partial class BoxReportGenerator
 
             sb.AppendLine($"### {text.Statistics}");
             sb.AppendLine();
-            sb.AppendLine($"- **{text.TotalPokemon}**: {summary.TotalCount}");
-            sb.AppendLine($"  - {text.Male}: {summary.MaleCount}");
-            sb.AppendLine($"  - {text.Female}: {summary.FemaleCount}");
-            sb.AppendLine($"  - {text.Genderless}: {summary.GenderlessCount}");
-            sb.AppendLine($"- **{text.Shiny}**: {summary.ShinyCount}");
-            sb.AppendLine($"- **{text.Legal}**: {summary.LegalCount}");
-            sb.AppendLine($"- **{text.Illegal}**: {summary.IllegalCount}");
+            sb.AppendLine($"| {text.TotalPokemon} | {text.Shiny} | {text.Legal} | {text.Illegal} |");
+            sb.AppendLine("|---:|---:|---:|---:|");
+            sb.AppendLine($"| {summary.TotalCount} | {summary.ShinyCount} | {summary.LegalCount} | {summary.IllegalCount} |");
+            sb.AppendLine();
+            sb.AppendLine($"| {text.Male} | {text.Female} | {text.Genderless} |");
+            sb.AppendLine("|---:|---:|---:|");
+            sb.AppendLine($"| {summary.MaleCount} | {summary.FemaleCount} | {summary.GenderlessCount} |");
             sb.AppendLine();
 
             if (summary.OriginGameCounts.Count > 0)
             {
                 sb.AppendLine($"### {text.OriginGameDistribution}");
                 sb.AppendLine();
+                sb.AppendLine($"| {text.GameVersion} | {text.TotalPokemon} |");
+                sb.AppendLine("|---|---:|");
                 foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
-                {
-                    sb.AppendLine($"- {kvp.Key}: {kvp.Value}");
-                }
+                    sb.AppendLine($"| {EscapeMarkdownTable(kvp.Key)} | {kvp.Value} |");
                 sb.AppendLine();
             }
+
+            AppendMarkdownContents(sb, entries, text);
 
             sb.AppendLine("---");
             sb.AppendLine();
@@ -66,6 +71,7 @@ public partial class BoxReportGenerator
             sb.AppendLine($"{text.GeneratedAt}: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
             sb.AppendLine($"{text.TotalPokemon}: {entries.Count}");
             sb.AppendLine();
+            AppendMarkdownContents(sb, entries, text);
             sb.AppendLine("---");
             sb.AppendLine();
         }
@@ -87,35 +93,37 @@ public partial class BoxReportGenerator
     {
         var text = ReportText;
         var statLabels = GetReportStatLabels();
+        var anchor = $"pokemon-{entry.Species}-{entry.PID:X8}".ToLowerInvariant();
+        sb.AppendLine($"<a id=\"{anchor}\"></a>");
 
         // Header with sprite
         if (_options.IncludeSprite && !string.IsNullOrEmpty(entry.SpriteRelativePath))
         {
-            sb.AppendLine($"![{entry.SpeciesName}]({entry.SpriteRelativePath.Replace('\\', '/')})");
+            sb.AppendLine($"<p align=\"center\"><img src=\"{EscapeMarkdownAttribute(entry.SpriteRelativePath.Replace('\\', '/'))}\" alt=\"{EscapeMarkdownAttribute(entry.SpeciesName)}\" width=\"112\" /></p>");
             sb.AppendLine();
         }
 
         var shinyMark = entry.IsShiny ? " ★" : "";
         var alphaMark = entry.IsAlpha ? " α" : "";
+        var eggMark = entry.IsEgg ? " 🥚" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
-        sb.AppendLine($"## #{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})");
+        sb.AppendLine($"## #{entry.Species:D4} {EscapeMarkdownText(entry.SpeciesName)}{EscapeMarkdownText(formDisplay)}{shinyMark}{alphaMark}{eggMark} (Lv.{entry.Level})");
+
+        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name)
+            ? $"{entry.Type1Name} / {entry.Type2Name}"
+            : entry.Type1Name;
+        sb.AppendLine($"> **{text.Type}**: {EscapeMarkdownText(typeDisplay)}");
 
         if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
         {
-            sb.AppendLine($"**{text.Nickname}**: {entry.Nickname}");
+            sb.AppendLine($"> **{text.Nickname}**: {EscapeMarkdownText(entry.Nickname)}");
         }
 
         // Location info
         if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
         {
-            sb.AppendLine($"**{text.Location}**: {entry.BoxName} - {text.Slot} {entry.SlotIndex + 1}");
+            sb.AppendLine($"> **{text.Location}**: {EscapeMarkdownText(entry.BoxName)} - {text.Slot} {entry.SlotIndex + 1}");
         }
-
-        // Type info
-        var typeDisplay = !string.IsNullOrEmpty(entry.Type2Name)
-            ? $"{entry.Type1Name} / {entry.Type2Name}"
-            : entry.Type1Name;
-        sb.AppendLine($"**{text.Type}**: {typeDisplay}");
 
         if (_options.IncludeBasicInfo)
         {
@@ -133,7 +141,8 @@ public partial class BoxReportGenerator
             if (!string.IsNullOrEmpty(entry.Characteristic))
                 sb.AppendLine($"- **{text.Characteristic}**: {entry.Characteristic}");
 
-            sb.AppendLine($"- **{text.Ability}**: {entry.Ability}");
+            var abilityDisplay = entry.AbilityNumber > 0 ? $"{entry.Ability} ({entry.AbilityNumber})" : entry.Ability;
+            sb.AppendLine($"- **{text.Ability}**: {EscapeMarkdownText(abilityDisplay)}");
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
                 if (!string.IsNullOrEmpty(entry.HeldItemIconPath))
@@ -161,6 +170,7 @@ public partial class BoxReportGenerator
 
             sb.AppendLine();
             sb.AppendLine($"- **{text.Trainer}**: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})");
+            sb.AppendLine($"- **{text.Language}**: {EscapeMarkdownText(entry.TrainerLanguageName)}");
             if (entry.HomeTracker > 0)
                 sb.AppendLine($"- **{text.HomeTracker}**: {entry.HomeTracker}");
         }
@@ -244,7 +254,12 @@ public partial class BoxReportGenerator
             sb.AppendLine($"- **{text.MetLevel}**: Lv.{entry.MetLevel}");
             if (entry.MetDate.HasValue)
                 sb.AppendLine($"- **{text.MetDate}**: {entry.MetDate.Value:yyyy/MM/dd}");
+            if (!string.IsNullOrEmpty(entry.EggLocation))
+                sb.AppendLine($"- **{text.EggLocation}**: {EscapeMarkdownText(entry.EggLocation)}");
+            sb.AppendLine($"- **{text.Language}**: {EscapeMarkdownText(entry.LanguageName)}");
             sb.AppendLine($"- **{text.Friendship}**: {entry.Friendship}");
+            if (entry.OriginalTrainerFriendship != entry.Friendship)
+                sb.AppendLine($"- **{text.OriginalTrainerFriendship}**: {entry.OriginalTrainerFriendship}");
             if (entry.FatefulEncounter)
                 sb.AppendLine($"- **{text.FatefulEncounter}**: {text.Yes}");
         }
@@ -302,4 +317,33 @@ public partial class BoxReportGenerator
         sb.AppendLine("---");
         sb.AppendLine();
     }
+
+    private void AppendMarkdownContents(StringBuilder sb, List<PokemonReportEntry> entries, BoxReportText text)
+    {
+        if (entries.Count == 0)
+            return;
+
+        sb.AppendLine($"### {text.Contents}");
+        sb.AppendLine();
+        sb.AppendLine($"| # | {text.Title} | {text.Type} | {text.Legality} |");
+        sb.AppendLine("|---:|---|---|---|");
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var anchor = $"pokemon-{entry.Species}-{entry.PID:X8}".ToLowerInvariant();
+            var form = string.IsNullOrEmpty(entry.FormName) ? "" : $" ({entry.FormName})";
+            var shiny = entry.IsShiny ? " ★" : "";
+            var status = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
+            sb.AppendLine($"| {i + 1} | [{EscapeMarkdownTable(entry.SpeciesName + form + shiny)}](#{anchor}) | Lv.{entry.Level} | {status} |");
+        }
+        sb.AppendLine();
+    }
+
+    private static string EscapeMarkdownText(string? value) => string.IsNullOrEmpty(value)
+        ? string.Empty
+        : value.Replace("\\", "\\\\").Replace("`", "\\`").Replace("\r", " ").Replace("\n", " ");
+
+    private static string EscapeMarkdownTable(string? value) => EscapeMarkdownText(value).Replace("|", "\\|");
+
+    private static string EscapeMarkdownAttribute(string? value) => EscapeMarkdownText(value).Replace("\"", "&quot;");
 }

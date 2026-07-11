@@ -247,17 +247,34 @@ public partial class BoxReportGenerator
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:docDefaults>
+                    <w:rPrDefault><w:rPr>
+                        <w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Microsoft YaHei"/>
+                        <w:sz w:val="21"/>
+                        <w:color w:val="243447"/>
+                    </w:rPr></w:rPrDefault>
+                    <w:pPrDefault><w:pPr>
+                        <w:spacing w:after="80" w:line="276" w:lineRule="auto"/>
+                    </w:pPr></w:pPrDefault>
+                </w:docDefaults>
+                <w:style w:type="paragraph" w:styleId="Normal" w:default="1">
+                    <w:name w:val="Normal"/>
+                    <w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Microsoft YaHei"/><w:sz w:val="21"/></w:rPr>
+                </w:style>
                 <w:style w:type="paragraph" w:styleId="Title">
                     <w:name w:val="Title"/>
-                    <w:rPr><w:b/><w:sz w:val="48"/></w:rPr>
+                    <w:pPr><w:spacing w:after="140"/></w:pPr>
+                    <w:rPr><w:b/><w:color w:val="17365D"/><w:sz w:val="44"/></w:rPr>
                 </w:style>
                 <w:style w:type="paragraph" w:styleId="Heading1">
                     <w:name w:val="Heading 1"/>
-                    <w:rPr><w:b/><w:sz w:val="32"/></w:rPr>
+                    <w:pPr><w:keepNext/><w:spacing w:before="180" w:after="80"/></w:pPr>
+                    <w:rPr><w:b/><w:color w:val="17365D"/><w:sz w:val="28"/></w:rPr>
                 </w:style>
                 <w:style w:type="paragraph" w:styleId="Heading2">
                     <w:name w:val="Heading 2"/>
-                    <w:rPr><w:b/><w:sz w:val="28"/></w:rPr>
+                    <w:pPr><w:keepNext/><w:spacing w:before="120" w:after="50"/></w:pPr>
+                    <w:rPr><w:b/><w:color w:val="1F4E78"/><w:sz w:val="24"/></w:rPr>
                 </w:style>
             </w:styles>
             """;
@@ -280,33 +297,14 @@ public partial class BoxReportGenerator
         sb.AppendLine("<w:body>");
 
         // Title
-        sb.AppendLine(CreateDocxParagraph("宝可梦盒子报告 (Pokémon Box Report)", true, 48));
+        sb.AppendLine(CreateDocxParagraph("宝可梦盒子报告 (Pokémon Box Report)", true, 44, "Title"));
+        sb.AppendLine(CreateDocxParagraph($"生成时间: {summary?.GeneratedAt:yyyy-MM-dd HH:mm:ss}", false, 18));
 
         // Summary
         if (summary != null && _options.IncludeSummary)
         {
-            sb.AppendLine(CreateDocxParagraph("存档摘要", true, 32));
-            sb.AppendLine(CreateDocxParagraph($"训练家: {summary.TrainerName} ({summary.TrainerGender}) | 语言: {summary.Language}"));
-            sb.AppendLine(CreateDocxParagraph($"TID/SID: {summary.TID16} / {summary.SID16}"));
-            if (summary.TrainerTID7 > 0)
-                sb.AppendLine(CreateDocxParagraph($"完整ID: {summary.TrainerTID7} / {summary.TrainerSID7}"));
-            sb.AppendLine(CreateDocxParagraph($"游戏版本: {summary.GameVersion}"));
-            sb.AppendLine(CreateDocxParagraph($"生成时间: {summary.GeneratedAt:yyyy-MM-dd HH:mm:ss}"));
-            sb.AppendLine(CreateDocxParagraph(""));
-            sb.AppendLine(CreateDocxParagraph($"宝可梦总数: {summary.TotalCount}"));
-            sb.AppendLine(CreateDocxParagraph($"  ♂: {summary.MaleCount} | ♀: {summary.FemaleCount} | 无性别: {summary.GenderlessCount}"));
-            sb.AppendLine(CreateDocxParagraph($"闪光: {summary.ShinyCount} | 合法: {summary.LegalCount} | 非法: {summary.IllegalCount}"));
-            sb.AppendLine(CreateDocxParagraph(""));
-
-            if (summary.OriginGameCounts.Count > 0)
-            {
-                sb.AppendLine(CreateDocxParagraph("来源版本分布:", true, 24));
-                foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
-                {
-                    sb.AppendLine(CreateDocxParagraph($"  {kvp.Key}: {kvp.Value}"));
-                }
-            }
-            sb.AppendLine(CreateDocxParagraph("─────────────────────────────────────"));
+            sb.AppendLine(CreateDocxSectionHeading("存档摘要"));
+            sb.AppendLine(CreateDocxSummaryTable(summary));
         }
 
         // Individual entries
@@ -315,6 +313,7 @@ public partial class BoxReportGenerator
             GenerateDocxEntry(sb, entry, imageIds);
         }
 
+        sb.AppendLine("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"900\" w:right=\"900\" w:bottom=\"900\" w:left=\"900\" w:header=\"450\" w:footer=\"450\" w:gutter=\"0\"/><w:cols w:num=\"1\"/></w:sectPr>");
         sb.AppendLine("</w:body>");
         sb.AppendLine("</w:document>");
         return sb.ToString();
@@ -326,57 +325,11 @@ public partial class BoxReportGenerator
         var alphaMark = entry.IsAlpha ? " α" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
 
-        // Add sprite image if available (scale to fit while preserving aspect ratio)
-        var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
-        if (_options.IncludeSprite && imageIds.TryGetValue(spriteKey, out var spriteRId))
-        {
-            int spriteW = 68, spriteH = 56;
-            if (entry.SpriteImage != null)
-            {
-                spriteW = entry.SpriteImage.Width;
-                spriteH = entry.SpriteImage.Height;
-            }
-            // Scale to max height 56px, preserving aspect ratio
-            const int maxH = 56;
-            if (spriteH > maxH)
-            {
-                spriteW = spriteW * maxH / spriteH;
-                spriteH = maxH;
-            }
-            sb.AppendLine(CreateDocxImageParagraph(spriteRId, spriteW, spriteH));
-        }
-
-        sb.AppendLine(CreateDocxParagraph($"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark} (Lv.{entry.Level})", true, 28));
-
-        if (!string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName)
-            sb.AppendLine(CreateDocxParagraph($"昵称: {entry.Nickname}"));
-
-        if (_options.IncludeLocationInfo && entry.BoxIndex >= 0)
-            sb.AppendLine(CreateDocxParagraph($"位置: {entry.BoxName} - 槽位 {entry.SlotIndex + 1}"));
-
-        // Type with icons (type icons are typically 32x16 aspect ratio)
-        sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">属性: </w:t></w:r>");
-        var type1Key = $"type1_{entry.Species}_{entry.PID:X8}";
-        if (imageIds.TryGetValue(type1Key, out var type1RId))
-        {
-            sb.Append(CreateDocxInlineImage(type1RId, 36, 16));
-        }
-        sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type1Name}</w:t></w:r>");
-        if (!string.IsNullOrEmpty(entry.Type2Name))
-        {
-            var type2Key = $"type2_{entry.Species}_{entry.PID:X8}";
-            if (imageIds.TryGetValue(type2Key, out var type2RId))
-            {
-                sb.Append($"<w:r><w:t xml:space=\"preserve\"> / </w:t></w:r>");
-                sb.Append(CreateDocxInlineImage(type2RId, 36, 16));
-            }
-            sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Type2Name}</w:t></w:r>");
-        }
-        sb.AppendLine("</w:p>");
+        sb.AppendLine(CreateDocxEntryHeader(entry, imageIds, shinyMark, alphaMark, formDisplay));
 
         if (_options.IncludeBasicInfo)
         {
-            sb.AppendLine(CreateDocxParagraph("基础信息", true, 24));
+            sb.AppendLine(CreateDocxSectionHeading("基础信息"));
             sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}"));
 
             if (entry.HasMintNature)
@@ -428,7 +381,7 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeMoves && entry.Moves != null)
         {
-            sb.AppendLine(CreateDocxParagraph("招式", true, 24));
+            sb.AppendLine(CreateDocxSectionHeading("招式"));
             for (int i = 0; i < entry.Moves.Length; i++)
             {
                 var move = entry.Moves[i];
@@ -454,7 +407,7 @@ public partial class BoxReportGenerator
             var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
             if (validRelearns.Count > 0)
             {
-                sb.AppendLine(CreateDocxParagraph("回忆技能", true, 24));
+                sb.AppendLine(CreateDocxSectionHeading("回忆技能"));
                 sb.AppendLine(CreateDocxParagraph(string.Join(", ", validRelearns)));
             }
         }
@@ -464,7 +417,7 @@ public partial class BoxReportGenerator
             var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
-                sb.AppendLine(CreateDocxParagraph("游戏特殊属性", true, 24));
+                sb.AppendLine(CreateDocxSectionHeading("游戏特殊属性"));
 
                 // Size/Scale info
                 if (entry.Scale > 0)
@@ -502,7 +455,7 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeAdditionalInfo)
         {
-            sb.AppendLine(CreateDocxParagraph("附加信息", true, 24));
+            sb.AppendLine(CreateDocxSectionHeading("附加信息"));
             sb.AppendLine(CreateDocxParagraph($"来源版本: {entry.OriginGame}"));
             if (!string.IsNullOrEmpty(entry.MetLocation))
                 sb.AppendLine(CreateDocxParagraph($"相遇地点: {entry.MetLocation}"));
@@ -516,7 +469,7 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
-            sb.AppendLine(CreateDocxParagraph($"缎带 ({entry.RibbonCount})", true, 24));
+            sb.AppendLine(CreateDocxSectionHeading($"缎带 ({entry.RibbonCount})"));
             // Add ribbon icons in a row (18x18 for inline display)
             sb.Append("<w:p>");
             int ribbonIdx = 0;
@@ -537,7 +490,7 @@ public partial class BoxReportGenerator
         if (_options.IncludeLegalityReport)
         {
             var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
-            sb.AppendLine(CreateDocxParagraph($"合法性: {legalText}", true, 24));
+            sb.AppendLine(CreateDocxSectionHeading($"合法性: {legalText}"));
             if (_options.VerboseLegalityReport || !entry.IsLegal)
             {
                 if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
@@ -550,19 +503,104 @@ public partial class BoxReportGenerator
             }
         }
 
-        sb.AppendLine(CreateDocxParagraph("─────────────────────────────────────"));
+        sb.AppendLine(CreateDocxParagraph("", false, 8));
     }
 
-    private static string CreateDocxParagraph(string text, bool bold = false, int fontSize = 22)
+    private static string CreateDocxParagraph(string text, bool bold = false, int fontSize = 22, string? styleId = null)
     {
         var escapedText = System.Security.SecurityElement.Escape(text);
         var boldTag = bold ? "<w:b/>" : "";
+        var styleTag = styleId is null ? "" : $"<w:pStyle w:val=\"{styleId}\"/>";
         return $"""
             <w:p>
-                <w:pPr><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr></w:pPr>
-                <w:r><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr><w:t xml:space="preserve">{escapedText}</w:t></w:r>
+                <w:pPr>{styleTag}<w:spacing w:after="70" w:line="276" w:lineRule="auto"/><w:rPr>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr></w:pPr>
+                <w:r><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Microsoft YaHei"/>{boldTag}<w:sz w:val="{fontSize}"/></w:rPr><w:t xml:space="preserve">{escapedText}</w:t></w:r>
             </w:p>
             """;
+    }
+
+    private static string CreateDocxSectionHeading(string text)
+    {
+        var escaped = System.Security.SecurityElement.Escape(text);
+        return $"""
+            <w:p>
+                <w:pPr><w:pStyle w:val="Heading2"/><w:keepNext/><w:spacing w:before="120" w:after="50"/><w:shd w:val="clear" w:fill="EAF2F8"/><w:ind w:left="80"/></w:pPr>
+                <w:r><w:rPr><w:b/><w:color w:val="1F4E78"/><w:sz w:val="23"/></w:rPr><w:t>{escaped}</w:t></w:r>
+            </w:p>
+            """;
+    }
+
+    private static string CreateDocxSummaryTable(ReportSummary summary)
+    {
+        var rows = new List<(string Label, string Value)>
+        {
+            ("训练家", $"{summary.TrainerName} ({summary.TrainerGender})"),
+            ("游戏版本", summary.GameVersion),
+            ("语言", summary.Language),
+            ("TID / SID", $"{summary.TID16} / {summary.SID16}"),
+            ("宝可梦总数", summary.TotalCount.ToString()),
+            ("性别分布", $"♂ {summary.MaleCount}　♀ {summary.FemaleCount}　无性别 {summary.GenderlessCount}"),
+            ("闪光", summary.ShinyCount.ToString()),
+            ("合法性", $"合法 {summary.LegalCount}　非法 {summary.IllegalCount}"),
+        };
+        if (summary.TrainerTID7 > 0)
+            rows.Insert(4, ("完整 ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}"));
+
+        var sb = new StringBuilder();
+        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:left w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:right w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
+        foreach (var (label, value) in rows)
+        {
+            var fill = label is "闪光" or "合法性" ? "F2F8FC" : "FFFFFF";
+            sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"{fill}\"/></w:tcPr>{CreateDocxCellParagraph(label, true, "1F4E78")}</w:tc><w:tc>{CreateDocxCellParagraph(value, false, "243447")}</w:tc></w:tr>");
+        }
+        if (summary.OriginGameCounts.Count > 0)
+        {
+            var origins = string.Join("　", summary.OriginGameCounts.OrderByDescending(x => x.Value).Select(x => $"{x.Key}: {x.Value}"));
+            sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{CreateDocxCellParagraph("来源版本", true, "1F4E78")}</w:tc><w:tc>{CreateDocxCellParagraph(origins, false, "243447")}</w:tc></w:tr>");
+        }
+        sb.AppendLine("</w:tbl>");
+        return sb.ToString();
+    }
+
+    private static string CreateDocxEntryHeader(PokemonReportEntry entry, Dictionary<string, int> imageIds, string shinyMark, string alphaMark, string formDisplay)
+    {
+        var title = $"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark}　Lv.{entry.Level}";
+        var subtitle = !string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName ? $"昵称: {entry.Nickname}" : "";
+        if (entry.IsEgg)
+            subtitle = string.IsNullOrEmpty(subtitle) ? "蛋" : $"{subtitle}　蛋";
+        var location = entry.BoxIndex >= 0 ? $"{entry.BoxName} · 槽位 {entry.SlotIndex + 1}" : "未指定盒子位置";
+        var types = string.Join(" / ", new[] { entry.Type1Name, entry.Type2Name }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
+        var sprite = "";
+        if (imageIds.TryGetValue(spriteKey, out var spriteRId))
+        {
+            var spriteW = 68;
+            var spriteH = 56;
+            if (entry.SpriteImage != null && entry.SpriteImage.Height > 0)
+            {
+                spriteH = Math.Min(72, entry.SpriteImage.Height);
+                spriteW = Math.Max(40, entry.SpriteImage.Width * spriteH / entry.SpriteImage.Height);
+            }
+            sprite = CreateDocxImageParagraph(spriteRId, spriteW, spriteH);
+        }
+        else
+        {
+            sprite = CreateDocxCellParagraph("　", false, "FFFFFF");
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:left w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:right w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
+        sb.Append($"<w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/><w:shd w:val=\"clear\" w:fill=\"1F4E78\"/></w:tcPr>{CreateDocxCellParagraph(title, true, "FFFFFF", 27)}</w:tc></w:tr>");
+        sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{sprite}</w:tc><w:tc>{CreateDocxCellParagraph(subtitle, false, "243447", 20)}{CreateDocxCellParagraph($"属性: {types}", false, "243447", 20)}{CreateDocxCellParagraph($"位置: {location}", false, "587080", 18)}</w:tc></w:tr>");
+        sb.AppendLine("</w:tbl>");
+        return sb.ToString();
+    }
+
+    private static string CreateDocxCellParagraph(string text, bool bold, string color, int fontSize = 20)
+    {
+        var escaped = System.Security.SecurityElement.Escape(text);
+        var boldTag = bold ? "<w:b/>" : "";
+        return $"<w:p><w:pPr><w:spacing w:after=\"40\"/><w:jc w:val=\"left\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Aptos\" w:hAnsi=\"Aptos\" w:eastAsia=\"Microsoft YaHei\"/>{boldTag}<w:color w:val=\"{color}\"/><w:sz w:val=\"{fontSize}\"/></w:rPr><w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>";
     }
 
     private static string CreateDocxImageParagraph(int rId, int widthPx, int heightPx)
