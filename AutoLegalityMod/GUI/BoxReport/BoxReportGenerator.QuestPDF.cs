@@ -158,6 +158,8 @@ public partial class BoxReportGenerator
             if (_options.IncludeBasicInfo)
                 ComposeQuestBasicInfo(col, entry);
 
+            ComposeQuestAdvancedInfo(col, entry);
+
             if (_options.IncludeMoves && entry.Moves != null)
                 ComposeQuestMoves(col, entry);
 
@@ -222,7 +224,7 @@ public partial class BoxReportGenerator
         var text = ReportText;
         var statLabels = GetReportStatLabels();
 
-        col.Item().Text($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | {text.Gender}: {entry.Gender}").FontSize(8);
+        col.Item().Text($"{text.Gender}: {entry.Gender}").FontSize(8);
 
         var natureText = entry.HasMintNature
             ? $"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
@@ -325,9 +327,45 @@ public partial class BoxReportGenerator
         }
 
         col.Item().Text($"{text.Trainer}: {entry.OT} ({entry.OriginalTrainerGender}) | {text.Language}: {entry.TrainerLanguageName}").FontSize(8);
-        col.Item().Text($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}").FontSize(8);
-        if (entry.HomeTracker > 0)
-            col.Item().Text($"{text.HomeTracker}: {entry.HomeTracker}").FontSize(8).FontColor(Colors.Teal.Darken1);
+    }
+
+    private void ComposeQuestAdvancedInfo(ColumnDescriptor col, PokemonReportEntry entry)
+    {
+        var text = ReportText;
+        var includeDetailed = _options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality);
+        if (!_options.HasRenderableAdvanced(entry))
+            return;
+
+        col.Item().Text(text.AdvancedInfo).FontSize(9).Bold().FontColor(Colors.Blue.Darken2);
+
+        if (_options.Has(ReportAdvancedFields.Identity))
+        {
+            col.Item().Text($"{text.Identity}: {text.PID} {entry.PID:X8} | {text.EC} {entry.EncryptionConstant:X8}").FontSize(8);
+            col.Item().Text($"TID / SID / TSV: {entry.TID} / {entry.SID} / {entry.TSV}").FontSize(8);
+            if (entry.HomeTracker > 0)
+                col.Item().Text($"{text.HomeTracker}: {entry.HomeTracker}").FontSize(8).FontColor(Colors.Teal.Darken1);
+        }
+
+        if (_options.Has(ReportAdvancedFields.Rng) && !string.IsNullOrEmpty(entry.PIDIVMethod))
+            col.Item().Text($"{text.Rng}: {entry.PIDIVMethod}").FontSize(8);
+
+        if (_options.Has(ReportAdvancedFields.Encounter) && (!string.IsNullOrEmpty(entry.EncounterName) || !string.IsNullOrEmpty(entry.EncounterType)))
+        {
+            col.Item().Text($"{text.EncounterName}: {entry.EncounterName}").FontSize(8);
+            if (!string.IsNullOrEmpty(entry.EncounterType))
+                col.Item().Text($"{text.EncounterType}: {entry.EncounterType}").FontSize(8);
+        }
+
+        if (includeDetailed && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
+        {
+            col.Item().Text($"{text.Legality}: ").FontSize(8).Bold();
+            foreach (var line in entry.LegalityReportVerbose.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed))
+                    col.Item().PaddingLeft(20).Text(trimmed).FontSize(7).FontColor(Colors.Grey.Medium);
+            }
+        }
     }
 
     private void ComposeQuestMoves(ColumnDescriptor col, PokemonReportEntry entry)
@@ -433,15 +471,5 @@ public partial class BoxReportGenerator
         var legalText = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
         col.Item().Text($"{text.Legality}: {legalText}").FontSize(8).FontColor(legalColor);
 
-        if ((_options.VerboseLegalityReport || !entry.IsLegal) && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
-        {
-            var lines = entry.LegalityReportVerbose.Split('\n');
-            foreach (var line in lines)
-            {
-                var trimmed = line.Trim();
-                if (!string.IsNullOrWhiteSpace(trimmed))
-                    col.Item().PaddingLeft(20).Text(trimmed).FontSize(7).FontColor(Colors.Grey.Medium);
-            }
-        }
     }
 }

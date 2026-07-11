@@ -42,6 +42,15 @@ public class PokemonReportEntry
     /// <summary>Encryption Constant / 加密常数</summary>
     public uint EncryptionConstant { get; set; }
 
+    /// <summary>PID/IV method analysis result / PID/个体值方法分析结果</summary>
+    public string PIDIVMethod { get; set; } = "";
+
+    /// <summary>Matched encounter name / 匹配到的遭遇名称</summary>
+    public string EncounterName { get; set; } = "";
+
+    /// <summary>Matched encounter type / 匹配到的遭遇类型</summary>
+    public string EncounterType { get; set; } = "";
+
     // Location info
     /// <summary>Box index (-1 if not in box) / 盒子索引</summary>
     public int BoxIndex { get; set; } = -1;

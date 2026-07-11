@@ -48,11 +48,18 @@ public class ReportDataCollector
         // Count legal/illegal
         foreach (var pk in pkList)
         {
-            var la = new LegalityAnalysis(pk);
-            if (la.Valid)
-                summary.LegalCount++;
-            else
+            try
+            {
+                var la = new LegalityAnalysis(pk);
+                if (la.Valid)
+                    summary.LegalCount++;
+                else
+                    summary.IllegalCount++;
+            }
+            catch
+            {
                 summary.IllegalCount++;
+            }
         }
 
         // Group by origin game
@@ -184,10 +191,34 @@ public class ReportDataCollector
         CollectIconData(pk, entry);
 
         // Legality
-        var la = new LegalityAnalysis(pk);
-        entry.IsLegal = la.Valid;
-        entry.LegalityReportSimple = la.Valid ? "✅ 合法 (Legal)" : "❌ 不合法 (Illegal)";
-        entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);
+        try
+        {
+            var la = new LegalityAnalysis(pk);
+            entry.IsLegal = la.Valid;
+            entry.LegalityReportSimple = la.Valid ? "✅ 合法 (Legal)" : "❌ 不合法 (Illegal)";
+            entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);
+
+            if (la.EncounterOriginal is { } encounter)
+            {
+                entry.EncounterName = encounter.Name ?? "";
+                entry.EncounterType = encounter.GetType().Name;
+            }
+        }
+        catch (Exception ex)
+        {
+            entry.IsLegal = false;
+            entry.LegalityReportSimple = "⚠ 无法分析 (Analysis failed)";
+            entry.LegalityReportVerbose = ex.Message;
+        }
+
+        try
+        {
+            entry.PIDIVMethod = MethodFinder.Analyze(pk).Type.ToString();
+        }
+        catch
+        {
+            entry.PIDIVMethod = "";
+        }
 
         return entry;
     }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -72,6 +73,8 @@ public class BoxReportGeneratorTests
         options.ExportDOCX.Should().BeFalse();
         options.NativePDF.Should().BeFalse();
         options.LanguageId.Should().Be(9); // Simplified Chinese
+        options.ImageLayout.Should().Be(ImageReportLayout.Grid);
+        options.AdvancedFields.Should().Be(ReportAdvancedFields.None);
     }
 
     /// <summary>
@@ -115,6 +118,8 @@ public class BoxReportGeneratorTests
         var result = new BoxReportResult();
 
         result.ProcessedCount.Should().Be(0);
+        result.FailedCount.Should().Be(0);
+        result.Failures.Should().BeEmpty();
         result.GeneratedFiles.Should().NotBeNull();
         result.GeneratedFiles.Should().BeEmpty();
     }
@@ -491,6 +496,82 @@ public class BoxReportGeneratorTests
         return pk;
     }
 
+    [Fact]
+    public void GenerateReport_Markdown_HidesAdvancedFieldsByDefault()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = false,
+                IncludeBasicInfo = true,
+                IncludeMoves = false,
+                IncludeSprite = false,
+                IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false,
+                IncludeRibbons = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = true,
+                ExportPDF = false,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var content = File.ReadAllText(result.GeneratedFiles.Single(f => f.EndsWith(".md")));
+
+            content.Should().NotContain("**PID**");
+            content.Should().NotContain("**EC**");
+            content.Should().NotContain("高级信息");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_Markdown_EmitsSelectedAdvancedIdentityFields()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = false,
+                IncludeBasicInfo = false,
+                IncludeMoves = false,
+                IncludeSprite = false,
+                IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false,
+                IncludeRibbons = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = true,
+                ExportPDF = false,
+                AdvancedFields = ReportAdvancedFields.Identity,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var content = File.ReadAllText(result.GeneratedFiles.Single(f => f.EndsWith(".md")));
+
+            content.Should().Contain("高级信息");
+            content.Should().Contain("**PID**");
+            content.Should().Contain("**EC**");
+            content.Should().Contain("TID / SID / TSV");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
     private static PKM CreateDecoratedTestPikachu()
     {
         var pk = (PK9)CreateTestPikachu();
@@ -561,6 +642,77 @@ public class BoxReportGeneratorTests
             fileBytes[1].Should().Be(0x4B);
             fileBytes[2].Should().Be(0x03);
             fileBytes[3].Should().Be(0x04);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_PNG_MultipleEntriesUsesSpaciousReportCanvas()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = true,
+                ExportMarkdown = false,
+                ExportPNG = true,
+                ExportPDF = false,
+                LanguageId = 9,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var result = generator.GenerateReport(
+                [CreateTestPikachu(), CreateTestPikachu(), CreateTestPikachu(), CreateTestPikachu()],
+                CreateBlankSave());
+            var pngPath = result.GeneratedFiles.Single(f => f.EndsWith(".png"));
+
+            using var bitmap = new Bitmap(pngPath);
+            bitmap.Width.Should().BeGreaterThan(1200);
+            bitmap.Height.Should().BeGreaterThan(700);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_PNG_SingleColumnLayoutUsesWideCards()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = false,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportPNG = true,
+                ExportPDF = false,
+                ImageLayout = ImageReportLayout.SingleColumn,
+            };
+
+            var generator = new BoxReportGenerator(options, tempDir);
+            var result = generator.GenerateReport([CreateTestPikachu(), CreateTestPikachu()], CreateBlankSave());
+            var pngPath = result.GeneratedFiles.Single(f => f.EndsWith(".png"));
+
+            using var bitmap = new Bitmap(pngPath);
+            bitmap.Width.Should().BeGreaterThan(850);
+            bitmap.Height.Should().BeGreaterThan(600);
         }
         finally
         {
@@ -1239,6 +1391,7 @@ public class BoxReportGeneratorTests
                 ExportPDF = false,
                 ExportDOCX = false,
                 ExportExcel = true,
+                AdvancedFields = ReportAdvancedFields.Identity,
                 LanguageId = 9,
             };
 

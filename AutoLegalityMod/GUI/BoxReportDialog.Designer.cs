@@ -43,6 +43,9 @@ partial class BoxReportDialog
         RB_LegalityVerbose = new System.Windows.Forms.RadioButton();
         RB_LegalitySimple = new System.Windows.Forms.RadioButton();
         GB_Format = new System.Windows.Forms.GroupBox();
+        GB_ImageOptions = new System.Windows.Forms.GroupBox();
+        RB_ImageSingleColumn = new System.Windows.Forms.RadioButton();
+        RB_ImageGrid = new System.Windows.Forms.RadioButton();
         CHK_DOCX = new System.Windows.Forms.CheckBox();
         CHK_PDF = new System.Windows.Forms.CheckBox();
         CHK_PNG = new System.Windows.Forms.CheckBox();
@@ -58,6 +61,7 @@ partial class BoxReportDialog
         GB_Content.SuspendLayout();
         GB_Legality.SuspendLayout();
         GB_Format.SuspendLayout();
+        GB_ImageOptions.SuspendLayout();
         GB_Language.SuspendLayout();
         SuspendLayout();
         // 
@@ -376,6 +380,39 @@ partial class BoxReportDialog
         GB_Format.TabIndex = 3;
         GB_Format.TabStop = false;
         GB_Format.Text = "导出格式 (Format)";
+        //
+        // GB_ImageOptions
+        //
+        GB_ImageOptions.Controls.Add(RB_ImageSingleColumn);
+        GB_ImageOptions.Controls.Add(RB_ImageGrid);
+        GB_ImageOptions.Location = new System.Drawing.Point(12, 400);
+        GB_ImageOptions.Name = "GB_ImageOptions";
+        GB_ImageOptions.Size = new System.Drawing.Size(350, 50);
+        GB_ImageOptions.TabIndex = 5;
+        GB_ImageOptions.TabStop = false;
+        GB_ImageOptions.Text = "图片选项";
+        //
+        // RB_ImageGrid
+        //
+        RB_ImageGrid.AutoSize = true;
+        RB_ImageGrid.Checked = true;
+        RB_ImageGrid.Location = new System.Drawing.Point(10, 22);
+        RB_ImageGrid.Name = "RB_ImageGrid";
+        RB_ImageGrid.Size = new System.Drawing.Size(116, 21);
+        RB_ImageGrid.TabIndex = 0;
+        RB_ImageGrid.TabStop = true;
+        RB_ImageGrid.Text = "三列卡片（推荐）";
+        RB_ImageGrid.UseVisualStyleBackColor = true;
+        //
+        // RB_ImageSingleColumn
+        //
+        RB_ImageSingleColumn.AutoSize = true;
+        RB_ImageSingleColumn.Location = new System.Drawing.Point(155, 22);
+        RB_ImageSingleColumn.Name = "RB_ImageSingleColumn";
+        RB_ImageSingleColumn.Size = new System.Drawing.Size(116, 21);
+        RB_ImageSingleColumn.TabIndex = 1;
+        RB_ImageSingleColumn.Text = "单列详情";
+        RB_ImageSingleColumn.UseVisualStyleBackColor = true;
         // 
         // CHK_Markdown
         // 
@@ -394,8 +431,9 @@ partial class BoxReportDialog
         CHK_PNG.Name = "CHK_PNG";
         CHK_PNG.Size = new System.Drawing.Size(87, 21);
         CHK_PNG.TabIndex = 1;
-        CHK_PNG.Text = "PNG 图片";
+        CHK_PNG.Text = "图片";
         CHK_PNG.UseVisualStyleBackColor = true;
+        CHK_PNG.CheckedChanged += CHK_PNG_CheckedChanged;
         // 
         // CHK_PDF
         // 
@@ -480,7 +518,7 @@ partial class BoxReportDialog
         // 
         // B_Export
         // 
-        B_Export.Location = new System.Drawing.Point(377, 402);
+        B_Export.Location = new System.Drawing.Point(377, 458);
         B_Export.Name = "B_Export";
         B_Export.Size = new System.Drawing.Size(90, 30);
         B_Export.TabIndex = 5;
@@ -490,7 +528,7 @@ partial class BoxReportDialog
         // 
         // B_Cancel
         // 
-        B_Cancel.Location = new System.Drawing.Point(482, 402);
+        B_Cancel.Location = new System.Drawing.Point(482, 458);
         B_Cancel.Name = "B_Cancel";
         B_Cancel.Size = new System.Drawing.Size(90, 30);
         B_Cancel.TabIndex = 6;
@@ -502,9 +540,10 @@ partial class BoxReportDialog
         // 
         AutoScaleDimensions = new System.Drawing.SizeF(7F, 17F);
         AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-        ClientSize = new System.Drawing.Size(584, 446);
+        ClientSize = new System.Drawing.Size(584, 502);
         Controls.Add(B_Cancel);
         Controls.Add(B_Export);
+        Controls.Add(GB_ImageOptions);
         Controls.Add(GB_Language);
         Controls.Add(GB_Format);
         Controls.Add(GB_Legality);
@@ -528,6 +567,8 @@ partial class BoxReportDialog
         GB_Legality.PerformLayout();
         GB_Format.ResumeLayout(false);
         GB_Format.PerformLayout();
+        GB_ImageOptions.ResumeLayout(false);
+        GB_ImageOptions.PerformLayout();
         PNL_PdfOptions.ResumeLayout(false);
         PNL_PdfOptions.PerformLayout();
         GB_Language.ResumeLayout(false);
@@ -563,6 +604,9 @@ partial class BoxReportDialog
     private System.Windows.Forms.RadioButton RB_LegalityVerbose;
     private System.Windows.Forms.RadioButton RB_LegalitySimple;
     private System.Windows.Forms.GroupBox GB_Format;
+    private System.Windows.Forms.GroupBox GB_ImageOptions;
+    private System.Windows.Forms.RadioButton RB_ImageGrid;
+    private System.Windows.Forms.RadioButton RB_ImageSingleColumn;
     private System.Windows.Forms.CheckBox CHK_DOCX;
     private System.Windows.Forms.CheckBox CHK_PDF;
     private System.Windows.Forms.Panel PNL_PdfOptions;

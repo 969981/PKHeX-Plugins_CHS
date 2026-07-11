@@ -80,8 +80,16 @@ public partial class BoxReportGenerator
         var entries = new List<PokemonReportEntry>();
         foreach (var (pk, boxIndex, slotIndex) in pkListWithLocation)
         {
-            var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex);
-            entries.Add(entry);
+            try
+            {
+                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex);
+                entries.Add(entry);
+            }
+            catch (Exception ex)
+            {
+                result.FailedCount++;
+                result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
+            }
         }
 
         result.ProcessedCount = entries.Count;

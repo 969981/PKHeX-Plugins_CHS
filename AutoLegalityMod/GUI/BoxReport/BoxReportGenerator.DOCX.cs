@@ -330,7 +330,7 @@ public partial class BoxReportGenerator
         if (_options.IncludeBasicInfo)
         {
             sb.AppendLine(CreateDocxSectionHeading("基础信息"));
-            sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8} | 性别: {entry.Gender}"));
+            sb.AppendLine(CreateDocxParagraph($"性别: {entry.Gender}"));
 
             if (entry.HasMintNature)
                 sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier}) (薄荷修正)"));
@@ -374,10 +374,9 @@ public partial class BoxReportGenerator
             }
 
             sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}"));
-            sb.AppendLine(CreateDocxParagraph($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}"));
-            if (entry.HomeTracker > 0)
-                sb.AppendLine(CreateDocxParagraph($"HOME追踪码: {entry.HomeTracker}"));
         }
+
+        AppendDocxAdvancedInfo(sb, entry);
 
         if (_options.IncludeMoves && entry.Moves != null)
         {
@@ -491,16 +490,6 @@ public partial class BoxReportGenerator
         {
             var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
             sb.AppendLine(CreateDocxSectionHeading($"合法性: {legalText}"));
-            if (_options.VerboseLegalityReport || !entry.IsLegal)
-            {
-                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
-                {
-                    // Split verbose report into individual lines to avoid layout overflow
-                    var lines = entry.LegalityReportVerbose.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-                    foreach (var line in lines)
-                        sb.AppendLine(CreateDocxParagraph(line, false, 18));
-                }
-            }
         }
 
         sb.AppendLine(CreateDocxParagraph("", false, 8));
@@ -560,6 +549,41 @@ public partial class BoxReportGenerator
         }
         sb.AppendLine("</w:tbl>");
         return sb.ToString();
+    }
+
+    private void AppendDocxAdvancedInfo(StringBuilder sb, PokemonReportEntry entry)
+    {
+        var includeDetailed = _options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality);
+        if (!_options.HasRenderableAdvanced(entry))
+            return;
+
+        sb.AppendLine(CreateDocxSectionHeading("高级信息"));
+
+        if (_options.Has(ReportAdvancedFields.Identity))
+        {
+            sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8}"));
+            sb.AppendLine(CreateDocxParagraph($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}"));
+            if (entry.HomeTracker > 0)
+                sb.AppendLine(CreateDocxParagraph($"HOME追踪码: {entry.HomeTracker}"));
+        }
+
+        if (_options.Has(ReportAdvancedFields.Rng) && !string.IsNullOrEmpty(entry.PIDIVMethod))
+            sb.AppendLine(CreateDocxParagraph($"PID/IV 方法: {entry.PIDIVMethod}"));
+
+        if (_options.Has(ReportAdvancedFields.Encounter) && (!string.IsNullOrEmpty(entry.EncounterName) || !string.IsNullOrEmpty(entry.EncounterType)))
+        {
+            sb.AppendLine(CreateDocxParagraph($"遭遇名称: {entry.EncounterName}"));
+            if (!string.IsNullOrEmpty(entry.EncounterType))
+                sb.AppendLine(CreateDocxParagraph($"遭遇类型: {entry.EncounterType}"));
+        }
+
+        if (includeDetailed && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
+        {
+            sb.AppendLine(CreateDocxParagraph("详细合法性诊断", true));
+            var lines = entry.LegalityReportVerbose.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            foreach (var line in lines)
+                sb.AppendLine(CreateDocxParagraph(line, false, 18));
+        }
     }
 
     private static string CreateDocxEntryHeader(PokemonReportEntry entry, Dictionary<string, int> imageIds, string shinyMark, string alphaMark, string formDisplay)

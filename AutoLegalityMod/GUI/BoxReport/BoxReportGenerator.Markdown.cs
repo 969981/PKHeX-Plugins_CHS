@@ -129,7 +129,6 @@ public partial class BoxReportGenerator
         {
             sb.AppendLine();
             sb.AppendLine($"### {text.BasicInfo}");
-            sb.AppendLine($"- **PID**: `{entry.PID:X8}` | **EC**: `{entry.EncryptionConstant:X8}`");
             sb.AppendLine($"- **{text.Gender}**: {entry.Gender}");
 
             // Nature with mint
@@ -169,11 +168,11 @@ public partial class BoxReportGenerator
             }
 
             sb.AppendLine();
-            sb.AppendLine($"- **{text.Trainer}**: {entry.OT} ({entry.OriginalTrainerGender}) (TID: {entry.TID}, SID: {entry.SID})");
+            sb.AppendLine($"- **{text.Trainer}**: {entry.OT} ({entry.OriginalTrainerGender})");
             sb.AppendLine($"- **{text.Language}**: {EscapeMarkdownText(entry.TrainerLanguageName)}");
-            if (entry.HomeTracker > 0)
-                sb.AppendLine($"- **{text.HomeTracker}**: {entry.HomeTracker}");
         }
+
+        AppendMarkdownAdvancedInfo(sb, entry);
 
         if (_options.IncludeMoves && entry.Moves != null)
         {
@@ -286,36 +285,58 @@ public partial class BoxReportGenerator
             sb.AppendLine();
             var legalText = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
             sb.AppendLine($"### {text.Legality}: {legalText}");
-            if (_options.VerboseLegalityReport || !entry.IsLegal)
-            {
-                // Show detailed legality report
-                if (!string.IsNullOrEmpty(entry.LegalityReportVerbose))
-                {
-                    sb.AppendLine();
-                    sb.AppendLine("<details>");
-                    sb.AppendLine($"<summary>{text.ExpandDetailedReport}</summary>");
-                    sb.AppendLine();
-                    sb.AppendLine("```");
-                    // Format the legality report for better readability
-                    var lines = entry.LegalityReportVerbose.Split('\n');
-                    foreach (var line in lines)
-                    {
-                        var trimmed = line.Trim();
-                        if (!string.IsNullOrEmpty(trimmed))
-                        {
-                            sb.AppendLine(trimmed);
-                        }
-                    }
-                    sb.AppendLine("```");
-                    sb.AppendLine();
-                    sb.AppendLine("</details>");
-                }
-            }
         }
 
         sb.AppendLine();
         sb.AppendLine("---");
         sb.AppendLine();
+    }
+
+    private void AppendMarkdownAdvancedInfo(StringBuilder sb, PokemonReportEntry entry)
+    {
+        var text = ReportText;
+        var includeDetailed = _options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality);
+        if (!_options.HasRenderableAdvanced(entry))
+            return;
+
+        sb.AppendLine();
+        sb.AppendLine($"### {text.AdvancedInfo}");
+
+        if (_options.Has(ReportAdvancedFields.Identity))
+        {
+            sb.AppendLine($"- **{text.PID}**: `{entry.PID:X8}` | **{text.EC}**: `{entry.EncryptionConstant:X8}`");
+            sb.AppendLine($"- **TID / SID / TSV**: {entry.TID} / {entry.SID} / {entry.TSV}");
+            if (entry.HomeTracker > 0)
+                sb.AppendLine($"- **{text.HomeTracker}**: {entry.HomeTracker}");
+        }
+
+        if (_options.Has(ReportAdvancedFields.Rng) && !string.IsNullOrEmpty(entry.PIDIVMethod))
+            sb.AppendLine($"- **{text.Rng}**: {EscapeMarkdownText(entry.PIDIVMethod)}");
+
+        if (_options.Has(ReportAdvancedFields.Encounter) && (!string.IsNullOrEmpty(entry.EncounterName) || !string.IsNullOrEmpty(entry.EncounterType)))
+        {
+            sb.AppendLine($"- **{text.EncounterName}**: {EscapeMarkdownText(entry.EncounterName)}");
+            if (!string.IsNullOrEmpty(entry.EncounterType))
+                sb.AppendLine($"- **{text.EncounterType}**: {EscapeMarkdownText(entry.EncounterType)}");
+        }
+
+        if (includeDetailed && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
+        {
+            sb.AppendLine($"- **{text.Legality}**:");
+            sb.AppendLine();
+            sb.AppendLine("<details>");
+            sb.AppendLine($"<summary>{text.ExpandDetailedReport}</summary>");
+            sb.AppendLine();
+            sb.AppendLine("```");
+            foreach (var line in entry.LegalityReportVerbose.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (!string.IsNullOrEmpty(trimmed))
+                    sb.AppendLine(trimmed);
+            }
+            sb.AppendLine("```");
+            sb.AppendLine("</details>");
+        }
     }
 
     private void AppendMarkdownContents(StringBuilder sb, List<PokemonReportEntry> entries, BoxReportText text)

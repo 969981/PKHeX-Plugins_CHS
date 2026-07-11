@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using PKHeX.Core;
 
@@ -15,6 +16,10 @@ public partial class BoxReportDialog : Form
 {
     private readonly ISaveFileProvider _saveProvider;
     private readonly IPKMView _pkEditor;
+    private readonly CheckBox _chkAdvancedIdentity = new();
+    private readonly CheckBox _chkAdvancedRng = new();
+    private readonly CheckBox _chkAdvancedEncounter = new();
+    private readonly CheckBox _chkAdvancedLegality = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportDialog"/> class.
@@ -25,10 +30,68 @@ public partial class BoxReportDialog : Form
         _saveProvider = saveProvider;
         _pkEditor = pkEditor;
         InitializeComponent();
+        InitializeContentTabs();
         InitializeLanguageComboBox();
         InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
+        UpdateImageOptionsState();
         this.Text = "宝可梦报告生成器 (Box Report Generator)";
+    }
+
+    private void InitializeContentTabs()
+    {
+        GB_Content.Visible = false;
+        GB_Legality.Visible = false;
+        GB_Format.Visible = false;
+        GB_ImageOptions.Visible = false;
+
+        var tabs = new TabControl
+        {
+            Location = new Point(12, 100),
+            Size = new Size(560, 292),
+            Name = "TC_Content",
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+
+        var basicPage = new TabPage("基础信息") { Name = "TP_Basic" };
+        foreach (Control control in GB_Content.Controls.Cast<Control>().ToArray())
+            basicPage.Controls.Add(control);
+
+        var advancedPage = new TabPage("高级信息") { Name = "TP_Advanced" };
+        ConfigureAdvancedCheckBox(_chkAdvancedIdentity, "标识信息（PID / EC / TID / SID / TSV / HOME）", 12);
+        ConfigureAdvancedCheckBox(_chkAdvancedRng, "RNG / PID 方法", 42);
+        ConfigureAdvancedCheckBox(_chkAdvancedEncounter, "遭遇来源（名称 / 类型）", 72);
+        ConfigureAdvancedCheckBox(_chkAdvancedLegality, "详细合法性诊断", 102);
+        advancedPage.Controls.AddRange([_chkAdvancedIdentity, _chkAdvancedRng, _chkAdvancedEncounter, _chkAdvancedLegality]);
+
+        var formatPage = new TabPage("导出格式") { Name = "TP_Format" };
+        foreach (Control control in GB_Format.Controls.Cast<Control>().ToArray())
+            formatPage.Controls.Add(control);
+
+        GB_Legality.Visible = true;
+        GB_Legality.Location = new Point(10, 118);
+        formatPage.Controls.Add(GB_Legality);
+
+        GB_Language.Visible = true;
+        GB_Language.Location = new Point(252, 118);
+        formatPage.Controls.Add(GB_Language);
+
+        GB_ImageOptions.Visible = true;
+        GB_ImageOptions.Location = new Point(10, 178);
+        formatPage.Controls.Add(GB_ImageOptions);
+
+        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage]);
+        Controls.Add(tabs);
+        tabs.BringToFront();
+    }
+
+    private static void ConfigureAdvancedCheckBox(CheckBox checkBox, string text, int y)
+    {
+        checkBox.AutoSize = true;
+        checkBox.Checked = false;
+        checkBox.Location = new Point(12, y);
+        checkBox.Text = text;
+        checkBox.UseVisualStyleBackColor = true;
     }
 
     private void InitializeLanguageComboBox()
@@ -136,7 +199,8 @@ public partial class BoxReportDialog : Form
             var generator = new BoxReportGenerator(options, outputFolder);
             var result = generator.GenerateReport(pkWithLocation, sav);
 
-            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。\n导出目录: {outputFolder}",
+            var failureText = result.FailedCount > 0 ? $"\n失败 {result.FailedCount} 只。" : string.Empty;
+            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{failureText}\n导出目录: {outputFolder}",
                 "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             Close();
@@ -236,8 +300,10 @@ public partial class BoxReportDialog : Form
             IncludeGameSpecific = CHK_GameSpecific.Checked,
             IncludeRibbons = CHK_Ribbons.Checked,
             IncludeRelearnMoves = CHK_RelearnMoves.Checked,
-            IncludeLegalityReport = CHK_Legality.Checked,
-            VerboseLegalityReport = RB_LegalityVerbose.Checked,
+            IncludeLegalityReport = CHK_Legality.Checked || _chkAdvancedLegality.Checked,
+            VerboseLegalityReport = RB_LegalityVerbose.Checked || _chkAdvancedLegality.Checked,
+
+            AdvancedFields = GetAdvancedFields(),
 
             // Format
             ExportMarkdown = CHK_Markdown.Checked,
@@ -248,9 +314,24 @@ public partial class BoxReportDialog : Form
             ExportDOCX = CHK_DOCX.Checked,
             ExportExcel = CHK_Excel.Checked,
             ExcelIncludeImages = CHK_ExcelImages.Checked,
+            ImageLayout = RB_ImageSingleColumn.Checked ? ImageReportLayout.SingleColumn : ImageReportLayout.Grid,
 
             LanguageId = langId
         };
+    }
+
+    private ReportAdvancedFields GetAdvancedFields()
+    {
+        var fields = ReportAdvancedFields.None;
+        if (_chkAdvancedIdentity.Checked)
+            fields |= ReportAdvancedFields.Identity;
+        if (_chkAdvancedRng.Checked)
+            fields |= ReportAdvancedFields.Rng;
+        if (_chkAdvancedEncounter.Checked)
+            fields |= ReportAdvancedFields.Encounter;
+        if (_chkAdvancedLegality.Checked)
+            fields |= ReportAdvancedFields.DetailedLegality;
+        return fields;
     }
 
     private void CHK_PDF_CheckedChanged(object sender, EventArgs e)
@@ -261,6 +342,16 @@ public partial class BoxReportDialog : Form
     private void CHK_Excel_CheckedChanged(object sender, EventArgs e)
     {
         CHK_ExcelImages.Visible = CHK_Excel.Checked;
+    }
+
+    private void CHK_PNG_CheckedChanged(object sender, EventArgs e)
+    {
+        UpdateImageOptionsState();
+    }
+
+    private void UpdateImageOptionsState()
+    {
+        GB_ImageOptions.Enabled = CHK_PNG.Checked;
     }
 
     private void B_Cancel_Click(object sender, EventArgs e)

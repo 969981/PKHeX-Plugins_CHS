@@ -124,11 +124,19 @@ public partial class BoxReportGenerator
             "属性1", "属性2", "个体值", "努力值",
             "HP IV", "攻击 IV", "防御 IV", "特攻 IV", "特防 IV", "速度 IV",
             "HP EV", "攻击 EV", "防御 EV", "特攻 EV", "特防 EV", "速度 EV",
-            "招式", "TID", "SID", "训练家", "训练家性别", "训练家语言", "TSV",
-            "来源版本", "相遇地点", "相遇等级", "相遇日期", "孵化地点", "亲密度", "命中注定", "HOME追踪码",
+            "招式", "训练家", "训练家性别", "训练家语言",
+            "来源版本", "相遇地点", "相遇等级", "相遇日期", "孵化地点", "亲密度", "命中注定",
             "太晶属性(原始)", "太晶属性(当前)", "极巨化等级", "超极巨化", "头目", "体型", "身高比例", "体重比例",
             "缎带数", "合法性", "合法性说明", "盒子", "槽位", "昵称", "回忆技能"
         ]);
+        if (_options.Has(ReportAdvancedFields.Identity))
+            headerList.AddRange(["PID", "EC", "TID", "SID", "TSV", "HOME追踪码"]);
+        if (_options.Has(ReportAdvancedFields.Rng))
+            headerList.Add("PID/IV方法");
+        if (_options.Has(ReportAdvancedFields.Encounter))
+            headerList.AddRange(["遭遇名称", "遭遇类型"]);
+        if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
+            headerList.Add("详细合法性诊断");
         var headers = headerList.ToArray();
 
         // Worksheet child order follows the SpreadsheetML schema: views and row defaults precede columns.
@@ -225,12 +233,9 @@ public partial class BoxReportGenerator
                 : "";
             AppendStrCell(sb, row, ref c, sst, movesText, ExcelStyleWrap);
             // Trainer info
-            AppendNumCell(sb, row, ref c, e.TID);
-            AppendNumCell(sb, row, ref c, e.SID);
             AppendStrCell(sb, row, ref c, sst, e.OT);
             AppendStrCell(sb, row, ref c, sst, e.OriginalTrainerGender);
             AppendStrCell(sb, row, ref c, sst, e.TrainerLanguageName);
-            AppendNumCell(sb, row, ref c, (int)e.TSV);
             // Origin
             AppendStrCell(sb, row, ref c, sst, e.OriginGame);
             AppendStrCell(sb, row, ref c, sst, e.MetLocation, ExcelStyleWrap);
@@ -239,7 +244,6 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.EggLocation, ExcelStyleWrap);
             AppendNumCell(sb, row, ref c, e.Friendship);
             AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? "是" : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendStrCell(sb, row, ref c, sst, e.HomeTracker == 0 ? "" : e.HomeTracker.ToString());
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
             AppendNumCell(sb, row, ref c, e.DynamaxLevel);
@@ -251,7 +255,7 @@ public partial class BoxReportGenerator
             AppendNumCell(sb, row, ref c, e.RibbonCount);
             // Legality
             AppendStrCell(sb, row, ref c, sst, e.IsLegal ? "✓ 合法" : "✗ 非法", e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
-            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? e.LegalityReportSimple : e.LegalityReportVerbose, ExcelStyleWrap);
+            AppendStrCell(sb, row, ref c, sst, e.LegalityReportSimple, ExcelStyleWrap);
             // Location
             AppendStrCell(sb, row, ref c, sst, e.BoxName);
             AppendNumCell(sb, row, ref c, e.SlotIndex >= 0 ? e.SlotIndex + 1 : 0);
@@ -260,6 +264,25 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, nick);
             var relearnText = e.RelearnMoves != null ? string.Join(" / ", e.RelearnMoves.Where(m => !string.IsNullOrWhiteSpace(m) && m != "-")) : "";
             AppendStrCell(sb, row, ref c, sst, relearnText, ExcelStyleWrap);
+
+            if (_options.Has(ReportAdvancedFields.Identity))
+            {
+                AppendStrCell(sb, row, ref c, sst, $"{e.PID:X8}");
+                AppendStrCell(sb, row, ref c, sst, $"{e.EncryptionConstant:X8}");
+                AppendNumCell(sb, row, ref c, e.TID);
+                AppendNumCell(sb, row, ref c, e.SID);
+                AppendNumCell(sb, row, ref c, (int)e.TSV);
+                AppendStrCell(sb, row, ref c, sst, e.HomeTracker == 0 ? "" : e.HomeTracker.ToString());
+            }
+            if (_options.Has(ReportAdvancedFields.Rng))
+                AppendStrCell(sb, row, ref c, sst, e.PIDIVMethod);
+            if (_options.Has(ReportAdvancedFields.Encounter))
+            {
+                AppendStrCell(sb, row, ref c, sst, e.EncounterName, ExcelStyleWrap);
+                AppendStrCell(sb, row, ref c, sst, e.EncounterType);
+            }
+            if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
+                AppendStrCell(sb, row, ref c, sst, e.LegalityReportVerbose, ExcelStyleWrap);
 
             sb.AppendLine("</row>");
             row++;

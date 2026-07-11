@@ -1,3 +1,5 @@
+using System;
+
 namespace AutoModPlugins.GUI;
 
 /// <summary>
@@ -11,6 +13,29 @@ public enum PdfEngine
 
     /// <summary>Legacy compatibility value. PDF export now always uses QuestPDF. / 兼容旧配置的保留值，当前 PDF 导出始终使用 QuestPDF。</summary>
     PdfSharpCore,
+}
+
+[Flags]
+public enum ReportAdvancedFields
+{
+    None = 0,
+    Identity = 1,
+    Rng = 2,
+    Encounter = 4,
+    DetailedLegality = 8,
+}
+
+/// <summary>
+/// Layout used by the image report exporter.
+/// 图片报告导出时使用的布局。
+/// </summary>
+public enum ImageReportLayout
+{
+    /// <summary>Three-column overview cards / 三列总览卡片</summary>
+    Grid,
+
+    /// <summary>Single-column detail cards / 单列详情卡片</summary>
+    SingleColumn,
 }
 
 /// <summary>
@@ -78,6 +103,12 @@ public class BoxReportOptions
 
     /// <summary>Include sprite images in Excel / Excel 中包含精灵图片</summary>
     public bool ExcelIncludeImages { get; set; }
+
+    /// <summary>PNG image report layout / PNG 图片报告布局</summary>
+    public ImageReportLayout ImageLayout { get; set; } = ImageReportLayout.Grid;
+
+    /// <summary>Optional advanced report fields / 可选高级报告字段</summary>
+    public ReportAdvancedFields AdvancedFields { get; set; }
 
     /// <summary>Language ID for localization / 本地化语言ID</summary>
     public int LanguageId { get; set; } = 9; // Default: Simplified Chinese
