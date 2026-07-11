@@ -15,6 +15,7 @@ namespace AutoModTests;
 /// <summary>
 /// Class to test multiple large pastebins with a mix of legal/illegal mons
 /// </summary>
+[Trait("Category", "LongRunning")]
 public static class TeamTests
 {
     static TeamTests() => TestUtil.InitializePKHeXEnvironment();

@@ -11,6 +11,7 @@ using static PKHeX.Core.GameVersion;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public static class LivingDexTests
 {
     static LivingDexTests() => TestUtil.InitializePKHeXEnvironment();
@@ -68,6 +69,12 @@ public static class LivingDexTests
         var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
         var originalPriority = APILegality.PriorityOrder.ToArray();
         var originalRandomTypes = APILegality.RandTypes.ToArray();
+        var originalEncounterPriority = EncounterMovesetGenerator.PriorityList.ToArray();
+        var originalOT = TrainerSettings.DefaultOT;
+        var originalTID = TrainerSettings.DefaultTID16;
+        var originalSID = TrainerSettings.DefaultSID16;
+        var originalEasterEggs = Legalizer.EnableEasterEggs;
+        var originalBallPrefix = LegalEdits.ReplaceBallPrefixLA;
 
         try
         {
@@ -77,12 +84,24 @@ public static class LivingDexTests
                 APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
                 APILegality.PriorityOrder = [GameVersion.SW];
                 APILegality.RandTypes = [MoveType.Fire];
+                EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Mystery];
+                TrainerSettings.DefaultOT = "ScopeTest";
+                TrainerSettings.DefaultTID16 = 1;
+                TrainerSettings.DefaultSID16 = 2;
+                Legalizer.EnableEasterEggs = !originalEasterEggs;
+                LegalEdits.ReplaceBallPrefixLA = !originalBallPrefix;
             }
 
             APILegality.Timeout.Should().Be(originalTimeout);
             APILegality.RequestedNatureMatchPolicy.Should().Be(originalNaturePolicy);
             APILegality.PriorityOrder.Should().Equal(originalPriority);
             APILegality.RandTypes.Should().Equal(originalRandomTypes);
+            EncounterMovesetGenerator.PriorityList.Should().Equal(originalEncounterPriority);
+            TrainerSettings.DefaultOT.Should().Be(originalOT);
+            TrainerSettings.DefaultTID16.Should().Be(originalTID);
+            TrainerSettings.DefaultSID16.Should().Be(originalSID);
+            Legalizer.EnableEasterEggs.Should().Be(originalEasterEggs);
+            LegalEdits.ReplaceBallPrefixLA.Should().Be(originalBallPrefix);
         }
         finally
         {
@@ -90,7 +109,82 @@ public static class LivingDexTests
             APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
             APILegality.PriorityOrder = [.. originalPriority];
             APILegality.RandTypes = [.. originalRandomTypes];
+            EncounterMovesetGenerator.PriorityList = [.. originalEncounterPriority];
+            TrainerSettings.DefaultOT = originalOT;
+            TrainerSettings.DefaultTID16 = originalTID;
+            TrainerSettings.DefaultSID16 = originalSID;
+            Legalizer.EnableEasterEggs = originalEasterEggs;
+            LegalEdits.ReplaceBallPrefixLA = originalBallPrefix;
         }
+    }
+
+    [Fact]
+    public static void YLivingDex_ShouldUseTransferSourcesWhenCallerPriorityIsNativeOnly()
+    {
+        var originalPriority = APILegality.GameVersionPriority;
+        var originalOrder = APILegality.PriorityOrder.ToArray();
+        try
+        {
+            APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+            APILegality.PriorityOrder = [];
+
+            var trainer = new SimpleTrainerInfo(Y) { OT = "ALMUT" };
+            var generated = trainer.GenerateLivingDex(
+                GameData.GetPersonal(Y),
+                new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false })
+                .ToArray();
+
+            generated.Should().NotBeEmpty();
+            generated.Select(pk => (pk.Species, pk.Form)).Should().OnlyHaveUniqueItems();
+            generated.Length.Should().BeGreaterThan(600,
+                "a full Y Living Dex must consider legal transfer sources instead of only Y-native encounters");
+        }
+        finally
+        {
+            APILegality.GameVersionPriority = originalPriority;
+            APILegality.PriorityOrder = [.. originalOrder];
+        }
+    }
+
+    [Fact]
+    public static void YShinyAllFormsLivingDex_ShouldNotCollapseToNativeOnlyResult()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ConfigureGeneration();
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+        APILegality.UseTrainerData = true;
+        TrainerSettings.DefaultOT = "Yuan";
+        TrainerSettings.DefaultTID16 = 17080;
+        TrainerSettings.DefaultSID16 = 50703;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        EncounterMovesetGenerator.PriorityList =
+        [
+            EncounterTypeGroup.Egg,
+            EncounterTypeGroup.Static,
+            EncounterTypeGroup.Trade,
+            EncounterTypeGroup.Slot,
+            EncounterTypeGroup.Mystery,
+        ];
+        var trainer = BlankSaveFile.Get(Y, "ALMUT");
+        var generated = new List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(Y),
+            new LivingDexConfig { IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true },
+            generated.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.Generated.Should().BeGreaterThan(800,
+            $"Y all-forms shiny generation must not collapse to a native-only result; processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}");
+        report.FailedTargets.Length.Should().BeLessThan(25,
+            "only a small number of genuinely unsupported form variants may remain after shiny fallback");
+        generated.Should().NotBeEmpty();
+        generated.Select(pk => (pk.Species, pk.Form)).Should().OnlyHaveUniqueItems();
+        generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
     }
 
     [Theory]

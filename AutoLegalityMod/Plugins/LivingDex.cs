@@ -20,7 +20,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-07-09-R4";
+    private const string BuildMarker = "SC-2026-07-12-R6";
     private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";
@@ -59,14 +59,13 @@ public class LivingDex : AutoModPlugin
 
         var t = new ALMStatusBar("Living Dex", sav.MaxSpeciesID)
         {
-            Count = ModLogic.TrackingCount
+            Count = 0
         };
         var cancellationToken = t.CancellationToken;
         t.Show();
 
-        List<PKM> extra = [];
         var pending = new ConcurrentQueue<PKM>();
-        int slot = 0;
+        var boxWriter = new LivingDexBoxWriter(sav, overwrite);
         int generated = 0;
         int latestProgress = 0;
         LivingDexGenerationSummary? summary = null;
@@ -78,7 +77,7 @@ public class LivingDex : AutoModPlugin
             while (drained < UiIngestBatchSize && pending.TryDequeue(out var pk))
             {
                 generated++;
-                IngestOneToBoxes(sav, extra, pk, overwrite, ref slot);
+                boxWriter.Add(pk);
                 drained++;
             }
 
@@ -152,6 +151,12 @@ public class LivingDex : AutoModPlugin
         // Include build marker so users can quickly verify which plugin binary is currently loaded.
         alertMsg += $"\n[Build: {BuildMarker}]";
         alertMsg += $"\n[Game: {sav.Version} / Gen {sav.Generation}]";
+        var coreAssembly = typeof(ModLogic).Assembly;
+        var corePath = coreAssembly.Location;
+        var coreStamp = File.Exists(corePath)
+            ? File.GetLastWriteTime(corePath).ToString("yyyy-MM-dd HH:mm:ss")
+            : "embedded";
+        alertMsg += $"\n[Core: {coreAssembly.GetName().Version} / {coreStamp}]";
         if (summary is { Cancelled: true })
             alertMsg += "\nGeneration was cancelled; completed entries were kept.";
         if (summary is { FailedTargets.Length: > 0 } reportWithFailures)
@@ -168,17 +173,18 @@ public class LivingDex : AutoModPlugin
             alertMsg += "\n[Diag] Generation count is unusually low. Ensure PKHeX is loading the latest AutoModPlugins.dll.";
             if (summary is not null)
                 alertMsg += $"\n[Diag] ProcessedTargets={summary.ProcessedTargets}; Failed={summary.FailedTargets.Length}";
+            alertMsg += $"\n[Diag] Streamed={generated}; Written={boxWriter.WrittenCount}; Extra={boxWriter.Extra.Count}";
         }
         
-        if (extra.Count > 0)
-            alertMsg += $"\n({extra.Count} extra)";
+        if (boxWriter.Extra.Count > 0)
+            alertMsg += $"\n({boxWriter.Extra.Count} extra)";
             
         WinFormsUtil.Alert(alertMsg);
-        if (extra.Count == 0)
+        if (boxWriter.Extra.Count == 0)
             return;
 
         var promptExtra = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Prompt_SaveExtra", "This Living Dex does not fit in all boxes. Save the extra to a folder?\n({0} extra Pokemon)");
-        promptExtra = string.Format(promptExtra, extra.Count);
+        promptExtra = string.Format(promptExtra, boxWriter.Extra.Count);
         
         prompt = WinFormsUtil.Prompt(MessageBoxButtons.YesNo, promptExtra);
         if (prompt != DialogResult.Yes)
@@ -188,39 +194,11 @@ public class LivingDex : AutoModPlugin
         if (ofd.ShowDialog() != DialogResult.OK)
             return;
         Span<byte> PokeData = stackalloc byte[sav.SIZE_PARTY];
-        foreach (var f in extra)
+        foreach (var f in boxWriter.Extra)
         {
             f.WriteDecryptedDataParty(PokeData);
             File.WriteAllBytes($"{ofd.SelectedPath}/{f.FileName}", PokeData);
         }
     }
 
-    private static void IngestOneToBoxes(SaveFile sav, IList<PKM> extra, PKM pk, bool overwrite, ref int slot)
-    {
-        if (TryAdd(sav, extra, pk, overwrite, ref slot))
-            return;
-
-        do
-        {
-            slot++;
-        }
-        while (!TryAdd(sav, extra, pk, overwrite, ref slot));
-    }
-
-    private static bool TryAdd(SaveFile sav, IList<PKM> extra, PKM pk, bool overwrite, ref int slot)
-    {
-        if (slot >= sav.SlotCount)
-        {
-            extra.Add(pk);
-            return true;
-        }
-        if (!overwrite && sav.NextOpenBoxSlot(slot - 1) != slot)
-            return false;
-        if (!sav.IsBoxSlotOverwriteProtected(slot))
-        {
-            sav.SetBoxSlotAtIndex(pk, slot++);
-            return true;
-        }
-        return false;
-    }
 }

@@ -475,8 +475,8 @@ public partial class BoxReportGenerator
               <fonts count="4">
                 <font><sz val="10"/><name val="Aptos"/><family val="2"/></font>
                 <font><b/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
-                <font><b/><color rgb="FFFFFFFF"/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
-                <font><b/><color rgb="FF9C0006"/><sz val="10"/><name val="Aptos"/><family val="2"/></font>
+                <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Aptos"/><family val="2"/></font>
+                <font><b/><sz val="10"/><color rgb="FF9C0006"/><name val="Aptos"/><family val="2"/></font>
               </fonts>
               <fills count="7">
                 <fill><patternFill patternType="none"/></fill>

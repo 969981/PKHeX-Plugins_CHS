@@ -9,6 +9,7 @@ using static PKHeX.Core.Species;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public sealed class LivingDexRecommendedBuildTests : IDisposable
 {
     public LivingDexRecommendedBuildTests()

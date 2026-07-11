@@ -6,6 +6,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public static class LivingDexPerformanceRegressionTests
 {
     static LivingDexPerformanceRegressionTests() => TestUtil.InitializePKHeXEnvironment();

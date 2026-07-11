@@ -7,6 +7,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModTests
 {
+    [Trait("Category", "LongRunning")]
     public class LivingDexPerformanceTests
     {
         static LivingDexPerformanceTests() => TestUtil.InitializePKHeXEnvironment();

@@ -7,7 +7,7 @@ namespace AutoModTests;
 
 public static class RequestedBuildMatchingSettingsTests
 {
-    static RequestedBuildMatchingSettingsTests() => TestUtil.InitializePKHeXEnvironment();
+    static RequestedBuildMatchingSettingsTests() => TestUtil.ResetMutableSettings();
 
     [Fact]
     public static void GetLegalFromSet_ShouldKeepRequestedBuildWhenEnabled()

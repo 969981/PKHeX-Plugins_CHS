@@ -1,6 +1,5 @@
-using System.Collections.Concurrent;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Collections.Generic;
 using FluentAssertions;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -8,6 +7,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public static class ShinyEggDexTests
 {
     static ShinyEggDexTests() => TestUtil.InitializePKHeXEnvironment();
@@ -23,6 +23,7 @@ public static class ShinyEggDexTests
 
     private static void VerifyShinyEggDex(GameVersion game)
     {
+        using var settingsScope = APILegality.EnterSettingsScope();
         APILegality.Timeout = 99999;
         Legalizer.EnableEasterEggs = false;
         APILegality.SetAllLegalRibbons = false;
@@ -32,18 +33,18 @@ public static class ShinyEggDexTests
         var trainer = TrainerSettings.GetSavedTrainerData(game);
 
         var personal = GameData.GetPersonal(game);
-        var errors = new ConcurrentBag<string>();
+        var errors = new List<string>();
         int count = 0;
 
-        Parallel.For(1, personal.MaxSpeciesID + 1, id =>
+        for (int id = 1; id <= personal.MaxSpeciesID; id++)
         {
             var s = (Species)id;
             if (!personal.IsSpeciesInGame((ushort)s))
-                return;
+                continue;
 
             // Manaphy Egg is Shiny Locked (Ranger Event). 
             if (s == Species.Manaphy)
-                return;
+                continue;
 
             // Try to generate a Shiny Egg
             var set = new ShowdownSet($"{s}\nShiny: Yes");
@@ -51,9 +52,9 @@ public static class ShinyEggDexTests
 
             // If it cannot be generated, we skip it.
             if (result != LegalizationResult.Regenerated)
-                return;
+                continue;
 
-            System.Threading.Interlocked.Increment(ref count);
+            count++;
             
             // Check legality
             var la = new LegalityAnalysis(pk);
@@ -63,11 +64,11 @@ public static class ShinyEggDexTests
                 errors.Add(msg);
                 System.Diagnostics.Debug.WriteLine(msg);
             }
-        });
+        }
 
         // Write log if there are errors, or just to verify coverage
         var fileName = $"shiny_egg_debug_{game}.txt";
-        if (!errors.IsEmpty)
+        if (errors.Count != 0)
         {
             var logContent = new System.Collections.Generic.List<string>(errors);
             logContent.Insert(0, $"Failed {errors.Count} species for {game}. Generated {count} total.");

@@ -8,6 +8,7 @@ using Xunit.Abstractions;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public class LivingDexExternalSaveDiagnosticTests
 {
     private readonly ITestOutputHelper _output;

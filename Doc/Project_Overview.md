@@ -190,13 +190,19 @@ dotnet test AutoModTests\AutoModTests.csproj -c Release --no-restore --filter "F
 - DOCX、Excel 图片编码增加 PNG 字节缓存，相同资源在一次导出中复用内存。
 - GIF 选项改为“兼容格式”，当前输出是静态 GIF，不伪装成动图。
 - DOCX、Excel 回归测试增加 ZIP/XML 核心部件检查。
+- 测试项目接入 `DocumentFormat.OpenXml`，DOCX/Excel 现在执行真实 Open XML schema 校验。
+- 新增 `tools/validate-office-reports.ps1`，安装 LibreOffice 后可对实际导出的 DOCX/Excel 执行无界面打开和 PDF 转换验证。
 
 ### 9.2 合法化与全图鉴
 
-- 新增 `APILegalitySettingsScope`，统一保存和恢复可变合法化配置，并串行化临时设置，避免并发生成时污染全局状态。
+- 新增 `APILegalitySettingsScope`，统一保存和恢复可变合法化配置，并串行化临时设置，覆盖遭遇优先级、训练家默认信息、合法化开关和 LA 球前缀等共享状态，避免并发生成时污染全局状态。
 - 普通活图鉴、转移活图鉴和活蛋图鉴入口使用配置作用域。
+- 闪光蛋大规模验证改为串行并纳入长套件，避免并发访问共享遭遇/合法化数据造成后续测试状态污染。
 - 增加 ZA、SWSH、BDSP、LGPE 的显式闪光请求测试，验证闪光状态和最终合法性。
 - 保留全部主要游戏版本的活图鉴完整性测试，并增加配置作用域恢复测试。
+- 修复 Y 版全图鉴在调用方使用 `NativeOnly` 时错误限制转移来源的问题；新增 Y 版全形态闪光回归测试，防止生成结果退化为少量条目。
+- 活图鉴生成结果改为通过 `LivingDexBoxWriter` 流式写入盒子，每批写入后刷新盒子界面；诊断信息同时显示 `Streamed`、`Written` 和 `Extra`，便于区分生成与写入问题。
+- 构建部署会同步复制 `PKHeX.Core.AutoMod`、`PKHeX.Core.Enhancements` 和 `PKHeX.Core.Injection`，避免插件 DLL 与核心生成 DLL 版本混用；构建提示标记更新为 `SC-2026-07-12-R6`。
 
 ### 9.3 构建与质量
 
@@ -209,8 +215,31 @@ dotnet test AutoModTests\AutoModTests.csproj -c Release --no-restore --filter "F
 ```powershell
 dotnet test AutoModTests\AutoModTests.csproj -c Release --no-restore --filter "FullyQualifiedName~BoxReportGeneratorTests"
 dotnet test AutoModTests\AutoModTests.csproj -c Release --no-restore --filter "FullyQualifiedName~LivingDexTests|FullyQualifiedName~SpecificGameTests"
+
+# 快速测试（排除完整闪光图鉴和性能基准）
+powershell -ExecutionPolicy Bypass -File .\run-tests.ps1 -Suite Fast -NoRestore
+
+# 长耗时测试
+powershell -ExecutionPolicy Bypass -File .\run-tests.ps1 -Suite Long -NoRestore
+
+# 完整测试，分两个阶段执行
+powershell -ExecutionPolicy Bypass -File .\run-tests.ps1 -Suite All -NoRestore
+
+# LibreOffice 实际打开验证（先准备包含 DOCX/Excel 的报告目录）
+powershell -ExecutionPolicy Bypass -File .\tools\validate-office-reports.ps1 -ReportDirectory 'D:\Reports\BoxReport'
 ```
 
-本轮定向验证结果：报告、活图鉴和指定游戏矩阵共 `114/114` 通过，且编译警告已清零。全量 `dotnet test` 在 10 分钟上限内未完成，未产生失败汇总；测试列表显示完整闪光图鉴和性能模拟是主要耗时来源，因此后续应把长耗时测试拆分为独立 CI 阶段。
+本轮验证结果：
 
-后续可继续补充 Office/LibreOffice 实际打开验证，以及把 `EncounterMovesetGenerator` 等其他全局可变状态纳入同一作用域。
+- 快速套件：最近一次整套运行 `433/441` 通过；失败的 8 项集中在 `RequestedBuildMatchingSettingsTests`，该类单独运行 `15/15` 通过，属于既有共享设置/随机候选顺序敏感问题。
+- Y 版全形态闪光回归：`1/1` 通过，生成数量大于 800，未出现截图中的少量生成退化。
+- Y 版转移来源回归：`1/1` 通过，调用方为 `NativeOnly` 时仍能使用合法转移来源。
+- 实时写盒单元测试：`2/2` 通过，覆盖立即写入和不覆盖已有宝可梦两种路径。
+- Debug/Release 编译：`0` 警告、`0` 错误；插件构建标记为 `SC-2026-07-12-R6`，并同步部署核心增强 DLL。弹窗会额外显示实际加载的核心 DLL 时间戳。
+- DOCX/Excel Open XML schema 校验和全局设置作用域回归：`2/2` 通过。
+- 闪光蛋 SWSH、BDSP、SV：`3/3` 通过。
+- 报告导出分组：`26/26` 通过。
+- `Long` 套件已启动并运行至当前 10 分钟上限，因完整活图鉴/网络/外部存档组合耗时过长未产生最终汇总；不将其计为通过。
+- 运行环境未安装 LibreOffice 或 Microsoft Word，因此实际 Office 打开验证脚本已加入，但本机未宣称该项通过；安装后执行上方 PowerShell 命令即可验证。
+
+大规模队伍矩阵、Smogon 网络抓取、外部存档诊断和完整活图鉴均归入 `LongRunning`；`Long`/`All` 会按测试类启动独立进程并在失败后继续汇总，避免单个慢组阻断其余游戏验证。

@@ -10,6 +10,7 @@ using static PKHeX.Core.GameVersion;
 namespace AutoModTests;
 
 [Collection(GlobalStateTestCollection.Name)]
+[Trait("Category", "LongRunning")]
 public static class TransferDexTests
 {
     static TransferDexTests() => TestUtil.InitializePKHeXEnvironment();

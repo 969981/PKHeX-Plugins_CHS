@@ -62,6 +62,9 @@
 
     <ItemGroup>
       <QuestPdfNativeFiles Include="$(OutputPath)runtimes\**\*.dll" />
+      <PluginDependencyFiles Include="$(MSBuildProjectDirectory)\..\PKHeX.Core.AutoMod\bin\$(Configuration)\net10.0\PKHeX.Core.AutoMod.dll" Condition="Exists('$(MSBuildProjectDirectory)\..\PKHeX.Core.AutoMod\bin\$(Configuration)\net10.0\PKHeX.Core.AutoMod.dll')" />
+      <PluginDependencyFiles Include="$(MSBuildProjectDirectory)\..\PKHeX.Core.Enhancements\bin\$(Configuration)\net10.0\PKHeX.Core.Enhancements.dll" Condition="Exists('$(MSBuildProjectDirectory)\..\PKHeX.Core.Enhancements\bin\$(Configuration)\net10.0\PKHeX.Core.Enhancements.dll')" />
+      <PluginDependencyFiles Include="$(MSBuildProjectDirectory)\..\PKHeX.Core.Injection\bin\$(Configuration)\net10.0\PKHeX.Core.Injection.dll" Condition="Exists('$(MSBuildProjectDirectory)\..\PKHeX.Core.Injection\bin\$(Configuration)\net10.0\PKHeX.Core.Injection.dll')" />
     </ItemGroup>
 
     <!-- Deploy to both output directories -->
@@ -73,6 +76,11 @@
 
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).deps.json" DestinationFolder="$(PluginOutDir)" Condition="Exists('$(OutputPath)$(AssemblyName).deps.json')" />
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).deps.json" DestinationFolder="$(PluginOutDirRid)" Condition="Exists('$(OutputPath)$(AssemblyName).deps.json')" />
+
+    <!-- Keep project dependencies in lockstep with the plugin. A newer plugin with an older
+         PKHeX.Core.AutoMod.dll can silently run the old Living Dex generation path. -->
+    <Copy SourceFiles="@(PluginDependencyFiles)" DestinationFolder="$(PluginOutDir)" SkipUnchangedFiles="false" />
+    <Copy SourceFiles="@(PluginDependencyFiles)" DestinationFolder="$(PluginOutDirRid)" SkipUnchangedFiles="false" />
 
     <Copy SourceFiles="$(OutputPath)QuestPDF.dll" DestinationFolder="$(PluginOutDir)" Condition="Exists('$(OutputPath)QuestPDF.dll')" />
     <Copy SourceFiles="$(OutputPath)QuestPDF.dll" DestinationFolder="$(PluginOutDirRid)" Condition="Exists('$(OutputPath)QuestPDF.dll')" />

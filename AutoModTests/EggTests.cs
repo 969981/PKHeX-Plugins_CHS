@@ -16,6 +16,7 @@ namespace AutoModTests;
 /// Class to test multiple pastebins of eggs to ensure they are parsed and regenerated correctly for each generation.
 /// </summary>
 [Collection(GlobalStateTestCollection.Name)]
+[Trait("Category", "LongRunning")]
 public static class EggTests
 {
     static EggTests() => TestUtil.InitializePKHeXEnvironment();

@@ -210,8 +210,8 @@ public partial class BoxReportGenerator
                 <w:docDefaults>
                     <w:rPrDefault><w:rPr>
                         <w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Microsoft YaHei"/>
-                        <w:sz w:val="21"/>
                         <w:color w:val="243447"/>
+                        <w:sz w:val="21"/>
                     </w:rPr></w:rPrDefault>
                     <w:pPrDefault><w:pPr>
                         <w:spacing w:after="80" w:line="276" w:lineRule="auto"/>
@@ -473,7 +473,7 @@ public partial class BoxReportGenerator
         var escaped = System.Security.SecurityElement.Escape(text);
         return $"""
             <w:p>
-                <w:pPr><w:pStyle w:val="Heading2"/><w:keepNext/><w:spacing w:before="120" w:after="50"/><w:shd w:val="clear" w:fill="EAF2F8"/><w:ind w:left="80"/></w:pPr>
+                <w:pPr><w:pStyle w:val="Heading2"/><w:keepNext/><w:shd w:val="clear" w:fill="EAF2F8"/><w:spacing w:before="120" w:after="50"/><w:ind w:left="80"/></w:pPr>
                 <w:r><w:rPr><w:b/><w:color w:val="1F4E78"/><w:sz w:val="23"/></w:rPr><w:t>{escaped}</w:t></w:r>
             </w:p>
             """;
@@ -496,16 +496,16 @@ public partial class BoxReportGenerator
             rows.Insert(4, ("完整 ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}"));
 
         var sb = new StringBuilder();
-        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:left w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:right w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
+        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:left w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:right w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
         foreach (var (label, value) in rows)
         {
             var fill = label is "闪光" or "合法性" ? "F2F8FC" : "FFFFFF";
-            sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"{fill}\"/></w:tcPr>{CreateDocxCellParagraph(label, true, "1F4E78")}</w:tc><w:tc>{CreateDocxCellParagraph(value, false, "243447")}</w:tc></w:tr>");
+            sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"{fill}\"/></w:tcPr>{CreateDocxCellParagraph(label, true, "1F4E78")}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(value, false, "243447")}</w:tc></w:tr>");
         }
         if (summary.OriginGameCounts.Count > 0)
         {
             var origins = string.Join("　", summary.OriginGameCounts.OrderByDescending(x => x.Value).Select(x => $"{x.Key}: {x.Value}"));
-            sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{CreateDocxCellParagraph("来源版本", true, "1F4E78")}</w:tc><w:tc>{CreateDocxCellParagraph(origins, false, "243447")}</w:tc></w:tr>");
+            sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{CreateDocxCellParagraph("来源版本", true, "1F4E78")}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(origins, false, "243447")}</w:tc></w:tr>");
         }
         sb.AppendLine("</w:tbl>");
         return sb.ToString();
@@ -573,9 +573,9 @@ public partial class BoxReportGenerator
         }
 
         var sb = new StringBuilder();
-        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:left w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:right w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
-        sb.Append($"<w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/><w:shd w:val=\"clear\" w:fill=\"1F4E78\"/></w:tcPr>{CreateDocxCellParagraph(title, true, "FFFFFF", 27)}</w:tc></w:tr>");
-        sb.Append($"<w:tr><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{sprite}</w:tc><w:tc>{CreateDocxCellParagraph(subtitle, false, "243447", 20)}{CreateDocxCellParagraph($"属性: {types}", false, "243447", 20)}{CreateDocxCellParagraph($"位置: {location}", false, "587080", 18)}</w:tc></w:tr>");
+        sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:left w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:right w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
+        sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"9360\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/><w:shd w:val=\"clear\" w:fill=\"1F4E78\"/></w:tcPr>{CreateDocxCellParagraph(title, true, "FFFFFF", 27)}</w:tc></w:tr>");
+        sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{sprite}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(subtitle, false, "243447", 20)}{CreateDocxCellParagraph($"属性: {types}", false, "243447", 20)}{CreateDocxCellParagraph($"位置: {location}", false, "587080", 18)}</w:tc></w:tr>");
         sb.AppendLine("</w:tbl>");
         return sb.ToString();
     }

@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public class RibbonBatchExternalSaveDiagnosticTests
 {
     private readonly ITestOutputHelper _output;

@@ -10,6 +10,7 @@ using static PKHeX.Core.GameVersion;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public static class LivingDexShinyTests
 {
     static LivingDexShinyTests() => TestUtil.InitializePKHeXEnvironment();

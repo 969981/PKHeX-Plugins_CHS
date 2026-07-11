@@ -402,7 +402,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
 
             // Verify legality
             sstXml.Should().Contain("✅ 合法");
-            sstXml.Should().Contain("❌ 非法");
+            sstXml.Should().Contain("❌ 不合法");
 
             output.WriteLine("All Pokemon data found in Excel shared strings");
         }
@@ -656,6 +656,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             IncludeSummary = summary != null,
             IncludeSprite = false,
             IncludeLegalityReport = true,
+            AdvancedFields = ReportAdvancedFields.Identity,
         };
 
         var gen = new BoxReportGenerator(options, tempDir);
@@ -681,6 +682,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             IncludeSprite = false,
             IncludeLegalityReport = true,
             VerboseLegalityReport = verboseLegality,
+            AdvancedFields = ReportAdvancedFields.Identity,
         };
 
         var gen = new BoxReportGenerator(options, tempDir);

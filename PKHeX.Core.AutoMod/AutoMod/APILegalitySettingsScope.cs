@@ -33,6 +33,12 @@ public sealed class APILegalitySettingsScope : IDisposable
     private readonly BattleTemplateDisplayStyle _exportFormat;
     private readonly MoveType[] _randTypes;
     private readonly int _timeout;
+    private readonly EncounterTypeGroup[] _encounterPriority;
+    private readonly string _defaultOT;
+    private readonly ushort _defaultTID16;
+    private readonly ushort _defaultSID16;
+    private readonly bool _enableEasterEggs;
+    private readonly bool _replaceBallPrefixLA;
     private bool _disposed;
 
     public APILegalitySettingsScope()
@@ -60,6 +66,12 @@ public sealed class APILegalitySettingsScope : IDisposable
         _exportFormat = APILegality.ExportFormat;
         _randTypes = APILegality.RandTypes?.ToArray() ?? [];
         _timeout = APILegality.Timeout;
+        _encounterPriority = EncounterMovesetGenerator.PriorityList?.ToArray() ?? [];
+        _defaultOT = TrainerSettings.DefaultOT;
+        _defaultTID16 = TrainerSettings.DefaultTID16;
+        _defaultSID16 = TrainerSettings.DefaultSID16;
+        _enableEasterEggs = Legalizer.EnableEasterEggs;
+        _replaceBallPrefixLA = LegalEdits.ReplaceBallPrefixLA;
     }
 
     public void Dispose()
@@ -88,6 +100,12 @@ public sealed class APILegalitySettingsScope : IDisposable
         APILegality.ExportFormat = _exportFormat;
         APILegality.RandTypes = [.. _randTypes];
         APILegality.Timeout = _timeout;
+        EncounterMovesetGenerator.PriorityList = [.. _encounterPriority];
+        TrainerSettings.DefaultOT = _defaultOT;
+        TrainerSettings.DefaultTID16 = _defaultTID16;
+        TrainerSettings.DefaultSID16 = _defaultSID16;
+        Legalizer.EnableEasterEggs = _enableEasterEggs;
+        LegalEdits.ReplaceBallPrefixLA = _replaceBallPrefixLA;
 
         _disposed = true;
         Monitor.Exit(SyncRoot);

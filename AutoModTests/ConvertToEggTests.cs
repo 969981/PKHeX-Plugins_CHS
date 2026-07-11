@@ -14,7 +14,7 @@ namespace AutoModTests;
 [Collection(GlobalStateTestCollection.Name)]
 public static class ConvertToEggTests
 {
-    static ConvertToEggTests() => TestUtil.InitializePKHeXEnvironment();
+    static ConvertToEggTests() => TestUtil.ResetMutableSettings();
 
     #region Game Version Tests - No Egg Games
     

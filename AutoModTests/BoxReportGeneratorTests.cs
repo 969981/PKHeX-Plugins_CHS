@@ -7,6 +7,9 @@ using System.Linq;
 using System.Threading;
 using System.Xml.Linq;
 using AutoModPlugins.GUI;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Validation;
 using FluentAssertions;
 using PKHeX.Core;
 using Xunit;
@@ -235,6 +238,52 @@ public class BoxReportGeneratorTests
                 "xl/styles.xml",
                 "xl/worksheets/sheet1.xml",
                 "xl/_rels/workbook.xml.rels");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_OfficePackages_PassOpenXmlValidation()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = true,
+                IncludeMoves = true,
+                IncludeSprite = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = true,
+                ExportExcel = true,
+            };
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+
+            var validator = new OpenXmlValidator(FileFormatVersions.Office2013);
+            var docxPath = result.GeneratedFiles.Single(path => path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase));
+            var xlsxPath = result.GeneratedFiles.Single(path => path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase));
+
+            using (var document = WordprocessingDocument.Open(docxPath, false))
+            {
+                var errors = validator.Validate(document).ToArray();
+                errors.Should().BeEmpty(FormatOpenXmlErrors("DOCX", errors));
+            }
+
+            using (var workbook = SpreadsheetDocument.Open(xlsxPath, false))
+            {
+                var errors = validator.Validate(workbook).ToArray();
+                errors.Should().BeEmpty(FormatOpenXmlErrors("Excel", errors));
+            }
         }
         finally
         {
@@ -1608,4 +1657,7 @@ public class BoxReportGeneratorTests
             }
         }
     }
+
+    private static string FormatOpenXmlErrors(string format, IReadOnlyCollection<ValidationErrorInfo> errors) =>
+        $"{format} package should pass Open XML validation: {string.Join("; ", errors.Select(error => error.Description))}";
 }

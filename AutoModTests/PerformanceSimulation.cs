@@ -11,6 +11,7 @@ using Xunit.Abstractions;
 
 namespace AutoModTests
 {
+    [Trait("Category", "LongRunning")]
     public class PerformanceSimulation
     {
         private readonly ITestOutputHelper _output;

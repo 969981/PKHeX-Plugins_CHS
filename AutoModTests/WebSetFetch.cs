@@ -8,6 +8,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Trait("Category", "LongRunning")]
 public static class WebSetFetch
 {
     [Theory]
