@@ -135,6 +135,67 @@ public static class LivingDexPerformanceRegressionTests
     }
 
     [Fact]
+    public static void GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = true;
+
+        var language = LanguageID.ChineseS;
+        // Isolate the trainer-data lookup so the regression cannot pass by chance
+        // when the test process has a matching language sample in its database.
+        TrainerSettings.Clear();
+        TrainerSettings.Register(new SimpleTrainerInfo(GameVersion.VL)
+        {
+            OT = "玩家",
+            Language = (int)language,
+        });
+        TrainerSettings.GetSavedTrainerData(GameVersion.VL).Language.Should().Be((int)language);
+
+        try
+        {
+            var trainer = new SimpleTrainerInfo(GameVersion.VL)
+            {
+                OT = "ALMUT",
+                Language = (int)LanguageID.English,
+            };
+            // Deliberately make the current cache/save English. The generated
+            // origin language must still follow the selected self-ID sample.
+            RecentTrainerCache.SetRecentTrainer(new SimpleTrainerInfo(GameVersion.VL)
+            {
+                OT = "CACHE-EN",
+                Language = (int)LanguageID.English,
+            });
+            var generated = new List<PKM>();
+
+            var report = trainer.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.VL), 25),
+                new LivingDexConfig
+                {
+                    IncludeForms = false,
+                    SetShiny = false,
+                    SetAlpha = false,
+                    UseRecommendedBattleBuild = false,
+                    UseRecommendedBattleNature = false,
+                    UseRecommendedBattleIVs = false,
+                    UseRecommendedBattleEVs = false,
+                    UseRecommendedBattleMoves = false,
+                },
+                generated.Add,
+                CancellationToken.None);
+
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            generated.Should().NotBeEmpty();
+            generated.Should().OnlyContain(pk => pk.Language == (int)language,
+                "generated Pokémon should inherit the selected self-ID trainer language when trainer data is enabled");
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
     public static void GenerateLivingDex_ZA_DefaultMode_CompletesWithinPerformanceBudget()
     {
         var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };

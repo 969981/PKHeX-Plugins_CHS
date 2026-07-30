@@ -657,7 +657,7 @@ public static class ModLogic
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
     private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
     {
-        if (sav.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, out var pk) && pk is { Species: not 0 })
+        if (sav.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, tr, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
             return pk;
@@ -668,8 +668,9 @@ public static class ModLogic
         if (sav is not { Generation: 2 })
             return null;
 
+        var languageTrainer = tr;
         tr = new SimpleTrainerInfo(GameVersion.YW) { Language = tr.Language, OT = tr.OT, TID16 = tr.TID16 };
-        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, out var pkm);
+        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, languageTrainer, out var pkm);
         if (enc && pkm is PK1 pk1)
             return pk1.ConvertToPK2();
         return null;
@@ -687,12 +688,12 @@ public static class ModLogic
         }, null, out pk);
 
     private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out PKM? pk)
-        => tr.GetRandomEncounter(species, form, cfg, customBuild, null, out pk);
+        => tr.GetRandomEncounter(species, form, cfg, customBuild, null, null, out pk);
 
-    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride, out PKM? pk)
+    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride, ITrainerInfo? languageTrainer, out PKM? pk)
     {
         var blank = GetLivingDexBlank(tr);
-        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild, trainerOverride);
+        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild, trainerOverride, languageTrainer);
         if (pk is null)
             return false;
 
@@ -712,7 +713,7 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
     /// <returns>Result legal pkm, null if data should be ignored. 合法的 PKM 结果，若应忽略数据则返回 null。</returns>
-    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
+    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null, ITrainerInfo? languageTrainer = null)
     {
         if (IsImpossibleGBUnownForm(blank, species, form))
             return null;
@@ -747,7 +748,7 @@ public static class ModLogic
             {
                 foreach (var stage in stages)
                 {
-                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride);
+                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer);
                     if (pk is not null)
                         return pk;
                 }
@@ -760,7 +761,7 @@ public static class ModLogic
         {
             foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
             {
-                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride);
+                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer);
                 if (pk is not null)
                     return pk;
             }
@@ -794,7 +795,8 @@ public static class ModLogic
         LivingDexCustomShowdownBuild? customBuild,
         LivingDexBuildFallbackStage stage,
         byte? requestedLevel,
-        ITrainerInfo? trainerOverride = null)
+        ITrainerInfo? trainerOverride = null,
+        ITrainerInfo? languageTrainer = null)
     {
         var template = GetLivingDexBlank(tr);
         var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage, requestedLevel);
@@ -814,6 +816,9 @@ public static class ModLogic
             ? customBuild with { HasMoves = false }
             : customBuild;
         var set = CreateLivingDexTemplate(setText, stageCfg, stageBuild);
+        // RegenSet.Default is shared by templates without explicit instructions. Never
+        // mutate it to carry the self-ID language; keep explicit Showdown language authoritative.
+        bool hasExplicitLanguage = !ReferenceEquals(set.Regen, RegenSet.Default) && set.Regen.Extra.Language is not null;
         template.ApplySetDetails(set);
         var t = template.Clone();
         var almres = TryAPIConvertLivingDex(tr, set, t, trainerOverride);
@@ -825,10 +830,29 @@ public static class ModLogic
         }
 
         var pk = almres.Created;
+        if (!hasExplicitLanguage && trainerOverride is null)
+            pk = ApplyLivingDexLanguageFallback(pk, languageTrainer ?? tr);
 
         if (stage != LivingDexBuildFallbackStage.FullBuild)
             Debug.WriteLine($"Living Dex fallback {stage} succeeded for {GameInfo.Strings.Species[blank.Species]}:{blank.Form} at level {requestedLevel?.ToString() ?? "default"}.");
         return pk;
+    }
+
+    private static PKM ApplyLivingDexLanguageFallback(PKM pk, ITrainerInfo trainer)
+    {
+        // Language is a source-trainer attribute here, not a replacement for the
+        // current handler. Apply it only when the resulting entity remains legal.
+        var language = (LanguageID)trainer.Language;
+        if (language is LanguageID.None or LanguageID.UNUSED_6 || pk.Language == (int)language)
+            return pk;
+
+        var clone = pk.Clone();
+        bool isNicknamed = clone.IsNicknamed;
+        clone.Language = (int)language;
+        if (!isNicknamed)
+            clone.ClearNickname();
+        clone.RefreshChecksum();
+        return new LegalityAnalysis(clone).Valid ? clone : pk;
     }
 
     private static bool IsImpossibleGBUnownForm(PKM blank, ushort species, byte form) =>
@@ -1226,6 +1250,8 @@ public static class ModLogic
         }
 
         var coreFallback = TryGenerateCoreLivingEntry(sav, species, form, cfg.IncludeForms);
+        if (coreFallback is not null && customBuild is null)
+            coreFallback = ApplyLivingDexLanguageFallback(coreFallback, tr);
         if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
             return coreFallback;
         if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false) &&

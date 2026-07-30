@@ -86,3 +86,23 @@ R9 的交互回归测试为 `GenerateLivingDex_ZA_RecommendedShinyAlphaAllForms_
 R9 的并行合法化会让 worker 按完成先后回调，导致盒子可能出现 Species 3 先于 Species 1 的情况。R10 增加按物种编号的有序结果缓冲：合法化继续并行，`onGenerated` 只按连续的全国图鉴编号释放；进度回调仍即时上报。构建标记更新为 `SC-2026-07-30-R10-LD-PARALLEL-NATIONAL-ORDER`。
 
 实际部署后的 UI 复测日志为 `D:\Game\Pokemon\PKHeX\plugins\santacrab2\logs\living-dex-ZA-20260730-191604.log`，记录 `Generated=430`、`ProcessedTargets=430`、`FailedTargets=0`、`Cancelled=False`，并包含 R9 构建标记与当前核心 DLL SHA-256。
+
+## R11 自 ID 语言继承修复
+
+### 现象与根因
+
+启用自 ID 训练家数据时，OT、TID/SID 等身份数据来自选中的训练家样本，但未显式写出 `Language:` 的 Living Dex 模板仍可能沿用当前存档/最近处理人的语言。因此自 ID 样本为简体中文时，盒内个体的 `Language` 仍显示 `English (2)`。
+
+### 修复边界
+
+`ModLogic` 现在把选中的自 ID 样本作为语言回退来源，并在合法结果生成后执行语言-only 修正：未显式指定语言时尝试使用自 ID 语言，清理未手动命名个体的昵称、刷新校验和，然后重新执行 `LegalityAnalysis`。不合法的语言组合会被拒绝并保留来源世代允许的安全语言；显式 Showdown 语言、兼容转移来源覆盖和特殊事件来源不被改写。这样不会把“语言继承”误实现成改变来源 OT/ID，也不会破坏远方孤岛梦幻的日语限制。
+
+### TDD 记录
+
+新增 `GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData` 公开接口回归：
+
+- RED：自 ID 样本为 `ChineseS (9)`、当前存档和缓存为英文时，旧实现生成结果为 `English (2)`。
+- GREEN：修复后生成结果全部为 `ChineseS (9)`，失败目标为零。
+- R11 回归：自 ID 语言测试 `1/1`、性能/并发/顺序测试 `10/10`、推荐构筑 `39/39`、全系列全形态矩阵 `80/80`。
+
+构建标记更新为 `SC-2026-07-30-R11-LD-NATIONAL-ORDER-SELF-ID-LANGUAGE`。部署后以该标记确认 PKHeX 没有继续加载旧 R10 DLL。

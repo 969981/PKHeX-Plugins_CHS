@@ -7,7 +7,7 @@
 1. `0/1000` 中的 `1000` 是 ZA `MaxSpeciesID` 的扫描上限，不是实际要生成的宝可梦数量。
 2. 用户截图中的 `36` 来自一次被取消的运行，不是完整结果。对应诊断日志明确写着 `Cancelled=True`。
 
-修复后的 R10（包含 R9 的提速修复和本次全国图鉴顺序修复）在实际 PKHeX 空白 ZA 存档上完成了：
+修复后的 R11（包含 R9 的提速、R10 的全国图鉴顺序，以及本次自 ID 语言继承修复）保留了 R10 在实际 PKHeX 空白 ZA 存档上的基线：
 
 ```text
 全形态 + 闪光 + Alpha + 推荐构筑：430/430，失败 0，Cancelled=False，约 8.6 秒
@@ -145,9 +145,36 @@ T_parallel ≈ T_serial / min(8, CPU 核心数) + 合并开销
 - 超时在生成入口统一限制，worker 内只读，不再每只个体写全局超时。
 - 取消只停止尚未开始的目标，已经合法生成的个体保留，并在摘要中写出 `Cancelled=True`。
 
-## 8. 如何验证修复有效
+## 8. 自 ID 语言继承修复
 
-### 8.1 构建
+### 8.1 问题边界
+
+开启自 ID/训练家数据后，生成流程会正确使用自 ID 样本的 OT、TID/SID 等身份数据，但旧路径在“未显式指定 `Language:`”时仍把存档或最近处理人的语言传给合法化器。于是自 ID 样本为简体中文时，盒内个体仍可能显示 `ENG (English)`。
+
+这里要区分两个领域概念：
+
+- **来源训练家语言**：写入宝可梦 `Language` 字段，决定原始个体使用的语言。
+- **当前处理人语言**：写入处理人字段，表示当前存档/处理人，不应覆盖自 ID 的来源语言。
+
+### 8.2 修复策略
+
+Living Dex 现在把已选中的自 ID 训练家样本作为“语言回退来源”传入生成链：
+
+1. 先按原有遭遇优先级和构筑回退生成合法个体，保留兼容转移、闪光锁和特殊事件来源规则。
+2. 当 Showdown/自定义构筑没有显式语言时，尝试把个体语言改为自 ID 样本语言。
+3. 同步清理未手动命名个体的昵称并刷新校验和，再运行一次 `LegalityAnalysis`。
+4. 只有合法性复检通过才接受新语言；旧世代不支持该语言时保留该来源可合法使用的安全语言。
+5. 显式 `Language:`、`trainerOverride` 和远方孤岛梦幻等特殊来源优先级不被覆盖。
+
+这样既能让自 ID 语言真正反映到普通全图鉴，又不会为了强行改语言破坏 PID/来源/OT 长度等合法性约束。
+
+### 8.3 回归测试
+
+新增公开接口测试 `GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData`：测试把自 ID 样本设为简体中文、把当前存档和最近处理人设为英文，断言所有生成结果语言均为 `ChineseS (9)` 且没有失败目标。该测试在旧实现上先红，再由上述语言回退和合法性复检变绿。
+
+## 9. 如何验证修复有效
+
+### 9.1 构建
 
 在仓库根目录执行：
 
@@ -158,7 +185,7 @@ dotnet build PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoLegalityMod\AutoModPlugi
 
 预期：0 errors。离线环境可能出现 `NU1900`（无法访问 NuGet 漏洞索引），该警告不影响本地编译。
 
-### 8.2 针对截图配置的回归
+### 9.2 针对截图配置的回归
 
 ```powershell
 dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj `
@@ -175,7 +202,7 @@ ProcessedTargets > 300
 Generated == ProcessedTargets
 ```
 
-### 8.3 并发和性能回归
+### 9.3 并发和性能回归
 
 ```powershell
 dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj `
@@ -183,9 +210,9 @@ dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csp
   --filter "FullyQualifiedName~LivingDexPerformanceRegressionTests"
 ```
 
-R9 结果为 `9/9` 通过（包含全国图鉴顺序回归）；PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2` 通过。此前全系列全形态矩阵记录为 `80/80` 通过。
+R11 结果为 `10/10` 通过（包含全国图鉴顺序和自 ID 语言回归）；推荐构筑回归为 `39/39`，PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2`，全系列全形态矩阵为 `80/80`。
 
-## 9. 如何部署到实际 PKHeX
+## 10. 如何部署到实际 PKHeX
 
 1. 关闭正在运行的 PKHeX，避免旧程序集仍驻留在进程中。
 2. 将 Release 输出的以下文件复制到实际插件目录 `D:\Game\Pokemon\PKHeX\plugins\santacrab2`：
@@ -199,7 +226,7 @@ R9 结果为 `9/9` 通过（包含全国图鉴顺序回归）；PLA/ZA 全形态
 4. 点击 Living Dex，确认弹窗包含：
 
    ```text
-   [Build: SC-2026-07-30-R10-LD-PARALLEL-NATIONAL-ORDER]
+   [Build: SC-2026-07-30-R11-LD-NATIONAL-ORDER-SELF-ID-LANGUAGE]
    ```
 
 5. 再检查插件目录下的 `logs\living-dex-ZA-*.log`：
@@ -212,12 +239,13 @@ R9 结果为 `9/9` 通过（包含全国图鉴顺序回归）；PLA/ZA 全形态
 
 如果仍显示 `SC-2026-07-12-R8`，说明 PKHeX 加载的是旧 DLL；如果显示 `Cancelled=True`，说明状态窗口或任务被关闭/取消，日志中的数量只是部分结果。
 
-## 10. 代码和记录入口
+## 11. 代码和记录入口
 
 - 生成核心：[ModLogic.cs](../../PKHeX.Core.AutoMod/Enhancements/ModLogic.cs)
 - Living Dex UI：[LivingDex.cs](../../AutoLegalityMod/Plugins/LivingDex.cs)
 - 性能回归：[LivingDexPerformanceRegressionTests.cs](../../AutoModTests/LivingDexPerformanceRegressionTests.cs)
 - 修复记录：[LivingDex_并行生成提速与线程安全修复_2026-07-30.md](../Bug_fix/LivingDex_并行生成提速与线程安全修复_2026-07-30.md)
+- 自 ID 语言说明：[训练家语言继承问题.md](../Bug_fix/训练家语言继承问题.md)
 - 全系列测试：[全系列全图鉴生成验证记录_2026-07-30.md](../Testing/全系列全图鉴生成验证记录_2026-07-30.md)
 
-提交版本：`3ba005c`。
+提交版本：`fix: preserve self-id language in living dex generation`（以当前分支最新提交为准）。

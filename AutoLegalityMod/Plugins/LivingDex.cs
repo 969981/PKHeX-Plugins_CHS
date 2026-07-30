@@ -22,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-07-30-R10-LD-PARALLEL-NATIONAL-ORDER";
+    private const string BuildMarker = "SC-2026-07-30-R11-LD-NATIONAL-ORDER-SELF-ID-LANGUAGE";
     private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";
