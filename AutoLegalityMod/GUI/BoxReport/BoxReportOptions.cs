@@ -56,6 +56,9 @@ public enum ImageReportFormat
 /// </summary>
 public class BoxReportOptions
 {
+    /// <summary>Historical default language: Simplified Chinese.</summary>
+    public const int DefaultLanguageId = 9;
+
     // Content options
     /// <summary>Include basic info (PID, Nature, Ability, IVs, EVs, OT) / 包含基础信息</summary>
     public bool IncludeBasicInfo { get; set; } = true;
@@ -126,5 +129,5 @@ public class BoxReportOptions
     public ReportAdvancedFields AdvancedFields { get; set; }
 
     /// <summary>Language ID for localization / 本地化语言ID</summary>
-    public int LanguageId { get; set; } = 9; // Default: Simplified Chinese
+    public int LanguageId { get; set; } = DefaultLanguageId; // Default: Simplified Chinese
 }

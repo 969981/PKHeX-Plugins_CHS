@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Xml.Linq;
 using AutoModPlugins.GUI;
@@ -44,6 +45,7 @@ public class BoxReportGeneratorTests
     [InlineData(8, "ko")]
     [InlineData(9, "zh-Hans")]
     [InlineData(10, "zh-Hant")]
+    [InlineData(11, "es-419")]
     [InlineData(99, "en")] // Unknown defaults to English
     public void GetLanguageCode_ReturnsCorrectCode(int languageId, string expectedCode)
     {
@@ -80,6 +82,153 @@ public class BoxReportGeneratorTests
         options.ImageLayout.Should().Be(ImageReportLayout.Grid);
         options.ImageFormat.Should().Be(ImageReportFormat.Png);
         options.AdvancedFields.Should().Be(ReportAdvancedFields.None);
+    }
+
+    [Fact]
+    public void ReportLanguage_DefaultFollowsSaveLanguage_AndNormalizesUnsupportedValues()
+    {
+        var sav = CreateBlankSave();
+
+        sav.Language = 2;
+        BoxReportGenerator.GetDefaultLanguageId(sav).Should().Be(2);
+
+        sav.Language = 10;
+        BoxReportGenerator.GetDefaultLanguageId(sav).Should().Be(10);
+
+        sav.Language = 0;
+        BoxReportGenerator.GetDefaultLanguageId(sav).Should().Be(BoxReportOptions.DefaultLanguageId);
+        BoxReportGenerator.NormalizeLanguageId(11).Should().Be(11);
+        BoxReportGenerator.NormalizeLanguageId(6).Should().Be(BoxReportOptions.DefaultLanguageId);
+        BoxReportGenerator.NormalizeLanguageId(99).Should().Be(BoxReportOptions.DefaultLanguageId);
+    }
+
+    [Theory]
+    [InlineData(1, "ポケモンボックスレポート", "セーブ概要")]
+    [InlineData(3, "Rapport de boîte Pokémon", "Résumé de la sauvegarde")]
+    [InlineData(10, "寶可夢盒子報告", "存檔摘要")]
+    public void GenerateReport_DOCX_UsesSelectedLanguage(int languageId, string expectedTitle, string expectedSummary)
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Language_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = false,
+                IncludeLocationInfo = false,
+                IncludeMoves = false,
+                IncludeSprite = false,
+                IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false,
+                IncludeRibbons = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportDOCX = true,
+                LanguageId = languageId,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var docxPath = result.GeneratedFiles.Single(path => path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase));
+            var documentXml = ReadZipEntryText(docxPath, "word/document.xml");
+
+            documentXml.Should().Contain(expectedTitle);
+            documentXml.Should().Contain(expectedSummary);
+            if (languageId != BoxReportOptions.DefaultLanguageId)
+                documentXml.Should().NotContain("存档摘要");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(8)]
+    [InlineData(11)]
+    public void GenerateReport_PDF_SupportsSelectedLanguage(int languageId)
+    {
+        QuestPdfHelper.IsAvailable.Should().BeTrue("QuestPDF must be available for PDF export tests");
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_PdfLanguage_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = false,
+                IncludeLocationInfo = false,
+                IncludeMoves = false,
+                IncludeSprite = false,
+                IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false,
+                IncludeRibbons = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = true,
+                LanguageId = languageId,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var pdfPath = result.GeneratedFiles.Single(path => path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase));
+
+            File.Exists(pdfPath).Should().BeTrue();
+            Encoding.ASCII.GetString(File.ReadAllBytes(pdfPath).Take(4).ToArray()).Should().Be("%PDF");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void GenerateReport_Excel_UsesSelectedLanguage()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_ExcelLanguage_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                IncludeSummary = true,
+                IncludeBasicInfo = false,
+                IncludeLocationInfo = false,
+                IncludeMoves = false,
+                IncludeSprite = false,
+                IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false,
+                IncludeRibbons = false,
+                IncludeLegalityReport = false,
+                ExportMarkdown = false,
+                ExportPDF = false,
+                ExportExcel = true,
+                LanguageId = 3,
+            };
+
+            var result = new BoxReportGenerator(options, tempDir)
+                .GenerateReport([CreateTestPikachu()], CreateBlankSave());
+            var xlsxPath = result.GeneratedFiles.Single(path => path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase));
+            var sharedStrings = ReadZipEntryText(xlsxPath, "xl/sharedStrings.xml");
+
+            sharedStrings.Should().Contain("Résumé de la sauvegarde");
+            sharedStrings.Should().Contain("Dresseur");
+            sharedStrings.Should().NotContain("存档摘要");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
     }
 
     /// <summary>

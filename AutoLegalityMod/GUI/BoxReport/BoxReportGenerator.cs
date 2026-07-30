@@ -21,6 +21,7 @@ public partial class BoxReportGenerator
     private readonly BoxReportOptions _options;
     private readonly string _outputFolder;
     private readonly GameStrings _strings;
+    private readonly int _languageId;
     private readonly List<string> _warnings = [];
     private string? _assetsFolder;
 
@@ -32,7 +33,8 @@ public partial class BoxReportGenerator
     {
         _options = options;
         _outputFolder = outputFolder;
-        _strings = GameInfo.GetStrings(GetLanguageCode(options.LanguageId));
+        _languageId = NormalizeLanguageId(options.LanguageId);
+        _strings = GameInfo.GetStrings(GetLanguageCode(_languageId));
     }
 
     /// <summary>
@@ -74,7 +76,7 @@ public partial class BoxReportGenerator
         }
 
         // Initialize data collector
-        var collector = new ReportDataCollector(_options.LanguageId);
+        var collector = new ReportDataCollector(_languageId);
 
         // Generate summary if enabled
         ReportSummary? summary = null;
@@ -310,7 +312,29 @@ public partial class BoxReportGenerator
             8 => "ko",
             9 => "zh-Hans",
             10 => "zh-Hant",
+            11 => "es-419",
             _ => "en"
         };
     }
+
+    /// <summary>
+    /// Language IDs that have string resources in PKHeX and are exposed by the report dialog.
+    /// PKHeX 游戏字符串资源支持的语言 ID；报告对话框只从这里选择语言。
+    /// </summary>
+    internal static IReadOnlyList<int> SupportedLanguageIds { get; } =
+        [1, 2, 3, 4, 5, 7, 8, 9, 10, 11];
+
+    /// <summary>
+    /// Returns a safe report language for an option or save language value.
+    /// 将选项或存档中的语言值规范化为报告支持的语言。
+    /// </summary>
+    internal static int NormalizeLanguageId(int languageId) =>
+        SupportedLanguageIds.Contains(languageId) ? languageId : BoxReportOptions.DefaultLanguageId;
+
+    /// <summary>
+    /// Selects the report language from the save by default, falling back to Simplified Chinese
+    /// when the save contains an undefined or reserved language ID.
+    /// 默认跟随存档语言；存档语言未定义或为保留值时回退到简体中文。
+    /// </summary>
+    internal static int GetDefaultLanguageId(SaveFile sav) => NormalizeLanguageId(sav.Language);
 }

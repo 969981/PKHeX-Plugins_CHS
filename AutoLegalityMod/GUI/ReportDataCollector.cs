@@ -569,34 +569,63 @@ public class ReportDataCollector
         return GameInfo.GetLocationName(isEggLocation, loc, pk.Format, pk.Generation, pk.Version);
     }
 
-    private string GetLanguageName(int language) =>
-        _languageId is 9 or 10
-            ? language switch
-            {
-                1 => "日本語",
-                2 => "英语",
-                3 => "法语",
-                4 => "意大利语",
-                5 => "德语",
-                7 => "西班牙语",
-                8 => "韩语",
-                9 => "简体中文",
-                10 => "繁體中文",
-                _ => "未知"
-            }
-            : language switch
-            {
-                1 => "Japanese",
-                2 => "English",
-                3 => "French",
-                4 => "Italian",
-                5 => "German",
-                7 => "Spanish",
-                8 => "Korean",
-                9 => "Simplified Chinese",
-                10 => "Traditional Chinese",
-                _ => "Unknown"
-            };
+    private string GetLanguageName(int language) => _languageId switch
+    {
+        1 => language switch
+        {
+            1 => "日本語", 2 => "英語", 3 => "フランス語", 4 => "イタリア語", 5 => "ドイツ語",
+            7 => "スペイン語", 8 => "韓国語", 9 => "中国語（簡体字）", 10 => "中国語（繁体字）",
+            11 => "スペイン語（ラテンアメリカ）", _ => "不明"
+        },
+        3 => language switch
+        {
+            1 => "Japonais", 2 => "Anglais", 3 => "Français", 4 => "Italien", 5 => "Allemand",
+            7 => "Espagnol", 8 => "Coréen", 9 => "Chinois simplifié", 10 => "Chinois traditionnel",
+            11 => "Espagnol (Amérique latine)", _ => "Inconnu"
+        },
+        4 => language switch
+        {
+            1 => "Giapponese", 2 => "Inglese", 3 => "Francese", 4 => "Italiano", 5 => "Tedesco",
+            7 => "Spagnolo", 8 => "Coreano", 9 => "Cinese semplificato", 10 => "Cinese tradizionale",
+            11 => "Spagnolo (America Latina)", _ => "Sconosciuto"
+        },
+        5 => language switch
+        {
+            1 => "Japanisch", 2 => "Englisch", 3 => "Französisch", 4 => "Italienisch", 5 => "Deutsch",
+            7 => "Spanisch", 8 => "Koreanisch", 9 => "Chinesisch (vereinfacht)", 10 => "Chinesisch (traditionell)",
+            11 => "Spanisch (Lateinamerika)", _ => "Unbekannt"
+        },
+        7 or 11 => language switch
+        {
+            1 => "Japonés", 2 => "Inglés", 3 => "Francés", 4 => "Italiano", 5 => "Alemán",
+            7 => "Español", 8 => "Coreano", 9 => "Chino simplificado", 10 => "Chino tradicional",
+            11 => "Español (Latinoamérica)", _ => "Desconocido"
+        },
+        8 => language switch
+        {
+            1 => "일본어", 2 => "영어", 3 => "프랑스어", 4 => "이탈리아어", 5 => "독일어",
+            7 => "스페인어", 8 => "한국어", 9 => "중국어(간체)", 10 => "중국어(번체)",
+            11 => "스페인어(라틴 아메리카)", _ => "알 수 없음"
+        },
+        10 => language switch
+        {
+            1 => "日文", 2 => "英文", 3 => "法文", 4 => "義大利文", 5 => "德文",
+            7 => "西班牙文", 8 => "韓文", 9 => "簡體中文", 10 => "繁體中文",
+            11 => "拉丁美洲西班牙文", _ => "未知"
+        },
+        9 => language switch
+        {
+            1 => "日文", 2 => "英语", 3 => "法语", 4 => "意大利语", 5 => "德语",
+            7 => "西班牙语", 8 => "韩语", 9 => "简体中文", 10 => "繁體中文",
+            11 => "拉丁美洲西班牙语", _ => "未知"
+        },
+        _ => language switch
+        {
+            1 => "Japanese", 2 => "English", 3 => "French", 4 => "Italian", 5 => "German",
+            7 => "Spanish", 8 => "Korean", 9 => "Simplified Chinese", 10 => "Traditional Chinese",
+            11 => "Spanish (Latin America)", _ => "Unknown"
+        }
+    };
 
     private static string GetMarkingsString7(IAppliedMarkings7 markings)
     {

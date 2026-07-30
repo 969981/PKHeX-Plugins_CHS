@@ -17,6 +17,7 @@ public partial class BoxReportGenerator
     /// </summary>
     private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
+        var text = ReportText;
         // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons, move type icons
         var images = new Dictionary<string, byte[]>();
         var imageCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -25,21 +26,21 @@ public partial class BoxReportGenerator
         {
             // Sprite
             if (_options.IncludeSprite && entry.SpriteImage != null)
-                AddDocxImage(images, imageCache, $"sprite_{entry.Species}_{entry.PID:X8}", entry.SpriteImage, "精灵");
+                AddDocxImage(images, imageCache, $"sprite_{entry.Species}_{entry.PID:X8}", entry.SpriteImage, text.Title);
 
             // Type icons
             if (entry.Type1Icon != null)
-                AddDocxImage(images, imageCache, $"type1_{entry.Species}_{entry.PID:X8}", entry.Type1Icon, "主属性");
+                AddDocxImage(images, imageCache, $"type1_{entry.Species}_{entry.PID:X8}", entry.Type1Icon, text.Type);
             if (entry.Type2Icon != null)
-                AddDocxImage(images, imageCache, $"type2_{entry.Species}_{entry.PID:X8}", entry.Type2Icon, "副属性");
+                AddDocxImage(images, imageCache, $"type2_{entry.Species}_{entry.PID:X8}", entry.Type2Icon, text.Type);
 
             // Ball icon
             if (entry.BallIcon != null)
-                AddDocxImage(images, imageCache, $"ball_{entry.Species}_{entry.PID:X8}", entry.BallIcon, "精灵球");
+                AddDocxImage(images, imageCache, $"ball_{entry.Species}_{entry.PID:X8}", entry.BallIcon, text.Ball);
 
             // Held item icon
             if (entry.HeldItemIcon != null)
-                AddDocxImage(images, imageCache, $"item_{entry.Species}_{entry.PID:X8}", entry.HeldItemIcon, "持有物");
+                AddDocxImage(images, imageCache, $"item_{entry.Species}_{entry.PID:X8}", entry.HeldItemIcon, text.HeldItem);
 
             // Move type icons
             if (_options.IncludeMoves && entry.Moves != null)
@@ -48,7 +49,7 @@ public partial class BoxReportGenerator
                 {
                     var move = entry.Moves[i];
                     if (move.MoveId != 0 && move.TypeIcon != null)
-                        AddDocxImage(images, imageCache, $"movetype_{entry.Species}_{entry.PID:X8}_{i}", move.TypeIcon, "招式属性");
+                        AddDocxImage(images, imageCache, $"movetype_{entry.Species}_{entry.PID:X8}_{i}", move.TypeIcon, text.Moves);
                 }
             }
 
@@ -60,7 +61,7 @@ public partial class BoxReportGenerator
                 {
                     if (ribbon.Icon != null)
                     {
-                        AddDocxImage(images, imageCache, $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}", ribbon.Icon, "缎带");
+                        AddDocxImage(images, imageCache, $"ribbon_{entry.Species}_{entry.PID:X8}_{ribbonIdx}", ribbon.Icon, text.Ribbons);
                         ribbonIdx++;
                     }
                 }
@@ -70,9 +71,9 @@ public partial class BoxReportGenerator
             if (_options.IncludeGameSpecific)
             {
                 if (entry.TeraTypeOriginalIcon != null)
-                    AddDocxImage(images, imageCache, $"tera_orig_{entry.Species}_{entry.PID:X8}", entry.TeraTypeOriginalIcon, "原始太晶属性");
+                    AddDocxImage(images, imageCache, $"tera_orig_{entry.Species}_{entry.PID:X8}", entry.TeraTypeOriginalIcon, text.TeraType);
                 if (entry.TeraTypeCurrentIcon != null)
-                    AddDocxImage(images, imageCache, $"tera_curr_{entry.Species}_{entry.PID:X8}", entry.TeraTypeCurrentIcon, "当前太晶属性");
+                    AddDocxImage(images, imageCache, $"tera_curr_{entry.Species}_{entry.PID:X8}", entry.TeraTypeCurrentIcon, text.TeraType);
             }
         }
 
@@ -242,6 +243,7 @@ public partial class BoxReportGenerator
 
     private string GenerateDocxContent(List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, byte[]> images)
     {
+        var text = ReportText;
         // Build image ID mapping
         var imageIds = new Dictionary<string, int>();
         int imgIndex = 1;
@@ -257,20 +259,20 @@ public partial class BoxReportGenerator
         sb.AppendLine("<w:body>");
 
         // Title
-        sb.AppendLine(CreateDocxParagraph("宝可梦盒子报告 (Pokémon Box Report)", true, 44, "Title"));
-        sb.AppendLine(CreateDocxParagraph($"生成时间: {summary?.GeneratedAt:yyyy-MM-dd HH:mm:ss}", false, 18));
+        sb.AppendLine(CreateDocxParagraph(text.Title, true, 44, "Title"));
+        sb.AppendLine(CreateDocxParagraph($"{text.GeneratedAt}: {summary?.GeneratedAt:yyyy-MM-dd HH:mm:ss}", false, 18));
 
         // Summary
         if (summary != null && _options.IncludeSummary)
         {
-            sb.AppendLine(CreateDocxSectionHeading("存档摘要"));
-            sb.AppendLine(CreateDocxSummaryTable(summary));
+            sb.AppendLine(CreateDocxSectionHeading(text.SaveSummary));
+            sb.AppendLine(CreateDocxSummaryTable(summary, text));
         }
 
         // Individual entries
         foreach (var entry in entries)
         {
-            GenerateDocxEntry(sb, entry, imageIds);
+            GenerateDocxEntry(sb, entry, imageIds, text);
         }
 
         sb.AppendLine("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"900\" w:right=\"900\" w:bottom=\"900\" w:left=\"900\" w:header=\"450\" w:footer=\"450\" w:gutter=\"0\"/><w:cols w:num=\"1\"/></w:sectPr>");
@@ -279,33 +281,33 @@ public partial class BoxReportGenerator
         return sb.ToString();
     }
 
-    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, Dictionary<string, int> imageIds)
+    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, Dictionary<string, int> imageIds, BoxReportText text)
     {
         var shinyMark = entry.IsShiny ? " ★" : "";
         var alphaMark = entry.IsAlpha ? " α" : "";
         var formDisplay = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
 
-        sb.AppendLine(CreateDocxEntryHeader(entry, imageIds, shinyMark, alphaMark, formDisplay));
+        sb.AppendLine(CreateDocxEntryHeader(entry, imageIds, shinyMark, alphaMark, formDisplay, text));
 
         if (_options.IncludeBasicInfo)
         {
-            sb.AppendLine(CreateDocxSectionHeading("基础信息"));
-            sb.AppendLine(CreateDocxParagraph($"性别: {entry.Gender}"));
+            sb.AppendLine(CreateDocxSectionHeading(text.BasicInfo));
+            sb.AppendLine(CreateDocxParagraph($"{text.Gender}: {entry.Gender}"));
 
             if (entry.HasMintNature)
-                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier}) (薄荷修正)"));
+                sb.AppendLine(CreateDocxParagraph($"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier}) ({text.MintAdjusted})"));
             else
-                sb.AppendLine(CreateDocxParagraph($"性格: {entry.Nature} ({entry.NatureStatModifier})"));
+                sb.AppendLine(CreateDocxParagraph($"{text.Nature}: {entry.Nature} ({entry.NatureStatModifier})"));
 
             if (!string.IsNullOrEmpty(entry.Characteristic))
-                sb.AppendLine(CreateDocxParagraph($"个性: {entry.Characteristic}"));
+                sb.AppendLine(CreateDocxParagraph($"{text.Characteristic}: {entry.Characteristic}"));
 
-            sb.AppendLine(CreateDocxParagraph($"特性: {entry.Ability}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.Ability}: {entry.Ability}"));
 
             // Held item with icon (20x20 for cleaner inline display)
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
-                sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">携带物: </w:t></w:r>");
+                sb.Append($"<w:p><w:r><w:t xml:space=\"preserve\">{System.Security.SecurityElement.Escape(text.HeldItem)}: </w:t></w:r>");
                 var itemKey = $"item_{entry.Species}_{entry.PID:X8}";
                 if (imageIds.TryGetValue(itemKey, out var itemRId))
                 {
@@ -315,7 +317,7 @@ public partial class BoxReportGenerator
             }
 
             // Ball with icon (20x20 for cleaner inline display)
-            sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">精灵球: </w:t></w:r>");
+            sb.Append($"<w:p><w:r><w:t xml:space=\"preserve\">{System.Security.SecurityElement.Escape(text.Ball)}: </w:t></w:r>");
             var ballKey = $"ball_{entry.Species}_{entry.PID:X8}";
             if (imageIds.TryGetValue(ballKey, out var ballRId))
             {
@@ -326,21 +328,22 @@ public partial class BoxReportGenerator
             // Stats - separate lines format
             if (entry.BaseStats != null && entry.ActualStats != null)
             {
-                sb.AppendLine(CreateDocxParagraph("能力值 (HP/攻击/防御/特攻/特防/速度):"));
-                sb.AppendLine(CreateDocxParagraph($"  种族值: {entry.BaseStats.HP}/{entry.BaseStats.ATK}/{entry.BaseStats.DEF}/{entry.BaseStats.SPA}/{entry.BaseStats.SPD}/{entry.BaseStats.SPE} (总计:{entry.BST})"));
-                sb.AppendLine(CreateDocxParagraph($"  个体值: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}"));
-                sb.AppendLine(CreateDocxParagraph($"  努力值: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}"));
-                sb.AppendLine(CreateDocxParagraph($"  实际值: {entry.ActualStats.HP}/{entry.ActualStats.ATK}/{entry.ActualStats.DEF}/{entry.ActualStats.SPA}/{entry.ActualStats.SPD}/{entry.ActualStats.SPE}"));
+                var statLabels = GetReportStatLabels();
+                sb.AppendLine(CreateDocxParagraph($"{text.Stats} ({string.Join("/", statLabels)}):"));
+                sb.AppendLine(CreateDocxParagraph($"  {text.BaseStats}: {entry.BaseStats.HP}/{entry.BaseStats.ATK}/{entry.BaseStats.DEF}/{entry.BaseStats.SPA}/{entry.BaseStats.SPD}/{entry.BaseStats.SPE} ({text.Total}:{entry.BST})"));
+                sb.AppendLine(CreateDocxParagraph($"  {text.IVs}: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}"));
+                sb.AppendLine(CreateDocxParagraph($"  {text.EVs}: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}"));
+                sb.AppendLine(CreateDocxParagraph($"  {text.ActualStats}: {entry.ActualStats.HP}/{entry.ActualStats.ATK}/{entry.ActualStats.DEF}/{entry.ActualStats.SPA}/{entry.ActualStats.SPD}/{entry.ActualStats.SPE}"));
             }
 
-            sb.AppendLine(CreateDocxParagraph($"训练家: {entry.OT} ({entry.OriginalTrainerGender}) | 语言: {entry.TrainerLanguageName}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.Trainer}: {entry.OT} ({entry.OriginalTrainerGender}) | {text.Language}: {entry.TrainerLanguageName}"));
         }
 
-        AppendDocxAdvancedInfo(sb, entry);
+        AppendDocxAdvancedInfo(sb, entry, text);
 
         if (_options.IncludeMoves && entry.Moves != null)
         {
-            sb.AppendLine(CreateDocxSectionHeading("招式"));
+            sb.AppendLine(CreateDocxSectionHeading(text.Moves));
             for (int i = 0; i < entry.Moves.Length; i++)
             {
                 var move = entry.Moves[i];
@@ -366,7 +369,7 @@ public partial class BoxReportGenerator
             var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
             if (validRelearns.Count > 0)
             {
-                sb.AppendLine(CreateDocxSectionHeading("回忆技能"));
+                sb.AppendLine(CreateDocxSectionHeading(text.RelearnMoves));
                 sb.AppendLine(CreateDocxParagraph(string.Join(", ", validRelearns)));
             }
         }
@@ -376,18 +379,18 @@ public partial class BoxReportGenerator
             var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
-                sb.AppendLine(CreateDocxSectionHeading("游戏特殊属性"));
+                sb.AppendLine(CreateDocxSectionHeading(text.GameSpecific));
 
                 // Size/Scale info
                 if (entry.Scale > 0)
-                    sb.AppendLine(CreateDocxParagraph($"体型 (Scale): {entry.Scale}"));
+                    sb.AppendLine(CreateDocxParagraph($"{text.Scale}: {entry.Scale}"));
                 else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
-                    sb.AppendLine(CreateDocxParagraph($"身高/体重: {entry.HeightScalar} / {entry.WeightScalar}"));
+                    sb.AppendLine(CreateDocxParagraph($"{text.HeightWeight}: {entry.HeightScalar} / {entry.WeightScalar}"));
 
                 // Tera type with icons (SV)
                 if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
                 {
-                    sb.Append("<w:p><w:r><w:t xml:space=\"preserve\">太晶属性: </w:t></w:r>");
+                    sb.Append($"<w:p><w:r><w:t xml:space=\"preserve\">{System.Security.SecurityElement.Escape(text.TeraType)}: </w:t></w:r>");
                     var teraOrigKey = $"tera_orig_{entry.Species}_{entry.PID:X8}";
                     var teraCurrKey = $"tera_curr_{entry.Species}_{entry.PID:X8}";
                     if (entry.HasTeraTypeOverride)
@@ -403,32 +406,32 @@ public partial class BoxReportGenerator
 
                 if (entry.DynamaxLevel > 0)
                 {
-                    sb.AppendLine(CreateDocxParagraph($"极巨化等级: {entry.DynamaxLevel}"));
+                    sb.AppendLine(CreateDocxParagraph($"{text.DynamaxLevel}: {entry.DynamaxLevel}"));
                     if (entry.CanGigantamax)
-                        sb.AppendLine(CreateDocxParagraph("超极巨化: 是"));
+                        sb.AppendLine(CreateDocxParagraph($"{text.Gigantamax}: {text.Yes}"));
                 }
                 if (entry.IsAlpha)
-                    sb.AppendLine(CreateDocxParagraph("头目 (Alpha): 是"));
+                    sb.AppendLine(CreateDocxParagraph($"{text.Alpha}: {text.Yes}"));
             }
         }
 
         if (_options.IncludeAdditionalInfo)
         {
-            sb.AppendLine(CreateDocxSectionHeading("附加信息"));
-            sb.AppendLine(CreateDocxParagraph($"来源版本: {entry.OriginGame}"));
+            sb.AppendLine(CreateDocxSectionHeading(text.AdditionalInfo));
+            sb.AppendLine(CreateDocxParagraph($"{text.OriginGame}: {entry.OriginGame}"));
             if (!string.IsNullOrEmpty(entry.MetLocation))
-                sb.AppendLine(CreateDocxParagraph($"相遇地点: {entry.MetLocation}"));
-            sb.AppendLine(CreateDocxParagraph($"相遇等级: Lv.{entry.MetLevel}"));
+                sb.AppendLine(CreateDocxParagraph($"{text.MetLocation}: {entry.MetLocation}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.MetLevel}: Lv.{entry.MetLevel}"));
             if (entry.MetDate.HasValue)
-                sb.AppendLine(CreateDocxParagraph($"相遇日期: {entry.MetDate.Value:yyyy/MM/dd}"));
-            sb.AppendLine(CreateDocxParagraph($"亲密度: {entry.Friendship}"));
+                sb.AppendLine(CreateDocxParagraph($"{text.MetDate}: {entry.MetDate.Value:yyyy/MM/dd}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.Friendship}: {entry.Friendship}"));
             if (entry.FatefulEncounter)
-                sb.AppendLine(CreateDocxParagraph("命中注定: 是"));
+                sb.AppendLine(CreateDocxParagraph($"{text.FatefulEncounter}: {text.Yes}"));
         }
 
         if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
         {
-            sb.AppendLine(CreateDocxSectionHeading($"缎带 ({entry.RibbonCount})"));
+            sb.AppendLine(CreateDocxSectionHeading($"{text.Ribbons} ({entry.RibbonCount})"));
             // Add ribbon icons in a row (18x18 for inline display)
             sb.Append("<w:p>");
             int ribbonIdx = 0;
@@ -448,8 +451,8 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeLegalityReport)
         {
-            var legalText = entry.IsLegal ? "✓ 合法 (Legal)" : "✗ 非法 (Illegal)";
-            sb.AppendLine(CreateDocxSectionHeading($"合法性: {legalText}"));
+            var legalText = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
+            sb.AppendLine(CreateDocxSectionHeading($"{text.Legality}: {legalText}"));
         }
 
         sb.AppendLine(CreateDocxParagraph("", false, 8));
@@ -479,80 +482,80 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string CreateDocxSummaryTable(ReportSummary summary)
+    private static string CreateDocxSummaryTable(ReportSummary summary, BoxReportText text)
     {
         var rows = new List<(string Label, string Value)>
         {
-            ("训练家", $"{summary.TrainerName} ({summary.TrainerGender})"),
-            ("游戏版本", summary.GameVersion),
-            ("语言", summary.Language),
+            (text.Trainer, $"{summary.TrainerName} ({summary.TrainerGender})"),
+            (text.GameVersion, summary.GameVersion),
+            (text.Language, summary.Language),
             ("TID / SID", $"{summary.TID16} / {summary.SID16}"),
-            ("宝可梦总数", summary.TotalCount.ToString()),
-            ("性别分布", $"♂ {summary.MaleCount}　♀ {summary.FemaleCount}　无性别 {summary.GenderlessCount}"),
-            ("闪光", summary.ShinyCount.ToString()),
-            ("合法性", $"合法 {summary.LegalCount}　非法 {summary.IllegalCount}"),
+            (text.TotalPokemon, summary.TotalCount.ToString()),
+            ($"{text.Male} / {text.Female} / {text.Genderless}", $"{summary.MaleCount} / {summary.FemaleCount} / {summary.GenderlessCount}"),
+            (text.Shiny, summary.ShinyCount.ToString()),
+            (text.Legality, $"{text.Legal} {summary.LegalCount}　{text.Illegal} {summary.IllegalCount}"),
         };
         if (summary.TrainerTID7 > 0)
-            rows.Insert(4, ("完整 ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}"));
+            rows.Insert(4, (text.FullId, $"{summary.TrainerTID7} / {summary.TrainerSID7}"));
 
         var sb = new StringBuilder();
         sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:left w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:right w:val=\"single\" w:sz=\"6\" w:color=\"B7C9D6\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D9E5EC\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
         foreach (var (label, value) in rows)
         {
-            var fill = label is "闪光" or "合法性" ? "F2F8FC" : "FFFFFF";
+            var fill = label == text.Shiny || label == text.Legality ? "F2F8FC" : "FFFFFF";
             sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"{fill}\"/></w:tcPr>{CreateDocxCellParagraph(label, true, "1F4E78")}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(value, false, "243447")}</w:tc></w:tr>");
         }
         if (summary.OriginGameCounts.Count > 0)
         {
             var origins = string.Join("　", summary.OriginGameCounts.OrderByDescending(x => x.Value).Select(x => $"{x.Key}: {x.Value}"));
-            sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{CreateDocxCellParagraph("来源版本", true, "1F4E78")}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(origins, false, "243447")}</w:tc></w:tr>");
+            sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{CreateDocxCellParagraph(text.OriginGame, true, "1F4E78")}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(origins, false, "243447")}</w:tc></w:tr>");
         }
         sb.AppendLine("</w:tbl>");
         return sb.ToString();
     }
 
-    private void AppendDocxAdvancedInfo(StringBuilder sb, PokemonReportEntry entry)
+    private void AppendDocxAdvancedInfo(StringBuilder sb, PokemonReportEntry entry, BoxReportText text)
     {
         var includeDetailed = _options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality);
         if (!_options.HasRenderableAdvanced(entry))
             return;
 
-        sb.AppendLine(CreateDocxSectionHeading("高级信息"));
+        sb.AppendLine(CreateDocxSectionHeading(text.AdvancedInfo));
 
         if (_options.Has(ReportAdvancedFields.Identity))
         {
             sb.AppendLine(CreateDocxParagraph($"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8}"));
             sb.AppendLine(CreateDocxParagraph($"TID: {entry.TID} | SID: {entry.SID} | TSV: {entry.TSV}"));
             if (entry.HomeTracker > 0)
-                sb.AppendLine(CreateDocxParagraph($"HOME追踪码: {entry.HomeTracker}"));
+                sb.AppendLine(CreateDocxParagraph($"{text.HomeTracker}: {entry.HomeTracker}"));
         }
 
         if (_options.Has(ReportAdvancedFields.Rng) && !string.IsNullOrEmpty(entry.PIDIVMethod))
-            sb.AppendLine(CreateDocxParagraph($"PID/IV 方法: {entry.PIDIVMethod}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.PIDIVMethod}: {entry.PIDIVMethod}"));
 
         if (_options.Has(ReportAdvancedFields.Encounter) && (!string.IsNullOrEmpty(entry.EncounterName) || !string.IsNullOrEmpty(entry.EncounterType)))
         {
-            sb.AppendLine(CreateDocxParagraph($"遭遇名称: {entry.EncounterName}"));
+            sb.AppendLine(CreateDocxParagraph($"{text.EncounterName}: {entry.EncounterName}"));
             if (!string.IsNullOrEmpty(entry.EncounterType))
-                sb.AppendLine(CreateDocxParagraph($"遭遇类型: {entry.EncounterType}"));
+                sb.AppendLine(CreateDocxParagraph($"{text.EncounterType}: {entry.EncounterType}"));
         }
 
         if (includeDetailed && !string.IsNullOrEmpty(entry.LegalityReportVerbose))
         {
-            sb.AppendLine(CreateDocxParagraph("详细合法性诊断", true));
+            sb.AppendLine(CreateDocxParagraph(text.ExpandDetailedReport, true));
             var lines = entry.LegalityReportVerbose.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             foreach (var line in lines)
                 sb.AppendLine(CreateDocxParagraph(line, false, 18));
         }
     }
 
-    private static string CreateDocxEntryHeader(PokemonReportEntry entry, Dictionary<string, int> imageIds, string shinyMark, string alphaMark, string formDisplay)
+    private static string CreateDocxEntryHeader(PokemonReportEntry entry, Dictionary<string, int> imageIds, string shinyMark, string alphaMark, string formDisplay, BoxReportText text)
     {
         var title = $"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark}　Lv.{entry.Level}";
-        var subtitle = !string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName ? $"昵称: {entry.Nickname}" : "";
+        var subtitle = !string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName ? $"{text.Nickname}: {entry.Nickname}" : "";
         if (entry.IsEgg)
-            subtitle = string.IsNullOrEmpty(subtitle) ? "蛋" : $"{subtitle}　蛋";
-        var location = entry.BoxIndex >= 0 ? $"{entry.BoxName} · 槽位 {entry.SlotIndex + 1}" : "未指定盒子位置";
+            subtitle = string.IsNullOrEmpty(subtitle) ? text.Egg : $"{subtitle}　{text.Egg}";
+        var location = entry.BoxIndex >= 0 ? $"{text.Location}: {entry.BoxName} · {text.Slot} {entry.SlotIndex + 1}" : text.Location;
         var types = string.Join(" / ", new[] { entry.Type1Name, entry.Type2Name }.Where(x => !string.IsNullOrWhiteSpace(x)));
         var spriteKey = $"sprite_{entry.Species}_{entry.PID:X8}";
         var sprite = "";
@@ -575,7 +578,7 @@ public partial class BoxReportGenerator
         var sb = new StringBuilder();
         sb.AppendLine("<w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:left w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:right w:val=\"single\" w:sz=\"8\" w:color=\"1F4E78\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"C7D9E4\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2200\"/><w:gridCol w:w=\"7160\"/></w:tblGrid>");
         sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"9360\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/><w:shd w:val=\"clear\" w:fill=\"1F4E78\"/></w:tcPr>{CreateDocxCellParagraph(title, true, "FFFFFF", 27)}</w:tc></w:tr>");
-        sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{sprite}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(subtitle, false, "243447", 20)}{CreateDocxCellParagraph($"属性: {types}", false, "243447", 20)}{CreateDocxCellParagraph($"位置: {location}", false, "587080", 18)}</w:tc></w:tr>");
+        sb.Append($"<w:tr><w:tc><w:tcPr><w:tcW w:w=\"2200\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"F2F8FC\"/></w:tcPr>{sprite}</w:tc><w:tc><w:tcPr><w:tcW w:w=\"7160\" w:type=\"dxa\"/></w:tcPr>{CreateDocxCellParagraph(subtitle, false, "243447", 20)}{CreateDocxCellParagraph($"{text.Type}: {types}", false, "243447", 20)}{CreateDocxCellParagraph(location, false, "587080", 18)}</w:tc></w:tr>");
         sb.AppendLine("</w:tbl>");
         return sb.ToString();
     }

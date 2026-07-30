@@ -106,7 +106,7 @@ public partial class BoxReportGenerator
             WriteEntry(archive, "xl/sharedStrings.xml", sharedStrings.ToXml());
 
             // xl/workbook.xml
-            WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null));
+            WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
         }
 
         ms.Seek(0, SeekOrigin.Begin);
@@ -122,6 +122,7 @@ public partial class BoxReportGenerator
 
     private string GenerateExcelDataSheet(List<PokemonReportEntry> entries, SharedStringTable sst)
     {
+        var text = ReportText;
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
@@ -130,26 +131,29 @@ public partial class BoxReportGenerator
 
         var headerList = new List<string>();
         if (includeImages)
-            headerList.Add("图片");
+            headerList.Add(text.Image);
+        var statLabels = GetReportStatLabels();
         headerList.AddRange([
-            "序号", "编号", "种类", "形态", "等级", "性别", "闪光", "蛋",
-            "性格", "个性", "性格修正", "能力性格", "特性", "特性编号", "携带物", "精灵球",
-            "属性1", "属性2", "个体值", "努力值",
-            "HP IV", "攻击 IV", "防御 IV", "特攻 IV", "特防 IV", "速度 IV",
-            "HP EV", "攻击 EV", "防御 EV", "特攻 EV", "特防 EV", "速度 EV",
-            "招式", "训练家", "训练家性别", "训练家语言",
-            "来源版本", "相遇地点", "相遇等级", "相遇日期", "孵化地点", "亲密度", "命中注定",
-            "太晶属性(原始)", "太晶属性(当前)", "极巨化等级", "超极巨化", "头目", "体型", "身高比例", "体重比例",
-            "缎带数", "合法性", "合法性说明", "盒子", "槽位", "昵称", "回忆技能"
+            ExcelLabel("序号", "No."), ExcelLabel("编号", "Number"), ExcelLabel("种类", "Species"), ExcelLabel("形态", "Form"),
+            ExcelLabel("等级", "Level"), text.Gender, text.Shiny, ExcelLabel("蛋", "Egg"),
+            text.Nature, text.Characteristic, ExcelLabel("性格修正", "Nature Modifier"), ExcelLabel("能力性格", "Stat Nature"),
+            text.Ability, ExcelLabel("特性编号", "Ability #"), text.HeldItem, text.Ball,
+            $"{text.Type} 1", $"{text.Type} 2", text.IVs, text.EVs,
+            $"{statLabels[0]} IV", $"{statLabels[1]} IV", $"{statLabels[2]} IV", $"{statLabels[3]} IV", $"{statLabels[4]} IV", $"{statLabels[5]} IV",
+            $"{statLabels[0]} EV", $"{statLabels[1]} EV", $"{statLabels[2]} EV", $"{statLabels[3]} EV", $"{statLabels[4]} EV", $"{statLabels[5]} EV",
+            text.Moves, text.Trainer, $"{text.Trainer} {text.Gender}", $"{text.Trainer} {text.Language}",
+            text.OriginGame, text.MetLocation, text.MetLevel, text.MetDate, text.EggLocation, text.Friendship, text.FatefulEncounter,
+            $"{text.TeraType} ({text.OriginGame})", $"{text.TeraType} ({text.Value})", text.DynamaxLevel, text.Gigantamax, text.Alpha, text.Scale, $"{text.HeightWeight} (H)", $"{text.HeightWeight} (W)",
+            $"{text.Ribbons} ({text.Total})", text.Legality, $"{text.Legality} {text.Value}", text.Contents, text.Slot, text.Nickname, text.RelearnMoves
         ]);
         if (_options.Has(ReportAdvancedFields.Identity))
-            headerList.AddRange(["PID", "EC", "TID", "SID", "TSV", "HOME追踪码"]);
+            headerList.AddRange(["PID", "EC", "TID", "SID", "TSV", text.HomeTracker]);
         if (_options.Has(ReportAdvancedFields.Rng))
-            headerList.Add("PID/IV方法");
+            headerList.Add(text.PIDIVMethod);
         if (_options.Has(ReportAdvancedFields.Encounter))
-            headerList.AddRange(["遭遇名称", "遭遇类型"]);
+            headerList.AddRange([text.EncounterName, text.EncounterType]);
         if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
-            headerList.Add("详细合法性诊断");
+            headerList.Add(text.ExpandDetailedReport);
         var headers = headerList.ToArray();
 
         // Worksheet child order follows the SpreadsheetML schema: views and row defaults precede columns.
@@ -201,9 +205,9 @@ public partial class BoxReportGenerator
             // Gender
             AppendStrCell(sb, row, ref c, sst, e.Gender);
             // Shiny
-            AppendStrCell(sb, row, ref c, sst, e.IsShiny ? "★ 闪光" : "", e.IsShiny ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.IsShiny ? $"★ {text.Shiny}" : "", e.IsShiny ? ExcelStyleShiny : ExcelStyleCentered);
             // Egg
-            AppendStrCell(sb, row, ref c, sst, e.IsEgg ? "是" : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.IsEgg ? text.Yes : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
             // Nature
             AppendStrCell(sb, row, ref c, sst, e.Nature);
             // Characteristic
@@ -256,19 +260,19 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.MetDate?.ToString("yyyy-MM-dd") ?? "");
             AppendStrCell(sb, row, ref c, sst, e.EggLocation, ExcelStyleWrap);
             AppendNumCell(sb, row, ref c, e.Friendship);
-            AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? "是" : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? text.Yes : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
             AppendNumCell(sb, row, ref c, e.DynamaxLevel);
-            AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? "是" : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? "是" : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? text.Yes : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
+            AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? text.Yes : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
             AppendNumCell(sb, row, ref c, e.Scale);
             AppendNumCell(sb, row, ref c, e.HeightScalar);
             AppendNumCell(sb, row, ref c, e.WeightScalar);
             AppendNumCell(sb, row, ref c, e.RibbonCount);
             // Legality
-            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? "✓ 合法" : "✗ 非法", e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
-            AppendStrCell(sb, row, ref c, sst, e.LegalityReportSimple, ExcelStyleWrap);
+            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
+            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, ExcelStyleWrap);
             // Location
             AppendStrCell(sb, row, ref c, sst, e.BoxName);
             AppendNumCell(sb, row, ref c, e.SlotIndex >= 0 ? e.SlotIndex + 1 : 0);
@@ -312,8 +316,9 @@ public partial class BoxReportGenerator
         return sb.ToString();
     }
 
-    private static string GenerateExcelSummarySheet(ReportSummary summary, SharedStringTable sst)
+    private string GenerateExcelSummarySheet(ReportSummary summary, SharedStringTable sst)
     {
+        var text = ReportText;
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
@@ -348,22 +353,22 @@ public partial class BoxReportGenerator
             row++;
         }
 
-        AddTitle("存档摘要");
-        AddPair("训练家", $"{summary.TrainerName} ({summary.TrainerGender})", "游戏版本", summary.GameVersion);
-        AddPair("TID / SID", $"{summary.TID16} / {summary.SID16}", "语言", summary.Language);
+        AddTitle(text.SaveSummary);
+        AddPair(text.Trainer, $"{summary.TrainerName} ({summary.TrainerGender})", text.GameVersion, summary.GameVersion);
+        AddPair("TID / SID", $"{summary.TID16} / {summary.SID16}", text.Language, summary.Language);
         if (summary.TrainerTID7 > 0)
-            AddPair("完整 ID", $"{summary.TrainerTID7} / {summary.TrainerSID7}", "生成时间", summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
+            AddPair(text.FullId, $"{summary.TrainerTID7} / {summary.TrainerSID7}", text.GeneratedAt, summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
         else
-            AddPair("生成时间", summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
+            AddPair(text.GeneratedAt, summary.GeneratedAt.ToString("yyyy-MM-dd HH:mm:ss"));
         row++;
-        AddSection("统计");
-        AddPair("宝可梦总数", summary.TotalCount.ToString(), "闪光", summary.ShinyCount.ToString());
-        AddPair("♂ / ♀ / 无性别", $"{summary.MaleCount} / {summary.FemaleCount} / {summary.GenderlessCount}", "合法 / 非法", $"{summary.LegalCount} / {summary.IllegalCount}");
+        AddSection(text.Statistics);
+        AddPair(text.TotalPokemon, summary.TotalCount.ToString(), text.Shiny, summary.ShinyCount.ToString());
+        AddPair($"{text.Male} / {text.Female} / {text.Genderless}", $"{summary.MaleCount} / {summary.FemaleCount} / {summary.GenderlessCount}", $"{text.Legal} / {text.Illegal}", $"{summary.LegalCount} / {summary.IllegalCount}");
 
         if (summary.OriginGameCounts.Count > 0)
         {
             row++;
-            AddSection("来源版本分布");
+            AddSection(text.OriginGameDistribution);
             foreach (var kvp in summary.OriginGameCounts.OrderByDescending(x => x.Value))
                 AddPair(kvp.Key, kvp.Value.ToString());
         }
@@ -398,6 +403,9 @@ public partial class BoxReportGenerator
         if (header.Contains("属性") || header.Contains("比例") || header is "性格" or "个性" or "性格修正") return 14;
         return 12;
     }
+
+    private string ExcelLabel(string simplifiedChinese, string english) =>
+        _languageId is 9 or 10 ? simplifiedChinese : english;
 
     private static string GetColRef(int index)
     {
@@ -452,15 +460,17 @@ public partial class BoxReportGenerator
         return sb.ToString();
     }
 
-    private static string GetExcelWorkbook(bool hasSummary)
+    private static string GetExcelWorkbook(bool hasSummary, BoxReportText text)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
         sb.AppendLine("""  <sheets>""");
-        sb.AppendLine("""    <sheet name="宝可梦数据" sheetId="1" r:id="rId1"/>""");
+        var dataSheetName = System.Security.SecurityElement.Escape(text.Title);
+        var summarySheetName = System.Security.SecurityElement.Escape(text.SaveSummary);
+        sb.AppendLine($"""    <sheet name="{dataSheetName}" sheetId="1" r:id="rId1"/>""");
         if (hasSummary)
-            sb.AppendLine("""    <sheet name="存档摘要" sheetId="2" r:id="rId2"/>""");
+            sb.AppendLine($"""    <sheet name="{summarySheetName}" sheetId="2" r:id="rId2"/>""");
         sb.AppendLine("""  </sheets>""");
         sb.AppendLine("""</workbook>""");
         return sb.ToString();

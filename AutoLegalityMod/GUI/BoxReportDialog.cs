@@ -37,7 +37,7 @@ public partial class BoxReportDialog : Form
         InitializeComponent();
         InitializeExportProgress();
         InitializeContentTabs();
-        InitializeLanguageComboBox();
+        InitializeLanguageComboBox(BoxReportGenerator.GetDefaultLanguageId(_saveProvider.SAV));
         InitializeImageOptions();
         InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
@@ -119,7 +119,7 @@ public partial class BoxReportDialog : Form
         checkBox.UseVisualStyleBackColor = true;
     }
 
-    private void InitializeLanguageComboBox()
+    private void InitializeLanguageComboBox(int defaultLanguageId)
     {
         CB_Language.Items.Clear();
         CB_Language.Items.Add(new ComboItem("简体中文 (CHS)", 9));
@@ -131,7 +131,11 @@ public partial class BoxReportDialog : Form
         CB_Language.Items.Add(new ComboItem("Deutsch", 5));
         CB_Language.Items.Add(new ComboItem("Español", 7));
         CB_Language.Items.Add(new ComboItem("Italiano", 4));
-        CB_Language.SelectedIndex = 0;
+        CB_Language.Items.Add(new ComboItem("Español (Latinoamérica)", 11));
+
+        var defaultItem = CB_Language.Items.Cast<ComboItem>()
+            .FirstOrDefault(item => item.Value == defaultLanguageId);
+        CB_Language.SelectedItem = defaultItem ?? CB_Language.Items[0];
     }
 
     private void InitializeImageOptions()
@@ -376,7 +380,7 @@ public partial class BoxReportDialog : Form
     private BoxReportOptions BuildReportOptions()
     {
         var langItem = (ComboItem?)CB_Language.SelectedItem;
-        int langId = langItem?.Value ?? 9;
+        int langId = BoxReportGenerator.NormalizeLanguageId(langItem?.Value ?? BoxReportOptions.DefaultLanguageId);
 
         return new BoxReportOptions
         {

@@ -28,7 +28,7 @@ public partial class BoxReportGenerator
                 page.Size(PageSizes.A4);
                 page.MarginHorizontal(40);
                 page.MarginVertical(30);
-                page.DefaultTextStyle(x => x.FontSize(10).FontFamily(GetQuestPdfFontFamily()));
+                page.DefaultTextStyle(x => x.FontSize(10).FontFamily(GetQuestPdfFontFamily(_languageId)));
 
                 page.Header().Text(text.Title)
                     .FontSize(18).Bold().FontColor(Colors.Black);
@@ -66,11 +66,18 @@ public partial class BoxReportGenerator
     /// Gets a font family name suitable for QuestPDF with CJK support.
     /// 获取适用于 QuestPDF 且支持中日韩字符的字体族名称。
     /// </summary>
-    private static string GetQuestPdfFontFamily()
+    private static string GetQuestPdfFontFamily(int languageId)
     {
         var fontsPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        (string file, string family)[] languageCandidates = languageId switch
+        {
+            1 => [("yugothic.ttf", "Yu Gothic"), ("meiryo.ttc", "Meiryo"), ("msgothic.ttc", "MS Gothic")],
+            8 => [("malgun.ttf", "Malgun Gothic"), ("gulim.ttc", "Gulim")],
+            _ => [],
+        };
         (string file, string family)[] candidates =
         [
+            ..languageCandidates,
             ("simhei.ttf", "SimHei"),
             ("msyh.ttf", "Microsoft YaHei"),
             ("msyh.ttc", "Microsoft YaHei"),
@@ -167,7 +174,7 @@ public partial class BoxReportGenerator
             {
                 var validRelearns = entry.RelearnMoves.Where(m => m != "-" && !string.IsNullOrEmpty(m)).ToList();
                 if (validRelearns.Count > 0)
-                    col.Item().Text($"回忆: {string.Join(", ", validRelearns)}").FontSize(8).FontColor(Colors.Teal.Darken1);
+                    col.Item().Text($"{text.RelearnMoves}: {string.Join(", ", validRelearns)}").FontSize(8).FontColor(Colors.Teal.Darken1);
             }
 
             if (_options.IncludeGameSpecific)
