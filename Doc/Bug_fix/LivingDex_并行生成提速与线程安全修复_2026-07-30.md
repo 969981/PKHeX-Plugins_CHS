@@ -53,3 +53,27 @@ ZA 的 `MaxSpeciesID=1000` 包含未在 ZA 中出现的编号，因此 UI 显示
 ## 使用与部署
 
 修复编译后需要关闭正在运行的 PKHeX，再将新的 `PKHeX.Core.AutoMod.dll` 与 `AutoModPlugins.dll` 部署到实际插件目录并重新启动。弹窗中的 `[Core DLL]` 与构建时间戳可用于确认没有加载旧 DLL。
+
+## 截图复现与 R9 复测
+
+用户提供的 `living-dex-ZA-20260730-174918.log` 属于 `SC-2026-07-12-R8`，其中：
+
+```text
+Generated=36
+ProcessedTargets=36
+FailedTargets=0
+Cancelled=True
+```
+
+因此 36 只不是 ZA 全图鉴的完整目标数，而是关闭/取消状态窗口后保留下来的部分结果。该日志同时说明 R8 已经在取消时正确保留已完成条目，但旧路径在“全形态 + 闪光 + Alpha + 推荐构筑”组合下会在取消前只完成很少的目标。
+
+R9 增加 ZA 种子关联闪光/Alpha 的批量快速路径：先尝试一次合法的闪光/Alpha 实体，推荐战斗构筑作为偏好回退，不让每个目标重复跑完整 fallback 链。公开接口复测结果为：
+
+| 配置 | 结果 |
+| --- | --- |
+| ZA，全形态、闪光、Alpha、推荐构筑（截图同配置） | `430/430`，0 失败，`8.6 s` |
+| ZA，默认单形态、非闪光、非 Alpha | `364/364`，0 失败，约 `1.4 s` |
+
+R9 的交互回归测试为 `GenerateLivingDex_ZA_RecommendedShinyAlphaAllForms_CompletesWithinInteractiveBudget`；测试同时断言 `Cancelled=False`、失败目标为零、目标数大于 300，并把实际生成数量写入测试输出。弹窗应显示 `[Build: SC-2026-07-30-R9-LD-PARALLEL]`；若仍显示 R8，说明 PKHeX 仍加载旧插件目录中的 DLL。
+
+实际部署后的 UI 复测日志为 `D:\Game\Pokemon\PKHeX\plugins\santacrab2\logs\living-dex-ZA-20260730-191604.log`，记录 `Generated=430`、`ProcessedTargets=430`、`FailedTargets=0`、`Cancelled=False`，并包含 R9 构建标记与当前核心 DLL SHA-256。

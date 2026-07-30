@@ -133,6 +133,51 @@ public static class LivingDexPerformanceRegressionTests
             "the interactive generator must not fall back to the old multi-minute serial run");
     }
 
+    [Fact]
+    public static void GenerateLivingDex_ZA_RecommendedShinyAlphaAllForms_CompletesWithinInteractiveBudget()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = 15;
+        APILegality.UseTrainerData = true;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [GameVersion.ZA, GameVersion.VL, GameVersion.SL, GameVersion.SP, GameVersion.BD, GameVersion.PLA];
+
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var config = new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = true,
+            SetAlpha = true,
+            TransferVersion = GameVersion.ZA,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = true,
+        };
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var stopwatch = Stopwatch.StartNew();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.ZA),
+            config,
+            _ => { },
+            cancellation.Token);
+
+        stopwatch.Stop();
+        Console.WriteLine($"ZA recommended shiny Alpha all forms: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+        report.Cancelled.Should().BeFalse("the UI must not cancel a complete ZA recommended-build run within the interactive budget");
+        report.FailedTargets.Should().BeEmpty();
+        report.ProcessedTargets.Should().BeGreaterThan(300, "ZA all-form target count must be in the hundreds, not 36");
+        report.Generated.Should().Be(report.ProcessedTargets);
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(60));
+    }
+
     private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId) : IPersonalTable
     {
         public ushort MaxSpeciesID => maxSpeciesId;

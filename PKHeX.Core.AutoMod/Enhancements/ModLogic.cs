@@ -1101,6 +1101,31 @@ public static class ModLogic
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
 
+        // ZA's shiny/Alpha encounters are seed-correlated. A full recommended
+        // battle build can force every fallback stage through the expensive
+        // general legalizer, even though the user's primary request is a
+        // complete dex. For the high-volume interactive mode, try one relaxed
+        // legal Alpha/shiny encounter first; recommended attributes remain a
+        // preference and the exact-build path is still available for other
+        // configurations and non-Alpha requests.
+        if (ShouldPreferFastZAAlphaBuild(sav, cfg))
+        {
+            var relaxed = cfg with
+            {
+                UseRecommendedBattleBuild = false,
+                UseRecommendedBattleNature = false,
+                UseRecommendedBattleIVs = false,
+                UseRecommendedBattleEVs = false,
+                UseRecommendedBattleMoves = false,
+            };
+            for (int attempt = 0; attempt < generateAttempts; attempt++)
+            {
+                var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+                if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
+                    return pk;
+            }
+        }
+
         if (ShouldPreferNativeRecommendedNature(cfg, customBuild))
         {
             using (APILegality.EnterRequestedNatureMatchPolicy(RequestedNatureMatchPolicy.NativeOnly))
@@ -1182,6 +1207,13 @@ public static class ModLogic
         (failureReason, failureReport) = ClassifyRejectedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny);
         return null;
     }
+
+    private static bool ShouldPreferFastZAAlphaBuild(ITrainerInfo sav, LivingDexConfig cfg) =>
+        sav.Context == EntityContext.Gen9a &&
+        cfg.IncludeForms &&
+        cfg.SetShiny == true &&
+        cfg.SetAlpha &&
+        cfg.UseRecommendedBattleBuild;
 
     private static int GetLivingDexGenerateAttempts(ITrainerInfo sav) =>
         sav.Context == EntityContext.Gen9a ? 1 : LivingDexGenerateAttempts;
