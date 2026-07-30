@@ -13,6 +13,7 @@
 | 物种调度 | `Parallel.For` | 普通 `for` | 受控 `Parallel.For` |
 | 诊断结果 | 只返回个体列表 | 需要目标结果、失败原因和进度 | 每个 worker 先生成本地结果，再合并诊断 |
 | 回调安全 | `ConcurrentBag` | 直接回调 | 生成回调串行投递，兼容 `List<PKM>` 和 UI 队列 |
+| 输出顺序 | 并行结果需排序 | 按完成先后直接写入 | 有序缓冲按全国图鉴编号释放，盒子保持 National Dex 顺序 |
 | 进度计数 | 非原子 | `TrackingCount++` | `Interlocked.Increment` |
 | 合法化超时 | 旧实现可能在每只个体上写全局值 | 每次转换修改 `APILegality.Timeout` | 入口作用域统一限制，worker 只读 |
 | 推荐原生性格 | 无该回退 | worker 之间竞争静态 `RequestedNatureMatchPolicy` | `AsyncLocal` 执行上下文覆盖，worker 互不污染 |
@@ -77,5 +78,11 @@ R9 增加 ZA 种子关联闪光/Alpha 的批量快速路径：先尝试一次合
 | ZA，默认单形态、非闪光、非 Alpha | `364/364`，0 失败，约 `1.4 s` |
 
 R9 的交互回归测试为 `GenerateLivingDex_ZA_RecommendedShinyAlphaAllForms_CompletesWithinInteractiveBudget`；测试同时断言 `Cancelled=False`、失败目标为零、目标数大于 300，并把实际生成数量写入测试输出。弹窗应显示 `[Build: SC-2026-07-30-R9-LD-PARALLEL]`；若仍显示 R8，说明 PKHeX 仍加载旧插件目录中的 DLL。
+
+并行输出顺序回归测试为 `GenerateLivingDex_StreamsEntriesInNationalDexOrder`：故意延迟 Species 1，仍断言流式回调按 Species 升序输出，确保盒子使用全国图鉴顺序且不牺牲 worker 并行度。
+
+## R10 全国图鉴顺序修复
+
+R9 的并行合法化会让 worker 按完成先后回调，导致盒子可能出现 Species 3 先于 Species 1 的情况。R10 增加按物种编号的有序结果缓冲：合法化继续并行，`onGenerated` 只按连续的全国图鉴编号释放；进度回调仍即时上报。构建标记更新为 `SC-2026-07-30-R10-LD-PARALLEL-NATIONAL-ORDER`。
 
 实际部署后的 UI 复测日志为 `D:\Game\Pokemon\PKHeX\plugins\santacrab2\logs\living-dex-ZA-20260730-191604.log`，记录 `Generated=430`、`ProcessedTargets=430`、`FailedTargets=0`、`Cancelled=False`，并包含 R9 构建标记与当前核心 DLL SHA-256。

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -111,6 +112,29 @@ public static class LivingDexPerformanceRegressionTests
     }
 
     [Fact]
+    public static void GenerateLivingDex_StreamsEntriesInNationalDexOrder()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.E) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new DelayedPersonalTable(
+            new LimitedPersonalTable(GameData.GetPersonal(GameVersion.E), 16),
+            delayedSpecies: 1,
+            delayMilliseconds: 250);
+        var streamed = new List<PKM>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false },
+            streamed.Add,
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        streamed.Should().NotBeEmpty();
+        streamed.Select(pk => pk.Species).Should().BeInAscendingOrder(
+            "parallel workers may finish out of order, but box streaming must follow National Dex order");
+    }
+
+    [Fact]
     public static void GenerateLivingDex_ZA_DefaultMode_CompletesWithinPerformanceBudget()
     {
         var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
@@ -188,5 +212,26 @@ public static class LivingDexPerformanceRegressionTests
         public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
         public bool IsSpeciesInGame(ushort species) => species <= maxSpeciesId && inner.IsSpeciesInGame(species);
         public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && inner.IsPresentInGame(species, form);
+    }
+
+    private sealed class DelayedPersonalTable(IPersonalTable inner, ushort delayedSpecies, int delayMilliseconds) : IPersonalTable
+    {
+        private int delayUsed;
+
+        public ushort MaxSpeciesID => inner.MaxSpeciesID;
+        public int Count => inner.Count;
+        public PersonalInfo this[int index] => inner[index];
+        public PersonalInfo this[ushort species, byte form] => inner[species, form];
+        public int GetFormIndex(ushort species, byte form) => inner.GetFormIndex(species, form);
+        public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
+
+        public bool IsSpeciesInGame(ushort species)
+        {
+            if (species == delayedSpecies && Interlocked.Exchange(ref delayUsed, 1) == 0)
+                Thread.Sleep(delayMilliseconds);
+            return inner.IsSpeciesInGame(species);
+        }
+
+        public bool IsPresentInGame(ushort species, byte form) => inner.IsPresentInGame(species, form);
     }
 }

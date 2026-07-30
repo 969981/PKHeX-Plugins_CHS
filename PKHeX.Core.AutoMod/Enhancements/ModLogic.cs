@@ -208,6 +208,9 @@ public static class ModLogic
         var targetResults = new List<LivingDexTargetResult>();
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
         var resultSync = new object();
+        var resultOrderSync = new object();
+        var pendingResults = new SortedDictionary<int, LivingDexSpeciesResult>();
+        int nextSpeciesToStream = 1;
         int generated = 0;
         int processedTargets = 0;
 
@@ -232,12 +235,38 @@ public static class ModLogic
                 }
                 Interlocked.Increment(ref generated);
             }
+        }
 
-            var progress = Interlocked.Increment(ref trackingCount);
-            if (onProgress is not null)
+        void ReportProgress()
+        {
+            if (onProgress is null)
             {
-                lock (LivingDexCallbackSync)
-                    onProgress(progress);
+                Interlocked.Increment(ref trackingCount);
+                return;
+            }
+
+            lock (LivingDexCallbackSync)
+            {
+                var progress = Interlocked.Increment(ref trackingCount);
+                onProgress(progress);
+            }
+        }
+
+        void PublishResult(int species, LivingDexSpeciesResult result)
+        {
+            // Progress describes completed workers and can be reported immediately.
+            // Generated callbacks are held until every lower National Dex number has
+            // arrived, so parallel completion cannot reorder box slots.
+            ReportProgress();
+            lock (resultOrderSync)
+            {
+                pendingResults[species] = result;
+                while (pendingResults.TryGetValue(nextSpeciesToStream, out var ready))
+                {
+                    pendingResults.Remove(nextSpeciesToStream);
+                    MergeResult(ready);
+                    nextSpeciesToStream++;
+                }
             }
         }
 
@@ -256,7 +285,7 @@ public static class ModLogic
                 generation,
                 context,
                 cancellationToken);
-            MergeResult(result);
+            PublishResult(id, result);
         }
 
         var options = new ParallelOptions
@@ -271,6 +300,15 @@ public static class ModLogic
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Return the completed portion in the same way as the original sequential loop.
+        }
+
+        // A cancelled run may leave a gap at the next unstarted species. Flush the
+        // already completed results in numeric order so partial output is ordered too.
+        lock (resultOrderSync)
+        {
+            foreach (var result in pendingResults.Values)
+                MergeResult(result);
+            pendingResults.Clear();
         }
 
         return new LivingDexGenerationSummary(

@@ -7,7 +7,7 @@
 1. `0/1000` 中的 `1000` 是 ZA `MaxSpeciesID` 的扫描上限，不是实际要生成的宝可梦数量。
 2. 用户截图中的 `36` 来自一次被取消的运行，不是完整结果。对应诊断日志明确写着 `Cancelled=True`。
 
-修复后的 R9 在实际 PKHeX 空白 ZA 存档上完成了：
+修复后的 R10（包含 R9 的提速修复和本次全国图鉴顺序修复）在实际 PKHeX 空白 ZA 存档上完成了：
 
 ```text
 全形态 + 闪光 + Alpha + 推荐构筑：430/430，失败 0，Cancelled=False，约 8.6 秒
@@ -98,7 +98,20 @@ T_parallel ≈ T_serial / min(8, CPU 核心数) + 合并开销
 
 合法化本身仍是主要成本，并行只减少等待，不改变合法性规则。
 
-## 5. 修复二：ZA 高批量快速路径
+## 5. 修复二：并行生成、全国图鉴顺序输出
+
+并行 worker 的完成先后天然是不确定的。如果直接把 worker 的结果交给盒子写入器，Species 3 可能先于 Species 1 写入，导致盒子顺序不是全国图鉴顺序。
+
+现在使用“有序释放”而不是“串行生成”：
+
+1. worker 继续并行合法化，并把结果放入按物种编号索引的缓冲区。
+2. `nextSpeciesToStream` 指向下一个允许写入的全国图鉴编号。
+3. 只有从该编号开始连续到达的结果才会触发 `onGenerated`；同一物种内保持形态枚举顺序。
+4. 进度回调仍按 worker 完成即时上报，因此不会为了排序重新把合法化串行化。
+
+取消时，已经完成的缓冲结果也会按编号刷出；未开始的目标不会伪造结果。回归测试会故意让 Species 1 延迟，再断言流式输出仍然升序。
+
+## 6. 修复三：ZA 高批量快速路径
 
 对于“ZA + 全形态 + 全闪 + Alpha + 推荐构筑”的高批量场景，代码先尝试一次不带推荐战斗字段的合法闪光/Alpha 实体：
 
@@ -116,7 +129,7 @@ T_parallel ≈ T_serial / min(8, CPU 核心数) + 合并开销
 
 快速路径只针对高批量 ZA Alpha/闪光组合；其他版本、普通推荐构筑和单目标推荐性格测试仍保留原来的精确路径。换句话说，这不是关闭合法性检查，而是把“先得到合法图鉴个体”放在“反复尝试一个可能无法实现的推荐构筑”之前。
 
-## 6. 修复三：线程安全与设置恢复
+## 7. 修复四：线程安全与设置恢复
 
 合法化器包含一些全局设置，例如：
 
@@ -132,9 +145,9 @@ T_parallel ≈ T_serial / min(8, CPU 核心数) + 合并开销
 - 超时在生成入口统一限制，worker 内只读，不再每只个体写全局超时。
 - 取消只停止尚未开始的目标，已经合法生成的个体保留，并在摘要中写出 `Cancelled=True`。
 
-## 7. 如何验证修复有效
+## 8. 如何验证修复有效
 
-### 7.1 构建
+### 8.1 构建
 
 在仓库根目录执行：
 
@@ -145,7 +158,7 @@ dotnet build PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoLegalityMod\AutoModPlugi
 
 预期：0 errors。离线环境可能出现 `NU1900`（无法访问 NuGet 漏洞索引），该警告不影响本地编译。
 
-### 7.2 针对截图配置的回归
+### 8.2 针对截图配置的回归
 
 ```powershell
 dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj `
@@ -162,7 +175,7 @@ ProcessedTargets > 300
 Generated == ProcessedTargets
 ```
 
-### 7.3 并发和性能回归
+### 8.3 并发和性能回归
 
 ```powershell
 dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csproj `
@@ -170,9 +183,9 @@ dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csp
   --filter "FullyQualifiedName~LivingDexPerformanceRegressionTests"
 ```
 
-R9 结果为 `8/8` 通过；PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2` 通过。此前全系列全形态矩阵记录为 `80/80` 通过。
+R9 结果为 `9/9` 通过（包含全国图鉴顺序回归）；PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2` 通过。此前全系列全形态矩阵记录为 `80/80` 通过。
 
-## 8. 如何部署到实际 PKHeX
+## 9. 如何部署到实际 PKHeX
 
 1. 关闭正在运行的 PKHeX，避免旧程序集仍驻留在进程中。
 2. 将 Release 输出的以下文件复制到实际插件目录 `D:\Game\Pokemon\PKHeX\plugins\santacrab2`：
@@ -186,7 +199,7 @@ R9 结果为 `8/8` 通过；PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2` �
 4. 点击 Living Dex，确认弹窗包含：
 
    ```text
-   [Build: SC-2026-07-30-R9-LD-PARALLEL]
+   [Build: SC-2026-07-30-R10-LD-PARALLEL-NATIONAL-ORDER]
    ```
 
 5. 再检查插件目录下的 `logs\living-dex-ZA-*.log`：
@@ -199,7 +212,7 @@ R9 结果为 `8/8` 通过；PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2` �
 
 如果仍显示 `SC-2026-07-12-R8`，说明 PKHeX 加载的是旧 DLL；如果显示 `Cancelled=True`，说明状态窗口或任务被关闭/取消，日志中的数量只是部分结果。
 
-## 9. 代码和记录入口
+## 10. 代码和记录入口
 
 - 生成核心：[ModLogic.cs](../../PKHeX.Core.AutoMod/Enhancements/ModLogic.cs)
 - Living Dex UI：[LivingDex.cs](../../AutoLegalityMod/Plugins/LivingDex.cs)
