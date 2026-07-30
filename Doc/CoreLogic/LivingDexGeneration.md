@@ -23,23 +23,24 @@ private async void GenLivingDex(object? sender, EventArgs e)
 
 ## 2. 核心生成算法 (Core Algorithm)
 
-核心方法是 `ModLogic.GenerateLivingDex`。它采用 **并行处理 (Parallel Processing)** 来提高生成成千上万只宝可梦的速度。
+核心方法是 `ModLogic.GenerateLivingDex`。它按个人表顺序流式处理目标，并通过回调逐个输出结果；这样可以保持 `TargetResults`、失败记录和盒子写入顺序一致。
 
 ### A. 遍历与筛选 (Iteration & Filtering)
-程序遍历整个图鉴 ID 范围 (1 到 MaxSpeciesID)：
+程序顺序遍历整个图鉴 ID 范围 (1 到 MaxSpeciesID)：
 
 ```csharp
 // ModLogic.cs
-Parallel.For(1, personal.MaxSpeciesID+1, id => 
+for (var id = 1; id <= personal.MaxSpeciesID; id++)
 {
+    var s = (ushort)id;
     // 1. 检查物种是否存在于当前游戏中
-    if (!personal.IsSpeciesInGame(s)) return;
+    if (!personal.IsSpeciesInGame(s)) continue;
 
     // 2. 确定形态数量 (Form Count)
     // 如果配置为 IncludeForms，则尝试生成所有形态；否则根据版本智能选择"基础形态"
-    var num_forms = personal[s].FormCount;
+    var numForms = personal[s].FormCount;
     // ...
-});
+}
 ```
 
 ### B. 形态选择 (Form Selection)
@@ -59,9 +60,17 @@ Parallel.For(1, personal.MaxSpeciesID+1, id =>
     ```
     这步操作会去数据库寻找一个合法的遭遇（Encounter），并生成最终合法的 PKM 数据。
 
-### D. 并行安全与排序 (Threading & Sorting)
-*   生成的 PKM 被存入一个线程安全的集合 `ConcurrentBag<PKM>`。
-*   所有任务完成后，集合被按物种 ID 排序 `pklist.OrderBy(z => z.Species)`，确保最终放入盒子的顺序是连贯的。
+### D. 目标结果与流式输出 (Results & Streaming)
+每个实际纳入的 `(Species, Form, FormArgument)` 都会产生一个 `LivingDexTargetResult`。成功结果通过 `Action<PKM>` 流式输出；失败结果保留失败原因和最终合法性报告。`Summary.Generated` 必须与回调数量一致，目标键和输出键必须唯一。
+
+### E. 跨世代形态回退 (Compatible Transfer Fallback)
+当目标版本的原生遭遇表无法提供一个仍可合法保存的形态时，生成器会尝试兼容来源：
+
+* Vivillon 家族图案从 Gen6/Gen7 选择符合 3DS 地区规则的来源训练家，规范化请求图案后再转入目标格式。
+* SW/SH 的 Zygarde 形态 0/1 从 Gen7 转入，并设置合法的当前处理人状态。
+* 目标版本无法保存的形态（例如 Gen7 Original Color Magearna 形态 1，以及 ZA 中已知的非盒装形态）在目标枚举阶段跳过，不伪造失败目标。
+
+完整矩阵、红绿测试记录和命令见 [全系列全图鉴生成验证记录_2026-07-30.md](../Testing/全系列全图鉴生成验证记录_2026-07-30.md)。
 
 ---
 

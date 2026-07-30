@@ -5,6 +5,54 @@
 /// </summary>
 public readonly record struct LivingDexTarget(ushort Species, byte Form, uint FormArgument);
 
+public enum LivingDexFailureReason
+{
+    None,
+    NoEncounter,
+    LegalizationFailed,
+    ShinyRequirementFailed,
+    FormMismatch,
+    LegalityAnalysisInvalid,
+    RequestedBuildRejected,
+    GlobalLegalitySettingsRejected,
+    TransferSourceNotUsed,
+    FallbackRejected,
+}
+
+public sealed record LivingDexGenerationAttempt(
+    GameVersion SourceVersion,
+    string EncounterType,
+    string Stage,
+    bool Succeeded,
+    LivingDexFailureReason FailureReason,
+    string LegalityReport);
+
+public sealed record LivingDexTargetResult(
+    LivingDexTarget Target,
+    bool Succeeded,
+    LivingDexFailureReason FailureReason,
+    LivingDexGenerationAttempt[] Attempts,
+    string FinalLegalityReport);
+
+public sealed record LivingDexConfigurationDiagnostic
+{
+    public required GameVersion SaveVersion { get; init; }
+    public required EntityContext Context { get; init; }
+    public required byte Generation { get; init; }
+    public required LivingDexConfig LivingDex { get; init; }
+    public required GameVersionPriorityType GameVersionPriority { get; init; }
+    public required GameVersion[] PriorityOrder { get; init; }
+    public required bool UseTrainerData { get; init; }
+    public required bool SetAllLegalRibbons { get; init; }
+    public required bool SetBattleVersion { get; init; }
+    public required bool SetMatchingBalls { get; init; }
+    public required bool ForceSpecifiedBall { get; init; }
+    public required EncounterTypeGroup[] EncounterPriority { get; init; }
+    public required string TrainerOT { get; init; }
+    public required ushort TrainerTID16 { get; init; }
+    public required ushort TrainerSID16 { get; init; }
+}
+
 /// <summary>
 /// Summarizes a streamed Living Dex generation run.
 /// </summary>
@@ -12,7 +60,11 @@ public sealed record LivingDexGenerationSummary(
     int Generated,
     int ProcessedTargets,
     LivingDexTarget[] FailedTargets,
-    bool Cancelled);
+    bool Cancelled)
+{
+    public LivingDexConfigurationDiagnostic? Configuration { get; init; }
+    public LivingDexTargetResult[] TargetResults { get; init; } = [];
+}
 
 /// <summary>
 /// Controls how Living Dex minimum-level generation resolves conflicts with requested moves.

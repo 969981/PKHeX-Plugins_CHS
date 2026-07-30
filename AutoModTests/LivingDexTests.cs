@@ -187,6 +187,110 @@ public static class LivingDexTests
         generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
     }
 
+    [Fact]
+    public static void YShinyAllFormsLivingDex_ReportsConfigurationAndEveryTargetsFirstFailureStage()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ConfigureGeneration();
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
+        APILegality.UseTrainerData = true;
+        TrainerSettings.DefaultOT = "Yuan";
+        TrainerSettings.DefaultTID16 = 17080;
+        TrainerSettings.DefaultSID16 = 50703;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        EncounterMovesetGenerator.PriorityList =
+        [
+            EncounterTypeGroup.Egg,
+            EncounterTypeGroup.Static,
+            EncounterTypeGroup.Trade,
+            EncounterTypeGroup.Slot,
+            EncounterTypeGroup.Mystery,
+        ];
+        var trainer = BlankSaveFile.Get(Y, "ALMUT");
+
+        var report = trainer.GenerateLivingDex(
+            trainer.Personal,
+            new LivingDexConfig { IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true },
+            _ => { },
+            CancellationToken.None);
+
+        report.Configuration.Should().NotBeNull();
+        var configuration = report.Configuration!;
+        configuration.SaveVersion.Should().Be(Y);
+        configuration.Context.Should().Be(EntityContext.Gen6);
+        configuration.PriorityOrder.Should().Contain(Y);
+        configuration.PriorityOrder.Any(version => version.Generation < 6).Should().BeTrue(
+            "Y generation must actually search compatible transfer origins");
+        report.TargetResults.Should().HaveCount(report.ProcessedTargets);
+        report.TargetResults.Should().OnlyContain(result =>
+            result.Succeeded || result.FailureReason != LivingDexFailureReason.None,
+            "every failed target must identify its first failing stage");
+
+        ushort[] representativeSpecies = [1, 4, 25, 151, 133];
+        foreach (var species in representativeSpecies)
+        {
+            var result = report.TargetResults.Single(z => z.Target.Species == species && z.Target.Form == 0);
+            result.Attempts.Should().NotBeEmpty($"species {species} must expose attempted origins");
+            result.Attempts.Should().OnlyContain(attempt => attempt.SourceVersion != GameVersion.Any);
+            if (result.Succeeded)
+            {
+                result.FinalLegalityReport.Should().NotBeNullOrWhiteSpace();
+                result.FailureReason.Should().Be(LivingDexFailureReason.None);
+            }
+        }
+    }
+
+    [Fact]
+    public static void LivingDexDiagnosticLog_WritesConfigurationAndPerTargetEvidence()
+    {
+        var configuration = new LivingDexConfigurationDiagnostic
+        {
+            SaveVersion = Y,
+            Context = EntityContext.Gen6,
+            Generation = 6,
+            LivingDex = new LivingDexConfig { IncludeForms = true, SetShiny = true },
+            GameVersionPriority = GameVersionPriorityType.PriorityOrder,
+            PriorityOrder = [Y, X, B2],
+            UseTrainerData = true,
+            SetAllLegalRibbons = true,
+            SetBattleVersion = true,
+            SetMatchingBalls = true,
+            ForceSpecifiedBall = true,
+            EncounterPriority = [EncounterTypeGroup.Static, EncounterTypeGroup.Mystery],
+            TrainerOT = "Yuan",
+            TrainerTID16 = 17080,
+            TrainerSID16 = 50703,
+        };
+        var target = new LivingDexTarget((ushort)Species.Mew, 0, 0);
+        var attempt = new LivingDexGenerationAttempt(
+            GameVersion.E,
+            "EncounterStatic3",
+            "ShinyBuildFallback",
+            false,
+            LivingDexFailureReason.LegalityAnalysisInvalid,
+            "Invalid: test legality report");
+        var summary = new LivingDexGenerationSummary(0, 1, [target], false)
+        {
+            Configuration = configuration,
+            TargetResults = [new LivingDexTargetResult(target, false, LivingDexFailureReason.LegalityAnalysisInvalid, [attempt], attempt.LegalityReport)],
+        };
+        var runtime = new LivingDexRuntimeDiagnostic("SC-test", @"D:\test\PKHeX.Core.AutoMod.dll", "2026-07-12T01:02:54Z", "ABC123");
+
+        var text = LivingDexDiagnosticLog.CreateText(summary, runtime);
+
+        text.Should().Contain("SC-test");
+        text.Should().Contain("SaveVersion=Y");
+        text.Should().Contain("PriorityOrder=Y,X,B2");
+        text.Should().Contain("Species=151; Form=0");
+        text.Should().Contain("SourceVersion=E");
+        text.Should().Contain("Stage=ShinyBuildFallback");
+        text.Should().Contain("FailureReason=LegalityAnalysisInvalid");
+        text.Should().Contain("Invalid: test legality report");
+    }
+
     [Theory]
     [InlineData(SL, true, false, false)]
     [InlineData(SL, false, true, false)]

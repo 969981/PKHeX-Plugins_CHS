@@ -10,6 +10,8 @@ using System.Linq;
 using Microsoft.VisualBasic.Devices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Security.Cryptography;
+using System.Text;
 using AutoModPlugins.GUI;
 
 namespace AutoModPlugins;
@@ -20,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-07-12-R6";
+    private const string BuildMarker = "SC-2026-07-12-R8";
     private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";
@@ -157,6 +159,18 @@ public class LivingDex : AutoModPlugin
             ? File.GetLastWriteTime(corePath).ToString("yyyy-MM-dd HH:mm:ss")
             : "embedded";
         alertMsg += $"\n[Core: {coreAssembly.GetName().Version} / {coreStamp}]";
+        alertMsg += $"\n[Core DLL: {corePath}]";
+        if (!egg && summary?.Configuration is { } diagnostic)
+        {
+            alertMsg += $"\n[Config] Save={diagnostic.SaveVersion}; Context={diagnostic.Context}; Generation={diagnostic.Generation}";
+            alertMsg += $"\n[Config] IncludeForms={diagnostic.LivingDex.IncludeForms}; SetShiny={diagnostic.LivingDex.SetShiny}; SetAlpha={diagnostic.LivingDex.SetAlpha}";
+            alertMsg += $"\n[Config] GameVersionPriority={diagnostic.GameVersionPriority}; PriorityOrder={string.Join(',', diagnostic.PriorityOrder)}";
+            alertMsg += $"\n[Config] UseTrainerData={diagnostic.UseTrainerData}; OT={diagnostic.TrainerOT}; TID16={diagnostic.TrainerTID16}; SID16={diagnostic.TrainerSID16}";
+            alertMsg += $"\n[Config] Ribbons={diagnostic.SetAllLegalRibbons}; BattleVersion={diagnostic.SetBattleVersion}; MatchingBalls={diagnostic.SetMatchingBalls}; ForceBall={diagnostic.ForceSpecifiedBall}";
+            alertMsg += $"\n[Config] EncounterPriority={string.Join(',', diagnostic.EncounterPriority)}";
+            alertMsg += $"\n[Config] RecommendedBuild={diagnostic.LivingDex.UseRecommendedBattleBuild}; Nature={diagnostic.LivingDex.UseRecommendedBattleNature}; IVs={diagnostic.LivingDex.UseRecommendedBattleIVs}; EVs={diagnostic.LivingDex.UseRecommendedBattleEVs}; Moves={diagnostic.LivingDex.UseRecommendedBattleMoves}";
+            alertMsg += $"\n[Config] Transfer={diagnostic.LivingDex.TransferVersion}; Target={diagnostic.LivingDex.LivingDexTargetVersion}; TargetGeneration={diagnostic.LivingDex.LivingDexTargetGeneration}";
+        }
         if (summary is { Cancelled: true })
             alertMsg += "\nGeneration was cancelled; completed entries were kept.";
         if (summary is { FailedTargets.Length: > 0 } reportWithFailures)
@@ -166,6 +180,39 @@ public class LivingDex : AutoModPlugin
                 .Take(12)
                 .Select(target => $"{GameInfo.Strings.Species[target.Species]}:{target.Form}"));
             alertMsg += $"\nFailed preview: {preview}";
+            var categories = reportWithFailures.TargetResults
+                .Where(z => !z.Succeeded)
+                .GroupBy(z => z.FailureReason)
+                .OrderByDescending(z => z.Count())
+                .Select(z => $"{z.Key}={z.Count()}");
+            alertMsg += $"\nFailure categories: {string.Join(", ", categories)}";
+        }
+
+        if (!egg && summary is not null)
+            alertMsg += $"\nGenerated={summary.Generated}; ProcessedTargets={summary.ProcessedTargets}; FailedTargets={summary.FailedTargets.Length}";
+
+        if (!egg && summary is not null)
+        {
+            try
+            {
+                var coreHash = File.Exists(corePath)
+                    ? Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(corePath)))
+                    : "embedded";
+                var runtime = new LivingDexRuntimeDiagnostic(
+                    BuildMarker,
+                    corePath,
+                    File.Exists(corePath) ? File.GetLastWriteTimeUtc(corePath).ToString("O") : "embedded",
+                    coreHash);
+                var logDirectory = Path.Combine(Path.GetDirectoryName(corePath) ?? AppContext.BaseDirectory, "logs");
+                Directory.CreateDirectory(logDirectory);
+                var logPath = Path.Combine(logDirectory, $"living-dex-{sav.Version}-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                File.WriteAllText(logPath, LivingDexDiagnosticLog.CreateText(summary, runtime), new UTF8Encoding(false));
+                alertMsg += $"\n[Diagnostic log: {logPath}]";
+            }
+            catch (Exception ex)
+            {
+                alertMsg += $"\n[Diagnostic log failed: {ex.Message}]";
+            }
         }
 
         if (!egg && generated < sav.MaxSpeciesID * 9 / 10)

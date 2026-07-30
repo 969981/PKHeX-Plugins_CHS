@@ -20,6 +20,7 @@ public static class ModLogic
     private const int LivingDexCoreLegalizeAttempts = 3;
     private const int LivingDexTimeoutSeconds = 15;
     private const int AlcremieDecorationCount = (int)AlcremieDecoration.Ribbon + 1;
+    private static readonly (byte ConsoleRegion, byte Region, byte Country)?[] VivillonSourceRegions = new (byte, byte, byte)?[Vivillon3DS.MaxWildFormID + 1];
 
     private enum LivingDexBuildFallbackStage
     {
@@ -202,6 +203,7 @@ public static class ModLogic
         var generation = sav.Generation;
         var seen = new HashSet<(ushort Species, byte Form)>();
         var failures = new List<LivingDexTarget>();
+        var targetResults = new List<LivingDexTargetResult>();
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
         int generated = 0;
         int processedTargets = 0;
@@ -253,10 +255,11 @@ public static class ModLogic
 
                 processedTargets++;
                 var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg, customBuild);
+                var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg, customBuild, out var failureReason, out var failureReport);
                 if (pk is null)
                 {
                     var failure = new LivingDexTarget(s, form, formarg);
+                    targetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
                     if (cfg.IncludeForms)
                         failures.Add(failure);
                     else
@@ -264,6 +267,7 @@ public static class ModLogic
                     continue;
                 }
                 var accepted = pk!;
+                targetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(s, form, formarg), accepted));
                 if (s != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                     continue;
 
@@ -289,7 +293,56 @@ public static class ModLogic
             generated,
             processedTargets,
             [.. failures],
-            cancellationToken.IsCancellationRequested);
+            cancellationToken.IsCancellationRequested)
+        {
+            Configuration = CaptureLivingDexConfiguration(sav, cfg),
+            TargetResults = [.. targetResults],
+        };
+    }
+
+    private static LivingDexConfigurationDiagnostic CaptureLivingDexConfiguration(ITrainerInfo sav, LivingDexConfig cfg) => new()
+    {
+        SaveVersion = sav.Version,
+        Context = sav.Context,
+        Generation = sav.Generation,
+        LivingDex = cfg,
+        GameVersionPriority = APILegality.GameVersionPriority,
+        PriorityOrder = [.. APILegality.PriorityOrder],
+        UseTrainerData = APILegality.UseTrainerData,
+        SetAllLegalRibbons = APILegality.SetAllLegalRibbons,
+        SetBattleVersion = APILegality.SetBattleVersion,
+        SetMatchingBalls = APILegality.SetMatchingBalls,
+        ForceSpecifiedBall = APILegality.ForceSpecifiedBall,
+        EncounterPriority = [.. EncounterMovesetGenerator.PriorityList],
+        TrainerOT = TrainerSettings.DefaultOT,
+        TrainerTID16 = TrainerSettings.DefaultTID16,
+        TrainerSID16 = TrainerSettings.DefaultSID16,
+    };
+
+    private static LivingDexTargetResult CreateSucceededTargetResult(LivingDexTarget target, PKM pk)
+    {
+        var analysis = new LegalityAnalysis(pk);
+        var report = analysis.Report();
+        var attempt = new LivingDexGenerationAttempt(
+            pk.Version,
+            analysis.EncounterOriginal.GetType().Name,
+            "Accepted",
+            true,
+            LivingDexFailureReason.None,
+            report);
+        return new LivingDexTargetResult(target, true, LivingDexFailureReason.None, [attempt], report);
+    }
+
+    private static LivingDexTargetResult CreateFailedTargetResult(LivingDexTarget target, GameVersion sourceVersion, LivingDexFailureReason reason, string report)
+    {
+        var attempt = new LivingDexGenerationAttempt(
+            sourceVersion,
+            "None",
+            "AllFallbacksExhausted",
+            false,
+            reason,
+            report);
+        return new LivingDexTargetResult(target, false, reason, [attempt], report);
     }
 
     private static void ApplyLivingDexGenerationContext(ITrainerInfo sav, LivingDexConfig cfg)
@@ -393,7 +446,7 @@ public static class ModLogic
                 if (!srcPersonal.IsPresentInGame(s, form) || !destPersonal.IsPresentInGame(s, form))
                     continue;
                 var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild);
+                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _);
                 if (pk is null)
                     continue;
                 var accepted = pk!;
@@ -481,9 +534,9 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha (PLA/ZA). 是否生成为头目（PLA/ZA）。</param>
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
-    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
     {
-        if (sav.GetRandomEncounter(species, form, cfg, customBuild, out var pk) && pk is { Species: not 0 })
+        if (sav.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
             return pk;
@@ -495,7 +548,7 @@ public static class ModLogic
             return null;
 
         tr = new SimpleTrainerInfo(GameVersion.YW) { Language = tr.Language, OT = tr.OT, TID16 = tr.TID16 };
-        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, out var pkm);
+        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, out var pkm);
         if (enc && pkm is PK1 pk1)
             return pk1.ConvertToPK2();
         return null;
@@ -513,9 +566,12 @@ public static class ModLogic
         }, null, out pk);
 
     private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out PKM? pk)
+        => tr.GetRandomEncounter(species, form, cfg, customBuild, null, out pk);
+
+    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride, out PKM? pk)
     {
         var blank = GetLivingDexBlank(tr);
-        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild);
+        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild, trainerOverride);
         if (pk is null)
             return false;
 
@@ -535,7 +591,7 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
     /// <returns>Result legal pkm, null if data should be ignored. 合法的 PKM 结果，若应忽略数据则返回 null。</returns>
-    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
     {
         if (IsImpossibleGBUnownForm(blank, species, form))
             return null;
@@ -570,7 +626,7 @@ public static class ModLogic
             {
                 foreach (var stage in stages)
                 {
-                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel);
+                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride);
                     if (pk is not null)
                         return pk;
                 }
@@ -583,7 +639,7 @@ public static class ModLogic
         {
             foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
             {
-                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel);
+                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride);
                 if (pk is not null)
                     return pk;
             }
@@ -616,7 +672,8 @@ public static class ModLogic
         LivingDexConfig cfg,
         LivingDexCustomShowdownBuild? customBuild,
         LivingDexBuildFallbackStage stage,
-        byte? requestedLevel)
+        byte? requestedLevel,
+        ITrainerInfo? trainerOverride = null)
     {
         var template = GetLivingDexBlank(tr);
         var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage, requestedLevel);
@@ -638,7 +695,7 @@ public static class ModLogic
         var set = CreateLivingDexTemplate(setText, stageCfg, stageBuild);
         template.ApplySetDetails(set);
         var t = template.Clone();
-        var almres = TryAPIConvertLivingDex(tr, set, t);
+        var almres = TryAPIConvertLivingDex(tr, set, t, trainerOverride);
         if (almres.Status != LegalizationResult.Regenerated)
         {
             if (stage != LivingDexBuildFallbackStage.FullBuild)
@@ -667,7 +724,7 @@ public static class ModLogic
         return blank;
     }
 
-    private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template)
+    private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template, ITrainerInfo? trainerOverride = null)
     {
         var originalTimeout = APILegality.Timeout;
         APILegality.Timeout = GetBoundedLivingDexTimeout(originalTimeout);
@@ -679,7 +736,7 @@ public static class ModLogic
 
             var res = isEggRequest
                 ? tr.GenerateEgg((RegenTemplate)set, out status)
-                : tr.GetLegalFromTemplate(template, set, out status);
+                : tr.GetLegalFromTemplate(template, set, out status, trainerOverride: trainerOverride);
 
             var result = new APILegality.AsyncLegalizationResult(res ?? template, status);
             if (result.Status == LegalizationResult.Regenerated)
@@ -958,8 +1015,11 @@ public static class ModLogic
         pk.Species == species &&
         (!requireExactForm || pk.Form == form);
 
-    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
+    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
     {
+        failureReason = LivingDexFailureReason.None;
+        failureReport = string.Empty;
+        int generateAttempts = GetLivingDexGenerateAttempts(sav);
         bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, species, form);
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
@@ -970,7 +1030,7 @@ public static class ModLogic
             APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
             try
             {
-                for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+                for (int attempt = 0; attempt < generateAttempts; attempt++)
                 {
                     var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
                     if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny) && IsNativeRecommendedNature(pk!))
@@ -990,7 +1050,7 @@ public static class ModLogic
             }
         }
 
-        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        for (int attempt = 0; attempt < generateAttempts; attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, cfg, customBuild);
             if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
@@ -1048,7 +1108,26 @@ public static class ModLogic
 
         if (coreFallback is not null)
             Debug.WriteLine($"Living Dex core fallback rejected for {GameInfo.Strings.Species[species]}:{form} because it did not satisfy requested shiny/legal constraints.");
+        (failureReason, failureReport) = ClassifyRejectedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny);
         return null;
+    }
+
+    private static int GetLivingDexGenerateAttempts(ITrainerInfo sav) =>
+        sav.Context == EntityContext.Gen9a ? 1 : LivingDexGenerateAttempts;
+
+    private static (LivingDexFailureReason Reason, string Report) ClassifyRejectedLivingDexResult(PKM? pk, ushort species, byte form, bool requireExactForm, bool requireShiny)
+    {
+        if (pk is null)
+            return (LivingDexFailureReason.NoEncounter, "No encounter candidate was produced by legalization or the core fallback.");
+        if (pk.Species != species || (requireExactForm && pk.Form != form))
+            return (LivingDexFailureReason.FormMismatch, $"Fallback returned Species={pk.Species}, Form={pk.Form}; requested Species={species}, Form={form}.");
+        var analysis = new LegalityAnalysis(pk);
+        var report = analysis.Report();
+        if (!analysis.Valid)
+            return (LivingDexFailureReason.LegalityAnalysisInvalid, report);
+        if (requireShiny && !pk.IsShiny)
+            return (LivingDexFailureReason.ShinyRequirementFailed, report);
+        return (LivingDexFailureReason.FallbackRejected, report);
     }
 
     private static PKM? TryGenerateShinyBuildFallbackPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
@@ -1061,7 +1140,7 @@ public static class ModLogic
             UseRecommendedBattleEVs = false,
             UseRecommendedBattleMoves = false,
         };
-        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        for (int attempt = 0; attempt < GetLivingDexGenerateAttempts(sav); attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
             if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, true))
@@ -1074,7 +1153,7 @@ public static class ModLogic
     private static PKM? TryGenerateNonShinyFallbackPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild)
     {
         var relaxed = cfg with { SetShiny = false };
-        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        for (int attempt = 0; attempt < GetLivingDexGenerateAttempts(sav); attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
             if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, false))
@@ -1087,7 +1166,7 @@ public static class ModLogic
     private static PKM? TryGenerateNonAlphaPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny)
     {
         var relaxed = cfg with { SetAlpha = false };
-        for (int attempt = 0; attempt < LivingDexGenerateAttempts; attempt++)
+        for (int attempt = 0; attempt < GetLivingDexGenerateAttempts(sav); attempt++)
         {
             var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
             if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
@@ -1100,22 +1179,32 @@ public static class ModLogic
         return TryGenerateNonShinyFallbackPKM(sav, tr, species, form, relaxed, customBuild);
     }
 
-    private static bool CanTryCompatibleTransferSource(ITrainerInfo sav, ushort species, byte form) =>
-        sav.Context == EntityContext.Gen9a && PersonalTable.ZA.IsPresentInGame(species, form);
+    private static bool CanTryCompatibleTransferSource(ITrainerInfo sav, ushort species, byte form)
+    {
+        if (sav.Context == EntityContext.Gen9a && PersonalTable.ZA.IsPresentInGame(species, form))
+            return true;
+
+        // Vivillon patterns are determined by the 3DS trainer's geographic data.
+        // Generate a legal source in a matching region before transferring it.
+        if (species is (ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon)
+            return form <= (species == (ushort)Vivillon ? Vivillon3DS.FancyFormID + 1 : Vivillon3DS.MaxWildFormID);
+
+        // Sword/Shield stores these forms, but its native encounter data does not
+        // expose them; Gen7 is the compatible source for the transfer.
+        return species == (ushort)Zygarde && (form is 0 or 1);
+    }
 
     private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny, bool requireNativeNature = false)
     {
-        if (sav.Context != EntityContext.Gen9a)
-            return null;
-
-        foreach (var source in GetCompatibleTransferSources(tr, species))
+        foreach (var source in GetCompatibleTransferSources(tr, species, form))
         {
-            var pk = AddPKM(source, source, species, form, cfg, customBuild);
+            var pk = AddPKM(source, source, species, form, cfg, customBuild, source);
+            NormalizeCompatibleSourceForm(pk, species, form);
             var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
             if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, requireShiny) &&
                 (!requireNativeNature || IsNativeRecommendedNature(converted!)))
             {
-                Debug.WriteLine($"Living Dex ZA compatible transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
+                Debug.WriteLine($"Living Dex compatible transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
                 return converted;
             }
         }
@@ -1124,14 +1213,15 @@ public static class ModLogic
             return null;
 
         var relaxed = cfg with { SetShiny = false };
-        foreach (var source in GetCompatibleTransferSources(tr, species))
+        foreach (var source in GetCompatibleTransferSources(tr, species, form))
         {
-            var pk = AddPKM(source, source, species, form, relaxed, customBuild);
+            var pk = AddPKM(source, source, species, form, relaxed, customBuild, source);
+            NormalizeCompatibleSourceForm(pk, species, form);
             var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
             if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, false) &&
                 IsGeneratedFromShinyLockedEncounter(converted!))
             {
-                Debug.WriteLine($"Living Dex ZA compatible transfer fallback accepted non-shiny {GameInfo.Strings.Species[species]}:{form} from shiny-locked {source.Version} encounter.");
+                Debug.WriteLine($"Living Dex compatible transfer fallback accepted non-shiny {GameInfo.Strings.Species[species]}:{form} from shiny-locked {source.Version} encounter.");
                 return converted;
             }
         }
@@ -1139,21 +1229,88 @@ public static class ModLogic
         return null;
     }
 
-    private static IEnumerable<ITrainerInfo> GetCompatibleTransferSources(ITrainerInfo tr, ushort species)
+    private static IEnumerable<ITrainerInfo> GetCompatibleTransferSources(ITrainerInfo tr, ushort species, byte form)
     {
         foreach (var version in SettingsUtil.SanitizePriorityOrder([.. APILegality.PriorityOrder]))
         {
             if (version.GetContextFromSaved() == EntityContext.Gen9a || version.GetMaxSpeciesID() < species)
                 continue;
 
-            yield return new SimpleTrainerInfo(version)
+            if ((species is (ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon) && version.Generation is not (6 or 7))
+                continue;
+            if (species == (ushort)Zygarde && form is (0 or 1) && version.Generation != 7)
+                continue;
+
+            var source = new SimpleTrainerInfo(version)
             {
                 Language = tr.Language,
-                OT = tr.OT,
+                OT = GetCompatibleTransferOT(tr.OT),
                 TID16 = tr.TID16,
                 SID16 = tr.SID16,
             };
+            if (source.Context is (EntityContext.Gen6 or EntityContext.Gen7) &&
+                (species is (ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon) &&
+                form <= Vivillon3DS.MaxWildFormID)
+            {
+                var (consoleRegion, region, country) = GetVivillonSourceRegion(form);
+                source = source with { ConsoleRegion = consoleRegion, Region = region, Country = country };
+            }
+
+            yield return source;
         }
+    }
+
+    private static (byte ConsoleRegion, byte Region, byte Country) GetVivillonSourceRegion(byte form)
+    {
+        if (form < VivillonSourceRegions.Length && VivillonSourceRegions[form] is { } cached)
+            return cached;
+
+        for (byte consoleRegion = 0; consoleRegion < 7; consoleRegion++)
+        {
+            if (consoleRegion == 3 || !Vivillon3DS.IsPatternValid(form, consoleRegion))
+                continue;
+            for (var countryValue = 1; countryValue < 187; countryValue++)
+            {
+                var country = (byte)countryValue;
+                if (!Locale3DS.IsConsoleRegionCountryValid(consoleRegion, country))
+                    continue;
+                for (var regionValue = 0; regionValue < 256; regionValue++)
+                {
+                    var region = (byte)regionValue;
+                    if (!Vivillon3DS.IsPatternNative(form, country, region))
+                        continue;
+
+                    var result = (consoleRegion, region, country);
+                    if (form < VivillonSourceRegions.Length)
+                        VivillonSourceRegions[form] = result;
+                    return result;
+                }
+            }
+        }
+
+        return (1, 7, 49);
+    }
+
+    private static string GetCompatibleTransferOT(string targetOT)
+    {
+        if (string.IsNullOrEmpty(targetOT))
+            return "SRC";
+        return targetOT.Length < 12 ? targetOT + "S" : targetOT[..11] + "S";
+    }
+
+    private static void NormalizeCompatibleSourceForm(PKM? pk, ushort species, byte form)
+    {
+        if (pk is null || species is not ((ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon) || form > Vivillon3DS.MaxWildFormID)
+            return;
+
+        pk.Form = form;
+        if (pk is not IRegionOrigin geo)
+            return;
+
+        var source = GetVivillonSourceRegion(form);
+        geo.ConsoleRegion = source.ConsoleRegion;
+        geo.Country = source.Country;
+        geo.Region = source.Region;
     }
 
     private static PKM? ConvertCompatibleTransferResult(PKM? pk, ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
@@ -1300,6 +1457,9 @@ public static class ModLogic
             Spewpa or Vivillon when context == EntityContext.Gen9a && form is not (4 or 8) => true,
             Scatterbug or Spewpa when form == 19 => true,
             Zygarde when context == EntityContext.Gen9a && form is 0 or 1 => true,
+            // Original Color Magearna is a HOME-era form; Gen7 only has the base
+            // Magearna encounter and cannot store a legal form-1 entry.
+            Magearna when context == EntityContext.Gen7 && form == 1 => true,
             Magearna when context == EntityContext.Gen9a && form == 1 => true,
             Gimmighoul when context == EntityContext.Gen9a && form == 1 => true,
             Koraidon or Miraidon when form != 0 => true,

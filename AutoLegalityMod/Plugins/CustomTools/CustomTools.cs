@@ -37,6 +37,11 @@ public partial class CustomTools : AutoModPlugin
         cleanupMenu.Name = "Menu_BoxCleanup";
         boxToolsMenu.DropDownItems.Add(cleanupMenu);
 
+        var clearBoxesMenu = new ToolStripMenuItem("Clear All Box Pokémon") { Image = Resources.icon_clear_trash };
+        clearBoxesMenu.Click += ClearAllBoxPokemonMenu;
+        clearBoxesMenu.Name = "Menu_ClearAllBoxPokemon";
+        cleanupMenu.DropDownItems.Add(clearBoxesMenu);
+
         var attributesMenu = new ToolStripMenuItem("Gender & Eggs") { Image = Resources.icon_gender_random };
         attributesMenu.Name = "Menu_BoxAttributes";
         boxToolsMenu.DropDownItems.Add(attributesMenu);
@@ -64,6 +69,16 @@ public partial class CustomTools : AutoModPlugin
         legalizeMenu.Click += LegalizeAllBoxes;
         legalizeMenu.Name = "Menu_LegalizeAllBoxes";
         legalizationMenu.DropDownItems.Add(legalizeMenu);
+
+        var minimumLevelMenu = new ToolStripMenuItem("Set Minimum Legal Level for Boxes") { Image = Resources.legalizeboxes };
+        minimumLevelMenu.Click += SetMinimumLegalLevelBoxes;
+        minimumLevelMenu.Name = "Menu_SetMinimumLegalLevelBoxes";
+        legalizationMenu.DropDownItems.Add(minimumLevelMenu);
+
+        var recommendedMovesMenu = new ToolStripMenuItem("Set Recommended Moves for Boxes") { Image = Resources.icon_relearn_moves };
+        recommendedMovesMenu.Click += SetRecommendedMovesBoxes;
+        recommendedMovesMenu.Name = "Menu_SetRecommendedMovesBoxes";
+        legalizationMenu.DropDownItems.Add(recommendedMovesMenu);
 
         // Add sub-menu: Set All Legal Ribbons for Boxes
         var ribbonsMenu = new ToolStripMenuItem("Set All Legal Ribbons for Boxes") { Image = Resources.icon_ribbons };
