@@ -1,5 +1,7 @@
 # Living Dex 并行生成提速与线程安全修复（2026-07-30）
 
+面向使用者的原理、提速模型、验证命令和部署步骤见：[Living Dex 修复原理与提速指南](../LivingHeX/LivingDex_修复原理与提速指南_2026-07-30.md)。
+
 ## 现象
 
 用户反馈 `PKHeX-Plugins-santacrab2` 的 Living Dex 长时间停留在 `0/1000 completed`，而同目录的 `PKHeX-Plugins/PKHeX-Plugins` 生成明显更快。进程并未崩溃，慢点是 `GenerateLivingDexCore` 逐物种串行执行合法化；`1000` 是 ZA 的 `MaxSpeciesID`，不是实际可生成目标数量。
