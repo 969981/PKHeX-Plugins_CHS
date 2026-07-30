@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using FluentAssertions;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -79,5 +83,65 @@ public static class LivingDexPerformanceRegressionTests
 
         streamed.Should().Be(expected);
         callbackCount.Should().Be(expected);
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ReportsProgressFromMultipleWorkers()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.E) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new LimitedPersonalTable(GameData.GetPersonal(GameVersion.E), 16);
+        var workerThreads = new ConcurrentDictionary<int, byte>();
+
+        var report = trainer.GenerateLivingDex(
+            personal,
+            new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false },
+            _ => { },
+            progress =>
+            {
+                workerThreads.TryAdd(Environment.CurrentManagedThreadId, 0);
+                Thread.Sleep(20);
+            },
+            CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.Generated.Should().BeGreaterThan(0);
+        workerThreads.Count.Should().BeGreaterThan(1,
+            "Living Dex progress should be reported by multiple workers so a full run does not process every species serially");
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ZA_DefaultMode_CompletesWithinPerformanceBudget()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var stopwatch = Stopwatch.StartNew();
+
+        var report = trainer.GenerateLivingDex(
+            GameData.GetPersonal(GameVersion.ZA),
+            new LivingDexConfig { IncludeForms = false, SetShiny = false, SetAlpha = false },
+            _ => { },
+            CancellationToken.None);
+
+        stopwatch.Stop();
+        Console.WriteLine($"ZA default Living Dex: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty();
+        report.ProcessedTargets.Should().BeGreaterThan(300, "ZA should expose the current in-game species targets rather than the MaxSpeciesID placeholder range");
+        report.Generated.Should().Be(report.ProcessedTargets, "every processed ZA target should stream exactly one legal entry");
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(60),
+            "the interactive generator must not fall back to the old multi-minute serial run");
+    }
+
+    private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId) : IPersonalTable
+    {
+        public ushort MaxSpeciesID => maxSpeciesId;
+        public int Count => inner.Count;
+        public PersonalInfo this[int index] => inner[index];
+        public PersonalInfo this[ushort species, byte form] => inner[species, form];
+        public int GetFormIndex(ushort species, byte form) => inner.GetFormIndex(species, form);
+        public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
+        public bool IsSpeciesInGame(ushort species) => species <= maxSpeciesId && inner.IsSpeciesInGame(species);
+        public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && inner.IsPresentInGame(species, form);
     }
 }

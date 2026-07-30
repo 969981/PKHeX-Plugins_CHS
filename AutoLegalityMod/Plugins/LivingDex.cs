@@ -22,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-07-12-R8";
+    private const string BuildMarker = "SC-2026-07-30-R9-LD-PARALLEL";
     private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";

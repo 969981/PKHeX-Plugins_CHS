@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using static PKHeX.Core.Species;
 using static PKHeX.Core.LegalityCheckResultCode;
 
@@ -19,7 +20,9 @@ public static class ModLogic
     private const int LivingDexGenerateAttempts = 5;
     private const int LivingDexCoreLegalizeAttempts = 3;
     private const int LivingDexTimeoutSeconds = 15;
+    private const int LivingDexDefaultParallelism = 8;
     private const int AlcremieDecorationCount = (int)AlcremieDecoration.Ribbon + 1;
+    private static readonly object LivingDexCallbackSync = new();
     private static readonly (byte ConsoleRegion, byte Region, byte Country)?[] VivillonSourceRegions = new (byte, byte, byte)?[Vivillon3DS.MaxWildFormID + 1];
 
     private enum LivingDexBuildFallbackStage
@@ -201,92 +204,73 @@ public static class ModLogic
         var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
         var context = sav.Context;
         var generation = sav.Generation;
-        var seen = new HashSet<(ushort Species, byte Form)>();
         var failures = new List<LivingDexTarget>();
         var targetResults = new List<LivingDexTargetResult>();
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
+        var resultSync = new object();
         int generated = 0;
         int processedTargets = 0;
 
         TrackingCount = 0;
-        for (int id = 1; id <= personal.MaxSpeciesID; id++)
+
+        void MergeResult(LivingDexSpeciesResult result)
+        {
+            Interlocked.Add(ref processedTargets, result.ProcessedTargets);
+            lock (resultSync)
+            {
+                failures.AddRange(result.Failures);
+                targetResults.AddRange(result.TargetResults);
+            }
+
+            // The generated callback is serialized so callers can keep using a List<PKM>
+            // while legalization itself runs in parallel.
+            foreach (var pk in result.Generated)
+            {
+                lock (LivingDexCallbackSync)
+                {
+                    onGenerated(pk);
+                }
+                Interlocked.Increment(ref generated);
+            }
+
+            var progress = Interlocked.Increment(ref trackingCount);
+            if (onProgress is not null)
+            {
+                lock (LivingDexCallbackSync)
+                    onProgress(progress);
+            }
+        }
+
+        void ProcessSpecies(int id)
         {
             if (cancellationToken.IsCancellationRequested)
-                break;
+                return;
 
-            var s = (ushort)id;
-            if (!personal.IsSpeciesInGame(s))
-            {
-                TrackingCount++;
-                onProgress?.Invoke(TrackingCount);
-                continue;
-            }
+            var result = ProcessLivingDexSpecies(
+                sav,
+                personal,
+                tr,
+                cfg,
+                customBuilds,
+                (ushort)id,
+                generation,
+                context,
+                cancellationToken);
+            MergeResult(result);
+        }
 
-            var numForms = personal[s].FormCount;
-            var str = GameInfo.Strings;
-            if (numForms == 1 && cfg.IncludeForms &&
-                FormInfo.HasFormSelection(personal[s], s, generation))
-                numForms = (byte)FormConverter.GetFormList(s, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
-            if (s == (ushort)Alcremie)
-                numForms = (byte)(numForms * AlcremieDecorationCount);
-
-            uint formarg = 0;
-            LivingDexTarget? firstFailure = null;
-            bool generatedForSpecies = false;
-            for (byte f = 0; f < numForms; f++)
-            {
-                if (cancellationToken.IsCancellationRequested)
-                    break;
-
-                var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, sav);
-                if (s == (ushort)Alcremie)
-                {
-                    form = (byte)(f / AlcremieDecorationCount);
-                    formarg = (uint)(f % AlcremieDecorationCount);
-                }
-
-                if (!personal.IsPresentInGame(s, form) ||
-                    IsLivingDexFormInvalid(s, form, generation, context) ||
-                    FormInfo.IsLordForm(s, form, context) ||
-                    FormInfo.IsBattleOnlyForm(s, form, generation) ||
-                    FormInfo.IsFusedForm(s, form, generation) ||
-                    (FormInfo.IsTotemForm(s, form) && context is not EntityContext.Gen7))
-                    continue;
-
-                processedTargets++;
-                var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                var pk = TryGenerateRequestedPKM(sav, tr, s, form, cfg, customBuild, out var failureReason, out var failureReport);
-                if (pk is null)
-                {
-                    var failure = new LivingDexTarget(s, form, formarg);
-                    targetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
-                    if (cfg.IncludeForms)
-                        failures.Add(failure);
-                    else
-                        firstFailure ??= failure;
-                    continue;
-                }
-                var accepted = pk!;
-                targetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(s, form, formarg), accepted));
-                if (s != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
-                    continue;
-
-                if (s == (ushort)Alcremie)
-                    accepted.ChangeFormArgument(formarg);
-
-                onGenerated(accepted);
-                generated++;
-                generatedForSpecies = true;
-                if (!cfg.IncludeForms)
-                    break;
-            }
-
-            if (!cfg.IncludeForms && !generatedForSpecies && firstFailure is { } unresolved &&
-                !cancellationToken.IsCancellationRequested)
-                failures.Add(unresolved);
-
-            TrackingCount++;
-            onProgress?.Invoke(TrackingCount);
+        var options = new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = GetLivingDexParallelism(personal.MaxSpeciesID),
+        };
+        try
+        {
+            Parallel.For(1, personal.MaxSpeciesID + 1, options, ProcessSpecies);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Return the completed portion in the same way as the original sequential loop.
         }
 
         return new LivingDexGenerationSummary(
@@ -298,6 +282,105 @@ public static class ModLogic
             Configuration = CaptureLivingDexConfiguration(sav, cfg),
             TargetResults = [.. targetResults],
         };
+    }
+
+    private static int GetLivingDexParallelism(int maxSpeciesId)
+    {
+        if (maxSpeciesId <= 1)
+            return 1;
+
+        var processorCount = Math.Max(1, Environment.ProcessorCount);
+        return Math.Min(maxSpeciesId, Math.Min(LivingDexDefaultParallelism, Math.Max(2, processorCount)));
+    }
+
+    private static LivingDexSpeciesResult ProcessLivingDexSpecies(
+        ITrainerInfo sav,
+        IPersonalTable personal,
+        ITrainerInfo tr,
+        LivingDexConfig cfg,
+        IReadOnlyList<LivingDexCustomShowdownBuild> customBuilds,
+        ushort species,
+        byte generation,
+        EntityContext context,
+        CancellationToken cancellationToken)
+    {
+        var result = new LivingDexSpeciesResult();
+        if (!personal.IsSpeciesInGame(species))
+            return result;
+
+        var numForms = personal[species].FormCount;
+        var str = GameInfo.Strings;
+        if (numForms == 1 && cfg.IncludeForms &&
+            FormInfo.HasFormSelection(personal[species], species, generation))
+            numForms = (byte)FormConverter.GetFormList(species, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
+        if (species == (ushort)Alcremie)
+            numForms = (byte)(numForms * AlcremieDecorationCount);
+
+        var seen = new HashSet<(ushort Species, byte Form)>();
+        uint formarg = 0;
+        LivingDexTarget? firstFailure = null;
+        bool generatedForSpecies = false;
+        for (byte f = 0; f < numForms; f++)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                break;
+
+            var form = cfg.IncludeForms ? f : GetBaseForm((Species)species, f, sav);
+            if (species == (ushort)Alcremie)
+            {
+                form = (byte)(f / AlcremieDecorationCount);
+                formarg = (uint)(f % AlcremieDecorationCount);
+            }
+
+            if (!personal.IsPresentInGame(species, form) ||
+                IsLivingDexFormInvalid(species, form, generation, context) ||
+                FormInfo.IsLordForm(species, form, context) ||
+                FormInfo.IsBattleOnlyForm(species, form, generation) ||
+                FormInfo.IsFusedForm(species, form, generation) ||
+                (FormInfo.IsTotemForm(species, form) && context is not EntityContext.Gen7))
+                continue;
+
+            result.ProcessedTargets++;
+            var customBuild = FindCustomShowdownBuild(customBuilds, species, form);
+            var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport);
+            if (pk is null)
+            {
+                var failure = new LivingDexTarget(species, form, formarg);
+                result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
+                if (cfg.IncludeForms)
+                    result.Failures.Add(failure);
+                else
+                    firstFailure ??= failure;
+                continue;
+            }
+
+            var accepted = pk;
+            result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted));
+            if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
+                continue;
+
+            if (species == (ushort)Alcremie)
+                accepted.ChangeFormArgument(formarg);
+
+            result.Generated.Add(accepted);
+            generatedForSpecies = true;
+            if (!cfg.IncludeForms)
+                break;
+        }
+
+        if (!cfg.IncludeForms && !generatedForSpecies && firstFailure is { } unresolved &&
+            !cancellationToken.IsCancellationRequested)
+            result.Failures.Add(unresolved);
+
+        return result;
+    }
+
+    private sealed class LivingDexSpeciesResult
+    {
+        public int ProcessedTargets { get; set; }
+        public List<PKM> Generated { get; } = [];
+        public List<LivingDexTarget> Failures { get; } = [];
+        public List<LivingDexTargetResult> TargetResults { get; } = [];
     }
 
     private static LivingDexConfigurationDiagnostic CaptureLivingDexConfiguration(ITrainerInfo sav, LivingDexConfig cfg) => new()
@@ -726,14 +809,12 @@ public static class ModLogic
 
     private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template, ITrainerInfo? trainerOverride = null)
     {
-        var originalTimeout = APILegality.Timeout;
-        APILegality.Timeout = GetBoundedLivingDexTimeout(originalTimeout);
+        LegalizationResult status;
+        bool isEggRequest = set is RegenTemplate rs &&
+            (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
+
         try
         {
-            LegalizationResult status;
-            bool isEggRequest = set is RegenTemplate rs &&
-                (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
-
             var res = isEggRequest
                 ? tr.GenerateEgg((RegenTemplate)set, out status)
                 : tr.GetLegalFromTemplate(template, set, out status, trainerOverride: trainerOverride);
@@ -746,10 +827,6 @@ public static class ModLogic
         catch (MissingMethodException)
         {
             return new APILegality.AsyncLegalizationResult(template, LegalizationResult.VersionMismatch);
-        }
-        finally
-        {
-            APILegality.Timeout = originalTimeout;
         }
     }
 
@@ -1026,9 +1103,7 @@ public static class ModLogic
 
         if (ShouldPreferNativeRecommendedNature(cfg, customBuild))
         {
-            var originalNaturePolicy = APILegality.RequestedNatureMatchPolicy;
-            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
-            try
+            using (APILegality.EnterRequestedNatureMatchPolicy(RequestedNatureMatchPolicy.NativeOnly))
             {
                 for (int attempt = 0; attempt < generateAttempts; attempt++)
                 {
@@ -1043,10 +1118,6 @@ public static class ModLogic
                     if (compatibleTransfer is not null)
                         return compatibleTransfer;
                 }
-            }
-            finally
-            {
-                APILegality.RequestedNatureMatchPolicy = originalNaturePolicy;
             }
         }
 

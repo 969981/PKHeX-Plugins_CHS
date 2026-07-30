@@ -202,7 +202,7 @@ dotnet test AutoModTests\AutoModTests.csproj -c Release --no-restore --filter "F
 - 保留全部主要游戏版本的活图鉴完整性测试，并增加配置作用域恢复测试。
 - 修复 Y 版全图鉴在调用方使用 `NativeOnly` 时错误限制转移来源的问题；新增 Y 版全形态闪光回归测试，防止生成结果退化为少量条目。
 - 活图鉴生成结果改为通过 `LivingDexBoxWriter` 流式写入盒子，每批写入后刷新盒子界面；诊断信息同时显示 `Streamed`、`Written` 和 `Extra`，便于区分生成与写入问题。
-- 构建部署会同步复制 `PKHeX.Core.AutoMod`、`PKHeX.Core.Enhancements` 和 `PKHeX.Core.Injection`，避免插件 DLL 与核心生成 DLL 版本混用；构建提示标记更新为 `SC-2026-07-12-R6`。
+- 构建部署会同步复制 `PKHeX.Core.AutoMod`、`PKHeX.Core.Enhancements` 和 `PKHeX.Core.Injection`，避免插件 DLL 与核心生成 DLL 版本混用；并行提速构建标记更新为 `SC-2026-07-30-R9-LD-PARALLEL`。
 
 ### 9.3 构建与质量
 
@@ -235,7 +235,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\validate-office-reports.ps1 -Re
 - Y 版全形态闪光回归：`1/1` 通过，生成数量大于 800，未出现截图中的少量生成退化。
 - Y 版转移来源回归：`1/1` 通过，调用方为 `NativeOnly` 时仍能使用合法转移来源。
 - 实时写盒单元测试：`2/2` 通过，覆盖立即写入和不覆盖已有宝可梦两种路径。
-- Debug/Release 编译：`0` 警告、`0` 错误；插件构建标记为 `SC-2026-07-12-R6`，并同步部署核心增强 DLL。弹窗会额外显示实际加载的核心 DLL 时间戳。
+- Debug/Release 编译：`0` 错误（仅有无法访问 NuGet 漏洞索引的 `NU1900` 警告）；并行提速构建标记为 `SC-2026-07-30-R9-LD-PARALLEL`。弹窗会额外显示实际加载的核心 DLL 时间戳。
 - DOCX/Excel Open XML schema 校验和全局设置作用域回归：`2/2` 通过。
 - 闪光蛋 SWSH、BDSP、SV：`3/3` 通过。
 - 报告导出分组：`26/26` 通过。
@@ -243,3 +243,10 @@ powershell -ExecutionPolicy Bypass -File .\tools\validate-office-reports.ps1 -Re
 - 运行环境未安装 LibreOffice 或 Microsoft Word，因此实际 Office 打开验证脚本已加入，但本机未宣称该项通过；安装后执行上方 PowerShell 命令即可验证。
 
 大规模队伍矩阵、Smogon 网络抓取、外部存档诊断和完整活图鉴均归入 `LongRunning`；`Long`/`All` 会按测试类启动独立进程并在失败后继续汇总，避免单个慢组阻断其余游戏验证。
+
+### 9.5 2026-07-30 Living Dex 并行提速
+
+- 将普通 Living Dex 的逐物种串行循环恢复为受控 `Parallel.For`，最多 8 个 worker；诊断结果与流式写盒能力保持不变。
+- 使用局部目标结果、原子进度计数和串行回调投递，避免并行时破坏既有 `List<PKM>` 调用方。
+- 将推荐构筑的原生性格策略改为 `AsyncLocal` 执行上下文覆盖，并移除每次合法化转换对全局超时的写入，避免 worker 之间相互污染。
+- ZA 默认回归结果为 `364/364` 目标、0 失败、约 `1.4 s`；详细 TDD 红绿记录见 [LivingDex_并行生成提速与线程安全修复_2026-07-30.md](Bug_fix/LivingDex_并行生成提速与线程安全修复_2026-07-30.md)。

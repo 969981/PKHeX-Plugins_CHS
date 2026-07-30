@@ -49,7 +49,48 @@ public static class APILegality
     /// Controls how requested natures are matched during generation.
     /// 控制生成过程中如何匹配请求性格。
     /// </summary>
-    public static RequestedNatureMatchPolicy RequestedNatureMatchPolicy { get; set; } = RequestedNatureMatchPolicy.AllowMintAdjusted;
+    private static readonly AsyncLocal<RequestedNatureMatchPolicy?> RequestedNatureMatchPolicyOverride = new();
+    private static RequestedNatureMatchPolicy requestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+
+    public static RequestedNatureMatchPolicy RequestedNatureMatchPolicy
+    {
+        get => RequestedNatureMatchPolicyOverride.Value ?? requestedNatureMatchPolicy;
+        set
+        {
+            if (RequestedNatureMatchPolicyOverride.Value is not null)
+                RequestedNatureMatchPolicyOverride.Value = value;
+            else
+                requestedNatureMatchPolicy = value;
+        }
+    }
+
+    /// <summary>
+    /// Temporarily overrides requested-nature matching for the current execution context.
+    /// 为当前执行上下文临时覆盖请求性格匹配策略；并行 Living Dex worker 之间互不影响。
+    /// </summary>
+    internal static IDisposable EnterRequestedNatureMatchPolicy(RequestedNatureMatchPolicy policy) =>
+        new RequestedNatureMatchPolicyScope(policy);
+
+    private sealed class RequestedNatureMatchPolicyScope : IDisposable
+    {
+        private readonly RequestedNatureMatchPolicy? previous;
+        private bool disposed;
+
+        public RequestedNatureMatchPolicyScope(RequestedNatureMatchPolicy policy)
+        {
+            previous = RequestedNatureMatchPolicyOverride.Value;
+            RequestedNatureMatchPolicyOverride.Value = policy;
+        }
+
+        public void Dispose()
+        {
+            if (disposed)
+                return;
+
+            RequestedNatureMatchPolicyOverride.Value = previous;
+            disposed = true;
+        }
+    }
 
     /// <summary>
     /// Whether requested EVs should still be applied after a legal candidate is generated.
