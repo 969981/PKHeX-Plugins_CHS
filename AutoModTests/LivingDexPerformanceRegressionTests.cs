@@ -196,6 +196,55 @@ public static class LivingDexPerformanceRegressionTests
     }
 
     [Fact]
+    public static void GenerateLivingDex_PreservesSaveLanguageWhenNoTrainerSampleMatches()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = true;
+        TrainerSettings.Clear();
+
+        try
+        {
+            var language = LanguageID.ChineseT;
+            var trainer = new SimpleTrainerInfo(GameVersion.VL)
+            {
+                OT = "存档",
+                Language = (int)language,
+            };
+            RecentTrainerCache.SetRecentTrainer(new SimpleTrainerInfo(GameVersion.VL)
+            {
+                OT = "CACHE-EN",
+                Language = (int)LanguageID.English,
+            });
+            var generated = new List<PKM>();
+
+            var report = trainer.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.VL), 25),
+                new LivingDexConfig
+                {
+                    IncludeForms = false,
+                    SetShiny = false,
+                    SetAlpha = false,
+                    UseRecommendedBattleBuild = false,
+                    UseRecommendedBattleNature = false,
+                    UseRecommendedBattleIVs = false,
+                    UseRecommendedBattleEVs = false,
+                    UseRecommendedBattleMoves = false,
+                },
+                generated.Add,
+                CancellationToken.None);
+
+            report.FailedTargets.Should().BeEmpty();
+            generated.Should().NotBeEmpty();
+            generated.Should().OnlyContain(pk => pk.Language == (int)language,
+                "when no self-ID sample matches the save context, the save language remains the self-ID fallback");
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
     public static void GenerateLivingDex_ZA_DefaultMode_CompletesWithinPerformanceBudget()
     {
         var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };

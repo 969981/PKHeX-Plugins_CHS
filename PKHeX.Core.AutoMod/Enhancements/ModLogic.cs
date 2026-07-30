@@ -201,7 +201,11 @@ public static class ModLogic
         Action<int>? onProgress,
         CancellationToken cancellationToken)
     {
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(sav.Version) : sav;
+        // Use a matching self-ID sample when available, but keep the loaded save as
+        // the fallback so its language is not silently replaced by an English default.
+        var tr = APILegality.UseTrainerData
+            ? TrainerSettings.GetSavedTrainerData(sav.Context, sav.Version, fallback: sav)
+            : sav;
         var context = sav.Context;
         var generation = sav.Generation;
         var failures = new List<LivingDexTarget>();

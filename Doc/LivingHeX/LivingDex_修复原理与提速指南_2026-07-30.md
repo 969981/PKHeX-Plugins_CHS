@@ -170,7 +170,7 @@ Living Dex 现在把已选中的自 ID 训练家样本作为“语言回退来�
 
 ### 8.3 回归测试
 
-新增公开接口测试 `GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData`：测试把自 ID 样本设为简体中文、把当前存档和最近处理人设为英文，断言所有生成结果语言均为 `ChineseS (9)` 且没有失败目标。该测试在旧实现上先红，再由上述语言回退和合法性复检变绿。
+新增两项公开接口测试：`GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData` 把自 ID 样本设为简体中文、把当前存档和最近处理人设为英文；`GenerateLivingDex_PreservesSaveLanguageWhenNoTrainerSampleMatches` 验证没有匹配样本时仍使用存档自 ID 语言。两项测试都断言所有生成结果语言正确且没有失败目标，旧实现先红，再由上述语言回退和合法性复检变绿。
 
 ## 9. 如何验证修复有效
 
@@ -210,7 +210,7 @@ dotnet test PKHeX-Plugins\PKHeX-Plugins-santacrab2\AutoModTests\AutoModTests.csp
   --filter "FullyQualifiedName~LivingDexPerformanceRegressionTests"
 ```
 
-R11 结果为 `10/10` 通过（包含全国图鉴顺序和自 ID 语言回归）；推荐构筑回归为 `39/39`，PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2`，全系列全形态矩阵为 `80/80`。
+R11 结果为 `11/11` 通过（包含全国图鉴顺序、自 ID 样本语言和无匹配样本时的存档语言兜底）；推荐构筑回归为 `39/39`，PLA/ZA 全形态闪光 Alpha 控制用例为 `2/2`，全系列全形态矩阵为 `80/80`。
 
 ## 10. 如何部署到实际 PKHeX
 
