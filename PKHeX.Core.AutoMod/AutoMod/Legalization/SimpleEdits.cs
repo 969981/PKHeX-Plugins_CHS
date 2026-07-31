@@ -335,6 +335,8 @@ public static class SimpleEdits
             EncounterTrade9 => true,
             EncounterStatic8a { HasFixedHeight: true } => true,
             EncounterStatic8a { HasFixedWeight: true } => true,
+            WA8 { IsScalarFixed: true } => true,
+            WB8 { IsScalarFixed: true } => true,
             _ => false,
         };
         if (isFixedScale)

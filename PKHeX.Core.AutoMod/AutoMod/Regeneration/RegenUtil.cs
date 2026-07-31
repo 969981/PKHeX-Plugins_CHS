@@ -266,7 +266,9 @@ public static class RegenUtil
         }
         if (tr is SimpleTrainerInfo s)
         {
-            var version = Array.Find(GameUtil.GameVersions, z => ver.Contains(z) && z != GameVersion.BU);
+            var version = ver.IsValidSavedVersion()
+                ? ver
+                : Array.Find(GameUtil.GameVersions, z => ver.Contains(z) && z != GameVersion.BU);
             return new SimpleTrainerInfo(version)
             {
                 OT = MutateOT(s.OT, lang, version),
@@ -298,6 +300,11 @@ public static class RegenUtil
     {
         if (lang == null)
             return OT;
+
+        // Gen 1 Japanese saves only expose the Japanese character table; a
+        // Latin default OT cannot be converted by full-width remapping.
+        if (game.Generation == 1 && lang == LanguageID.Japanese && !StringConverter1.GetIsJapanese(OT))
+            return TrainerName.GameFreakJPN;
 
         var max = Legal.GetMaxLengthOT(game.Generation, (LanguageID)lang);
         OT = OT[..Math.Min(OT.Length, max)];

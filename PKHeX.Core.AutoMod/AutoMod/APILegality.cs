@@ -241,7 +241,18 @@ public static class APILegality
             gamelist = [GameVersion.R, GameVersion.S];
 
         var mutations = EncounterMutationUtil.GetSuggested(dest.Context, set.Level);
-        var encounters = GetAllEncounters(pk: template, dest, moves: GetRequestedMovesForMatching(set), gamelist);
+        // Showdown data often carries a version/location filter for an event
+        // encounter without an explicit FatefulEncounter flag. Keep the
+        // normal encounter order, but also search the event path for filtered
+        // Regen templates so those legacy sets are not made unmatchable by a
+        // missing derived field.
+        var includeFatefulVariants = regen.EncounterFilters.Count != 0 || regen.VersionFilters.Count != 0;
+        var encounters = GetAllEncounters(
+            pk: template,
+            dest,
+            moves: GetRequestedMovesForMatching(set),
+            includeFatefulVariants,
+            gamelist);
         var criteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
         if (regen.EncounterFilters.Any())
             encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));
@@ -340,6 +351,14 @@ public static class APILegality
                     if (!modified && b.Filters.Count > 0)
                         continue;
 
+                    if (pk is G4PKM g4 && b.Instructions.Any(z => z.PropertyName == nameof(PKM.Version)))
+                    {
+                        // Version changes affect the split Gen4 ball storage. Re-assign the
+                        // display ball after changing Version so the new origin game's byte is valid.
+                        var ball = g4.Ball;
+                        g4.Ball = ball;
+                    }
+
                     pk.ApplyPostBatchFixes();
                 }
 
@@ -429,11 +448,19 @@ public static class APILegality
     /// <param name="moves">所请求的招式数组（用于遇遭生成的过滤）。</param>
     /// <param name="vers">要尝试的游戏版本集合。</param>
     /// <returns>按优先顺序枚举的遭遇项集合。</returns>
-    private static IEnumerable<IEncounterable> GetAllEncounters(PKM pk, ITrainerInfo sav, ReadOnlyMemory<ushort> moves, params GameVersion[] vers)
+    private static IEnumerable<IEncounterable> GetAllEncounters(PKM pk, ITrainerInfo sav, ReadOnlyMemory<ushort> moves, bool includeFatefulVariants, params GameVersion[] vers)
     {
         var orig_encs = EncounterMovesetGenerator.GenerateEncounters(pk, sav, moves, vers);
         foreach (var enc in orig_encs)
             yield return enc;
+
+        if (includeFatefulVariants && !pk.FatefulEncounter)
+        {
+            var eventTemplate = pk.Clone();
+            eventTemplate.FatefulEncounter = true;
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(eventTemplate, sav, moves, vers))
+                yield return enc;
+        }
 
         var pi = pk.PersonalInfo;
         var orig_form = pk.Form;
@@ -457,6 +484,15 @@ public static class APILegality
             var encs = EncounterMovesetGenerator.GenerateEncounters(pk, moves, vers);
             foreach (var enc in encs)
                 yield return enc;
+
+            if (includeFatefulVariants && !pk.FatefulEncounter)
+            {
+                var eventTemplate = pk.Clone();
+                eventTemplate.FatefulEncounter = true;
+                var eventEncs = EncounterMovesetGenerator.GenerateEncounters(eventTemplate, moves, vers);
+                foreach (var enc in eventEncs)
+                    yield return enc;
+            }
         }
     }
 
@@ -620,7 +656,7 @@ public static class APILegality
     /// <returns>用于生成 PKM 的训练家信息实例（可能已变更语言或来源）。</returns>
     private static ITrainerInfo GetTrainer(RegenSet regen, IEncounterTemplate enc, IBattleTemplate set, ITrainerInfo dest)
     {
-        var ver = enc.Version;
+        var ver = ResolveTrainerVersion(enc, dest);
         var mutate = regen.Extra.Language;
 
         bool isFarawayIslandMew = enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 };
@@ -644,6 +680,18 @@ public static class APILegality
         return isFarawayIslandMew
             ? GetFallbackTrainerForEventSource(ver, language, dest)
             : TrainerSettings.DefaultFallback(ver, language);
+    }
+
+    private static GameVersion ResolveTrainerVersion(IEncounterTemplate enc, ITrainerInfo dest)
+    {
+        // Some event templates intentionally use a generation mask (for example,
+        // Gen4). When the destination is in that generation, use its concrete
+        // version so the generated PKM receives the matching generation-specific
+        // trainer fields instead of an arbitrary fallback version.
+        if (enc.Generation == 4 && !enc.Version.IsValidSavedVersion() && dest.Version.IsValidSavedVersion() && dest.Generation == enc.Generation)
+            return dest.Version;
+
+        return enc.Version;
     }
 
     private static ITrainerInfo GetFallbackTrainerForEventSource(GameVersion version, LanguageID language, ITrainerInfo dest)
@@ -898,9 +946,11 @@ public static class APILegality
         // 远方孤岛梦幻仅限日语；其他遭遇继承来源训练家语言，当前处理人仍使用目标存档。
         var originLanguage = (LanguageID)(origin?.Language ?? handler.Language);
         var language = regen.Extra.Language ??
-            (enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 }
-                ? LanguageID.Japanese
-                : originLanguage);
+            (enc is IFixedTrainer { IsFixedTrainer: true } or MysteryGift
+                ? (LanguageID)pk.Language
+                : enc is EncounterStatic3 { Species: (ushort)Species.Mew, Location: 201 }
+                    ? LanguageID.Japanese
+                    : originLanguage);
         var pidiv = MethodFinder.Analyze(pk);
 
         pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
@@ -1733,7 +1783,7 @@ public static class APILegality
             pk.OriginalTrainerGender = (int)Gender.Male;
 
         // VC Games are locked to console region (modify based on language)
-        if (pk is PK7 { Generation: <= 2 } pk7)
+        if (pk is PK7 pk7 && enc.Generation <= 2)
             pk7.FixVCRegion();
 
         // Vivillon pattern fixes if necessary
@@ -1752,7 +1802,8 @@ public static class APILegality
     /// <param name="pk7">要修复的 PK7 实例。</param>
     public static void FixVCRegion(this PK7 pk7)
     {
-        var valid = Locale3DS.IsRegionLockedLanguageValidVC(pk7.ConsoleRegion, pk7.Language);
+        var valid = Locale3DS.IsRegionLockedLanguageValidVC(pk7.ConsoleRegion, pk7.Language)
+            && Locale3DS.IsConsoleRegionCountryValid(pk7.ConsoleRegion, pk7.Country);
         if (valid)
             return;
         var result = GetVivillonRegion((LanguageID)pk7.Language);
@@ -2054,7 +2105,7 @@ public static class APILegality
             gamelist = [GameVersion.R, GameVersion.S];
 
         var regen = set.Regen;
-        var encounters = GetAllEncounters(template, dest, template.Moves, gamelist);
+        var encounters = GetAllEncounters(template, dest, template.Moves, includeFatefulVariants: false, gamelist);
         encounters = encounters.Where(IsGenerateEggCandidate);
         if (regen.EncounterFilters.Any())
             encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));

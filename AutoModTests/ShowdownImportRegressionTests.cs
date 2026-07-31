@@ -30,6 +30,25 @@ Adamant Nature
     }
 
     [Fact]
+    public static void ShowdownSet_ShouldParseModernPumpkabooSizeNamesInLegacyContexts()
+    {
+        ShowdownParsing.GetFormFromString("Medium", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(0);
+        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(3);
+        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Gourgeist, EntityContext.Gen6).Should().Be(3);
+    }
+
+    [Fact]
+    public static void MutateLanguage_ShouldKeepJapaneseGen1TrainerDataValid()
+    {
+        var trainer = new SimpleTrainerInfo(GameVersion.BU) { OT = "ALM" };
+
+        var mutated = trainer.MutateLanguage(LanguageID.Japanese, GameVersion.BU);
+
+        mutated.Version.Should().Be(GameVersion.BU);
+        mutated.OT.Should().Be(TrainerName.GameFreakJPN);
+    }
+
+    [Fact]
     public static void GetLegalFromSet_ShouldClearInvalidSuggestedMovesWhenSomeMovesAreRequested()
     {
         const string source = """

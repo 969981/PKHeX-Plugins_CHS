@@ -18,7 +18,7 @@ namespace AutoModTests;
 [Trait("Category", "LongRunning")]
 public static class TeamTests
 {
-    static TeamTests() => TestUtil.InitializePKHeXEnvironment();
+    static TeamTests() => TestUtil.ResetMutableSettings();
 
     private static string TestPath => TestUtil.GetTestFolder("ShowdownSets");
     private static string LogDirectory => Path.Combine(Directory.GetCurrentDirectory(), "logs");
@@ -150,13 +150,22 @@ public static class TeamTests
     /// <param name="testversions">The array of game versions to test. / 要测试的游戏版本数组。</param>
     public static void VerifyFile(string path, GameVersion[] testversions)
     {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
         Directory.CreateDirectory(LogDirectory);
         var full = Path.Combine(TestPath, path);
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
 
-        var res = RunVerification(full, testversions);
-        APILegality.EnableDevMode = dev;
+        List<TestResult> res;
+        try
+        {
+            res = RunVerification(full, testversions);
+        }
+        finally
+        {
+            APILegality.EnableDevMode = dev;
+        }
 
         var msg = new StringBuilder();
         var error = new StringBuilder();
