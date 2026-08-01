@@ -135,21 +135,18 @@ public static class LivingDexPerformanceRegressionTests
     }
 
     [Fact]
-    public static void GenerateLivingDex_UsesSelectedTrainerDataLanguageWhenUsingTrainerData()
+    public static void GenerateLivingDex_UsesConfiguredTrainerDataWhenUsingTrainerData()
     {
         using var settingsScope = APILegality.EnterSettingsScope();
         APILegality.UseTrainerData = true;
 
-        var language = LanguageID.ChineseS;
-        // Isolate the trainer-data lookup so the regression cannot pass by chance
-        // when the test process has a matching language sample in its database.
+        var language = LanguageID.English;
+        // Isolate the trainer-data lookup so the regression verifies the configured
+        // DefaultOT/TID/SID fallback rather than a trainer sample from the test host.
         TrainerSettings.Clear();
-        TrainerSettings.Register(new SimpleTrainerInfo(GameVersion.VL)
-        {
-            OT = "玩家",
-            Language = (int)language,
-        });
-        TrainerSettings.GetSavedTrainerData(GameVersion.VL).Language.Should().Be((int)language);
+        TrainerSettings.DefaultOT = "配置训练家";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
 
         try
         {
@@ -157,9 +154,11 @@ public static class LivingDexPerformanceRegressionTests
             {
                 OT = "ALMUT",
                 Language = (int)LanguageID.English,
+                TID16 = 1111,
+                SID16 = 2222,
             };
-            // Deliberately make the current cache/save English. The generated
-            // origin language must still follow the selected self-ID sample.
+            // Deliberately make the current cache/save different. The generated
+            // origin data must follow the configured trainer data.
             RecentTrainerCache.SetRecentTrainer(new SimpleTrainerInfo(GameVersion.VL)
             {
                 OT = "CACHE-EN",
@@ -187,7 +186,9 @@ public static class LivingDexPerformanceRegressionTests
             report.FailedTargets.Should().BeEmpty();
             generated.Should().NotBeEmpty();
             generated.Should().OnlyContain(pk => pk.Language == (int)language,
-                "generated Pokémon should inherit the selected self-ID trainer language when trainer data is enabled");
+                "generated Pokémon should keep the configured trainer language when trainer data is enabled");
+            generated.Should().OnlyContain(pk => pk.OriginalTrainerName == "配置训练家");
+            generated.Should().OnlyContain(pk => pk.TID16 == 28901 && pk.SID16 == 47090);
         }
         finally
         {
@@ -240,6 +241,110 @@ public static class LivingDexPerformanceRegressionTests
         }
         finally
         {
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_InfersSimplifiedChineseForConfiguredChineseSelfIdInSimplifiedSession()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = true;
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var trainer = new SimpleTrainerInfo(GameVersion.VL)
+            {
+                OT = "当前存档训练家",
+                TID16 = 1,
+                SID16 = 2,
+                Language = (int)LanguageID.English,
+            };
+            var generated = new List<PKM>();
+
+            var report = trainer.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.VL), 25),
+                new LivingDexConfig
+                {
+                    IncludeForms = false,
+                    SetShiny = false,
+                    SetAlpha = false,
+                    UseRecommendedBattleBuild = false,
+                    UseRecommendedBattleNature = false,
+                    UseRecommendedBattleIVs = false,
+                    UseRecommendedBattleEVs = false,
+                    UseRecommendedBattleMoves = false,
+                },
+                generated.Add,
+                CancellationToken.None);
+
+            report.FailedTargets.Should().BeEmpty();
+            generated.Should().NotBeEmpty();
+            generated.Should().OnlyContain(pk => pk.Language == (int)LanguageID.ChineseS);
+            generated.Should().OnlyContain(pk => pk.OriginalTrainerName == "抬头看星星");
+            generated.Should().OnlyContain(pk => pk.TID16 == 28901 && pk.SID16 == 47090);
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ZA_InfersSimplifiedChineseAndConfiguredTrainerData()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = true;
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var trainer = new SimpleTrainerInfo(GameVersion.ZA)
+            {
+                OT = "当前存档训练家",
+                TID16 = 1,
+                SID16 = 2,
+                Language = (int)LanguageID.English,
+            };
+            var generated = new List<PKM>();
+
+            var report = trainer.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.ZA), 25),
+                new LivingDexConfig
+                {
+                    IncludeForms = false,
+                    SetShiny = false,
+                    SetAlpha = false,
+                    UseRecommendedBattleBuild = true,
+                    UseRecommendedBattleNature = true,
+                    UseRecommendedBattleIVs = true,
+                    UseRecommendedBattleEVs = true,
+                    UseRecommendedBattleMoves = true,
+                },
+                generated.Add,
+                CancellationToken.None);
+
+            report.FailedTargets.Should().BeEmpty();
+            generated.Should().NotBeEmpty();
+            generated.Should().OnlyContain(pk => pk.Language == (int)LanguageID.ChineseS);
+            generated.Should().OnlyContain(pk => pk.OriginalTrainerName == "抬头看星星");
+            generated.Should().OnlyContain(pk => pk.TID16 == 28901 && pk.SID16 == 47090);
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
             TrainerSettings.Clear();
         }
     }

@@ -42,6 +42,10 @@ public static class LivingDexDiagnosticLog
             sb.AppendLine($"TrainerOT={cfg.TrainerOT}");
             sb.AppendLine($"TrainerTID16={cfg.TrainerTID16}");
             sb.AppendLine($"TrainerSID16={cfg.TrainerSID16}");
+            sb.AppendLine($"TrainerLanguage={cfg.TrainerLanguage}");
+            sb.AppendLine($"ConfiguredTrainerOT={cfg.ConfiguredTrainerOT}");
+            sb.AppendLine($"ConfiguredTrainerTID16={cfg.ConfiguredTrainerTID16}");
+            sb.AppendLine($"ConfiguredTrainerSID16={cfg.ConfiguredTrainerSID16}");
             sb.AppendLine($"SetAllLegalRibbons={cfg.SetAllLegalRibbons}");
             sb.AppendLine($"SetBattleVersion={cfg.SetBattleVersion}");
             sb.AppendLine($"SetMatchingBalls={cfg.SetMatchingBalls}");

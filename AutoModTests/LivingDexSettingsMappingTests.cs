@@ -107,7 +107,7 @@ public static class LivingDexSettingsMappingTests
 
         settings.Should().NotBeNull();
         settings!.IncludeForms.Should().BeTrue();
-        settings.UseRecommendedBattleBuild.Should().BeFalse();
+        settings.UseRecommendedBattleBuild.Should().BeTrue();
         settings.UseRecommendedBattleNature.Should().BeTrue();
         settings.UseRecommendedBattleIVs.Should().BeTrue();
         settings.UseRecommendedBattleEVs.Should().BeTrue();

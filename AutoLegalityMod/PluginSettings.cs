@@ -322,7 +322,7 @@ public class PluginSettings
     /// </summary>
     [Category(LivingDex)]
     [Description("启用后，Living Dex 会按种族值请求推荐性格、努力值、满个体与建议招式；若不合法则按现有合法化回退。")]
-    public bool UseRecommendedBattleBuild { get; set; }
+    public bool UseRecommendedBattleBuild { get; set; } = true;
 
     /// <summary>
     /// Requests the recommended nature when recommended Living Dex battle builds are enabled.

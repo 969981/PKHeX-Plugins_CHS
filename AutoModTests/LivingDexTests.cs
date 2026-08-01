@@ -263,6 +263,10 @@ public static class LivingDexTests
             TrainerOT = "Yuan",
             TrainerTID16 = 17080,
             TrainerSID16 = 50703,
+            TrainerLanguage = (int)LanguageID.ChineseS,
+            ConfiguredTrainerOT = "配置默认",
+            ConfiguredTrainerTID16 = 1,
+            ConfiguredTrainerSID16 = 2,
         };
         var target = new LivingDexTarget((ushort)Species.Mew, 0, 0);
         var attempt = new LivingDexGenerationAttempt(
@@ -284,6 +288,8 @@ public static class LivingDexTests
         text.Should().Contain("SC-test");
         text.Should().Contain("SaveVersion=Y");
         text.Should().Contain("PriorityOrder=Y,X,B2");
+        text.Should().Contain($"TrainerLanguage={(int)LanguageID.ChineseS}");
+        text.Should().Contain("ConfiguredTrainerOT=配置默认");
         text.Should().Contain("Species=151; Form=0");
         text.Should().Contain("SourceVersion=E");
         text.Should().Contain("Stage=ShinyBuildFallback");

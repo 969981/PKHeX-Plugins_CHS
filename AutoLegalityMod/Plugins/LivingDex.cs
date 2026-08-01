@@ -22,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-07-30-R11-LD-NATIONAL-ORDER-SELF-ID-LANGUAGE";
+    private const string BuildMarker = "SC-2026-08-01-R14-LD-RECOMMENDED-BUILD-TRAINER-CONFIG-FAST-PATCH";
     private const int UiIngestBatchSize = 32;
 
     public override string Name => "Generate Living Dex";
@@ -165,7 +165,8 @@ public class LivingDex : AutoModPlugin
             alertMsg += $"\n[Config] Save={diagnostic.SaveVersion}; Context={diagnostic.Context}; Generation={diagnostic.Generation}";
             alertMsg += $"\n[Config] IncludeForms={diagnostic.LivingDex.IncludeForms}; SetShiny={diagnostic.LivingDex.SetShiny}; SetAlpha={diagnostic.LivingDex.SetAlpha}";
             alertMsg += $"\n[Config] GameVersionPriority={diagnostic.GameVersionPriority}; PriorityOrder={string.Join(',', diagnostic.PriorityOrder)}";
-            alertMsg += $"\n[Config] UseTrainerData={diagnostic.UseTrainerData}; OT={diagnostic.TrainerOT}; TID16={diagnostic.TrainerTID16}; SID16={diagnostic.TrainerSID16}";
+            alertMsg += $"\n[Trainer] ActualOT={diagnostic.TrainerOT}; TID16={diagnostic.TrainerTID16}; SID16={diagnostic.TrainerSID16}; Language={(LanguageID)diagnostic.TrainerLanguage}";
+            alertMsg += $"\n[TrainerConfig] UseTrainerData={diagnostic.UseTrainerData}; DefaultOT={diagnostic.ConfiguredTrainerOT}; DefaultTID16={diagnostic.ConfiguredTrainerTID16}; DefaultSID16={diagnostic.ConfiguredTrainerSID16}";
             alertMsg += $"\n[Config] Ribbons={diagnostic.SetAllLegalRibbons}; BattleVersion={diagnostic.SetBattleVersion}; MatchingBalls={diagnostic.SetMatchingBalls}; ForceBall={diagnostic.ForceSpecifiedBall}";
             alertMsg += $"\n[Config] EncounterPriority={string.Join(',', diagnostic.EncounterPriority)}";
             alertMsg += $"\n[Config] RecommendedBuild={diagnostic.LivingDex.UseRecommendedBattleBuild}; Nature={diagnostic.LivingDex.UseRecommendedBattleNature}; IVs={diagnostic.LivingDex.UseRecommendedBattleIVs}; EVs={diagnostic.LivingDex.UseRecommendedBattleEVs}; Moves={diagnostic.LivingDex.UseRecommendedBattleMoves}";

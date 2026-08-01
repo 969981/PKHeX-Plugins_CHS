@@ -200,8 +200,9 @@ public static class APILegality
     /// <param name="satisfied">输出参数，表示最终合法化结果（成功/失败/超时/版本不匹配等）。</param>
     /// <param name="ogenc">可选：原始遭遇（用于优先选择与之相同的遭遇）。</param>
     /// <param name="trainerOverride">可选的来源训练家覆盖，用于需要显式地区/来源数据的兼容转移生成。</param>
+    /// <param name="rejectFixedTrainer">是否跳过固定 NPC/礼物训练家遭遇；用于要求当前存档自 ID 的普通 Living Dex 生成。</param>
     /// <returns>生成并处理后的 <see cref="PKM"/>（若失败则可能返回原模板或最后一次尝试的结果）。</returns>
-    public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null, ITrainerInfo? trainerOverride = null)
+    public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null, ITrainerInfo? trainerOverride = null, bool rejectFixedTrainer = false)
     {
         set = GetEffectiveTemplate(set, dest.Generation);
 
@@ -268,6 +269,9 @@ public static class APILegality
         var timer = Stopwatch.StartNew();
         foreach (var enc in encounters)
         {
+            if (rejectFixedTrainer && enc is IFixedTrainer { IsFixedTrainer: true })
+                continue;
+
             if (!IsEncounterValid(set, enc, abilityreq, destVer))
                 continue;
 

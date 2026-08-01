@@ -97,6 +97,35 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
     }
 
     [Fact]
+    public void GenerateLivingDex_ZA_RecommendedBuildIsNotDroppedForShinyAlphaForms()
+    {
+        APILegality.UseTrainerData = false;
+        var trainer = new SimpleTrainerInfo(GameVersion.ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(GameVersion.ZA), (ushort)Blastoise);
+
+        var generated = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = true,
+            SetAlpha = true,
+            UseRecommendedBattleBuild = true,
+            UseRecommendedBattleNature = true,
+            UseRecommendedBattleIVs = true,
+            UseRecommendedBattleEVs = true,
+            UseRecommendedBattleMoves = true,
+        }).ToList();
+
+        generated.Should().ContainSingle();
+        var blastoise = generated[0];
+        blastoise.Nature.Should().Be(Nature.Serious);
+        blastoise.EV_HP.Should().Be(252);
+        blastoise.EV_DEF.Should().Be(128);
+        blastoise.EV_SPE.Should().Be(128);
+        new LegalityAnalysis(blastoise).Valid.Should().BeTrue();
+    }
+
+    [Fact]
     public void GenerateLivingDex_WithRecommendedBattleBuildStillRespectsShinyPreference()
     {
         var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };

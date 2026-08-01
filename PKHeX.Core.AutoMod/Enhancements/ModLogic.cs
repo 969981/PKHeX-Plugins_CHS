@@ -45,7 +45,7 @@ public static class ModLogic
         IncludeForms = false,
         SetShiny = false,
         SetAlpha = false,
-        UseRecommendedBattleBuild = false,
+        UseRecommendedBattleBuild = true,
         UseRecommendedBattleNature = true,
         UseRecommendedBattleIVs = true,
         UseRecommendedBattleEVs = true,
@@ -201,11 +201,11 @@ public static class ModLogic
         Action<int>? onProgress,
         CancellationToken cancellationToken)
     {
-        // Use a matching self-ID sample when available, but keep the loaded save as
-        // the fallback so its language is not silently replaced by an English default.
-        var tr = APILegality.UseTrainerData
-            ? TrainerSettings.GetSavedTrainerData(sav.Context, sav.Version, fallback: sav)
-            : sav;
+        // Living Dex entries follow the same trainer-data selection as the regular
+        // legalizer. When UseTrainerData is enabled this means the configured
+        // trainer sample/default (DefaultOT/TID/SID), rather than silently falling
+        // back to the currently loaded save's unrelated OT/TID/SID.
+        var tr = GetLivingDexTrainer(sav);
         var context = sav.Context;
         var generation = sav.Generation;
         var failures = new List<LivingDexTarget>();
@@ -220,7 +220,7 @@ public static class ModLogic
 
         TrackingCount = 0;
 
-        void MergeResult(LivingDexSpeciesResult result)
+        bool MergeResult(LivingDexSpeciesResult result)
         {
             Interlocked.Add(ref processedTargets, result.ProcessedTargets);
             lock (resultSync)
@@ -233,12 +233,23 @@ public static class ModLogic
             // while legalization itself runs in parallel.
             foreach (var pk in result.Generated)
             {
+                // A callback is allowed to cancel the run. Do not drain the
+                // already-buffered parallel results after that cancellation; callers
+                // must observe exactly the entries they accepted before cancelling.
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+
                 lock (LivingDexCallbackSync)
                 {
                     onGenerated(pk);
                 }
                 Interlocked.Increment(ref generated);
+
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
             }
+
+            return true;
         }
 
         void ReportProgress()
@@ -265,10 +276,12 @@ public static class ModLogic
             lock (resultOrderSync)
             {
                 pendingResults[species] = result;
-                while (pendingResults.TryGetValue(nextSpeciesToStream, out var ready))
+                while (!cancellationToken.IsCancellationRequested &&
+                       pendingResults.TryGetValue(nextSpeciesToStream, out var ready))
                 {
                     pendingResults.Remove(nextSpeciesToStream);
-                    MergeResult(ready);
+                    if (!MergeResult(ready))
+                        break;
                     nextSpeciesToStream++;
                 }
             }
@@ -311,7 +324,10 @@ public static class ModLogic
         lock (resultOrderSync)
         {
             foreach (var result in pendingResults.Values)
-                MergeResult(result);
+            {
+                if (!MergeResult(result))
+                    break;
+            }
             pendingResults.Clear();
         }
 
@@ -321,7 +337,7 @@ public static class ModLogic
             [.. failures],
             cancellationToken.IsCancellationRequested)
         {
-            Configuration = CaptureLivingDexConfiguration(sav, cfg),
+            Configuration = CaptureLivingDexConfiguration(sav, tr, cfg),
             TargetResults = [.. targetResults],
         };
     }
@@ -425,7 +441,7 @@ public static class ModLogic
         public List<LivingDexTargetResult> TargetResults { get; } = [];
     }
 
-    private static LivingDexConfigurationDiagnostic CaptureLivingDexConfiguration(ITrainerInfo sav, LivingDexConfig cfg) => new()
+    private static LivingDexConfigurationDiagnostic CaptureLivingDexConfiguration(ITrainerInfo sav, ITrainerInfo tr, LivingDexConfig cfg) => new()
     {
         SaveVersion = sav.Version,
         Context = sav.Context,
@@ -439,9 +455,14 @@ public static class ModLogic
         SetMatchingBalls = APILegality.SetMatchingBalls,
         ForceSpecifiedBall = APILegality.ForceSpecifiedBall,
         EncounterPriority = [.. EncounterMovesetGenerator.PriorityList],
-        TrainerOT = TrainerSettings.DefaultOT,
-        TrainerTID16 = TrainerSettings.DefaultTID16,
-        TrainerSID16 = TrainerSettings.DefaultSID16,
+        // These are the values actually passed to Living Dex generation.
+        TrainerOT = tr.OT,
+        TrainerTID16 = tr.TID16,
+        TrainerSID16 = tr.SID16,
+        TrainerLanguage = tr.Language,
+        ConfiguredTrainerOT = TrainerSettings.DefaultOT,
+        ConfiguredTrainerTID16 = TrainerSettings.DefaultTID16,
+        ConfiguredTrainerSID16 = TrainerSettings.DefaultSID16,
     };
 
     private static LivingDexTargetResult CreateSucceededTargetResult(LivingDexTarget target, PKM pk)
@@ -548,7 +569,7 @@ public static class ModLogic
 
         var pklist = new List<PKM>(srcPersonal.MaxSpeciesID);
         var seen = new HashSet<(ushort Species, byte Form)>();
-        var tr = APILegality.UseTrainerData ? TrainerSettings.GetSavedTrainerData(src.Version, lang: (LanguageID)src.Language) : src;
+        var tr = GetLivingDexTrainer(src);
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
 
         for (int id = 1; id <= srcPersonal.MaxSpeciesID; id++)
@@ -661,7 +682,15 @@ public static class ModLogic
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
     private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
     {
-        if (sav.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, tr, out var pk) && pk is { Species: not 0 })
+        // Normal Living Dex generation should create the encounter with the selected
+        // Living Dex trainer. Explicit transfer/source overrides remain authoritative.
+        var encounterTrainer = trainerOverride ?? tr;
+        // Fixed NPC trades/gifts have their own origin/history by design. Do not let
+        // the normal self-ID path select one merely because it has a higher encounter
+        // priority than a wild encounter. Egg encounters remain valid sources when
+        // their origin trainer is the current self-ID.
+        var rejectFixedTrainer = APILegality.UseTrainerData && trainerOverride is null;
+        if (sav.GetRandomEncounter(species, form, cfg, customBuild, encounterTrainer, tr, rejectFixedTrainer, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
             return pk;
@@ -674,7 +703,7 @@ public static class ModLogic
 
         var languageTrainer = tr;
         tr = new SimpleTrainerInfo(GameVersion.YW) { Language = tr.Language, OT = tr.OT, TID16 = tr.TID16 };
-        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, languageTrainer, out var pkm);
+        var enc = tr.GetRandomEncounter(species, form, cfg, customBuild, trainerOverride, languageTrainer, rejectFixedTrainer, out var pkm);
         if (enc && pkm is PK1 pk1)
             return pk1.ConvertToPK2();
         return null;
@@ -692,12 +721,12 @@ public static class ModLogic
         }, null, out pk);
 
     private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out PKM? pk)
-        => tr.GetRandomEncounter(species, form, cfg, customBuild, null, null, out pk);
+        => tr.GetRandomEncounter(species, form, cfg, customBuild, null, null, false, out pk);
 
-    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride, ITrainerInfo? languageTrainer, out PKM? pk)
+    private static bool GetRandomEncounter(this ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride, ITrainerInfo? languageTrainer, bool rejectFixedTrainer, out PKM? pk)
     {
         var blank = GetLivingDexBlank(tr);
-        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild, trainerOverride, languageTrainer);
+        pk = GetRandomEncounter(blank, tr, species, form, cfg, customBuild, trainerOverride, languageTrainer, rejectFixedTrainer);
         if (pk is null)
             return false;
 
@@ -717,7 +746,7 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha. 是否生成为头目。</param>
     /// <returns>Result legal pkm, null if data should be ignored. 合法的 PKM 结果，若应忽略数据则返回 null。</returns>
-    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null, ITrainerInfo? languageTrainer = null)
+    private static PKM? GetRandomEncounter(PKM blank, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null, ITrainerInfo? languageTrainer = null, bool rejectFixedTrainer = false)
     {
         if (IsImpossibleGBUnownForm(blank, species, form))
             return null;
@@ -752,7 +781,7 @@ public static class ModLogic
             {
                 foreach (var stage in stages)
                 {
-                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer);
+                    var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer, rejectFixedTrainer);
                     if (pk is not null)
                         return pk;
                 }
@@ -765,7 +794,7 @@ public static class ModLogic
         {
             foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
             {
-                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer);
+                var pk = TryGenerateLivingDexCandidate(baseSetText, blank, tr, cfg, customBuild, stage, requestedLevel, trainerOverride, languageTrainer, rejectFixedTrainer);
                 if (pk is not null)
                     return pk;
             }
@@ -800,7 +829,8 @@ public static class ModLogic
         LivingDexBuildFallbackStage stage,
         byte? requestedLevel,
         ITrainerInfo? trainerOverride = null,
-        ITrainerInfo? languageTrainer = null)
+        ITrainerInfo? languageTrainer = null,
+        bool rejectFixedTrainer = false)
     {
         var template = GetLivingDexBlank(tr);
         var setText = CreateLivingDexSetText(baseSetText, blank, template, tr, cfg, customBuild, stage, requestedLevel);
@@ -825,7 +855,7 @@ public static class ModLogic
         bool hasExplicitLanguage = !ReferenceEquals(set.Regen, RegenSet.Default) && set.Regen.Extra.Language is not null;
         template.ApplySetDetails(set);
         var t = template.Clone();
-        var almres = TryAPIConvertLivingDex(tr, set, t, trainerOverride);
+        var almres = TryAPIConvertLivingDex(tr, set, t, trainerOverride, rejectFixedTrainer);
         if (almres.Status != LegalizationResult.Regenerated)
         {
             if (stage != LivingDexBuildFallbackStage.FullBuild)
@@ -834,7 +864,7 @@ public static class ModLogic
         }
 
         var pk = almres.Created;
-        if (!hasExplicitLanguage && trainerOverride is null)
+        if (!hasExplicitLanguage)
             pk = ApplyLivingDexLanguageFallback(pk, languageTrainer ?? tr);
 
         if (stage != LivingDexBuildFallbackStage.FullBuild)
@@ -873,7 +903,7 @@ public static class ModLogic
         return blank;
     }
 
-    private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template, ITrainerInfo? trainerOverride = null)
+    private static APILegality.AsyncLegalizationResult TryAPIConvertLivingDex(ITrainerInfo tr, IBattleTemplate set, PKM template, ITrainerInfo? trainerOverride = null, bool rejectFixedTrainer = false)
     {
         LegalizationResult status;
         bool isEggRequest = set is RegenTemplate rs &&
@@ -883,7 +913,7 @@ public static class ModLogic
         {
             var res = isEggRequest
                 ? tr.GenerateEgg((RegenTemplate)set, out status)
-                : tr.GetLegalFromTemplate(template, set, out status, trainerOverride: trainerOverride);
+                : tr.GetLegalFromTemplate(template, set, out status, trainerOverride: trainerOverride, rejectFixedTrainer: rejectFixedTrainer);
 
             var result = new APILegality.AsyncLegalizationResult(res ?? template, status);
             if (result.Status == LegalizationResult.Regenerated)
@@ -1167,14 +1197,12 @@ public static class ModLogic
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
 
-        // ZA's shiny/Alpha encounters are seed-correlated. A full recommended
-        // battle build can force every fallback stage through the expensive
-        // general legalizer, even though the user's primary request is a
-        // complete dex. For the high-volume interactive mode, try one relaxed
-        // legal Alpha/shiny encounter first; recommended attributes remain a
-        // preference and the exact-build path is still available for other
-        // configurations and non-Alpha requests.
-        if (ShouldPreferFastZAAlphaBuild(sav, cfg))
+        // ZA's shiny/Alpha encounters are seed-correlated. Keep the fast legal
+        // encounter path for the full-dex workload, but apply and validate every
+        // requested recommended battle field before accepting its result. The old
+        // path returned this relaxed entity directly, which is why Nature/EVs/IVs
+        // were missing even though the settings and diagnostic log said enabled.
+        if (ShouldPreferFastZAAlphaBuild(sav, cfg, customBuild))
         {
             var relaxed = cfg with
             {
@@ -1187,8 +1215,12 @@ public static class ModLogic
             for (int attempt = 0; attempt < generateAttempts; attempt++)
             {
                 var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
-                if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
-                    return pk;
+                if (!IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
+                    continue;
+
+                var built = ApplyFastRecommendedBattleBuild(pk!, cfg);
+                if (built is not null)
+                    return built;
             }
         }
 
@@ -1253,7 +1285,7 @@ public static class ModLogic
                 return compatibleTransfer;
         }
 
-        var coreFallback = TryGenerateCoreLivingEntry(sav, species, form, cfg.IncludeForms);
+        var coreFallback = TryGenerateCoreLivingEntry(tr, species, form, cfg.IncludeForms);
         if (coreFallback is not null && customBuild is null)
             coreFallback = ApplyLivingDexLanguageFallback(coreFallback, tr);
         if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
@@ -1275,13 +1307,6 @@ public static class ModLogic
         (failureReason, failureReport) = ClassifyRejectedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny);
         return null;
     }
-
-    private static bool ShouldPreferFastZAAlphaBuild(ITrainerInfo sav, LivingDexConfig cfg) =>
-        sav.Context == EntityContext.Gen9a &&
-        cfg.IncludeForms &&
-        cfg.SetShiny == true &&
-        cfg.SetAlpha &&
-        cfg.UseRecommendedBattleBuild;
 
     private static int GetLivingDexGenerateAttempts(ITrainerInfo sav) =>
         sav.Context == EntityContext.Gen9a ? 1 : LivingDexGenerateAttempts;
@@ -1412,10 +1437,11 @@ public static class ModLogic
             if (species == (ushort)Zygarde && form is (0 or 1) && version.Generation != 7)
                 continue;
 
+            var sourceOT = APILegality.UseTrainerData ? tr.OT : GetCompatibleTransferOT(tr.OT);
             var source = new SimpleTrainerInfo(version)
             {
                 Language = tr.Language,
-                OT = GetCompatibleTransferOT(tr.OT),
+                OT = sourceOT,
                 TID16 = tr.TID16,
                 SID16 = tr.SID16,
             };
@@ -1513,6 +1539,49 @@ public static class ModLogic
 
     private static bool ShouldPreferNativeRecommendedNature(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
         cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature && customBuild is not { HasNature: true };
+
+    private static bool ShouldPreferFastZAAlphaBuild(ITrainerInfo sav, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
+        sav.Context == EntityContext.Gen9a &&
+        cfg.IncludeForms &&
+        cfg.SetShiny == true &&
+        cfg.SetAlpha &&
+        cfg.UseRecommendedBattleBuild &&
+        customBuild is null;
+
+    private static PKM? ApplyFastRecommendedBattleBuild(PKM pk, LivingDexConfig cfg)
+    {
+        var result = pk.Clone();
+        var profile = LivingDexRecommendedBuild.GetProfile(result);
+
+        if (cfg.UseRecommendedBattleNature)
+            result.Nature = result.StatAlignment = profile.Nature;
+        if (cfg.UseRecommendedBattleIVs)
+        {
+            var attack = profile.Nature is Nature.Timid or Nature.Quiet ? 0 : 31;
+            var speed = profile.Nature is Nature.Brave or Nature.Quiet ? 0 : 31;
+            result.SetIVs([31, attack, 31, speed, 31, 31]);
+        }
+        if (cfg.UseRecommendedBattleEVs)
+            result.SetEVs([profile.HP, profile.Atk, profile.Def, profile.Spe, profile.SpA, profile.SpD]);
+        if (cfg.UseRecommendedBattleMoves)
+        {
+            Span<ushort> moves = stackalloc ushort[4];
+            result.GetMoveSet(moves);
+            result.SetMoves(moves);
+        }
+
+        result.ResetPartyStats();
+        result.RefreshChecksum();
+        if (!new LegalityAnalysis(result).Valid)
+            return null;
+        if (cfg.UseRecommendedBattleNature && result.Nature != profile.Nature)
+            return null;
+        if (cfg.UseRecommendedBattleEVs &&
+            (result.EV_HP != profile.HP || result.EV_ATK != profile.Atk || result.EV_DEF != profile.Def ||
+             result.EV_SPE != profile.Spe || result.EV_SPA != profile.SpA || result.EV_SPD != profile.SpD))
+            return null;
+        return result;
+    }
 
     private static bool IsNativeRecommendedNature(PKM pk) =>
         pk.Nature == LivingDexRecommendedBuild.GetProfile(pk).Nature;
@@ -2043,16 +2112,60 @@ public static class ModLogic
         return GenerateLivingEggDexCore(sav, personal, onGenerated, cancellationToken);
     }
 
+    private static ITrainerInfo GetLivingDexTrainer(ITrainerInfo sav)
+    {
+        if (!APILegality.UseTrainerData)
+            return sav;
+
+        // Use the same configured trainer source as the regular legalizer. This
+        // honors trainers/ samples first and DefaultOT/DefaultTID16/DefaultSID16
+        // when no sample exists for the target version (for example ZA).
+        var configured = TrainerSettings.GetSavedTrainerData(sav.Version);
+        var language = GetLivingDexLanguage(sav, configured);
+        return new SimpleTrainerInfo(configured) { Language = (int)language };
+    }
+
+    private static LanguageID GetLivingDexLanguage(ITrainerInfo sav, ITrainerInfo configured)
+    {
+        var saved = (LanguageID)sav.Language;
+        var configuredLanguage = (LanguageID)configured.Language;
+        var hasChineseTrainerName = configured.OT.Any(c => c is >= '\u3400' and <= '\u4DBF' or >= '\u4E00' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF');
+
+        // An explicitly selected language from the save or trainer sample remains
+        // authoritative. Blank/English save metadata is then inferred from the
+        // configured OT and the PKHeX display language, which fixes Chinese self-ID
+        // generation without changing explicit Japanese/Chinese trainer data.
+        if (saved is not (LanguageID.English or LanguageID.None or LanguageID.UNUSED_6))
+            return saved;
+        if (configuredLanguage is not (LanguageID.English or LanguageID.None or LanguageID.UNUSED_6))
+            return configuredLanguage;
+        if (hasChineseTrainerName)
+        {
+            if (GameInfo.CurrentLanguage.Equals("zh-Hant", StringComparison.OrdinalIgnoreCase))
+                return LanguageID.ChineseT;
+            if (GameInfo.CurrentLanguage.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase))
+                return LanguageID.ChineseS;
+        }
+
+        if (saved is LanguageID.None or LanguageID.UNUSED_6)
+        {
+            if (GameInfo.CurrentLanguage.Equals("zh-Hant", StringComparison.OrdinalIgnoreCase))
+                return LanguageID.ChineseT;
+            if (GameInfo.CurrentLanguage.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase))
+                return LanguageID.ChineseS;
+            return LanguageID.English;
+        }
+
+        return saved;
+    }
+
     private static int GenerateLivingEggDexCore(
         ITrainerInfo sav,
         IPersonalTable personal,
         Action<PKM> onGenerated,
         CancellationToken cancellationToken)
     {
-        // Use saved trainer data when configured, but preserve the source save's language.
-        var tr = APILegality.UseTrainerData
-            ? TrainerSettings.GetSavedTrainerData(sav.Context, sav.Version, fallback: sav, lang: (LanguageID)sav.Language)
-            : sav;
+        var tr = GetLivingDexTrainer(sav);
         var context = sav.Context;
         var generator = EncounterGenerator.GetGenerator(sav.Version, sav.Generation);
         

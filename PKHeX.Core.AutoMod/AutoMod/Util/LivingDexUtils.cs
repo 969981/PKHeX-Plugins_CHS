@@ -51,6 +51,19 @@ public sealed record LivingDexConfigurationDiagnostic
     public required string TrainerOT { get; init; }
     public required ushort TrainerTID16 { get; init; }
     public required ushort TrainerSID16 { get; init; }
+    /// <summary>
+    /// Language written to generated Living Dex entries.
+    /// 生成的活图鉴个体实际写入的语言。
+    /// </summary>
+    public int TrainerLanguage { get; init; }
+    /// <summary>
+    /// Configured fallback trainer values, kept separate from the actual selected
+    /// trainer so diagnostics can expose database-sample precedence.
+    /// 配置中的默认训练家数据，与实际选中的训练家分开记录，便于诊断训练家样本优先级。
+    /// </summary>
+    public string ConfiguredTrainerOT { get; init; } = string.Empty;
+    public ushort ConfiguredTrainerTID16 { get; init; }
+    public ushort ConfiguredTrainerSID16 { get; init; }
 }
 
 /// <summary>
