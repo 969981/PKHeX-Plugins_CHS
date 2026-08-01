@@ -24,6 +24,7 @@ public class LivingDex : AutoModPlugin
 {
     private const string BuildMarker = "SC-2026-08-01-R14-LD-RECOMMENDED-BUILD-TRAINER-CONFIG-FAST-PATCH";
     private const int UiIngestBatchSize = 32;
+    private const int UiRefreshBatchSize = 256;
 
     public override string Name => "Generate Living Dex";
     public override int Priority => 1;
@@ -70,6 +71,8 @@ public class LivingDex : AutoModPlugin
         var boxWriter = new LivingDexBoxWriter(sav, overwrite);
         int generated = 0;
         int latestProgress = 0;
+        int pendingSinceRefresh = 0;
+        bool refreshNeeded = false;
         LivingDexGenerationSummary? summary = null;
         Exception? generationError = null;
 
@@ -84,7 +87,22 @@ public class LivingDex : AutoModPlugin
             }
 
             if (drained != 0)
+            {
+                pendingSinceRefresh += drained;
+                refreshNeeded = true;
+            }
+
+            // ReloadSlots rebuilds every visible box and re-runs the slot display
+            // pipeline. Doing that for every 32 entries makes a second generation
+            // over an already populated save increasingly expensive. Keep streaming
+            // writes small, but refresh the UI only at a coarser interval.
+            if (pendingSinceRefresh >= UiRefreshBatchSize)
+            {
                 SaveFileEditor.ReloadSlots();
+                pendingSinceRefresh = 0;
+                refreshNeeded = false;
+            }
+
             if (!t.IsDisposed)
                 t.Count = egg ? ModLogic.TrackingCount : Volatile.Read(ref latestProgress);
             return drained;
@@ -127,6 +145,8 @@ public class LivingDex : AutoModPlugin
                 await Task.Yield();
             }
             DrainPending();
+            if (refreshNeeded)
+                SaveFileEditor.ReloadSlots();
             if (!t.IsDisposed)
                 t.Complete();
         }

@@ -417,7 +417,239 @@ public static class LivingDexPerformanceRegressionTests
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(60));
     }
 
-    private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId) : IPersonalTable
+    [Fact]
+    public static void GenerateLivingDex_ZA_ActualPluginSettings_HandlesLateSpecies()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = 15;
+        APILegality.UseTrainerData = true;
+        APILegality.AllowTrainerOverride = true;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [GameVersion.ZA, GameVersion.VL, GameVersion.SL, GameVersion.SP, GameVersion.BD, GameVersion.PLA];
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var trainer = new SimpleTrainerInfo(GameVersion.ZA)
+            {
+                OT = "当前存档训练家",
+                Language = (int)LanguageID.English,
+                TID16 = 1,
+                SID16 = 2,
+            };
+            RecentTrainerCache.SetRecentTrainer(trainer);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            var stopwatch = Stopwatch.StartNew();
+            var report = trainer.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.ZA), 1000, species => species >= 988),
+                config,
+                _ => { },
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"ZA actual settings late species: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ZA_SaveFileActualSettings_HandlesLateSpecies()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = 15;
+        APILegality.UseTrainerData = true;
+        APILegality.AllowTrainerOverride = true;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [GameVersion.ZA, GameVersion.VL, GameVersion.SL, GameVersion.SP, GameVersion.BD, GameVersion.PLA];
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.ZA, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            var stopwatch = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.ZA), 1000, species => species >= 988),
+                config,
+                _ => { },
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"ZA save actual settings late species: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(120));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ZA_ActualRuntimePriority_HandlesFirstSpecies()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.ZA, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+            var stopwatch = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.ZA), 50),
+                config,
+                _ => { },
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"ZA actual runtime priority first species: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(180));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_ZA_SaveFileActualSettings_CompletesWithinThreeMinutes()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        APILegality.Timeout = 15;
+        APILegality.UseTrainerData = true;
+        APILegality.AllowTrainerOverride = true;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [GameVersion.ZA, GameVersion.VL, GameVersion.SL, GameVersion.SP, GameVersion.BD, GameVersion.PLA];
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.ZA, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            var stopwatch = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(GameData.GetPersonal(GameVersion.ZA), config, _ => { }, cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"ZA save actual settings full: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(3));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId, Func<ushort, bool>? includeSpecies = null) : IPersonalTable
     {
         public ushort MaxSpeciesID => maxSpeciesId;
         public int Count => inner.Count;
@@ -425,8 +657,51 @@ public static class LivingDexPerformanceRegressionTests
         public PersonalInfo this[ushort species, byte form] => inner[species, form];
         public int GetFormIndex(ushort species, byte form) => inner.GetFormIndex(species, form);
         public PersonalInfo GetFormEntry(ushort species, byte form) => inner.GetFormEntry(species, form);
-        public bool IsSpeciesInGame(ushort species) => species <= maxSpeciesId && inner.IsSpeciesInGame(species);
-        public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && inner.IsPresentInGame(species, form);
+        public bool IsSpeciesInGame(ushort species) => species <= maxSpeciesId && (includeSpecies?.Invoke(species) ?? true) && inner.IsSpeciesInGame(species);
+        public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && (includeSpecies?.Invoke(species) ?? true) && inner.IsPresentInGame(species, form);
+    }
+
+    private static void ApplyActualRuntimeSettings()
+    {
+        APILegality.Timeout = 15;
+        APILegality.UseTrainerData = true;
+        APILegality.AllowTrainerOverride = true;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.SetMatchingBalls = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.ForceLevel100for50 = true;
+        APILegality.UseMarkings = true;
+        APILegality.UseCompetitiveMarkings = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder =
+        [
+            GameVersion.ZA, GameVersion.VL, GameVersion.SL, GameVersion.SP, GameVersion.BD,
+            GameVersion.PLA, GameVersion.SH, GameVersion.SW, GameVersion.GE, GameVersion.GP,
+            GameVersion.C, GameVersion.SI, GameVersion.GD, GameVersion.YW, GameVersion.BU,
+            GameVersion.GN, GameVersion.RD, GameVersion.GO, GameVersion.UM, GameVersion.US,
+            GameVersion.MN, GameVersion.SN, GameVersion.OR, GameVersion.AS, GameVersion.Y,
+            GameVersion.X, GameVersion.B2, GameVersion.W2, GameVersion.B, GameVersion.W,
+            GameVersion.BATREV, GameVersion.CXD, GameVersion.Pt, GameVersion.P, GameVersion.D,
+            GameVersion.SS, GameVersion.HG, GameVersion.LG, GameVersion.FR, GameVersion.E,
+            GameVersion.R, GameVersion.S, GameVersion.CP,
+        ];
+        EncounterMovesetGenerator.PriorityList =
+        [
+            EncounterTypeGroup.Egg,
+            EncounterTypeGroup.Static,
+            EncounterTypeGroup.Trade,
+            EncounterTypeGroup.Slot,
+            EncounterTypeGroup.Mystery,
+        ];
+        TrainerSettings.Clear();
+        TrainerSettings.DefaultOT = "抬头看星星";
+        TrainerSettings.DefaultTID16 = 28901;
+        TrainerSettings.DefaultSID16 = 47090;
     }
 
     private sealed class DelayedPersonalTable(IPersonalTable inner, ushort delayedSpecies, int delayMilliseconds) : IPersonalTable
