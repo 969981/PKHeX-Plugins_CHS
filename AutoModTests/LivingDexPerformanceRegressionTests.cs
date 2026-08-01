@@ -649,6 +649,147 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Fact]
+    public static void GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.US, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.US,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var stopwatch = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.US), 50),
+                config,
+                _ => { },
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"USUM actual runtime settings first species: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            report.ProcessedTargets.Should().BeGreaterThan(40, "the first USUM species batch must not remain at 0/807");
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(2));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_USUM_ActualRuntimeSettings_CanRunTwice()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.US, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.US,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            var personal = new LimitedPersonalTable(GameData.GetPersonal(GameVersion.US), 20);
+
+            for (int run = 1; run <= 2; run++)
+            {
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                var stopwatch = Stopwatch.StartNew();
+                var report = sav.GenerateLivingDex(personal, config, _ => { }, cancellation.Token);
+                stopwatch.Stop();
+
+                Console.WriteLine($"USUM repeated run {run}: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+                report.Cancelled.Should().BeFalse();
+                report.FailedTargets.Should().BeEmpty();
+                report.Generated.Should().Be(report.ProcessedTargets);
+                report.ProcessedTargets.Should().BeGreaterThan(20);
+            }
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Fact]
+    public static void GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesLateSpecies()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.UM, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = true,
+                SetAlpha = true,
+                TransferVersion = GameVersion.UM,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var stopwatch = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.UM), 807, species => species >= 758),
+                config,
+                _ => { },
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"USUM actual runtime settings late species: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(report.ProcessedTargets);
+            report.ProcessedTargets.Should().BeGreaterThan(20, "late USUM species must still complete on a second run");
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(2));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
     private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId, Func<ushort, bool>? includeSpecies = null) : IPersonalTable
     {
         public ushort MaxSpeciesID => maxSpeciesId;

@@ -308,7 +308,7 @@ public static class ModLogic
         var options = new ParallelOptions
         {
             CancellationToken = cancellationToken,
-            MaxDegreeOfParallelism = GetLivingDexParallelism(personal.MaxSpeciesID),
+            MaxDegreeOfParallelism = GetLivingDexParallelism(personal.MaxSpeciesID, context),
         };
         try
         {
@@ -342,9 +342,18 @@ public static class ModLogic
         };
     }
 
-    private static int GetLivingDexParallelism(int maxSpeciesId)
+    private static int GetLivingDexParallelism(int maxSpeciesId, EntityContext context)
     {
         if (maxSpeciesId <= 1)
+            return 1;
+
+        // Gen 7 legalization uses PID/IV correlation and legacy conversion paths
+        // that share mutable state inside the legality engine. Running multiple
+        // species at once can leave the first progress callbacks blocked for a
+        // long time and can produce an incomplete second run (notably USUM).
+        // Keep this generation deterministic and serialized; newer generations
+        // retain the parallel path and its throughput improvement.
+        if (context is EntityContext.Gen7)
             return 1;
 
         var processorCount = Math.Max(1, Environment.ProcessorCount);
@@ -774,7 +783,7 @@ public static class ModLogic
             return null;
 
         var baseSetText = GetShowdownFirstLine(blank);
-        var stages = GetLivingDexFallbackStages(cfg, customBuild);
+        var stages = GetLivingDexFallbackStages(cfg, customBuild, tr.Context);
         if (cfg.UseLivingDexMinimumLevel && cfg.LivingDexMinimumLevelPriority == LivingDexMinimumLevelPriority.PreferMinimumLevel)
         {
             foreach (var requestedLevel in GetLivingDexLevelCandidates(cfg))
@@ -803,10 +812,27 @@ public static class ModLogic
         return null;
     }
 
-    private static LivingDexBuildFallbackStage[] GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
-        cfg.UseRecommendedBattleBuild || customBuild is not null
-            ? Enum.GetValues<LivingDexBuildFallbackStage>()
-            : [LivingDexBuildFallbackStage.FullBuild];
+    private static LivingDexBuildFallbackStage[] GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, EntityContext context)
+    {
+        if (!cfg.UseRecommendedBattleBuild && customBuild is null)
+            return [LivingDexBuildFallbackStage.FullBuild];
+
+        // Every fallback stage invokes the legacy legalization engine again. On
+        // Gen 7, a requested battle build can make an impossible encounter spend
+        // the full legalization timeout at each stage. Keep the useful stages,
+        // but do not multiply a USUM target into six full searches.
+        if (context is EntityContext.Gen7)
+        {
+            return
+            [
+                LivingDexBuildFallbackStage.FullBuild,
+                LivingDexBuildFallbackStage.WithoutMoves,
+                LivingDexBuildFallbackStage.WithoutCompetitiveStats,
+            ];
+        }
+
+        return Enum.GetValues<LivingDexBuildFallbackStage>();
+    }
 
     private static IEnumerable<byte?> GetLivingDexLevelCandidates(LivingDexConfig cfg)
     {
@@ -1224,6 +1250,28 @@ public static class ModLogic
             }
         }
 
+        if (ShouldPreferFastGen7RecommendedBuild(sav, cfg, customBuild))
+        {
+            var relaxed = cfg with
+            {
+                UseRecommendedBattleBuild = false,
+                UseRecommendedBattleNature = false,
+                UseRecommendedBattleIVs = false,
+                UseRecommendedBattleEVs = false,
+                UseRecommendedBattleMoves = false,
+            };
+            for (int attempt = 0; attempt < generateAttempts; attempt++)
+            {
+                var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+                if (!IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, requireShiny))
+                    continue;
+
+                var built = ApplyFastRecommendedBattleBuild(pk!, cfg);
+                if (built is not null && IsAcceptedLivingDexResult(built, species, form, cfg.IncludeForms, requireShiny))
+                    return built;
+            }
+        }
+
         if (ShouldPreferNativeRecommendedNature(cfg, customBuild))
         {
             using (APILegality.EnterRequestedNatureMatchPolicy(RequestedNatureMatchPolicy.NativeOnly))
@@ -1309,7 +1357,7 @@ public static class ModLogic
     }
 
     private static int GetLivingDexGenerateAttempts(ITrainerInfo sav) =>
-        sav.Context == EntityContext.Gen9a ? 1 : LivingDexGenerateAttempts;
+        sav.Context is EntityContext.Gen7 or EntityContext.Gen9a ? 1 : LivingDexGenerateAttempts;
 
     private static (LivingDexFailureReason Reason, string Report) ClassifyRejectedLivingDexResult(PKM? pk, ushort species, byte form, bool requireExactForm, bool requireShiny)
     {
@@ -1548,10 +1596,18 @@ public static class ModLogic
         cfg.UseRecommendedBattleBuild &&
         customBuild is null;
 
+    private static bool ShouldPreferFastGen7RecommendedBuild(ITrainerInfo sav, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
+        sav.Context == EntityContext.Gen7 &&
+        cfg.UseRecommendedBattleBuild &&
+        customBuild is null;
+
     private static PKM? ApplyFastRecommendedBattleBuild(PKM pk, LivingDexConfig cfg)
     {
         var result = pk.Clone();
         var profile = LivingDexRecommendedBuild.GetProfile(result);
+
+        if (cfg.UseRecommendedBattleMoves)
+            result.SetSuggestedMoves();
 
         if (cfg.UseRecommendedBattleNature)
             result.Nature = result.StatAlignment = profile.Nature;

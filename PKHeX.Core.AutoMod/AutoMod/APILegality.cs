@@ -1945,9 +1945,11 @@ public static class APILegality
             }
         }
 
-        var task = Task.Run(GetLegal);
-        var first = task.TimeoutAfter(new TimeSpan(0, 0, 0, Timeout))?.Result;
-        return first ?? new AsyncLegalizationResult(template, LegalizationResult.Timeout);
+        // GetLegalFromTemplate already checks APILegality.Timeout while walking
+        // encounters. Do not wrap it in an orphaned Task.Run: when the wrapper
+        // timed out, the old task kept mutating shared Gen7 legalization state in
+        // the background and accumulated across a second Living Dex run.
+        return GetLegal();
     }
 
     /// <summary>
@@ -2000,18 +2002,6 @@ public static class APILegality
     /// 异步合法化结果记录，包含生成的 PKM 与最终状态。
     /// </summary>
     public sealed record AsyncLegalizationResult(PKM Created, LegalizationResult Status);
-
-    private static async Task<AsyncLegalizationResult?>? TimeoutAfter(this Task<AsyncLegalizationResult> task, TimeSpan timeout)
-    {
-        using var cts = new CancellationTokenSource(timeout);
-        var delay = Task.Delay(timeout, cts.Token);
-        var completedTask = await Task.WhenAny(task, delay).ConfigureAwait(false);
-        if (completedTask != task)
-            return null;
-
-        cts.Cancel();
-        return await task.ConfigureAwait(false); // will re-fire exception if present
-    }
 
     private static GameVersion[] GetPairedVersions(GameVersion version, IEnumerable<GameVersion> versionlist)
     {

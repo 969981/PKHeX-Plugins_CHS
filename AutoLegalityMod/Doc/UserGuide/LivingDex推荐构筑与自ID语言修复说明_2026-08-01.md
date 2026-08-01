@@ -131,3 +131,32 @@ Living Dex 生成线程会把已生成的个体放入队列，界面定时器每
 - 实际 GUI 第一次生成：日志记录 `Generated=428 / ProcessedTargets=430`，运行正常结束。
 - 实际 GUI 在已有盒子内容上第二次生成：日志正常写出，未再停在 `987/1000`。
 - 运行实际 PKHeX 时必须让主程序内嵌的 `PKHeX.Core` 与插件构建使用的 Core 保持同一构建；单独替换插件 DLL 无法更新单文件 EXE 内嵌的旧 Core。
+
+## 2026-08-01 追加：七代 USUM 首轮不全、第二轮卡住
+
+### 现象与原因
+
+七代 `SAV7USUM` 的进度条使用 `sav.MaxSpeciesID`，因此 `0/807` 表示第一个物种工作单元尚未返回，不是盒子数量。旧实现同时存在三个放大因素：
+
+1. Living Dex 按物种并发调用七代 PID/IV 关联和旧世代转换逻辑；这些合法化路径内部共享可变状态，并发完成顺序会导致首批工作长时间阻塞，第二次运行还可能读到前一轮残留状态。
+2. 推荐构筑失败时，单个目标最多执行 6 个回退阶段，每个阶段再尝试 5 次；每次合法化最多等待 15 秒，早期转移物种因此可能长时间没有进度。
+3. `GetLegalFromTemplateTimeout` 旧实现用 `Task.Run` 做外部超时，但超时后不会取消内部合法化任务。任务继续在后台访问共享七代状态，第一次运行结束后会挤占线程池，表现为第二次卡住。
+
+### 修复规则
+
+- `EntityContext.Gen7` 的 Living Dex 物种处理改为串行；ZA、SV 等较新世代仍保留并行路径。
+- 七代推荐构筑回退缩减为“完整构筑 → 去招式 → 去竞争属性”，每个阶段只尝试一次；未启用推荐构筑时仍使用单一完整构筑路径。
+- 七代先用一次关闭推荐字段的合法遭遇生成，再应用推荐性格、IV、EV 和建议招式，并重新执行合法性分析；快速结果不合法才进入回退搜索。
+- `GetLegalFromTemplateTimeout` 改为使用合法化引擎自身的计时检查，避免超时后留下孤儿后台任务；最终结果仍由 `APILegality.Timeout` 控制。
+
+### 验证记录
+
+- USUM 实际推荐配置（简体中文、自 ID、全形态、闪光、推荐性格/IV/EV/招式）首批 50 个物种共 66 个目标：`Generated=66; ProcessedTargets=66; FailedTargets=0; Cancelled=False`，约 72 秒。
+- 同一进程连续运行两次（前 20 个物种共 23 个目标）：两次均 `Generated=23; ProcessedTargets=23; FailedTargets=0; Cancelled=False`，约 57 秒 / 72 秒，第二次没有卡住。
+- USUM 后段 758–807 物种共 77 个目标：`Generated=77; ProcessedTargets=77; FailedTargets=0; Cancelled=False`，约 1 秒。
+- 普通 USUM 全形态回归：通过；推荐构筑和 ZA 推荐构筑回归：通过。
+- 实际 PKHeX GUI 的 USUM 冒烟运行从 `19/807` 增长到 `104/807`、`200/807`；本次为避免占用环境而主动关闭，摘要记录 `Generated=227; ProcessedTargets=228; FailedTargets=1`，唯一失败为无可用遭遇的未知图腾，不是线程卡死。
+
+运行新版本后，请确认成功提示中的构建标识为：
+
+`SC-2026-08-01-R15-LD-USUM-STABLE`
