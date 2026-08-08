@@ -1466,10 +1466,6 @@ public static class ModLogic
 
     private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny)
     {
-        using var sourceScope = APILegality.EnterSettingsScope();
-        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
-        APILegality.PriorityOrder = [GameVersion.Pt, GameVersion.P, GameVersion.D, GameVersion.HG, GameVersion.SS];
-
         var destinationBlank = GetLivingDexBlank(sav);
         destinationBlank.Species = species;
         destinationBlank.Form = form;
@@ -1482,7 +1478,10 @@ public static class ModLogic
             Shiny = requireShiny ? Shiny.Always : Shiny.Random,
         };
 
-        foreach (var source in GetCompatibleTransferSources(tr, species, form))
+        // Living Dex targets are generated in parallel. Do not temporarily mutate
+        // APILegality.PriorityOrder here: another target could observe the Gen 4
+        // order while it is trying to resolve its own native encounter.
+        foreach (var source in GetGen4UnownTransferSources(tr))
         {
             if (source.Generation != 4)
                 continue;
@@ -1545,17 +1544,11 @@ public static class ModLogic
 
     private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny, bool requireNativeNature = false)
     {
-        using var unownSourceScope = species == (ushort)Unown ? APILegality.EnterSettingsScope() : null;
-        if (species == (ushort)Unown)
-        {
-            // Do not let a Gen 4 Unown source search walk Gen 2/3 random-form
-            // encounters first. Those candidates cannot satisfy a PK4 form request
-            // and consume the full legalization timeout before reaching Pt/D/P.
-            APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
-            APILegality.PriorityOrder = [GameVersion.Pt, GameVersion.P, GameVersion.D, GameVersion.HG, GameVersion.SS];
-        }
+        IEnumerable<ITrainerInfo> sources = species == (ushort)Unown
+            ? GetGen4UnownTransferSources(tr)
+            : GetCompatibleTransferSources(tr, species, form);
 
-        foreach (var source in GetCompatibleTransferSources(tr, species, form))
+        foreach (var source in sources)
         {
             var pk = AddPKM(source, source, species, form, cfg, customBuild, source);
             NormalizeCompatibleSourceForm(pk, species, form);
@@ -1572,7 +1565,7 @@ public static class ModLogic
             return null;
 
         var relaxed = cfg with { SetShiny = false };
-        foreach (var source in GetCompatibleTransferSources(tr, species, form))
+        foreach (var source in sources)
         {
             var pk = AddPKM(source, source, species, form, relaxed, customBuild, source);
             NormalizeCompatibleSourceForm(pk, species, form);
@@ -1586,6 +1579,25 @@ public static class ModLogic
         }
 
         return null;
+    }
+
+    private static readonly GameVersion[] Gen4UnownTransferVersions =
+        [GameVersion.Pt, GameVersion.P, GameVersion.D, GameVersion.HG, GameVersion.SS];
+
+    private static IEnumerable<ITrainerInfo> GetGen4UnownTransferSources(ITrainerInfo tr)
+    {
+        var sourceOT = APILegality.UseTrainerData ? tr.OT : GetCompatibleTransferOT(tr.OT);
+        var sourceLanguage = Language.GetSafeLanguage456((LanguageID)tr.Language);
+        foreach (var version in Gen4UnownTransferVersions)
+        {
+            yield return new SimpleTrainerInfo(version)
+            {
+                Language = (byte)sourceLanguage,
+                OT = sourceOT,
+                TID16 = tr.TID16,
+                SID16 = tr.SID16,
+            };
+        }
     }
 
     private static IEnumerable<ITrainerInfo> GetCompatibleTransferSources(ITrainerInfo tr, ushort species, byte form)

@@ -843,6 +843,53 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Fact]
+    public static void GenerateLivingDex_USUM_UnownTransferDoesNotPerturbParallelTargets()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.UM, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = false,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var generated = new ConcurrentBag<PKM>();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.UM), 744,
+                    species => species is (ushort)Species.Unown or 658 or 744),
+                config,
+                generated.Add,
+                cancellation.Token);
+
+            Console.WriteLine($"USUM Unown parallel isolation: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            generated.Select(pk => (pk.Species, pk.Form)).Should().Contain((658, (byte)1));
+            generated.Select(pk => (pk.Species, pk.Form)).Should().Contain((744, (byte)1));
+            generated.Count(pk => pk.Species == (ushort)Species.Unown).Should().Be(28);
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
     private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId, Func<ushort, bool>? includeSpecies = null) : IPersonalTable
     {
         public ushort MaxSpeciesID => maxSpeciesId;
