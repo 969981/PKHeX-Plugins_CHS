@@ -22,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-08-01-R15-LD-USUM-STABLE";
+    private const string BuildMarker = "SC-2026-08-08-R16-LD-USUM-UNOWN-DIRECT";
     private const int UiIngestBatchSize = 32;
     private const int UiRefreshBatchSize = 256;
 

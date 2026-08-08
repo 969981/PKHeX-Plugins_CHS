@@ -790,6 +790,59 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Fact]
+    public static void GenerateLivingDex_USUM_UnownFormsUseGen4TransferSource()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+
+        try
+        {
+            var sav = BlankSaveFile.Get(GameVersion.UM, "抬头看星星");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true,
+                SetShiny = false,
+                SetAlpha = true,
+                TransferVersion = GameVersion.ZA,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true,
+                UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true,
+                UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var stopwatch = Stopwatch.StartNew();
+            var generated = new List<PKM>();
+            var report = sav.GenerateLivingDex(
+                new LimitedPersonalTable(GameData.GetPersonal(GameVersion.UM), 201, species => species == (ushort)Species.Unown),
+                config,
+                generated.Add,
+                cancellation.Token);
+            stopwatch.Stop();
+
+            Console.WriteLine($"USUM Unown transfer source: generated={report.Generated}, processed={report.ProcessedTargets}, failed={report.FailedTargets.Length}, cancelled={report.Cancelled}, elapsed={stopwatch.ElapsedMilliseconds} ms");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            report.Generated.Should().Be(28);
+            report.ProcessedTargets.Should().Be(28);
+            generated.Should().HaveCount(28);
+            generated.Select(pk => (pk.Species, pk.Form)).Distinct().Should().HaveCount(28);
+            generated.Should().OnlyContain(pk => pk.Nature == Nature.Serious);
+            generated.Should().OnlyContain(pk => pk.EV_HP == 252 && pk.EV_ATK == 0 && pk.EV_DEF == 128 &&
+                pk.EV_SPE == 128 && pk.EV_SPA == 0 && pk.EV_SPD == 0);
+            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(2));
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
     private sealed class LimitedPersonalTable(IPersonalTable inner, ushort maxSpeciesId, Func<ushort, bool>? includeSpecies = null) : IPersonalTable
     {
         public ushort MaxSpeciesID => maxSpeciesId;

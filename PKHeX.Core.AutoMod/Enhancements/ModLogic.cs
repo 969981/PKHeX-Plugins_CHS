@@ -1250,7 +1250,7 @@ public static class ModLogic
             }
         }
 
-        if (ShouldPreferFastGen7RecommendedBuild(sav, cfg, customBuild))
+        if (species != (ushort)Unown && ShouldPreferFastGen7RecommendedBuild(sav, cfg, customBuild))
         {
             var relaxed = cfg with
             {
@@ -1270,6 +1270,27 @@ public static class ModLogic
                 if (built is not null && IsAcceptedLivingDexResult(built, species, form, cfg.IncludeForms, requireShiny))
                     return built;
             }
+        }
+
+        // Unown has no native Gen 7 encounter data. Generate its requested form
+        // from a Gen 4 source first; otherwise every form falls through the full
+        // Gen 7 legalization/fallback matrix and the Living Dex appears stuck at
+        // species 200 while the 28 Unown forms time out one by one.
+        if (ShouldPreferFastGen7UnownTransfer(sav, species, form, customBuild))
+        {
+            var transfer = TryGenerateGen7UnownTransferPKM(sav, tr, species, form, cfg, requireShiny);
+            if (transfer is not null)
+            {
+                transfer = ApplyLivingDexLanguageFallback(transfer, tr);
+                return transfer;
+            }
+
+            // Gen 7 has no native Unown encounter. Do not continue into the
+            // generic legalization matrix here: every form would repeat the
+            // full timeout and make progress appear frozen at species 200.
+            failureReason = LivingDexFailureReason.NoEncounter;
+            failureReport = "No compatible Gen 4 Unown encounter could be converted to a legal PK7.";
+            return null;
         }
 
         if (ShouldPreferNativeRecommendedNature(cfg, customBuild))
@@ -1433,13 +1454,107 @@ public static class ModLogic
         if (species is (ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon)
             return form <= (species == (ushort)Vivillon ? Vivillon3DS.FancyFormID + 1 : Vivillon3DS.MaxWildFormID);
 
+        // Unown is absent from Gen 7 encounter tables, but its Gen 4 forms can
+        // legally be transferred into a PK7/USUM save through Bank.
+        if (sav.Context is EntityContext.Gen7 && species == (ushort)Unown)
+            return form < 28;
+
         // Sword/Shield stores these forms, but its native encounter data does not
         // expose them; Gen7 is the compatible source for the transfer.
         return species == (ushort)Zygarde && (form is 0 or 1);
     }
 
+    private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny)
+    {
+        using var sourceScope = APILegality.EnterSettingsScope();
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [GameVersion.Pt, GameVersion.P, GameVersion.D, GameVersion.HG, GameVersion.SS];
+
+        var destinationBlank = GetLivingDexBlank(sav);
+        destinationBlank.Species = species;
+        destinationBlank.Form = form;
+        destinationBlank.Gender = destinationBlank.GetSaneGender();
+        var recommended = LivingDexRecommendedBuild.GetProfile(destinationBlank);
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Form = (sbyte)form,
+            Nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature ? recommended.Nature : Nature.Random,
+            Shiny = requireShiny ? Shiny.Always : Shiny.Random,
+        };
+
+        foreach (var source in GetCompatibleTransferSources(tr, species, form))
+        {
+            if (source.Generation != 4)
+                continue;
+
+            // Generate directly from the Gen 4 encounter tables. Calling
+            // AddPKM(source, ...) here would re-enter the generic legalizer and
+            // spend the configured timeout for every one of Unown's forms.
+            foreach (var encounter in EncounterMovesetGenerator.GenerateEncounters(
+                         destinationBlank,
+                         ReadOnlyMemory<ushort>.Empty,
+                         source.Version))
+            {
+                if (encounter.Generation != 4 || encounter.Species != species || encounter is not IEncounterConvertible convertible)
+                    continue;
+
+                PKM sourcePKM;
+                try
+                {
+                    sourcePKM = convertible.ConvertToPKM(source, criteria);
+                }
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+
+                var converted = EntityConverter.ConvertToType(sourcePKM, destinationBlank.GetType(), out _);
+                if (!IsRequestedDexResult(converted, species, form, true))
+                    continue;
+                var validConverted = converted!;
+                if (validConverted is IHandlerUpdate handler)
+                    handler.UpdateHandler(sav);
+                validConverted.Heal();
+                if (IsAcceptedLivingDexResult(validConverted, species, form, true, requireShiny))
+                {
+                    validConverted = ApplyFastGen7UnownTransferBuild(validConverted, cfg, recommended);
+                    Debug.WriteLine($"Living Dex direct Gen 4 transfer succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
+                    return validConverted;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static PKM ApplyFastGen7UnownTransferBuild(PKM pk, LivingDexConfig cfg, LivingDexRecommendedBuild.Profile profile)
+    {
+        if (!cfg.UseRecommendedBattleBuild || !cfg.UseRecommendedBattleEVs)
+            return pk;
+
+        // Gen 7 has no mint/stat-alignment field. The original nature and IVs
+        // are coupled to the Gen 4 PID, so changing either would invalidate the
+        // transferred encounter. EVs remain freely editable and are safe to
+        // apply without invoking the expensive generic moveset legalizer.
+        var result = pk.Clone();
+        result.SetEVs([profile.HP, profile.Atk, profile.Def, profile.Spe, profile.SpA, profile.SpD]);
+        result.ResetPartyStats();
+        result.RefreshChecksum();
+        return new LegalityAnalysis(result).Valid ? result : pk;
+    }
+
     private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny, bool requireNativeNature = false)
     {
+        using var unownSourceScope = species == (ushort)Unown ? APILegality.EnterSettingsScope() : null;
+        if (species == (ushort)Unown)
+        {
+            // Do not let a Gen 4 Unown source search walk Gen 2/3 random-form
+            // encounters first. Those candidates cannot satisfy a PK4 form request
+            // and consume the full legalization timeout before reaching Pt/D/P.
+            APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+            APILegality.PriorityOrder = [GameVersion.Pt, GameVersion.P, GameVersion.D, GameVersion.HG, GameVersion.SS];
+        }
+
         foreach (var source in GetCompatibleTransferSources(tr, species, form))
         {
             var pk = AddPKM(source, source, species, form, cfg, customBuild, source);
@@ -1480,15 +1595,21 @@ public static class ModLogic
             if (version.GetContextFromSaved() == EntityContext.Gen9a || version.GetMaxSpeciesID() < species)
                 continue;
 
+            if (species == (ushort)Unown && version.Generation != 4)
+                continue;
+
             if ((species is (ushort)Scatterbug or (ushort)Spewpa or (ushort)Vivillon) && version.Generation is not (6 or 7))
                 continue;
             if (species == (ushort)Zygarde && form is (0 or 1) && version.Generation != 7)
                 continue;
 
             var sourceOT = APILegality.UseTrainerData ? tr.OT : GetCompatibleTransferOT(tr.OT);
+            var sourceLanguage = version.Generation is >= 4 and <= 6
+                ? Language.GetSafeLanguage456((LanguageID)tr.Language)
+                : (LanguageID)tr.Language;
             var source = new SimpleTrainerInfo(version)
             {
-                Language = tr.Language,
+                Language = (byte)sourceLanguage,
                 OT = sourceOT,
                 TID16 = tr.TID16,
                 SID16 = tr.SID16,
@@ -1599,6 +1720,12 @@ public static class ModLogic
     private static bool ShouldPreferFastGen7RecommendedBuild(ITrainerInfo sav, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild) =>
         sav.Context == EntityContext.Gen7 &&
         cfg.UseRecommendedBattleBuild &&
+        customBuild is null;
+
+    private static bool ShouldPreferFastGen7UnownTransfer(ITrainerInfo sav, ushort species, byte form, LivingDexCustomShowdownBuild? customBuild) =>
+        sav.Context == EntityContext.Gen7 &&
+        species == (ushort)Unown &&
+        form < 28 &&
         customBuild is null;
 
     private static PKM? ApplyFastRecommendedBattleBuild(PKM pk, LivingDexConfig cfg)
