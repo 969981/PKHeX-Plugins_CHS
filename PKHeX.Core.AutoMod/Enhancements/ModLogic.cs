@@ -998,9 +998,37 @@ public static class ModLogic
         if (stageCfg.UseRecommendedBattleBuild)
             setText = AddRecommendedBattleBuild(setText, blank, stageCfg, stageBuild);
 
+        setText = ApplyRequiredLivingDexFormDetails(setText, blank);
+
         if (template is IAlphaReadOnly && cfg.SetAlpha && tr.Version >= GameVersion.PLA)
             setText += Environment.NewLine + "Alpha: Yes";
         return setText;
+    }
+
+    private static string ApplyRequiredLivingDexFormDetails(string setText, PKM blank)
+    {
+        // Showdown represents Rockruff's Dusk form through Own Tempo, not a
+        // species-form suffix. GetShowdownFirstLine intentionally keeps only
+        // the species line, so restore this form-defining ability after build
+        // fallbacks (which may otherwise remove all Ability lines).
+        if (blank.Species != (ushort)Rockruff || blank.Form != 1)
+            return setText;
+
+        var lines = setText
+            .Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !IsShowdownAbilityLine(line))
+            .ToList();
+        var abilityName = GameInfo.Strings.Ability[(int)Ability.OwnTempo];
+        lines.Add($"Ability: {abilityName}");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static bool IsShowdownAbilityLine(ReadOnlySpan<char> line)
+    {
+        var trimmed = line.TrimStart();
+        return trimmed.StartsWith("Ability:", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith(".Ability=", StringComparison.OrdinalIgnoreCase) ||
+               trimmed.StartsWith(".AbilityNumber=", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ApplyLivingDexFallbackStage(string setText, LivingDexBuildFallbackStage stage)
