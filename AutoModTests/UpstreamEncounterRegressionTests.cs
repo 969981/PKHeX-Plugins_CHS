@@ -1,3 +1,4 @@
+using System.Linq;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using Xunit;
@@ -29,6 +30,24 @@ public static class UpstreamEncounterRegressionTests
         var analysis = new LegalityAnalysis(result.Created);
         Assert.True(analysis.Valid, $"Status={result.Status}; {analysis.Report()}");
         Assert.Equal(origin, result.Created.Version);
+    }
+
+    [Theory]
+    [InlineData(9018, 172, 171)]
+    [InlineData(9019, 101, 145)]
+    [InlineData(9020, 239, 79)]
+    public static void NativeWa8HomeGiftPreservesSize(int cardId, int height, int weight)
+    {
+        var gift = EncounterEvent.MGDB_G8A.First(g => g.CardID == cardId && g.IsEntity);
+        Assert.True(gift.IsHOMEGift);
+        var trainer = new SimpleTrainerInfo(GameVersion.PLA) { OT = "ALM", Language = (int)LanguageID.Japanese };
+        var pk = gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        Assert.Equal(height, (int)pk.HeightScalar);
+        Assert.Equal(weight, (int)pk.WeightScalar);
+        pk.ApplyHeightWeight(gift);
+        Assert.Equal(height, (int)pk.HeightScalar);
+        Assert.Equal(weight, (int)pk.WeightScalar);
+        Assert.Equal(height, (int)pk.Scale);
     }
 
     [Theory]

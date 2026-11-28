@@ -28,3 +28,6 @@
 - 移植 b13c011 的 Celebi、Electrode-Hisui、Weezing-Galar、Gimmighoul-Roaming 四个独立回归测试，并增加 Gen 1/2 OT/语言测试。
 - ZA 连接仅添加截断读取保护，保留 344 字节现有解码行为；未实机验证，不制造全零数据。
 - 全世代 Living Dex 完整矩阵、真实 WA8 礼物尺寸、两种 Core 实际执行验收仍待完成。
+
+- 新增原版 WA8 9018/9019/9020 三个固定体型配信测试，使用 Core 内置数据库生成并验证身高、体重及 Scale 保持不变。
+- CI 加入 Gen3 Jirachi、Gen7 Zygarde、BDSP 到 PLA Arceus 代表性回归；完整图鉴矩阵为手动启用的四组长时测试，尚未运行。
