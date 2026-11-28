@@ -70,6 +70,7 @@ namespace PKHeX.Core.AutoMod
             foreach (var native in new[] { true, false })
             {
                 ModLogic.cfg = new LivingDexConfig { IncludeForms = true, SetShiny = shiny, NativeOnly = native };
+                int accepted = 0;
                 foreach (var sav in saves)
                 {
                     if (!sav.Personal.IsPresentInGame(species, form))
@@ -88,14 +89,14 @@ namespace PKHeX.Core.AutoMod
                             continue;
                         if (native && pk.Generation != p.Gen)
                             continue;
+                        accepted++;
                         if (best is null || Quality(pk) > Quality(best))
                             best = pk;
                         if (IVTotal(best) == 186 && PreferredNatures(best).Contains(best.Nature))
                             return best;
                     }
-                    // Once a native, appropriate-nature candidate exists, retain it
-                    // rather than spending unbounded time on every sibling language.
-                    if (best != null && PreferredNatures(best).Contains(best.Nature))
+                    // Compare multiple legal candidates, with a bounded runtime budget.
+                    if (accepted >= 6 && best != null && PreferredNatures(best).Contains(best.Nature))
                         return best;
                 }
                 if (best != null)
@@ -199,8 +200,57 @@ namespace PKHeX.Core.AutoMod
             return results;
         }
 
-        public static void Run(string root, int? generation = null)
+        private static void ExportSaveCopies(string root, SaveFile template, string mode, List<PKM> entries, StreamWriter log)
         {
+            var compatible = new List<PKM>();
+            foreach (var pk in entries)
+            {
+                if (pk.Format != template.Generation || !template.Personal.IsPresentInGame(pk.Species, pk.Form))
+                {
+                    log.WriteLine($"{template.Generation}\tSave-{mode}\t{pk.Species:D4}-{pk.Form:D2}\tSAVE_UNSUPPORTED_FORM");
+                    continue;
+                }
+                compatible.Add(pk);
+            }
+            var dir = Path.Combine(root, $"Gen{template.Generation}", "Saves", mode);
+            Directory.CreateDirectory(dir);
+            var capacity = template.SlotCount;
+            if (capacity <= 0)
+                throw new InvalidOperationException("Template has no usable box capacity.");
+            int part = 0;
+            foreach (var chunk in compatible.Chunk(capacity))
+            {
+                var copy = template.Clone();
+                for (int i = 0; i < capacity; i++)
+                    copy.SetBoxSlotAtIndex(i < chunk.Length ? chunk[i].Clone() : copy.BlankPKM, i, PKMImportSetting.Skip, PKMImportSetting.Skip);
+                var data = copy.Write();
+                var read = SaveUtil.GetVariantSAV(data);
+                if (read == null || !read.ChecksumsValid)
+                    throw new InvalidOperationException($"Save readback/checksum failed: {mode} part {part + 1}");
+                var readback = read.BoxData;
+                for (int i = 0; i < chunk.Length; i++)
+                {
+                    var pk = readback[i];
+                    var expected = chunk[i];
+                    if (pk.Species != expected.Species || pk.Form != expected.Form || pk.PID != expected.PID ||
+                        pk.ID32 != expected.ID32 || pk.OriginalTrainerName != expected.OriginalTrainerName ||
+                        pk.IsShiny != expected.IsShiny || pk.Nature != expected.Nature ||
+                        IVTotal(pk) != IVTotal(expected) || !pk.ChecksumValid || !new LegalityAnalysis(pk).Valid)
+                        throw new InvalidOperationException($"Save entity readback failed: {mode} part {part + 1} slot {i + 1}");
+                }
+                part++;
+                var partDir = Path.Combine(dir, $"Part{part:D2}");
+                Directory.CreateDirectory(partDir);
+                File.WriteAllBytes(Path.Combine(partDir, template.Generation >= 6 ? "main" : "Cindy.sav"), data);
+                log.WriteLine($"{template.Generation}\tSave-{mode}\tPart{part:D2}\tSAVE_VERIFIED:{chunk.Length}");
+                log.Flush();
+            }
+        }
+
+        public static void Run(string root, int? generation = null, SaveFile? originalSave = null)
+        {
+            if (originalSave != null && originalSave.Generation != generation)
+                throw new ArgumentException("Template generation does not match requested generation.");
             Directory.CreateDirectory(root);
             using var log = new StreamWriter(Path.Combine(root, "manifest.tsv"), false, Encoding.UTF8);
             log.WriteLine("Gen\tMode\tKey\tStatus\tOriginVersion\tOriginGen\tOT\tTID16\tID32\tShiny\tIVTotal\tLanguage\tNature\tHP_IV\tATK_IV\tDEF_IV\tSPA_IV\tSPD_IV\tSPE_IV\tPreferredNature");
@@ -221,6 +271,10 @@ namespace PKHeX.Core.AutoMod
                     var lang = p.Gen == 7 ? (LanguageID)9 : LanguageID.English;
                     var saves = p.Games.SelectMany(g => new[] { lang, LanguageID.Japanese }.Distinct().Select(l => Trainer(p, g, l))).ToArray();
                     var events = Events(p, root, log);
+                    var collections = new Dictionary<string, List<PKM>>
+                    {
+                        ["Mixed"] = new(), ["AllShiny"] = new(), ["AllNonShiny"] = new(), ["Events"] = events
+                    };
                     foreach (var (species, form) in Forms(p, saves))
                     {
                         var key = $"{species:D4}-{form:D2}";
@@ -233,7 +287,11 @@ namespace PKHeX.Core.AutoMod
                             Write(log, root, p.Gen, "AllShiny", key, shiny ?? normal, shiny is null ? "NONSHINY_FALLBACK" : Identity(shiny, p) ? "OK" : "EVENT_OT_EXCEPTION");
                             Write(log, root, p.Gen, "AllNonShiny", key, normal ?? shiny, normal is null ? "SHINY_FALLBACK" : Identity(normal, p) ? "OK" : "EVENT_OT_EXCEPTION");
                             var preferShiny = (species + form) % 2 == 0;
-                            Write(log, root, p.Gen, "Mixed", key, preferShiny ? shiny ?? normal : normal ?? shiny, "MIXED");
+                            var mixed = preferShiny ? shiny ?? normal : normal ?? shiny;
+                            Write(log, root, p.Gen, "Mixed", key, mixed, "MIXED");
+                            if ((shiny ?? normal) is PKM sh) collections["AllShiny"].Add(sh);
+                            if ((normal ?? shiny) is PKM ns) collections["AllNonShiny"].Add(ns);
+                            if (mixed != null) collections["Mixed"].Add(mixed);
                         }
                         catch (Exception ex)
                         {
@@ -241,6 +299,9 @@ namespace PKHeX.Core.AutoMod
                             log.Flush();
                         }
                     }
+                    if (originalSave != null)
+                        foreach (var (mode, entries) in collections)
+                            ExportSaveCopies(root, originalSave, mode, entries, log);
                 }
             }
             finally
