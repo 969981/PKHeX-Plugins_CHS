@@ -51,9 +51,11 @@ public static class SimpleEdits
     {
         Pikachu => form is not (0 or 8), // Cap Pikachus, Cosplay
         Pichu => form is 1, // Spiky-eared
-        Victini or Keldeo => true,
+        Victini or Keldeo or Marshadow => true,
+        Greninja => form is 1, // Ash-Greninja is only available from a shiny-locked Battle Bond distribution.
         Scatterbug or Spewpa or Vivillon => form is 19, // Poké Ball
         Hoopa or Volcanion or Cosmog or Cosmoem => true,
+        Ursaluna => form is 1, // Bloodmoon Ursaluna is only available from a shiny-locked encounter.
 
         Magearna => true, // Even though a shiny is available via HOME, can't generate as legal.
 
@@ -173,7 +175,16 @@ public static class SimpleEdits
 
         if (enc is EncounterStatic8N or EncounterStatic8NC or EncounterStatic8ND)
         {
-            pk.SetRaidShiny(shiny); //handles SWSH raids
+            // SWSH den shinies only allow XOR 0 (square) or 1 (star). Construct
+            // that PID directly instead of repeatedly sampling random PIDs until
+            // one happens to be both shiny and den-compatible.
+            uint xor = shiny switch
+            {
+                Shiny.AlwaysSquare => 0,
+                Shiny.AlwaysStar => 1,
+                _ => (uint)Util.Rand.Next(2),
+            };
+            pk.PID = ShinyUtil.GetShinyPID(pk.TID16, pk.SID16, pk.PID, xor);
             return;
         }
 

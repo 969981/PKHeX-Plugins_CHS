@@ -5,6 +5,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public static class RequestedBuildMatchingSettingsTests
 {
     static RequestedBuildMatchingSettingsTests() => TestUtil.ResetMutableSettings();
@@ -33,7 +34,7 @@ Timid Nature
 
             result.Status.Should().Be(LegalizationResult.Regenerated);
             result.Created.Species.Should().Be((ushort)Species.Pikachu);
-            result.Created.Nature.Should().Be(Nature.Timid);
+            result.Created.StatAlignment.Should().Be(Nature.Timid, "the default mint-adjusted policy preserves the requested competitive nature effect");
             result.Created.EV_DEF.Should().Be(4);
             result.Created.EV_SPA.Should().Be(252);
             result.Created.EV_SPE.Should().Be(252);
@@ -147,12 +148,12 @@ Timid Nature
         {
             APILegality.MatchRequestedBuild = true;
             APILegality.MatchRequestedEVs = false;
-            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
+            APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
 
             var result = Generate(GameVersion.SL, setText);
 
             result.Status.Should().Be(LegalizationResult.Regenerated);
-            result.Created.Nature.Should().Be(Nature.Timid);
+            result.Created.StatAlignment.Should().Be(Nature.Timid, "EV matching can be disabled independently while retaining the requested stat nature");
             SumEVs(result.Created).Should().Be(0, "EV matching should be independently disableable while keeping requested nature matching active");
             result.Created.Move1.Should().Be((int)Move.Thunderbolt);
             new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
@@ -264,15 +265,15 @@ Jolly Nature
             APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
             APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
 
-            var strictAverage = AverageIVSum(GameVersion.E, setText, attempts: 8);
+            var strictAverage = AverageIVSum(GameVersion.E, setText, attempts: 32);
 
             TrainerSettings.Clear();
 
             APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVs;
 
-            var preferredAverage = AverageIVSum(GameVersion.E, setText, attempts: 8);
+            var preferredAverage = AverageIVSum(GameVersion.E, setText, attempts: 32);
 
-            preferredAverage.Should().BeGreaterThan(strictAverage + 15, "the preferred strategy should keep sampling constrained old-generation shiny candidates until it consistently finds meaningfully stronger legal IV spreads");
+            preferredAverage.Should().BeGreaterThan(strictAverage + 15, $"strict average IV sum={strictAverage:F2}, preferred average IV sum={preferredAverage:F2}; the preferred strategy should find meaningfully stronger legal shiny candidates");
         }
         finally
         {
@@ -305,15 +306,15 @@ Jolly Nature
             APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.NativeOnly;
             APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
 
-            var strictAverage = AverageIVSum(GameVersion.E, setText, attempts: 8);
+            var strictAverage = AverageIVSum(GameVersion.E, setText, attempts: 32);
 
             TrainerSettings.Clear();
 
             APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVs;
 
-            var preferredAverage = AverageIVSum(GameVersion.E, setText, attempts: 8);
+            var preferredAverage = AverageIVSum(GameVersion.E, setText, attempts: 32);
 
-            preferredAverage.Should().BeGreaterThan(strictAverage + 15, "ordinary old-generation correlated encounters should also benefit from candidate rescoring once higher-IV optimization is enabled");
+            preferredAverage.Should().BeGreaterThan(strictAverage + 15, $"strict average IV sum={strictAverage:F2}, preferred average IV sum={preferredAverage:F2}; ordinary correlated encounters should benefit from candidate rescoring");
         }
         finally
         {

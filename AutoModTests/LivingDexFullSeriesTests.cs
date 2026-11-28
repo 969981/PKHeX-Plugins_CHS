@@ -39,11 +39,128 @@ public static class LivingDexFullSeriesTests
         SupportedMainlineVersions.Select(version => new object[] { version });
 
     [Theory]
+    [InlineData(R)]
+    [InlineData(S)]
+    [InlineData(E)]
+    [InlineData(FR)]
+    [InlineData(LG)]
+    public static void Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings(GameVersion version)
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Jirachi);
+        var generated = new List<PKM>();
+
+        var report = trainer.GenerateLivingDex(personal, new LivingDexConfig { SetShiny = true }, generated.Add, CancellationToken.None);
+
+        report.Cancelled.Should().BeFalse();
+        report.FailedTargets.Should().BeEmpty();
+        generated.Should().ContainSingle();
+        generated[0].IsShiny.Should().BeTrue("the shiny-capable Gen 3 WISHMKR encounter must honor the request");
+        new LegalityAnalysis(generated[0]).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public static void ShinyArceusForm_FromBDSP_CanTransferIntoPLA()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sourceTrainer = new SimpleTrainerInfo(BD) { OT = "ALMUT" };
+        sourceTrainer.GetRandomEncounter((ushort)Species.Arceus, 1, true, false, out var source).Should().BeTrue();
+        source.Should().NotBeNull();
+        source!.Form.Should().Be(1);
+        source.IsShiny.Should().BeTrue();
+        new LegalityAnalysis(source).Valid.Should().BeTrue();
+
+        var transferred = EntityConverter.ConvertToType(source, typeof(PA8), out _);
+        transferred.Should().NotBeNull();
+        transferred!.Form = 1;
+        transferred.Form.Should().Be(1);
+        transferred.IsShiny.Should().BeTrue();
+        new LegalityAnalysis(transferred).Valid.Should().BeTrue();
+
+        sourceTrainer.GetRandomEncounter((ushort)Species.Arceus, 0, true, false, out var normalSource).Should().BeTrue();
+        var legendForm = EntityConverter.ConvertToType(normalSource!, typeof(PA8), out _);
+        legendForm.Should().NotBeNull();
+        legendForm!.Form = 18;
+        legendForm.IsShiny.Should().BeTrue();
+        new LegalityAnalysis(legendForm).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public static void ShinyGimmighoul_WithRecommendedBuildCanTransferIntoZA()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(ZA) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(ZA), (ushort)Species.Gimmighoul);
+
+        var generated = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = true,
+            SetAlpha = false,
+            UseRecommendedBattleBuild = true,
+        }).ToArray();
+
+        generated.Should().ContainSingle();
+        generated[0].IsShiny.Should().BeTrue("a compatible shiny Scarlet/Violet source is available for Gimmighoul");
+        new LegalityAnalysis(generated[0]).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public static void Gen7ZygardeShinyRequest_UsesTheDistributionEncounter()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(UM) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(UM), (ushort)Species.Zygarde);
+
+        var generated = trainer.GenerateLivingDex(personal, new LivingDexConfig { SetShiny = true }).ToArray();
+
+        generated.Should().ContainSingle();
+        generated[0].IsShiny.Should().BeTrue("a legal shiny Zygarde was distributed for Gen 7 games");
+        new LegalityAnalysis(generated[0]).Valid.Should().BeTrue();
+    }
+
+    [Fact]
+    public static void Gen7Zygarde_50PercentCanBeShinyBut10PercentIsLocked()
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(UM) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(UM), (ushort)Species.Zygarde);
+        var generated = trainer.GenerateLivingDex(personal, new LivingDexConfig
+        {
+            IncludeForms = true,
+            SetShiny = true,
+        }).ToArray();
+
+        var fiftyPercent = generated.Single(pk => pk.Form == 0);
+        var tenPercent = generated.Single(pk => pk.Form == 1);
+        fiftyPercent.IsShiny.Should().BeTrue("the Gen 7 shiny Zygarde distribution is the 50% form");
+        tenPercent.IsShiny.Should().BeFalse("the embedded legal distribution records do not provide a shiny 10% form");
+        new LegalityAnalysis(fiftyPercent).Valid.Should().BeTrue();
+        new LegalityAnalysis(tenPercent).Valid.Should().BeTrue();
+    }
+
+    [Theory]
     [MemberData(nameof(GetSupportedMainlineVersions))]
     public static void AllFormsLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion(GameVersion version)
     {
-        ConfigureGeneration();
         using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
         var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
         RecentTrainerCache.SetRecentTrainer(trainer);
         var personal = GameData.GetPersonal(version);
@@ -75,11 +192,13 @@ public static class LivingDexFullSeriesTests
         report.TargetResults.Should().NotBeEmpty();
         report.TargetResults.Should().OnlyContain(result => result.Succeeded);
         report.Generated.Should().Be(generated.Count);
+        AssertSpeciesCoverage(generated, personal, version);
 
         var targetKeys = report.TargetResults
             .Select(result => (result.Target.Species, result.Target.Form, result.Target.FormArgument))
             .ToArray();
         targetKeys.Should().OnlyHaveUniqueItems();
+        AssertAllFormTargets(targetKeys, personal, trainer.Context, trainer.Generation, version);
 
         var generatedKeys = generated
             .Select(pk => (pk.Species, pk.Form, GetFormArgument(pk)))
@@ -98,10 +217,24 @@ public static class LivingDexFullSeriesTests
 
     [Theory]
     [MemberData(nameof(GetSupportedMainlineVersions))]
-    public static void AllFormsShinyLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion(GameVersion version)
+    public static void AllFormsShinyLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion(GameVersion version) =>
+        VerifyShinyAllFormsLivingDex(version, false);
+
+    private static readonly GameVersion[] RecommendedBuildRepresentativeVersions =
+        [E, Pt, B2, X, UM, SW, ZA];
+
+    public static IEnumerable<object[]> GetRecommendedBuildVersions() =>
+        RecommendedBuildRepresentativeVersions.Select(version => new object[] { version });
+
+    [Theory]
+    [MemberData(nameof(GetRecommendedBuildVersions))]
+    public static void AllFormsShinyRecommendedLivingDex_IsCompleteAndLegalForRepresentativeVersions(GameVersion version) =>
+        VerifyShinyAllFormsLivingDex(version, true);
+    private static void VerifyShinyAllFormsLivingDex(GameVersion version, bool useRecommendedBattleBuild)
     {
-        ConfigureGeneration();
         using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
         var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
         RecentTrainerCache.SetRecentTrainer(trainer);
         var personal = GameData.GetPersonal(version);
@@ -111,6 +244,7 @@ public static class LivingDexFullSeriesTests
             IncludeForms = true,
             SetShiny = true,
             SetAlpha = false,
+            UseRecommendedBattleBuild = useRecommendedBattleBuild,
         };
 
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
@@ -128,6 +262,7 @@ public static class LivingDexFullSeriesTests
         report.TargetResults.Should().NotBeEmpty();
         report.TargetResults.Should().OnlyContain(result => result.Succeeded);
         report.Generated.Should().Be(generated.Count);
+        AssertSpeciesCoverage(generated, personal, version);
 
         var targetKeys = report.TargetResults
             .Select(result => (result.Target.Species, result.Target.Form, result.Target.FormArgument))
@@ -137,12 +272,22 @@ public static class LivingDexFullSeriesTests
             .ToArray();
         targetKeys.Should().OnlyHaveUniqueItems();
         generatedKeys.Should().OnlyHaveUniqueItems();
+        AssertAllFormTargets(targetKeys, personal, trainer.Context, trainer.Generation, version);
         generatedKeys.Should().BeEquivalentTo(targetKeys,
             $"the streamed shiny entries must cover each persisted all-forms target for {version}");
         generated.Should().OnlyContain(pk =>
             personal.IsSpeciesInGame(pk.Species) &&
             personal.IsPresentInGame(pk.Species, pk.Form));
         generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+        generated
+            .Where(pk => !pk.IsShiny && !IsExpectedShinyPreferenceFallback(trainer, pk))
+            .Select(pk =>
+            {
+                var analysis = new LegalityAnalysis(pk);
+                return $"{GameInfo.Strings.Species[pk.Species]}:{pk.Form} format={pk.Format} encounter={analysis.EncounterOriginal?.GetType().Name} encounterShiny={analysis.EncounterOriginal?.Shiny}";
+            })
+            .Should()
+            .BeEmpty($"all-forms shiny Living Dex should only relax shiny for locked or encounter-constrained targets in {version}");
     }
 
     [Theory]
@@ -150,8 +295,9 @@ public static class LivingDexFullSeriesTests
     [InlineData(ZA)]
     public static void AllFormsShinyAlphaLivingDex_IsCompleteAndLegalForAlphaVersions(GameVersion version)
     {
-        ConfigureGeneration();
         using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
         var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
         RecentTrainerCache.SetRecentTrainer(trainer);
         var personal = GameData.GetPersonal(version);
@@ -171,6 +317,7 @@ public static class LivingDexFullSeriesTests
         report.TargetResults.Should().NotBeEmpty();
         report.TargetResults.Should().OnlyContain(result => result.Succeeded);
         report.Generated.Should().Be(generated.Count);
+        AssertSpeciesCoverage(generated, personal, version);
 
         var targetKeys = report.TargetResults
             .Select(result => (result.Target.Species, result.Target.Form, result.Target.FormArgument))
@@ -186,12 +333,153 @@ public static class LivingDexFullSeriesTests
             personal.IsSpeciesInGame(pk.Species) &&
             personal.IsPresentInGame(pk.Species, pk.Form));
         generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+        generated
+            .Where(pk => !pk.IsShiny && !IsExpectedShinyPreferenceFallback(trainer, pk, allowPLAArceusAlpha: true))
+            .Select(pk =>
+            {
+                var analysis = new LegalityAnalysis(pk);
+                return $"{GameInfo.Strings.Species[pk.Species]}:{pk.Form} format={pk.Format} encounter={analysis.EncounterOriginal?.GetType().Name} encounterShiny={analysis.EncounterOriginal?.Shiny}";
+            })
+            .Should()
+            .BeEmpty($"all-forms shiny Alpha Living Dex should only relax shiny for locked or encounter-constrained targets in {version}");
     }
 
+    private static void AssertSpeciesCoverage(IEnumerable<PKM> generated, IPersonalTable personal, GameVersion version)
+    {
+        // Derive the species oracle from game data, independently of the generator's target report.
+        var expectedSpecies = Enumerable.Range(1, personal.MaxSpeciesID)
+            .Select(id => (ushort)id)
+            .Where(personal.IsSpeciesInGame);
+        generated.Select(pk => pk.Species).Distinct().Should().BeEquivalentTo(expectedSpecies,
+            $"every available species must have a stored target in {version}");
+    }
     private static uint GetFormArgument(PKM pk) =>
         pk.Species == (ushort)Species.Alcremie && pk is IFormArgument argument
             ? argument.FormArgument
             : 0;
+
+    private static (ushort Species, byte Form, uint FormArgument)[] GetExpectedAllFormTargets(
+        IPersonalTable personal,
+        EntityContext context,
+        byte generation)
+    {
+        const int alcremieDecorations = 7;
+        var targets = new List<(ushort Species, byte Form, uint FormArgument)>();
+        var strings = GameInfo.Strings;
+        for (int id = 1; id <= personal.MaxSpeciesID; id++)
+        {
+            var species = (ushort)id;
+            if (!personal.IsSpeciesInGame(species))
+                continue;
+
+            var formCount = (int)personal[species].FormCount;
+            if (formCount == 1 && FormInfo.HasFormSelection(personal[species], species, generation))
+                formCount = FormConverter.GetFormList(species, strings.types, strings.forms, GameInfo.GenderSymbolUnicode, context).Length;
+            if (species == (ushort)Species.Alcremie)
+                formCount *= alcremieDecorations;
+
+            for (int index = 0; index < formCount; index++)
+            {
+                var form = (byte)index;
+                uint formArgument = 0;
+                if (species == (ushort)Species.Alcremie)
+                {
+                    form = (byte)(index / alcremieDecorations);
+                    formArgument = (uint)(index % alcremieDecorations);
+                }
+
+                if (!personal.IsPresentInGame(species, form) || IsExcludedLivingDexForm(species, form, context, generation))
+                    continue;
+
+                targets.Add((species, form, formArgument));
+            }
+        }
+
+        return [.. targets];
+    }
+
+    private static void AssertAllFormTargets(
+        (ushort Species, byte Form, uint FormArgument)[] actual,
+        IPersonalTable personal,
+        EntityContext context,
+        byte generation,
+        GameVersion version)
+    {
+        var expected = GetExpectedAllFormTargets(personal, context, generation).ToHashSet();
+        var found = actual.ToHashSet();
+        var missing = expected.Except(found).Take(24).ToArray();
+        var unexpected = found.Except(expected).Take(24).ToArray();
+        missing.Should().BeEmpty($"the all-form generator omitted targets for {version}; missing={string.Join(", ", missing)}");
+        unexpected.Should().BeEmpty($"the all-form generator emitted targets outside the game's stored forms for {version}; unexpected={string.Join(", ", unexpected)}");
+    }
+
+    private static bool IsExcludedLivingDexForm(ushort species, byte form, EntityContext context, byte generation)
+    {
+        if (FormInfo.IsLordForm(species, form, context) ||
+            FormInfo.IsBattleOnlyForm(species, form, generation) ||
+            FormInfo.IsFusedForm(species, form, generation) ||
+            (FormInfo.IsTotemForm(species, form) && context is not EntityContext.Gen7))
+            return true;
+
+        return (Species)species switch
+        {
+            Species.Floette when form == 5 && context < EntityContext.Gen9a => true,
+            Species.Shaymin or Species.Furfrou or Species.Hoopa when form != 0 && generation <= 6 => true,
+            Species.Arceus when generation == 4 && form == 9 => true,
+            Species.Greninja when context == EntityContext.Gen9a && form == 1 => true,
+            Species.Scatterbug when context == EntityContext.Gen9a && form != 4 => true,
+            Species.Spewpa or Species.Vivillon when context == EntityContext.Gen9a && form is not (4 or 8) => true,
+            Species.Scatterbug or Species.Spewpa when form == 19 => true,
+            Species.Zygarde when context == EntityContext.Gen9a && form is 0 or 1 => true,
+            Species.Magearna when (context is EntityContext.Gen7 or EntityContext.Gen9a) && form == 1 => true,
+            Species.Gimmighoul when context == EntityContext.Gen9a && form == 1 => true,
+            Species.Koraidon or Species.Miraidon when form != 0 => true,
+            _ => false,
+        };
+    }
+
+    private sealed class SingleSpeciesPersonalTable(IPersonalTable inner, ushort species) : IPersonalTable
+    {
+        public ushort MaxSpeciesID => species;
+        public int Count => inner.Count;
+        public PersonalInfo this[int index] => inner[index];
+        public PersonalInfo this[ushort requestedSpecies, byte form] => inner[requestedSpecies, form];
+        public PersonalInfo GetFormEntry(ushort requestedSpecies, byte form) => inner.GetFormEntry(requestedSpecies, form);
+        public int GetFormIndex(ushort requestedSpecies, byte form) => inner.GetFormIndex(requestedSpecies, form);
+        public bool IsSpeciesInGame(ushort requestedSpecies) => requestedSpecies == species;
+        public bool IsPresentInGame(ushort requestedSpecies, byte form) => requestedSpecies == species;
+    }
+
+    private static bool IsExpectedShinyPreferenceFallback(ITrainerInfo trainer, PKM pk, bool allowPLAArceusAlpha = false)
+    {
+        var analysis = new LegalityAnalysis(pk);
+        if (!analysis.Valid)
+            return false;
+
+        if (SimpleEdits.IsShinyLockedSpeciesForm(pk.Species, pk.Form) ||
+            (trainer.Context is EntityContext.Gen1 or EntityContext.Gen2) && pk.Species == (ushort)Species.Mew ||
+            trainer.Context == EntityContext.Gen7b && pk.Species == (ushort)Species.Mew ||
+            trainer.Context == EntityContext.Gen7 && pk.Species == (ushort)Species.Zeraora ||
+            trainer.Context == EntityContext.Gen1 && pk.Species == (ushort)Species.Jynx ||
+            trainer.Context == EntityContext.Gen2 && pk.Species == (ushort)Species.Unown && pk.Form is not (8 or 21) ||
+            pk.Species == (ushort)Species.Vivillon && pk.Form is 18 or 19)
+            return true;
+
+        if (analysis.EncounterOriginal?.Shiny != Shiny.Never)
+            return false;
+
+        return (pk.Species == (ushort)Species.Celebi && pk.Format is >= 3 and <= 6) ||
+            (trainer.Context == EntityContext.Gen5 && (pk.Species == (ushort)Species.Reshiram || pk.Species == (ushort)Species.Zekrom)) ||
+            (trainer.Context == EntityContext.Gen6 && pk.Species == (ushort)Species.Zygarde) ||
+            (trainer.Context == EntityContext.Gen7 && pk.Species == (ushort)Species.Zygarde && pk.Form == 1) ||
+            (pk.Species == (ushort)Species.Arceus && pk.Format is 4 or 5) ||
+            (pk.Species == (ushort)Species.Meloetta && pk.Format is >= 5 and <= 7) ||
+            trainer.Context == EntityContext.Gen7 && FormInfo.IsTotemForm(pk.Species, pk.Form) ||
+            trainer.Context == EntityContext.Gen7b && pk.Species == (ushort)Species.Pikachu && pk.Form == 8 ||
+            trainer.Context == EntityContext.Gen7b && pk.Species == (ushort)Species.Eevee && pk.Form == 1 ||
+            trainer.Context == EntityContext.Gen9a && (pk.Species == (ushort)Species.Floette && pk.Form == 5 || pk.Species == (ushort)Species.Meloetta) ||
+            allowPLAArceusAlpha && trainer.Context == EntityContext.Gen8a && pk.Species == (ushort)Species.Arceus;
+    }
 
     private static void ConfigureGeneration()
     {

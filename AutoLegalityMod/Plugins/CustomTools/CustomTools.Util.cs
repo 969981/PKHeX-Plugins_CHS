@@ -63,17 +63,7 @@ public partial class CustomTools
     /// </summary>
     internal static bool IsSameVersionPair(PKM pk, SaveFile sav)
     {
-        var pkVersion = pk.Version;
-        var savVersion = sav.Version;
-
-        if ((pkVersion is GameVersion.SW or GameVersion.SH) && (savVersion is GameVersion.SW or GameVersion.SH)) return true;
-        if ((pkVersion is GameVersion.BD or GameVersion.SP) && (savVersion is GameVersion.BD or GameVersion.SP)) return true;
-        if (pkVersion == GameVersion.PLA && savVersion == GameVersion.PLA) return true;
-        if ((pkVersion is GameVersion.GP or GameVersion.GE) && (savVersion is GameVersion.GP or GameVersion.GE)) return true;
-        if ((pkVersion is GameVersion.SL or GameVersion.VL) && (savVersion is GameVersion.SL or GameVersion.VL)) return true;
-        if (pkVersion == GameVersion.ZA && savVersion == GameVersion.ZA) return true;
-
-        return false;
+        return IsSameVersionPair(pk.Version, sav.Version);
     }
 
     /// <summary>
@@ -82,6 +72,9 @@ public partial class CustomTools
     /// </summary>
     internal static bool IsSameVersionPair(GameVersion v1, GameVersion v2)
     {
+        if ((v1 is GameVersion.R or GameVersion.S or GameVersion.RS) && (v2 is GameVersion.R or GameVersion.S or GameVersion.RS)) return true;
+        if ((v1 is GameVersion.FR or GameVersion.LG or GameVersion.FRLG) && (v2 is GameVersion.FR or GameVersion.LG or GameVersion.FRLG)) return true;
+        if (v1 == GameVersion.E && v2 == GameVersion.E) return true;
         if ((v1 is GameVersion.SW or GameVersion.SH) && (v2 is GameVersion.SW or GameVersion.SH)) return true;
         if ((v1 is GameVersion.BD or GameVersion.SP) && (v2 is GameVersion.BD or GameVersion.SP)) return true;
         if (v1 == GameVersion.PLA && v2 == GameVersion.PLA) return true;
@@ -312,6 +305,18 @@ public partial class CustomTools
     internal static void ClearOTTrash(PKM pk, string otName)
     {
         Span<byte> trash = pk.OriginalTrainerTrash;
+
+        if (pk is PK3 pk3)
+        {
+            // GBA OT data uses the one-byte Gen3 character table, not UTF-16.
+            // Japanese PK3 data has a zero-filled final byte after the FF-prefill region.
+            trash.Clear();
+            var prefillLength = pk3.Japanese ? Math.Min(6, trash.Length) : trash.Length;
+            trash[..prefillLength].Fill(StringConverter3.TerminatorByte);
+            pk3.OriginalTrainerName = otName;
+            return;
+        }
+
         trash.Clear();
 
         int maxLength = trash.Length / 2;

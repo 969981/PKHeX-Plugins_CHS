@@ -27,6 +27,7 @@ function Invoke-LongSuites {
         'LivingDexEmeraldRegressionTests',
         'LivingDexEmeraldSaveFileTests',
         'LivingDexExternalSaveDiagnosticTests',
+        'LivingDexFullSeriesTests',
         'LivingDexPerformanceRegressionTests',
         'LivingDexPerformanceTests',
         'LivingDexRecommendedBuildTests',
@@ -41,7 +42,14 @@ function Invoke-LongSuites {
     )
 
     $failedSuites = [System.Collections.Generic.List[string]]::new()
+    $skippedSuites = [System.Collections.Generic.List[string]]::new()
+    $externalRibbonSave = Join-Path $PSScriptRoot 'logs\main'
     foreach ($className in $longTestClasses) {
+        if ($className -eq 'RibbonBatchExternalSaveDiagnosticTests' -and -not (Test-Path -LiteralPath $externalRibbonSave -PathType Leaf)) {
+            $skippedSuites.Add("$className requires external Sword/Shield save at logs/main")
+            Write-Warning "Skipping ${className}: external save logs/main is not present."
+            continue
+        }
         try {
             Invoke-TestSuite "long-running $className" "Category=LongRunning&FullyQualifiedName~$className"
         }
@@ -51,6 +59,9 @@ function Invoke-LongSuites {
         }
     }
 
+    if ($skippedSuites.Count -gt 0) {
+        Write-Host "Skipped long-running suites: $($skippedSuites -join ', ')" -ForegroundColor Yellow
+    }
     if ($failedSuites.Count -gt 0) {
         throw "Long-running suites failed: $($failedSuites -join ', ')"
     }

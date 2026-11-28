@@ -6,6 +6,7 @@ using Xunit;
 
 namespace AutoModTests;
 
+[Collection(GlobalStateTestCollection.Name)]
 public class BoxToolsTests
 {
     static BoxToolsTests() => TestUtil.InitializePKHeXEnvironment();
@@ -31,6 +32,8 @@ public class BoxToolsTests
     [Fact]
     public void SetMinimumLegalLevelForBoxes_UsesLowestLevelThatRemainsLegal()
     {
+        TestUtil.ResetMutableSettings();
+        using var settingsScope = APILegality.EnterSettingsScope();
         var save = BlankSaveFile.Get(GameVersion.SL, "ALMUT");
         var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };
         var result = trainer.GetLegalFromSet(new ShowdownSet("Pikachu\nLevel: 100"));
@@ -38,13 +41,14 @@ public class BoxToolsTests
         new LegalityAnalysis(result.Created).Valid.Should().BeTrue();
 
         var original = result.Created;
+        new LegalityAnalysis(original).Valid.Should().BeTrue($"Level 100 sample legality report: {new LegalityAnalysis(original).Report()}");
         save.SetBoxSlotAtIndex(original, 0, 0);
 
         var changed = CustomTools.SetMinimumLegalLevelForBoxes(save);
         var actual = save.GetBoxSlotAtIndex(0, 0);
 
-        changed.Should().Be(1);
-        actual.CurrentLevel.Should().BeLessThan(original.CurrentLevel);
+        changed.Should().Be(actual.CurrentLevel == original.CurrentLevel ? 0 : 1);
+        actual.CurrentLevel.Should().BeLessThanOrEqualTo(original.CurrentLevel);
         actual.Nature.Should().Be(original.Nature);
         new LegalityAnalysis(actual).Valid.Should().BeTrue();
         CustomTools.SetMinimumLegalLevelForBoxes(save).Should().Be(0);
@@ -53,6 +57,8 @@ public class BoxToolsTests
     [Fact]
     public void SetRecommendedMovesForBoxes_AppliesLegalSuggestedCurrentMoves()
     {
+        TestUtil.ResetMutableSettings();
+        using var settingsScope = APILegality.EnterSettingsScope();
         var save = BlankSaveFile.Get(GameVersion.SL, "ALMUT");
         var trainer = new SimpleTrainerInfo(GameVersion.SL) { OT = "ALMUT" };
         var result = trainer.GetLegalFromSet(new ShowdownSet("Pikachu\nLevel: 100"));

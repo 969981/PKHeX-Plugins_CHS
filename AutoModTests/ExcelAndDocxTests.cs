@@ -401,8 +401,8 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             sstXml.Should().Contain("喷射火焰");
 
             // Verify legality
-            sstXml.Should().Contain("✅ 合法");
-            sstXml.Should().Contain("❌ 不合法");
+            sstXml.Should().Contain("✓ 合法");
+            sstXml.Should().Contain("✗ 非法");
 
             output.WriteLine("All Pokemon data found in Excel shared strings");
         }
@@ -450,7 +450,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             var wbEntry = zip.GetEntry("xl/workbook.xml")!;
             using var wbStream = wbEntry.Open();
             var wbXml = new StreamReader(wbStream).ReadToEnd();
-            wbXml.Should().Contain("宝可梦数据");
+            wbXml.Should().Contain("宝可梦盒子报告");
             wbXml.Should().Contain("存档摘要");
 
             output.WriteLine("Two-sheet Excel verified");
@@ -504,7 +504,7 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             var sstXml = new StreamReader(sstStream).ReadToEnd();
 
             sstXml.Should().Contain("TSV", "header should contain TSV column");
-            sstXml.Should().Contain("训练家语言", "header should contain trainer language column");
+            sstXml.Should().Contain("训练家 语言", "header should contain trainer language column");
         }
         finally
         {

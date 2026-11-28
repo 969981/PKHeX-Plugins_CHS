@@ -397,6 +397,8 @@ public static class EggTests
         {
             egg.IsEgg.Should().BeTrue("Generated PKM should be an egg");
             egg.Language.Should().Be((int)lang, $"Egg language should match save ({lang})");
+            egg.Format.Should().Be(sav.Generation, "eggs cannot be transferred from an older generation into this save");
+            egg.IsShiny.Should().BeFalse("the regular living egg dex should not infer a shiny request from an empty PKM");
             new LegalityAnalysis(egg).Valid.Should().BeTrue($"Generated egg should be legal for {lang}");
             Debug.WriteLine($"  {egg.Species}: {SpeciesName.GetSpeciesName(egg.Species, (int)lang)} - IsEgg={egg.IsEgg}, Valid={new LegalityAnalysis(egg).Valid}");
         }

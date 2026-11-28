@@ -133,6 +133,8 @@ public static class ShowdownEdits
         else
         {
             pk.SetNature(val);
+            if (!allowMintAdjusted && pk.Format >= 8)
+                pk.StatAlignment = pk.Nature;
         }
 
         if (pk.Format >= 8 && pk.StatAlignment != pk.Nature && pk.StatAlignment is 0 or Nature.Docile or Nature.Bashful or >= Nature.Quirky) // Only Serious Mint for Neutral Natures

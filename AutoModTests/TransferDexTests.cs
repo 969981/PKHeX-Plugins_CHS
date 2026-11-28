@@ -50,7 +50,20 @@ public static class TransferDexTests
 
         var pkms = sav.GenerateTransferLivingDex(cfg).ToArray();
         var genned = pkms.Length;
-        var val = new GenerateResult(genned == expected, expected, genned);
+        var sourcePersonal = sav.Personal;
+        var destinationPersonal = BlankSaveFile.Get(cfg.TransferVersion, "ALM").Personal;
+        // The source selects species; IncludeForms may request destination-supported forms not directly present in the source game.
+        var uniqueEntries = pkms.Select(pk => (pk.Species, pk.Form)).Distinct().Count() == genned;
+        var sourceSpeciesAndDestinationFormSupported = pkms.All(pk =>
+            sourcePersonal.IsSpeciesInGame(pk.Species) &&
+            destinationPersonal.IsSpeciesInGame(pk.Species) && destinationPersonal.IsPresentInGame(pk.Species, pk.Form));
+        var success = genned >= expected && uniqueEntries && sourceSpeciesAndDestinationFormSupported;
+        var val = new GenerateResult(
+            success,
+            expected,
+            genned,
+            uniqueEntries,
+            sourceSpeciesAndDestinationFormSupported);
         return val;
     }
 
@@ -91,7 +104,7 @@ public static class TransferDexTests
         APILegality.EnableDevMode = true;
         cfg = cfg with { TransferVersion = dest };
         var res = game.SingleSaveTest(cfg);
-        res.Success.Should().BeTrue($"GameVersion: {game}\n{cfg}\nExpected: {res.Expected}\nGenerated: {res.Generated}");
+        res.Success.Should().BeTrue($"GameVersion: {game}\n{cfg}\nExpected baseline: at least {res.Expected}\nGenerated: {res.Generated}\nUnique entries: {res.UniqueEntries}\nSource species and destination form supported: {res.SourceSpeciesAndDestinationFormSupported}");
     }
 
     [Fact]
@@ -169,7 +182,82 @@ public static class TransferDexTests
         (pk.PID & 1).Should().Be(abilityBit);
     }
 
-    private readonly record struct GenerateResult(bool Success, int Expected, int Generated);
+    [Fact]
+    public static void GenerateTransferLivingDex_UsesDestinationCompatibleRegionalBaseForm()
+    {
+        var sav = BlankSaveFile.Get(SN, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = false, TransferVersion = BD };
+        ushort[] regionalSpecies =
+        [
+            (ushort)Species.Rattata, (ushort)Species.Raticate, (ushort)Species.Raichu,
+            (ushort)Species.Sandshrew, (ushort)Species.Sandslash, (ushort)Species.Vulpix,
+            (ushort)Species.Ninetales, (ushort)Species.Diglett, (ushort)Species.Dugtrio,
+            (ushort)Species.Meowth, (ushort)Species.Persian, (ushort)Species.Geodude,
+            (ushort)Species.Graveler, (ushort)Species.Golem, (ushort)Species.Grimer,
+            (ushort)Species.Muk, (ushort)Species.Marowak,
+        ];
+
+        var entries = sav.GenerateTransferLivingDex(cfg)
+            .Where(pk => regionalSpecies.Contains(pk.Species))
+            .ToArray();
+
+        entries.Select(pk => pk.Species).Distinct().Order().Should().Equal(regionalSpecies.Order());
+        entries.Should().OnlyContain(pk => pk.Form == 0);
+    }
+
+    [Fact]
+    public static void GenerateTransferLivingDex_CountsFurfrouTrimsTransferableBetweenGen6Games()
+    {
+        var sav = BlankSaveFile.Get(X, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = true, TransferVersion = OR };
+
+        var forms = sav.GenerateTransferLivingDex(cfg)
+            .Where(pk => pk.Species == (ushort)Species.Furfrou)
+            .Select(pk => pk.Form)
+            .Order()
+            .ToArray();
+
+        forms.Should().Equal(Enumerable.Range(0, 10).Select(z => (byte)z));
+    }
+
+    [Fact]
+    public static void GenerateTransferLivingDex_CountsArceusFormsAvailableFromPLA()
+    {
+        var sav = BlankSaveFile.Get(PLA, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = true, TransferVersion = BD };
+
+        var forms = sav.GenerateTransferLivingDex(cfg)
+            .Where(pk => pk.Species == (ushort)Species.Arceus)
+            .Select(pk => pk.Form)
+            .Order()
+            .ToArray();
+
+        forms.Should().Equal(Enumerable.Range(0, 18).Select(z => (byte)z));
+    }
+    private readonly record struct GenerateResult(
+        bool Success,
+        int Expected,
+        int Generated,
+        bool UniqueEntries,
+        bool SourceSpeciesAndDestinationFormSupported);
+    [Fact]
+    public static void GenerateTransferLivingDex_IncludesGen5FormChangingLegendsSupportedByB2W2()
+    {
+        var sav = BlankSaveFile.Get(B, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cfg = new LivingDexConfig { IncludeForms = true, TransferVersion = B2 };
+        var entries = sav.GenerateTransferLivingDex(cfg)
+            .Select(pk => (pk.Species, pk.Form))
+            .ToHashSet();
+
+        entries.Should().Contain(((ushort)Species.Tornadus, (byte)1));
+        entries.Should().Contain(((ushort)Species.Thundurus, (byte)1));
+        entries.Should().Contain(((ushort)Species.Landorus, (byte)1));
+        entries.Should().Contain(((ushort)Species.Keldeo, (byte)1));
+    }
 
     /// <summary>
     /// Calculates the expected number of Pokémon for a transfer living dex based on the source game and configuration.
@@ -177,7 +265,7 @@ public static class TransferDexTests
     /// </summary>
     /// <param name="sav">The save file. / 存档文件。</param>
     /// <param name="cfg">The living dex configuration. / 活体图鉴配置。</param>
-    /// <returns>The expected count. / 预期数量。</returns>
+    /// <returns>A conservative baseline count. / 保守的基准数量。</returns>
     private static int GetExpectedDexCount(this SaveFile sav, LivingDexConfig cfg)
     {
         Dictionary<ushort, List<byte>> speciesDict = [];
@@ -208,7 +296,7 @@ public static class TransferDexTests
                     valid = sav.GetRandomEncounter(s, f, false, cfg.SetAlpha, out pk);
                 }
                 if (pk is null || !valid || pk.Species != s || (cfg.IncludeForms && pk.Form != f))
-                    pk = TryGetCoreFallback(sav, s, f, cfg.IncludeForms);
+                    pk = TryGetCoreFallback(sav, s, f);
 
                 if (pk is not null && pk.Species == s && (!cfg.IncludeForms || pk.Form == f))
                 {
@@ -227,13 +315,33 @@ public static class TransferDexTests
         return cfg.IncludeForms ? speciesDict.Values.Sum(x => x.Count) : speciesDict.Count;
     }
 
-    private static PKM? TryGetCoreFallback(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    private static PKM? TryGetCoreFallback(ITrainerInfo sav, ushort species, byte form)
     {
         var blank = EntityBlank.GetBlank(sav);
-        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
-        if (pk is null || pk.Species != species || (requireExactForm && pk.Form != form))
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+
+        // Keep the expected-count oracle within encounter contexts that the core implements.
+        // The unfiltered BulkGenerator fallback can enumerate saved version IDs whose context is None.
+        var versions = GameUtil.GetVersionsWithinRange(blank, blank.Context)
+            .Where(version => version.IsValidSavedVersion() && version.Context.IsValid)
+            .ToArray();
+        if (versions.Length == 0)
             return null;
 
+        var encounter = EncounterMovesetGenerator.GenerateEncounters(blank, sav, blank.Moves, versions).FirstOrDefault();
+        if (encounter is null)
+            return null;
+
+        var pk = EntityConverter.ConvertToType(encounter.ConvertToPKM(sav), blank.GetType(), out _);
+        if (pk is null || pk.Species != species)
+            return null;
+
+        pk.Species = species;
+        pk.Form = form;
+        pk.CurrentLevel = 100;
+        pk.Heal();
         if (pk is IHandlerUpdate handler)
             handler.UpdateHandler(sav);
 

@@ -150,8 +150,6 @@ public partial class CustomTools
             System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
         }
 
-        ApplyTrainerInfo(clone, trainerData);
-
         bool isMysteryGift = clone.FatefulEncounter;
         if (!isMysteryGift)
         {
@@ -159,6 +157,8 @@ public partial class CustomTools
         }
 
         clone.Version = sav.Version;
+
+        ApplyTrainerInfo(clone, trainerData);
 
         if (!pk.IsNicknamed)
             clone.ClearNickname();
@@ -194,13 +194,13 @@ public partial class CustomTools
             System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
         }
 
-        ApplyTrainerInfo(clone, trainerData);
-
         bool isMysteryGift = clone.FatefulEncounter;
         if (!isMysteryGift)
         {
             clone.Language = trainerData.Language;
         }
+
+        ApplyTrainerInfo(clone, trainerData);
 
         if (!pk.IsNicknamed)
             clone.ClearNickname();

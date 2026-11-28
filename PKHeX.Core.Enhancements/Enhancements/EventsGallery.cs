@@ -2,6 +2,8 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace PKHeX.Core.Enhancements;
 
@@ -21,6 +23,7 @@ public static class EventsGallery
     /// 获取仓库最新 Release 元数据的 GitHub API 地址（用于解析最新发布的下载链接）。
     /// </summary>
     private const string RepoReleaseURL = "https://api.github.com/repos/projectpokemon/EventsGallery/releases/latest";
+    private const string RepoReleasePageURL = "https://github.com/projectpokemon/EventsGallery/releases/latest";
 
     /// <summary>
     /// 使用 GitHub Release API 获取最新 Release 中的第一个 browser_download_url。
@@ -28,8 +31,53 @@ public static class EventsGallery
     /// <returns>返回解析出的下载 URL 字符串。如果解析失败可能抛出异常或返回错误字符串。</returns>
     public static string GetMGDBDownloadURL()
     {
-        var json_data = NetUtil.DownloadString(RepoReleaseURL);
-        return json_data.Split("browser_download_url")[1][ 3..].Split('"')[0];
+        try
+        {
+            var json = NetUtil.DownloadString(RepoReleaseURL);
+            var downloadURL = GetReleaseAssetURL(json);
+            if (!string.IsNullOrWhiteSpace(downloadURL))
+                return downloadURL;
+        }
+        catch (Exception)
+        {
+            // GitHub can rate-limit API requests while the public release page remains available.
+        }
+
+        return GetReleaseAssetURLFromPage();
+    }
+
+    private static string? GetReleaseAssetURL(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (!asset.TryGetProperty("name", out var name) || name.GetString()?.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) != true)
+                continue;
+            if (asset.TryGetProperty("browser_download_url", out var url) && Uri.TryCreate(url.GetString(), UriKind.Absolute, out _))
+                return url.GetString();
+        }
+        return null;
+    }
+
+    private static string GetReleaseAssetURLFromPage()
+    {
+        var releasePage = NetUtil.GetPageText(RepoReleasePageURL);
+        var expandedAssets = Regex.Match(releasePage, @"/projectpokemon/EventsGallery/releases/expanded_assets/(?<tag>[^""'?#]+)");
+        if (!expandedAssets.Success)
+            throw new InvalidDataException("Unable to find the latest EventsGallery release assets page.");
+
+        var tag = Uri.EscapeDataString(expandedAssets.Groups["tag"].Value);
+        var assetsURL = $"https://github.com/projectpokemon/EventsGallery/releases/expanded_assets/{tag}";
+        var assetsPage = NetUtil.GetPageText(assetsURL);
+        var zipAsset = Regex.Match(assetsPage, @"href=""(?<url>/projectpokemon/EventsGallery/releases/download/[^""?#]+\.zip(?:\?[^""]*)?)""", RegexOptions.IgnoreCase);
+        if (!zipAsset.Success)
+            throw new InvalidDataException("Unable to find a ZIP asset in the latest EventsGallery release.");
+
+        var assetPath = Uri.UnescapeDataString(zipAsset.Groups["url"].Value);
+        return new Uri(new Uri("https://github.com"), assetPath).ToString();
     }
 
     /// <summary>

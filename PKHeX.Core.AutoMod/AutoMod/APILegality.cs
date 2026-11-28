@@ -317,7 +317,7 @@ public static class APILegality
                             break;
                         case IGenerateSeed64 GS64:
                             var converted64 = Convert.ToUInt64(regen.SeedFilters[0], 16);
-                            GS64.GenerateSeed64(raw, converted64);
+                            GS64.GenerateSeed64(raw, tr, converted64);
                             break;
                     }
                 }
@@ -454,6 +454,10 @@ public static class APILegality
     /// <returns>按优先顺序枚举的遭遇项集合。</returns>
     private static IEnumerable<IEncounterable> GetAllEncounters(PKM pk, ITrainerInfo sav, ReadOnlyMemory<ushort> moves, bool includeFatefulVariants, params GameVersion[] vers)
     {
+        // An empty filtered list means no supported origin, not the core default range.
+        if (vers.Length == 0)
+            yield break;
+
         var orig_encs = EncounterMovesetGenerator.GenerateEncounters(pk, sav, moves, vers);
         foreach (var enc in orig_encs)
             yield return enc;
@@ -556,9 +560,10 @@ public static class APILegality
     internal static GameVersion[] FilteredGameList(PKM template, GameVersion destVer, bool batchEdit, IBattleTemplate set)
     {
         if (batchEdit && set is RegenTemplate { Regen.VersionFilters: { Count: not 0 } x } && TryGetSingleVersion(x, out var single))
-            return single;
+            return [.. single.Where(SettingsUtil.IsSupportedEncounterVersion)];
 
-        var versionlist = GameUtil.GetVersionsWithinRange(template, template.Context);
+        var versionlist = GameUtil.GetVersionsWithinRange(template, template.Context)
+            .Where(SettingsUtil.IsSupportedEncounterVersion).ToArray();
         GameVersion[] gamelist = APILegality.GameVersionPriority switch
         {
             GameVersionPriorityType.NativeOnly => [.. GetPairedVersions(destVer, versionlist).OrderByDescending(j => j == destVer)],
@@ -1462,6 +1467,15 @@ public static class APILegality
         if (IsMatchCriteria9(pk, set, criteria))
             return;
 
+        // A raid with a fixed shiny state cannot satisfy the opposite request.
+        // Skip it so the legalizer can try another encounter instead of searching forever.
+        if ((set.Shiny && enc.Shiny == Shiny.Never) || (!set.Shiny && enc.Shiny == Shiny.Always))
+            return;
+
+        // Bound seed searches during bulk generation; an impossible criteria combination
+        // must not spend billions of iterations on a single encounter candidate.
+        const uint MaxTeraPIDIVSearchAttempts = 1_000_000;
+
         uint count = 0;
         uint finalseed = 0;
         ulong seed = Util.Rand.Rand64();
@@ -1577,7 +1591,7 @@ public static class APILegality
             };
             finalseed = (uint)seed;
             break;
-        } while (++count < uint.MaxValue);
+        } while (++count < MaxTeraPIDIVSearchAttempts);
 
         var type = Tera9RNG.GetTeraType(finalseed, enc.TeraType, enc.Species, enc.Form);
         pk.TeraTypeOriginal = (MoveType)type;

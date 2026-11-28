@@ -104,9 +104,11 @@ public static class FeatureTests
     public static void FallbackNotUsed()
     {
         ResetFeatureTrainerContext();
+        var originalPriority = APILegality.GameVersionPriority;
         const string set = "Ditto\nLanguage: English";
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
 
         try
         {
@@ -139,10 +141,11 @@ public static class FeatureTests
             pk.Language.Should().Be((int)LanguageID.English);
             pk.OriginalTrainerName.Should().Be(sti.OT);
 
-            TrainerSettings.Clear();
         }
         finally
         {
+            TrainerSettings.Clear();
+            APILegality.GameVersionPriority = originalPriority;
             APILegality.EnableDevMode = dev;
         }
     }
@@ -155,9 +158,11 @@ public static class FeatureTests
     public static void FallbackNotUsed2()
     {
         ResetFeatureTrainerContext();
+        var originalPriority = APILegality.GameVersionPriority;
         const string set = "Ditto\nLanguage: Japanese";
         var dev = APILegality.EnableDevMode;
         APILegality.EnableDevMode = true;
+        APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
 
         try
         {
@@ -190,10 +195,11 @@ public static class FeatureTests
             pk.Language.Should().Be((int)LanguageID.Japanese);
             pk.OriginalTrainerName.Should().Be(sti.OT);
 
-            TrainerSettings.Clear();
         }
         finally
         {
+            TrainerSettings.Clear();
+            APILegality.GameVersionPriority = originalPriority;
             APILegality.EnableDevMode = dev;
         }
     }

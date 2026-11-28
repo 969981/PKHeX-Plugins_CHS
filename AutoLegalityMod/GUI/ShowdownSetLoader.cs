@@ -410,13 +410,18 @@ public static class ShowdownSetLoader
             APILegality.LatestAllowedVersion = settings.LatestAllowedVersion;
         }
 
-        foreach (var ep in Enum.GetValues<EncounterTypeGroup>())
+        var validPriorities = Enum.GetValues<EncounterTypeGroup>()
+            .Where(static ep => ep != EncounterTypeGroup.None)
+            .ToArray();
+        settings.PrioritizeEncounters = [.. settings.PrioritizeEncounters
+            .Where(ep => validPriorities.Contains(ep))
+            .Distinct()];
+
+        foreach (var ep in validPriorities)
         {
             if (!settings.PrioritizeEncounters.Contains(ep))
                 settings.PrioritizeEncounters.Add(ep);
         }
-
-        settings.PrioritizeEncounters = [.. settings.PrioritizeEncounters.Distinct()];
         EncounterMovesetGenerator.PriorityList = settings.PrioritizeEncounters;
     }
 }

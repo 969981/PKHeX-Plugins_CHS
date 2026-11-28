@@ -377,8 +377,7 @@ public static class ModLogic
 
         var numForms = personal[species].FormCount;
         var str = GameInfo.Strings;
-        if (numForms == 1 && cfg.IncludeForms &&
-            FormInfo.HasFormSelection(personal[species], species, generation))
+        if (numForms == 1 && cfg.IncludeForms && FormInfo.HasFormSelection(personal[species], species, generation))
             numForms = (byte)FormConverter.GetFormList(species, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
         if (species == (ushort)Alcremie)
             numForms = (byte)(numForms * AlcremieDecorationCount);
@@ -595,11 +594,29 @@ public static class ModLogic
 
             for (byte f = 0; f < num_forms; f++)
             {
-                if (!destPersonal.IsPresentInGame(s, f) || FormInfo.IsLordForm(s, f, sourceContext) || FormInfo.IsBattleOnlyForm(s, f, sourceGeneration) || FormInfo.IsFusedForm(s, f, sourceGeneration) || (FormInfo.IsTotemForm(s, f) && sourceContext is not EntityContext.Gen7))
+                if (FormInfo.IsLordForm(s, f, sourceContext) || FormInfo.IsBattleOnlyForm(s, f, sourceGeneration) || FormInfo.IsFusedForm(s, f, sourceGeneration) || (FormInfo.IsTotemForm(s, f) && sourceContext is not EntityContext.Gen7))
                     continue;
-                var form = cfg.IncludeForms ? f : GetBaseForm((Species)s, f, src);
-                if (!srcPersonal.IsPresentInGame(s, form) || !destPersonal.IsPresentInGame(s, form))
-                    continue;
+
+                byte form;
+                if (cfg.IncludeForms)
+                {
+                    if (!destPersonal.IsPresentInGame(s, f))
+                        continue;
+                    form = f;
+                }
+                else
+                {
+                    // Prefer the source game's regional form when the destination supports it.
+                    // Otherwise use the current form if it is shared by both games; this preserves
+                    // the Kantonian entry when transferring from Sun/Moon to BDSP, for example.
+                    var preferred = GetBaseForm((Species)s, f, src);
+                    if (srcPersonal.IsPresentInGame(s, preferred) && destPersonal.IsPresentInGame(s, preferred))
+                        form = preferred;
+                    else if (srcPersonal.IsPresentInGame(s, f) && destPersonal.IsPresentInGame(s, f))
+                        form = f;
+                    else
+                        continue;
+                }
                 var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
                 var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _);
                 if (pk is null)
@@ -689,7 +706,7 @@ public static class ModLogic
     /// <param name="shiny">Whether to generate as shiny. 是否生成为闪光。</param>
     /// <param name="alpha">Whether to generate as Alpha (PLA/ZA). 是否生成为头目（PLA/ZA）。</param>
     /// <returns>Generated PKM, or null if generation failed. 生成的 PKM，若生成失败则返回 null。</returns>
-    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null)
+    private static PKM? AddPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, ITrainerInfo? trainerOverride = null, bool allowFixedTrainer = false)
     {
         // Normal Living Dex generation should create the encounter with the selected
         // Living Dex trainer. Explicit transfer/source overrides remain authoritative.
@@ -698,7 +715,7 @@ public static class ModLogic
         // the normal self-ID path select one merely because it has a higher encounter
         // priority than a wild encounter. Egg encounters remain valid sources when
         // their origin trainer is the current self-ID.
-        var rejectFixedTrainer = APILegality.UseTrainerData && trainerOverride is null;
+        var rejectFixedTrainer = APILegality.UseTrainerData && trainerOverride is null && !allowFixedTrainer;
         if (sav.GetRandomEncounter(species, form, cfg, customBuild, encounterTrainer, tr, rejectFixedTrainer, out var pk) && pk is { Species: not 0 })
         {
             pk.Heal();
@@ -1140,7 +1157,23 @@ public static class ModLogic
 
     private static bool IsLivingDexShinyLocked(ITrainerInfo tr, ushort species, byte form) =>
         SimpleEdits.IsShinyLockedSpeciesForm(species, form) ||
+        (tr.Context is EntityContext.Gen1 or EntityContext.Gen2) && species == (ushort)Mew ||
+        tr.Context == EntityContext.Gen1 && species == (ushort)Jynx ||
+        tr.Context == EntityContext.Gen2 && species == (ushort)Unown && form is not (8 or 21) ||
         tr.Context == EntityContext.Gen3 && species == (ushort)Celebi ||
+        (tr.Context is EntityContext.Gen4 or EntityContext.Gen5 or EntityContext.Gen6) && species == (ushort)Celebi ||
+        tr.Context == EntityContext.Gen5 && (species == (ushort)Reshiram || species == (ushort)Zekrom) ||
+        tr.Context == EntityContext.Gen6 && species == (ushort)Zygarde ||
+        // The embedded shiny Gen 7 Zygarde gift is 50% form; 10% has only locked encounters.
+        tr.Context == EntityContext.Gen7 && species == (ushort)Zygarde && form == 1 ||
+        (tr.Context is EntityContext.Gen4 or EntityContext.Gen5) && species == (ushort)Arceus ||
+        (tr.Context is EntityContext.Gen5 or EntityContext.Gen6 or EntityContext.Gen7) && species == (ushort)Meloetta ||
+        tr.Context == EntityContext.Gen7 && species == (ushort)Raticate && form == 2 ||
+        tr.Context == EntityContext.Gen7 && species == (ushort)Zeraora ||
+        tr.Context == EntityContext.Gen7b && species == (ushort)Pikachu && form == 8 ||
+        tr.Context == EntityContext.Gen7b && species == (ushort)Eevee && form == 1 ||
+        tr.Context == EntityContext.Gen7b && species == (ushort)Mew ||
+        tr.Context == EntityContext.Gen9a && (species == (ushort)Meloetta || species == (ushort)Floette && form == 5) ||
         species == (ushort)Vivillon && form is 18 or 19;
 
     private static string GetShowdownFirstLine(PKM pk)
@@ -1357,9 +1390,29 @@ public static class ModLogic
                 return shinyBuildFallback;
             }
 
+            // Legends: Arceus locks its native Arceus encounter to non-shiny, but
+            // shiny Arceus from BDSP can be transferred in and changed to any plate
+            // form. Prefer that legal shiny source before accepting the locked PLA
+            // encounter as a non-shiny completeness fallback.
+            if (sav.Context == EntityContext.Gen8a && species == (ushort)Arceus && cfg.SetAlpha != true)
+            {
+                var compatibleTransfer = TryGenerateCompatibleTransferPKM(sav, tr, species, form, cfg, customBuild, true);
+                if (compatibleTransfer is not null)
+                    return compatibleTransfer;
+            }
+
             var nonShinyFallback = TryGenerateNonShinyFallbackPKM(sav, tr, species, form, cfg, customBuild);
             if (nonShinyFallback is not null)
             {
+                if (sav.Context == EntityContext.Gen9a && cfg.SetAlpha != true &&
+                    CanTryCompatibleTransferSource(sav, species, form) &&
+                    IsGeneratedFromShinyLockedEncounter(nonShinyFallback))
+                {
+                    var compatibleTransfer = TryGenerateCompatibleTransferPKM(sav, tr, species, form, cfg, customBuild, true);
+                    if (compatibleTransfer is not null)
+                        return compatibleTransfer;
+                }
+
                 Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because no legal shiny result was produced.");
                 return nonShinyFallback;
             }
@@ -1375,7 +1428,8 @@ public static class ModLogic
             }
         }
 
-        if (CanTryCompatibleTransferSource(sav, species, form))
+        if (CanTryCompatibleTransferSource(sav, species, form) &&
+            !(sav.Context == EntityContext.Gen8a && species == (ushort)Arceus && cfg.SetAlpha == true))
         {
             var compatibleTransfer = TryGenerateCompatibleTransferPKM(sav, tr, species, form, cfg, customBuild, requireShiny);
             if (compatibleTransfer is not null)
@@ -1435,7 +1489,12 @@ public static class ModLogic
         };
         for (int attempt = 0; attempt < GetLivingDexGenerateAttempts(sav); attempt++)
         {
-            var pk = AddPKM(sav, tr, species, form, relaxed, customBuild);
+            // If self-ID-compatible encounters cannot satisfy a shiny request,
+            // retry the relaxed build with fixed-trainer gifts enabled. Some
+            // shiny-capable events (such as Gen 3 WISHMKR Jirachi) have an
+            // immutable event OT and would otherwise be silently downgraded by
+            // the later non-shiny completeness fallback.
+            var pk = AddPKM(sav, tr, species, form, relaxed, customBuild, allowFixedTrainer: true);
             if (IsAcceptedLivingDexResult(pk, species, form, cfg.IncludeForms, true))
                 return pk;
         }
@@ -1475,6 +1534,9 @@ public static class ModLogic
     private static bool CanTryCompatibleTransferSource(ITrainerInfo sav, ushort species, byte form)
     {
         if (sav.Context == EntityContext.Gen9a && PersonalTable.ZA.IsPresentInGame(species, form))
+            return true;
+
+        if (sav.Context == EntityContext.Gen8a && species == (ushort)Arceus && PersonalTable.LA.IsPresentInGame(species, form))
             return true;
 
         // Vivillon patterns are determined by the 3DS trainer's geographic data.
@@ -1572,19 +1634,54 @@ public static class ModLogic
 
     private static PKM? TryGenerateCompatibleTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, bool requireShiny, bool requireNativeNature = false)
     {
+        // PLA's Legend Plate form is created after transfer; BDSP has no source
+        // form 18, so generate the Normal Arceus there and reapply the PLA form.
+        var sourceForm = sav.Context == EntityContext.Gen8a && species == (ushort)Arceus && form == 18 ? (byte)0 : form;
         IEnumerable<ITrainerInfo> sources = species == (ushort)Unown
             ? GetGen4UnownTransferSources(tr)
             : GetCompatibleTransferSources(tr, species, form);
 
         foreach (var source in sources)
         {
-            var pk = AddPKM(source, source, species, form, cfg, customBuild, source);
-            NormalizeCompatibleSourceForm(pk, species, form);
-            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
+            var pk = AddPKM(source, source, species, sourceForm, cfg, customBuild, source);
+            NormalizeCompatibleSourceForm(pk, species, sourceForm);
+            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms, sourceForm);
             if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, requireShiny) &&
                 (!requireNativeNature || IsNativeRecommendedNature(converted!)))
             {
                 Debug.WriteLine($"Living Dex compatible transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
+                return converted;
+            }
+        }
+
+        // Some shiny sources (for example the limited Scarlet/Violet Gimmighoul
+        // raid) cannot satisfy the requested recommended set during encounter
+        // search. Retry source generation without the optional battle build,
+        // then apply it to the converted target entity where the destination
+        // format can validate the moves and stats.
+        if (requireShiny && cfg.UseRecommendedBattleBuild)
+        {
+            var relaxedBuild = cfg with
+            {
+                UseRecommendedBattleBuild = false,
+                UseRecommendedBattleNature = false,
+                UseRecommendedBattleIVs = false,
+                UseRecommendedBattleEVs = false,
+                UseRecommendedBattleMoves = false,
+            };
+            foreach (var source in sources)
+            {
+                var pk = AddPKM(source, source, species, sourceForm, relaxedBuild, customBuild, source);
+                NormalizeCompatibleSourceForm(pk, species, sourceForm);
+                var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms, sourceForm);
+                if (!IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, true))
+                    continue;
+
+                var built = ApplyFastRecommendedBattleBuild(converted!, cfg);
+                if (built is not null && IsAcceptedLivingDexResult(built, species, form, cfg.IncludeForms, true))
+                    converted = built;
+
+                Debug.WriteLine($"Living Dex compatible shiny transfer fallback succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version} after relaxing the source battle build.");
                 return converted;
             }
         }
@@ -1595,9 +1692,9 @@ public static class ModLogic
         var relaxed = cfg with { SetShiny = false };
         foreach (var source in sources)
         {
-            var pk = AddPKM(source, source, species, form, relaxed, customBuild, source);
-            NormalizeCompatibleSourceForm(pk, species, form);
-            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms);
+            var pk = AddPKM(source, source, species, sourceForm, relaxed, customBuild, source);
+            NormalizeCompatibleSourceForm(pk, species, sourceForm);
+            var converted = ConvertCompatibleTransferResult(pk, sav, species, form, cfg.IncludeForms, sourceForm);
             if (IsAcceptedLivingDexResult(converted, species, form, cfg.IncludeForms, false) &&
                 IsGeneratedFromShinyLockedEncounter(converted!))
             {
@@ -1719,13 +1816,17 @@ public static class ModLogic
         geo.Region = source.Region;
     }
 
-    private static PKM? ConvertCompatibleTransferResult(PKM? pk, ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
+    private static PKM? ConvertCompatibleTransferResult(PKM? pk, ITrainerInfo sav, ushort species, byte form, bool requireExactForm, byte? sourceForm = null)
     {
-        if (!IsRequestedDexResult(pk, species, form, requireExactForm))
+        if (!IsRequestedDexResult(pk, species, sourceForm ?? form, requireExactForm))
             return null;
 
         var blank = EntityBlank.GetBlank(sav);
         var converted = EntityConverter.ConvertToType(pk!, blank.GetType(), out _);
+        // HOME resets Arceus to its Normal form when moving between BDSP and PLA;
+        // the PLA player can legally reapply a plate after transfer.
+        if (converted is not null && sav.Context == EntityContext.Gen8a && species == (ushort)Arceus)
+            converted.Form = form;
         if (!IsRequestedDexResult(converted, species, form, requireExactForm))
             return null;
 
@@ -1809,16 +1910,43 @@ public static class ModLogic
     private static bool IsNativeRecommendedNature(PKM pk) =>
         pk.Nature == LivingDexRecommendedBuild.GetProfile(pk).Nature;
 
+    private static PKM? GetSupportedLivingEntry(ITrainerInfo trainer, PKM template, ushort species, byte form)
+    {
+        template.Species = species;
+        template.Form = form;
+        template.Gender = template.GetSaneGender();
+        // BulkGenerator.GetLivingEntry uses the core's unfiltered default range.
+        // Keep its fallback behavior while excluding origins without an implemented context.
+        var versions = GameUtil.GetVersionsWithinRange(template, template.Context)
+            .Where(SettingsUtil.IsSupportedEncounterVersion).ToArray();
+        if (versions.Length == 0)
+            return null;
+
+        var encounter = EncounterMovesetGenerator.GenerateEncounters(template, trainer, template.Moves, versions).FirstOrDefault();
+        if (encounter is null)
+            return null;
+
+        var result = EntityConverter.ConvertToType(encounter.ConvertToPKM(trainer), template.GetType(), out _);
+        if (result is null)
+            return null;
+
+        result.Species = species;
+        result.Form = form;
+        result.CurrentLevel = 100;
+        result.Heal();
+        return result;
+    }
+
     private static PKM? TryGenerateCoreLivingEntry(ITrainerInfo sav, ushort species, byte form, bool requireExactForm)
     {
         var blank = EntityBlank.GetBlank(sav);
-        var pk = sav.GetLivingEntry(blank, species, form, blank.GetType());
+        var pk = GetSupportedLivingEntry(sav, blank, species, form);
         bool canChangeFromBase = form != 0 &&
             ((sav.Context == EntityContext.Gen8a && species == (ushort)Arceus) ||
              species == (ushort)Ogerpon);
         if (!IsRequestedDexResult(pk, species, form, requireExactForm) && canChangeFromBase)
         {
-            pk = sav.GetLivingEntry(blank, species, 0, blank.GetType());
+            pk = GetSupportedLivingEntry(sav, blank, species, 0);
             if (pk is not null)
                 pk.Form = form;
         }
@@ -2388,7 +2516,9 @@ public static class ModLogic
         Action<PKM> onGenerated,
         CancellationToken cancellationToken)
     {
-        var tr = GetLivingDexTrainer(sav);
+        // Eggs cannot be transferred between games; constrain every generated egg to this save version.
+        APILegality.AllowBatchCommands = true;
+        var tr = sav;
         var context = sav.Context;
         var generator = EncounterGenerator.GetGenerator(sav.Version, sav.Generation);
         
@@ -2436,7 +2566,10 @@ public static class ModLogic
                 var blank = EntityBlank.GetBlank(tr);
                 blank.Species = (ushort)s;
                 blank.Form = 0;
-                var pk = tr.GenerateEgg(new RegenTemplate(blank, tr.Generation), out var result);
+                blank.Version = tr.Version;
+                var eggTemplate = new RegenTemplate(blank, tr.Generation) { Shiny = false };
+                eggTemplate.Regen.Extra.ShinyType = Shiny.Never;
+                var pk = tr.GenerateEgg(eggTemplate, out var result);
                 if (result == LegalizationResult.Regenerated && pk.IsEgg)
                 {
                     onGenerated(pk);
