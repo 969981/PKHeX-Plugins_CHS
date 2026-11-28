@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using static PKHeX.Core.AutoMod.APILegality;
 
@@ -124,6 +125,12 @@ public static class Legalizer
                 continue;
             }
 
+            if (almres.Status != LegalizationResult.Regenerated || !FinalLegalityValidator.IsAccepted(pk))
+            {
+                invalidAPISets.Add(regen);
+                continue;
+            }
+
             var index = emptySlots[i];
             if (tr.IsBoxSlotOverwriteProtected(index))
                 throw new InvalidOperationException($"Slot {index} became overwrite protected during import.");
@@ -156,8 +163,12 @@ public static class Legalizer
     /// <param name="tr">Source/Destination trainer</param>
     /// <param name="set">Set data to import</param>
     /// <returns>Legalization Result (hopefully legal)</returns>
-    public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set)
+    public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set) =>
+        GetLegalFromSet(tr, set, CancellationToken.None);
+
+    public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (set is ShowdownSet s)
             set = new RegenTemplate(s, tr.Generation);
 
@@ -168,7 +179,7 @@ public static class Legalizer
 
         EncounterMovesetGenerator.OptimizeCriteria(template, tr);
         template.ApplySetDetails(set);
-        return tr.GetLegalFromSet(set, template);
+        return tr.GetLegalFromSet(set, template, cancellationToken: cancellationToken);
     }
     /// <summary>
     /// For Blazor WASM
@@ -176,25 +187,11 @@ public static class Legalizer
     /// <param name="tr"></param>
     /// <param name="set"></param>
     /// <returns></returns>
-    public static async Task<AsyncLegalizationResult> GetLegalFromSetAsync(this ITrainerInfo tr, IBattleTemplate set)
-    {
-        AsyncLegalizationResult GetLegal()
-        {
-            var effectiveSet = set;
-            if (effectiveSet is ShowdownSet s)
-                effectiveSet = new RegenTemplate(s, tr.Generation);
+    public static Task<AsyncLegalizationResult> GetLegalFromSetAsync(this ITrainerInfo tr, IBattleTemplate set) =>
+        GetLegalFromSetAsync(tr, set, CancellationToken.None);
 
-            effectiveSet = APILegality.GetEffectiveTemplate(effectiveSet, tr.Generation);
-            var template = EntityBlank.GetBlank(tr);
-            if (template.Version == 0)
-                template.Version = tr.Version;
-
-            EncounterMovesetGenerator.OptimizeCriteria(template, tr);
-            template.ApplySetDetails(effectiveSet);
-            return tr.GetLegalFromSet(effectiveSet, template);
-        }
-        return await Task.Run(GetLegal);
-    }
+    public static Task<AsyncLegalizationResult> GetLegalFromSetAsync(this ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken) =>
+        Task.Run(() => tr.GetLegalFromSet(set, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Regenerates the set by searching for an encounter that can generate the template.
@@ -204,9 +201,10 @@ public static class Legalizer
     /// <param name="template">template PKM to legalize</param>
     /// <param name="enc">Encounter to generate with, if available</param>
     /// <returns>Legalization Result</returns>
-    private static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null)
+    private static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null, CancellationToken cancellationToken = default)
     {
-        var almres = tr.TryAPIConvert(set, template, enc: enc);
+        var almres = tr.TryAPIConvert(set, template, cancellationToken, enc);
+        cancellationToken.ThrowIfCancellationRequested();
         if (almres.Status == LegalizationResult.Regenerated)
             return almres;
 
@@ -273,15 +271,23 @@ public static class Legalizer
     /// <param name="template">pkm file to legalize</param>
     /// <param name="enc">Encounter to generate with, if available</param>
     /// <returns>LegalizationResult</returns>
-    public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null)
+    public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null) =>
+        TryAPIConvert(tr, set, template, CancellationToken.None, enc);
+
+    public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc = null)
     {
-        var almres = tr.GetLegalFromTemplateTimeout(template, set, enc);
+        var almres = tr.GetLegalFromTemplateTimeout(template, set, cancellationToken, enc);
+        cancellationToken.ThrowIfCancellationRequested();
         if (almres.Status != LegalizationResult.Regenerated)
             return almres;
 
-        var pkm = almres.Created;
+        // Never mutate the last accepted candidate in place. Re-check after handler edits.
+        var pkm = almres.Created.Clone();
         pkm.SetAllTrainerData(tr);
-        return almres;
+        cancellationToken.ThrowIfCancellationRequested();
+        return FinalLegalityValidator.IsAccepted(pkm)
+            ? almres with { Created = pkm }
+            : almres with { Status = LegalizationResult.Failed };
     }
 
     /// <summary>

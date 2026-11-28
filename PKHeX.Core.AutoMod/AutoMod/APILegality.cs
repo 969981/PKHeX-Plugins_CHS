@@ -14,6 +14,23 @@ namespace PKHeX.Core.AutoMod;
 public static class APILegality
 {
     private const int ConstrainedEggIVOptimizationAttempts = 512;
+    // Per logical invocation, not a mutable global cancellation flag.
+    private static readonly AsyncLocal<LegalizationBudget?> ActiveBudget = new();
+
+    private sealed class LegalizationBudget(int timeoutSeconds, CancellationToken cancellationToken)
+    {
+        private readonly Stopwatch _timer = Stopwatch.StartNew();
+        public bool Expired
+        {
+            get
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return _timer.Elapsed.TotalSeconds >= timeoutSeconds;
+            }
+        }
+    }
+
+    private static bool InvocationExpired() => ActiveBudget.Value?.Expired == true;
 
     /// <summary>
     /// Settings
@@ -269,6 +286,11 @@ public static class APILegality
         var timer = Stopwatch.StartNew();
         foreach (var enc in encounters)
         {
+            if (InvocationExpired())
+            {
+                satisfied = LegalizationResult.Timeout;
+                return bestLegal ?? template;
+            }
             if (rejectFixedTrainer && enc is IFixedTrainer { IsFixedTrainer: true })
                 continue;
 
@@ -281,7 +303,7 @@ public static class APILegality
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
-                if (timer.Elapsed.TotalSeconds >= Timeout)
+                if (InvocationExpired() || timer.Elapsed.TotalSeconds >= Timeout)
                 {
                     timer.Stop();
                     satisfied = LegalizationResult.Timeout;
@@ -1932,38 +1954,48 @@ public static class APILegality
     /// <param name="set">战斗模板。</param>
     /// <param name="enc">可选原始遭遇以优先匹配。</param>
     /// <returns>异步合法化结果（包含生成的 PKM 与状态）。</returns>
-    public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, IEncounterable? enc = null)
-    {
-        AsyncLegalizationResult GetLegal()
-        {
-            try
-            {
-                if (!EnableDevMode && ALMVersion.GetIsMismatch())
-                    return new(template, LegalizationResult.VersionMismatch);
-                PKM? res;
-                LegalizationResult s;
-                // Check both Extra.Egg property AND batch instructions for .IsEgg=True
-                // Use null-conditional operators to prevent NullReferenceException when Batch/Instructions is null
-                // 使用空条件运算符防止 Batch/Instructions 为 null 时抛出 NullReferenceException
-                bool isEggRequest = set is RegenTemplate rs && 
-                    (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
-                if (isEggRequest)
-                    res = dest.GenerateEgg((RegenTemplate)set, out s);
-                else
-                    res = dest.GetLegalFromTemplate(template, set, out s, enc);
-                return new AsyncLegalizationResult(res, s);
-            }
-            catch (MissingMethodException)
-            {
-                return new AsyncLegalizationResult(template, LegalizationResult.VersionMismatch);
-            }
-        }
+    public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, IEncounterable? enc = null) =>
+        GetLegalFromTemplateTimeout(dest, template, set, CancellationToken.None, enc);
 
-        // GetLegalFromTemplate already checks APILegality.Timeout while walking
-        // encounters. Do not wrap it in an orphaned Task.Run: when the wrapper
-        // timed out, the old task kept mutating shared Gen7 legalization state in
-        // the background and accumulated across a second Living Dex run.
-        return GetLegal();
+    /// <summary>Cooperative cancellation and a shared deadline for normal and egg generation.</summary>
+    public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var previous = ActiveBudget.Value;
+        ActiveBudget.Value = new LegalizationBudget(Math.Max(0, Timeout), cancellationToken);
+        try
+        {
+            if (!EnableDevMode && ALMVersion.GetIsMismatch())
+                return new(template, LegalizationResult.VersionMismatch);
+            if (InvocationExpired())
+                return new(template, LegalizationResult.Timeout);
+
+            // A ShowdownSet and its normalized RegenTemplate use the same egg dispatch.
+            if (set is ShowdownSet showdown)
+                set = new RegenTemplate(showdown, dest.Generation);
+            bool isEggRequest = set is RegenTemplate rs &&
+                (rs.Regen.Extra.Egg || (rs.Regen.Batch?.Instructions?.Any(i => i.PropertyName == "IsEgg" && i.PropertyValue.Equals("True", StringComparison.OrdinalIgnoreCase)) == true));
+            PKM res;
+            LegalizationResult status;
+            if (isEggRequest)
+                res = dest.GenerateEgg((RegenTemplate)set, out status);
+            else
+                res = dest.GetLegalFromTemplate(template, set, out status, enc);
+
+            if (InvocationExpired())
+                return new(res, LegalizationResult.Timeout);
+            if (status == LegalizationResult.Regenerated && !FinalLegalityValidator.IsAccepted(res))
+                status = LegalizationResult.Failed;
+            return new(res, status);
+        }
+        catch (MissingMethodException)
+        {
+            return new(template, LegalizationResult.VersionMismatch);
+        }
+        finally
+        {
+            ActiveBudget.Value = previous;
+        }
     }
 
     /// <summary>
@@ -1979,34 +2011,11 @@ public static class APILegality
     /// <param name="template">PKM 模板。</param>
     /// <param name="set">战斗模板。</param>
     /// <returns>包含生成结果与状态的异步结果。</returns>
-    public static async Task<AsyncLegalizationResult> GetLegalFromTemplateTimeoutAsync(this ITrainerInfo dest, PKM template, IBattleTemplate set)
-    {
-        AsyncLegalizationResult GetLegal()
-        {
-            try
-            {
-                if (!EnableDevMode && ALMVersion.GetIsMismatch())
-                    return new(template, LegalizationResult.VersionMismatch);
+    public static Task<AsyncLegalizationResult> GetLegalFromTemplateTimeoutAsync(this ITrainerInfo dest, PKM template, IBattleTemplate set) =>
+        GetLegalFromTemplateTimeoutAsync(dest, template, set, CancellationToken.None);
 
-                var res = dest.GetLegalFromTemplate(template, set, out var s);
-                return new AsyncLegalizationResult(res, s);
-            }
-            catch (MissingMethodException)
-            {
-                return new AsyncLegalizationResult(template, LegalizationResult.VersionMismatch);
-            }
-        }
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(Timeout));
-        try
-        {
-            return await Task.Run(GetLegal, cts.Token).ConfigureAwait(false);
-        }
-        catch (TaskCanceledException)
-        {
-            return new AsyncLegalizationResult(template, LegalizationResult.Timeout);
-        }
-    }
+    public static Task<AsyncLegalizationResult> GetLegalFromTemplateTimeoutAsync(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken) =>
+        Task.Run(() => dest.GetLegalFromTemplateTimeout(template, set, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Async Related actions for global timer.
@@ -2060,7 +2069,17 @@ public static class APILegality
 
         for (int attempt = 0; attempt < attempts; attempt++)
         {
+            if (InvocationExpired())
+            {
+                result = LegalizationResult.Timeout;
+                return bestLegal ?? last ?? EntityBlank.GetBlank(dest);
+            }
             var candidate = GenerateEggSinglePass(dest, set, out var candidateResult);
+            if (candidateResult == LegalizationResult.Timeout)
+            {
+                result = candidateResult;
+                return candidate;
+            }
             last = candidate;
             if (candidateResult != LegalizationResult.Regenerated)
                 continue;
@@ -2129,6 +2148,11 @@ public static class APILegality
         var criteria = EncounterCriteria.GetCriteria(set, template.PersonalInfo, mutations);
         while (peek.MoveNext())
         {
+            if (InvocationExpired())
+            {
+                result = LegalizationResult.Timeout;
+                return template;
+            }
             var enc = peek.Current;
             criteria = SetSpecialCriteria(criteria, enc, set);
             var tr = GetTrainer(regen, enc, set, dest);
