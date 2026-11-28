@@ -57,7 +57,7 @@ public static class ShowdownSetLoader
     /// <param name="sets">Text containing <see cref="ShowdownSet"/> data</param>
     public static void Import(IEnumerable<string> sets)
     {
-        var entries = sets.Select(z => new ShowdownSet(z)).ToList();
+        var entries = sets.Select(ShowdownImportSupport.ParseSet).ToList();
         Import(entries);
     }
 

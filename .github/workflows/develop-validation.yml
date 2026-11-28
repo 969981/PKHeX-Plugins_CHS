@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   windows-build-and-regression:
+    env:
+      CHS_CORE_MODE: fallback
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -69,6 +71,8 @@ jobs:
           path: AutoModTests/TestResults/
 
   pinned-core-source:
+    env:
+      CHS_CORE_MODE: source
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -92,6 +96,10 @@ jobs:
           if (!(Test-Path ../../PKHeX.Core/PKHeX.Core.csproj)) { throw "PKHeX source layout missing" }
           git -C ../.. rev-parse HEAD
       - name: Build against pinned upstream Core (no DLL replacement)
+        id: source_build
         run: dotnet build PKHeX-Plugins.slnx -c Release
       - name: Test pinned Core
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests" --logger "console;verbosity=normal"
+      - name: Run representative Living Dex on pinned Core
+        if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA"

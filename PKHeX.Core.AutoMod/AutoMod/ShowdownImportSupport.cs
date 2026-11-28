@@ -9,6 +9,12 @@ namespace PKHeX.Core.AutoMod;
 /// </summary>
 public static class ShowdownImportSupport
 {
+    // Some Core versions require the species line to be the first input line.
+    public static ShowdownSet ParseSet(string text) => new(text.Trim());
+
+    public static ShowdownSet ParseSet(IEnumerable<string> lines) =>
+        new(lines.SkipWhile(string.IsNullOrWhiteSpace));
+
     public static ShowdownImportPreparationResult Prepare(IReadOnlyList<ShowdownSet> sets, byte generation)
     {
         var regens = new List<RegenTemplate>(sets.Count);

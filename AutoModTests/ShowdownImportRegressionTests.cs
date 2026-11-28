@@ -12,7 +12,7 @@ public static class ShowdownImportRegressionTests
     static ShowdownImportRegressionTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
-    public static void ShowdownSet_ShouldIgnoreLeadingBlankLines()
+    public static void ImportSupport_ShouldIgnoreLeadingBlankLines()
     {
         const string source = @"
 Tinkaton @ Leftovers
@@ -20,13 +20,16 @@ Ability: Mold Breaker
 Adamant Nature
 - Gigaton Hammer";
 
-        var spanSet = new ShowdownSet(source);
+        var spanSet = ShowdownImportSupport.ParseSet(source);
         spanSet.Species.Should().Be((ushort)Species.Tinkaton);
         spanSet.InvalidLines.Should().BeEmpty();
 
-        var lineSet = new ShowdownSet(source.Replace("\r\n", "\n").Split('\n'));
+        var lineSet = ShowdownImportSupport.ParseSet(source.Replace("\r\n", "\n").Split('\n'));
         lineSet.Species.Should().Be((ushort)Species.Tinkaton);
         lineSet.InvalidLines.Should().BeEmpty();
+
+        var sets = ShowdownUtil.ShowdownSets(source);
+        sets.Should().ContainSingle().Which.Species.Should().Be((ushort)Species.Tinkaton);
     }
 
     // The immutable fallback Core does not recognize Jumbo in old contexts.
