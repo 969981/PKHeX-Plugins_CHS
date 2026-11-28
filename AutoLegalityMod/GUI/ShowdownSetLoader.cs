@@ -239,9 +239,7 @@ public static class ShowdownSetLoader
             return AutoModErrorCode.VersionMismatch;
         }
 
-        if (result != AutoModErrorCode.None)
-            return result;
-
+        // Partial imports may already have written valid slots; refresh before returning the error.
         Debug.WriteLine("Multi Set Genning Complete. Setting data to the save file and reloading view.");
         SaveFileEditor.ReloadSlots();
 
@@ -249,7 +247,7 @@ public static class ShowdownSetLoader
         timer.Stop();
         var timespan = timer.Elapsed;
         Debug.WriteLine($"Time to complete {nameof(ImportSetsToBoxes)}: {timespan.Minutes:00} minutes {timespan.Seconds:00} seconds {timespan.Milliseconds / 10:00} milliseconds");
-        return AutoModErrorCode.None;
+        return result;
     }
 
     private static void ShowParseIssues(IReadOnlyList<ShowdownImportParseIssue> issues)

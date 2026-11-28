@@ -290,7 +290,7 @@ public static class APILegality
 
                 var tr = trainerOverride ?? (TradeRestrictions.IsUntradableEncounter(enc) ? dest : GetTrainer(regen, enc, set, dest));
                 var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
-                if (raw.OriginalTrainerName.Length == 0)
+                if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
                 {
                     raw.Language = tr.Language;
                     tr.ApplyTo(raw);

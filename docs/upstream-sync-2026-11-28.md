@@ -1,0 +1,23 @@
+# santacrab2 上游选择性同步（2026-11-28）
+
+- CHS 基线：`c0dcf17950561ccbe514eab9adf8fa0715fdac1e`（develop）
+- 上游基线：`75443c69d79f6e9f9a7b6de16329a48185f681ed`（cherrytree）
+
+## 本轮移植
+- [b5e1259](https://github.com/santacrab2/PKHeX-Plugins/commit/b5e12590231ba988308898f60d9a4f1fd58a3bd7) / 41ec81c：Gen 1 野生及静态遭遇应用训练家语言与 OT，排除 Porygon 等交易来源，保留 CHS 的 trainerOverride。
+- [5b81876](https://github.com/santacrab2/PKHeX-Plugins/commit/5b81876fa10a798a399c895a576b5ad1ffe23a0b)：WA8 HOME 礼物不再随机修改身高体重；不替换依赖。
+- [01d2e95](https://github.com/santacrab2/PKHeX-Plugins/commit/01d2e95f9ce3884a732d862eb06421ce32a7e983)：Smogon EV/IV 尾字段解析、Inheritance 格式排除；另修复默认数组共享导致的跨配置污染，并新增测试。
+- [6f12c72](https://github.com/santacrab2/PKHeX-Plugins/commit/6f12c72d474f105f0360256fc79b1329657a9e95)：批量导入部分失败仍刷新盒子，保留返回的错误码。
+
+## 已有等价或更强实现，跳过
+- 9cd9d0f：64 位 Seed 生成已传入训练家。
+- f5a6f2c：SettingsUtil 已过滤不支持的遭遇版本，并显式处理空列表。
+- 3cab32b/e8642fc：遭遇优先级已排除 None、去重。
+- a97dc9f/75443c6：CHS 图鉴取消控制、Hex 编辑器无连接分支已有独立实现。
+
+## 暂缓
+- LiveHex 开发模式补零（b13c011/6f3ffc5/8e80759）：不采用以全零数据代替实机读取的逻辑；需结合实际 PA9 槽位长度进行独立测试。
+- 上游 NuGet/版本变更、工作流、快捷键及完整文件覆盖：保留 CHS 的源码引用、fallback DLL、中文界面和 Living Dex 专有功能。
+- b13c011 新增 GO/HOME 事件测试集、其余分支历史及完整跨世代回归：后续独立验收。
+
+本轮新增 Smogon 单测尚未实际运行，须通过 Windows .NET 10 编译及回归后才能合并。
