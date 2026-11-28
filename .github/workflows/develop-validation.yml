@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [develop]
   push:
-    branches: ['sync/santacrab2-*']
+    branches: [develop, 'sync/santacrab2-*', 'fix/develop-correctness-hardening']
   workflow_dispatch:
     inputs:
       full_living_dex:
@@ -32,7 +32,7 @@ jobs:
         id: build
         run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
       - name: Run upstream synchronization regression tests
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests"
       - name: Run representative Living Dex encounter regressions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"
@@ -119,7 +119,7 @@ jobs:
         id: source_build
         run: dotnet build PKHeX-Plugins.slnx -c Release
       - name: Test pinned Core
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests" --logger "console;verbosity=normal"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests" --logger "console;verbosity=normal"
       - name: Run representative Living Dex on pinned Core
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"

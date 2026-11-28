@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Buffers;
+using System.IO;
 
 namespace PKHeX.Core.Injection;
 
@@ -26,7 +28,13 @@ public static class Decoder
     /// <param name="dest">The destination byte span. / 目标字节跨度。</param>
     public static void ConvertHexByteStringToBytes(ReadOnlySpan<byte> bytes, Span<byte> dest)
     {
-        Convert.FromHexString(bytes, dest, out _, out _);
+        if (bytes.Length != checked(dest.Length * 2))
+            throw new InvalidDataException("Hex response length does not match destination.");
+        var decoded = new byte[dest.Length];
+        var status = Convert.FromHexString(bytes, decoded, out int consumed, out int written);
+        if (status != OperationStatus.Done || consumed != bytes.Length || written != dest.Length)
+            throw new InvalidDataException("Malformed hexadecimal response.");
+        decoded.AsSpan().CopyTo(dest);
     }
 
     /// <summary>

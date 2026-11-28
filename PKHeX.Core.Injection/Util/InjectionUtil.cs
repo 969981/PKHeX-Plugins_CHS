@@ -55,22 +55,21 @@ public static class InjectionUtil
 
         var initaddress = Util.GetHexValue(jumps[0].Trim());
         ulong address = ReadUInt64LittleEndian(sb.ReadBytesMain(initaddress, 0x8));
-        foreach (var j in jumps)
+        // Preserve the historical single-main-offset convention.
+        if (jumps.Length == 1 && finadd == 0)
+            return initaddress;
+        for (int i = 1; i < jumps.Length; i++)
         {
-            var val = Util.GetHexValue(j.Trim());
-            if (val == initaddress)
-            {
-                if (jumps.Length == 1 && finadd == 0)
-                    return initaddress;
-                continue;
-            }
-
-            address = ReadUInt64LittleEndian(sb.ReadBytesAbsolute(address + val, 0x8));
+            if (address == 0) return INVALID_PTR;
+            var val = Util.GetHexValue(jumps[i].Trim());
+            address = ReadUInt64LittleEndian(sb.ReadBytesAbsolute(checked(address + val), 0x8));
         }
-        address += finadd;
+        if (address == 0) return INVALID_PTR;
+        address = checked(address + finadd);
         if (heapRelative)
         {
             ulong heap = sb.GetHeapBase();
+            if (heap == 0 || address <= heap) return INVALID_PTR;
             address -= heap;
         }
         return address;

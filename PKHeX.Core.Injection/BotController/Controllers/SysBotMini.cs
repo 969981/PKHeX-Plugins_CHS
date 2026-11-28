@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Sockets;
@@ -73,9 +74,11 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     {
         lock (_sync)
         {
-            Connection = new Socket(SocketType.Stream, ProtocolType.Tcp);
-            Connection.Connect(IP, Port);
-            Connected = true;
+            Connected = false;
+            Connection.Dispose();
+            Connection = new Socket(SocketType.Stream, ProtocolType.Tcp) { ReceiveTimeout = 5000, SendTimeout = 5000 };
+            try { Connection.Connect(IP, Port); Connected = true; }
+            catch { Connection.Dispose(); throw; }
         }
     }
 
@@ -87,26 +90,52 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     {
         lock (_sync)
         {
-            Connection.Disconnect(false);
             Connected = false;
+            Connection.Dispose();
         }
+    }
+
+    private void InvalidateConnection()
+    {
+        Connected = false;
+        Connection.Dispose();
     }
 
     private int ReadInternal(Span<byte> buffer)
     {
-        int i = 0;
-        int br = 0;
-        while (true)
+        try
         {
-            var slice = buffer.Slice(i++, 1);
-            int read = Connection.Receive(slice, SocketFlags.None);
-            if (read == 0 || slice[0] == '\n')
-                return br;
-            br += read;
+            Span<byte> one = stackalloc byte[1];
+            int count = 0;
+            while (true)
+            {
+                if (Connection.Receive(one, SocketFlags.None) == 0)
+                    throw new EndOfStreamException("TCP peer closed before the response terminator.");
+                if (one[0] == (byte)'\n')
+                    return count;
+                if (count == buffer.Length)
+                    throw new InvalidDataException("TCP response exceeded the expected frame size.");
+                buffer[count++] = one[0];
+            }
         }
+        catch { InvalidateConnection(); throw; }
     }
 
-    private int SendInternal(ReadOnlySpan<byte> buffer) => Connection.Send(buffer);
+    private int SendInternal(ReadOnlySpan<byte> buffer)
+    {
+        try
+        {
+            int sent = 0;
+            while (sent < buffer.Length)
+            {
+                int count = Connection.Send(buffer[sent..], SocketFlags.None);
+                if (count <= 0) throw new EndOfStreamException("TCP send made no progress.");
+                sent += count;
+            }
+            return sent;
+        }
+        catch { InvalidateConnection(); throw; }
+    }
 
     /// <summary>
     /// Reads data into the buffer.
@@ -187,14 +216,18 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
 
     private void ReadResponse(Span<byte> result)
     {
-        var length = result.Length;
-        var size = (length * 2) + 1;
+        int size = checked(result.Length * 2);
         var rent = ArrayPool<byte>.Shared.Rent(size);
-        var buffer = rent.AsSpan(0, size);
-        ReadInternal(buffer);
-        Decoder.ConvertHexByteStringToBytes(buffer, result);
-        buffer.Clear();
-        ArrayPool<byte>.Shared.Return(rent);
+        try
+        {
+            var buffer = rent.AsSpan(0, size);
+            int count = ReadInternal(buffer);
+            if (count != size)
+                throw new InvalidDataException($"Expected {size} hexadecimal bytes, got {count}.");
+            Decoder.ConvertHexByteStringToBytes(buffer, result);
+        }
+        catch { InvalidateConnection(); throw; }
+        finally { ArrayPool<byte>.Shared.Return(rent, clearArray: true); }
     }
 
     /// <summary>
@@ -307,12 +340,13 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The heap base address. / 堆基地址。</returns>
     public ulong GetHeapBase()
     {
-        var cmd = SwitchCommand.GetHeapBase();
-        SendInternal(cmd);
-
-        Span<byte> result = stackalloc byte[8];
-        ReadResponse(result);
-        return System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(result);
+        lock (_sync)
+        {
+            SendInternal(SwitchCommand.GetHeapBase());
+            Span<byte> result = stackalloc byte[8];
+            ReadResponse(result);
+            return System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(result);
+        }
     }
 
     /// <summary>
@@ -322,12 +356,14 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The Title ID string. / Title ID 字符串。</returns>
     public string GetTitleID()
     {
-        var cmd = SwitchCommand.GetTitleID();
-        SendInternal(cmd);
-
-        Span<byte> buffer = stackalloc byte[17];
-        _ = ReadInternal(buffer);
-        return Encoding.ASCII.GetString(buffer).Trim();
+        lock (_sync)
+        {
+            SendInternal(SwitchCommand.GetTitleID());
+            Span<byte> buffer = stackalloc byte[16];
+            int count = ReadInternal(buffer);
+            if (count != 16) throw new InvalidDataException("Invalid Title ID length.");
+            return Encoding.ASCII.GetString(buffer);
+        }
     }
 
     /// <summary>
@@ -337,11 +373,11 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The version string. / 版本字符串。</returns>
     public string GetBotbaseVersion()
     {
-        var cmd = SwitchCommand.GetBotbaseVersion();
-        SendInternal(cmd);
-
-        var data = FlexRead();
-        return Encoding.ASCII.GetString(data).Trim('\0');
+        lock (_sync)
+        {
+            SendInternal(SwitchCommand.GetBotbaseVersion());
+            return Encoding.ASCII.GetString(FlexRead()).Trim('\0', '\r');
+        }
     }
 
     /// <summary>
@@ -352,11 +388,11 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The info value. / 信息值。</returns>
     public string GetGameInfo(string info)
     {
-        var cmd = SwitchCommand.GetGameInfo(info);
-        SendInternal(cmd);
-
-        var data = FlexRead();
-        return Encoding.UTF8.GetString(data).Trim('\0', '\n');
+        lock (_sync)
+        {
+            SendInternal(SwitchCommand.GetGameInfo(info));
+            return Encoding.UTF8.GetString(FlexRead()).Trim('\0', '\r');
+        }
     }
 
     /// <summary>
@@ -367,12 +403,15 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>True if running, false otherwise. / 如果正在运行则为 true，否则为 false。</returns>
     public bool IsProgramRunning(ulong pid)
     {
-        var cmd = SwitchCommand.IsProgramRunning(pid);
-        SendInternal(cmd);
-
-        Span<byte> buffer = stackalloc byte[17];
-        _ = ReadInternal(buffer);
-        return ulong.TryParse(Encoding.ASCII.GetString(buffer).Trim(), out var value) && value == 1;
+        lock (_sync)
+        {
+            SendInternal(SwitchCommand.IsProgramRunning(pid));
+            Span<byte> buffer = stackalloc byte[17];
+            int count = ReadInternal(buffer);
+            if (!ulong.TryParse(Encoding.ASCII.GetString(buffer[..count]).Trim(), out var value) || value > 1)
+                throw new InvalidDataException("Invalid program status response.");
+            return value == 1;
+        }
     }
 
     /// <summary>
@@ -419,24 +458,8 @@ public sealed class SysBotMini : ICommunicatorNX, IPokeBlocks
 
     private byte[] FlexRead()
     {
-        lock (_sync)
-        {
-            List<byte> flexBuffer = [];
-            int available = Connection.Available;
-            Connection.ReceiveTimeout = 1_000;
-
-            do
-            {
-                byte[] buffer = new byte[available];
-                Connection.Receive(buffer, available, SocketFlags.None);
-                flexBuffer.AddRange(buffer);
-
-                Thread.Sleep((0x1C0 / 256) + 64);
-                available = Connection.Available;
-            } while (flexBuffer.Count == 0 || flexBuffer[^1] != (byte)'\n');
-
-            Connection.ReceiveTimeout = 0;
-            return [.. flexBuffer];
-        }
+        var buffer = new byte[4096];
+        int count = ReadInternal(buffer);
+        return buffer[..count];
     }
 }

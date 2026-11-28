@@ -112,14 +112,15 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         SAV.SAV.AdaptToSaveFile(pkm);
         var size = RamOffsets.WriteBoxData(Remote.Bot.Version) ? SAV.SAV.SIZE_STORED : SAV.SAV.SIZE_PARTY;
         if (Remote.Bot.Version >= LiveHeXVersion.ZA_v101 && Remote.Bot.Version <= LiveHeXVersion.ZA_v202)
-            size = 345;
+            size = GameSlotLayout.ZAWritePayloadSize;
         Span<byte> PokemonData = stackalloc byte[size];
+        PokemonData.Clear();
         if (RamOffsets.WriteBoxData(Remote.Bot.Version))
             pkm.WriteEncryptedDataStored(PokemonData);
         else
             pkm.WriteEncryptedDataParty(PokemonData);
         if (Remote.Bot.Version >= LiveHeXVersion.ZA_v101 && Remote.Bot.Version <= LiveHeXVersion.ZA_v202)
-            PokemonData[344] = (byte)(pkm.Species == 0 ? PokemonData[344] : 1);
+            PokemonData[GameSlotLayout.ZAPokemonSize] = (byte)(pkm.Species == 0 ? 0 : 1);
         Remote.Bot.SendSlot(PokemonData, SIB.Box, SIB.Slot);
     }
 
@@ -379,9 +380,9 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
         if (lv >= LiveHeXVersion.ZA_v101 && lv <= LiveHeXVersion.ZA_v202)
         {
             // Preserve actual bytes; never manufacture an empty slot to pass validation.
-            if (data.Length < 344)
+            if (data.Length < GameSlotLayout.ZAPokemonSize)
                 throw new InvalidOperationException($"Incomplete ZA slot read: expected at least 344 bytes, received {data.Length}.");
-            data = data[..344];
+            data = data[..GameSlotLayout.ZAPokemonSize];
         }
         var pkm = SAV.SAV.GetDecryptedPKM(data.ToArray());
         bool valid = pkm.Species <= pkm.MaxSpeciesID && pkm.ChecksumValid &&
