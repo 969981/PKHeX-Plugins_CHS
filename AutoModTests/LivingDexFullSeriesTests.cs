@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -172,7 +173,10 @@ public static class LivingDexFullSeriesTests
             SetAlpha = false,
         };
 
+        var timer = Stopwatch.StartNew();
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
+        timer.Stop();
+        LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
 
         report.Cancelled.Should().BeFalse();
         var failures = string.Join(
@@ -247,7 +251,10 @@ public static class LivingDexFullSeriesTests
             UseRecommendedBattleBuild = useRecommendedBattleBuild,
         };
 
+        var timer = Stopwatch.StartNew();
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
+        timer.Stop();
+        LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
         var failures = string.Join(
             " | ",
             report.TargetResults
@@ -309,7 +316,10 @@ public static class LivingDexFullSeriesTests
             SetAlpha = true,
         };
 
+        var timer = Stopwatch.StartNew();
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
+        timer.Stop();
+        LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
 
         report.Cancelled.Should().BeFalse();
         report.FailedTargets.Should().BeEmpty(

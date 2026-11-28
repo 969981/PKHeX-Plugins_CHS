@@ -51,24 +51,44 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
+        core: [fallback, source]
         suite:
           - AllFormsLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion
           - AllFormsShinyLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion
           - AllFormsShinyRecommendedLivingDex_IsCompleteAndLegalForRepresentativeVersions
           - AllFormsShinyAlphaLivingDex_IsCompleteAndLegalForAlphaVersions
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+      CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/living-dex-audit
     steps:
       - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
       - name: Build and run full Living Dex suite
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~${{ matrix.suite }}" --logger "trx;LogFileName=results.trx"
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~${{ matrix.suite }}" --logger "trx;LogFileName=results.trx" --results-directory "${{ github.workspace }}/living-dex-results"
+      - name: Assert exact recommended build and alpha samples
+        if: ${{ !cancelled() && contains(matrix.suite, 'RecommendedLivingDex') }}
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~GenerateLivingDex_CustomShowdownBuildKeepsNatureIVsEVsAndMoves|FullyQualifiedName~GenerateLivingDex_ZA_RecommendedBuildIsNotDroppedForShinyAlphaForms" --logger "trx;LogFileName=exact-build.trx" --results-directory "${{ github.workspace }}/living-dex-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: living-dex-${{ matrix.suite }}
-          path: AutoModTests/TestResults/
+          name: living-dex-${{ matrix.core }}-${{ matrix.suite }}
+          path: |
+            living-dex-results/
+            living-dex-audit/
 
   pinned-core-source:
     env:
