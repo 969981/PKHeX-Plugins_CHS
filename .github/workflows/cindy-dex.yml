@@ -1,0 +1,61 @@
+name: Cindy Dex candidate generation
+on:
+  pull_request:
+    branches: [SantaALM]
+    paths:
+      - 'CindyDex.Cli/**'
+      - 'PKHeX.Core.AutoMod/Enhancements/CindyDexExporter.cs'
+      - 'AutoLegalityMod/Plugins/CindyLivingDex.cs'
+      - '.github/workflows/cindy-dex.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-plugin:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build AutoLegalityMod/AutoModPlugins.csproj -c Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CindyDex-plugin-candidate
+          path: AutoLegalityMod/bin/Release/
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        generation: [3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet run --project CindyDex.Cli/CindyDex.Cli.csproj -c Release -- ${{ matrix.generation }} output
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CindyDex-Gen${{ matrix.generation }}-candidate
+          path: output/
+          if-no-files-found: warn
+      - name: Check species coverage and unresolved entries
+        shell: python
+        run: |
+          import csv, pathlib
+          p = pathlib.Path("output/manifest.tsv")
+          rows = list(csv.DictReader(p.open(encoding="utf-8-sig"), delimiter="\t"))
+          maximum = {3:386,4:493,5:649,6:720,7:807}[${{ matrix.generation }}]
+          incomplete = [r for r in rows if r["Status"].startswith(("MISSING:", "ERROR:"))]
+          for mode in ("Mixed","AllShiny","AllNonShiny"):
+              present = {int(r["Key"].split("-")[0]) for r in rows if r["Mode"] == mode and r.get("OriginVersion")}
+              missing = sorted(set(range(1,maximum+1))-present)
+              print(mode, "species", len(present), "missing", missing)
+              if missing:
+                  incomplete.append({"Mode":mode,"Missing":missing})
+          print("Unresolved entries:", len(incomplete))
+          if incomplete:
+              raise SystemExit("Candidate has incomplete coverage; do not treat it as final.")
