@@ -1404,6 +1404,9 @@ public static class ModLogic
             var nonShinyFallback = TryGenerateNonShinyFallbackPKM(sav, tr, species, form, cfg, customBuild);
             if (nonShinyFallback is not null)
             {
+                if (customBuild is null && TryRecoverGBShiny(nonShinyFallback, species, form, out var gbShiny))
+                    return gbShiny;
+
                 if (sav.Context == EntityContext.Gen9a && cfg.SetAlpha != true &&
                     CanTryCompatibleTransferSource(sav, species, form) &&
                     IsGeneratedFromShinyLockedEncounter(nonShinyFallback))
@@ -1441,6 +1444,9 @@ public static class ModLogic
             coreFallback = ApplyLivingDexLanguageFallback(coreFallback, tr);
         if (IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, requireShiny))
             return coreFallback;
+        if (requireShiny && customBuild is null && coreFallback is not null &&
+            TryRecoverGBShiny(coreFallback, species, form, out var gbCoreShiny))
+            return gbCoreShiny;
         if (requireShiny && IsAcceptedLivingDexResult(coreFallback, species, form, cfg.IncludeForms, false) &&
             IsGeneratedFromShinyLockedEncounter(coreFallback!))
         {
@@ -1840,6 +1846,33 @@ public static class ModLogic
         IsRequestedDexResult(pk, species, form, requireExactForm) &&
         (!requireShiny || pk!.IsShiny) &&
         new LegalityAnalysis(pk!).Valid;
+
+    // Gen 1/2 shininess is encoded by DVs rather than a correlated PID.
+    // Only repair a legal, non-locked candidate. Never mutate the original
+    // or change its trainer, species, or form; validate each shiny DV tuple.
+    private static bool TryRecoverGBShiny(PKM original, ushort species, byte form, out PKM? recovered)
+    {
+        recovered = null;
+        if (original is not GBPKM gb || original.IsShiny || original.Species != species || original.Form != form)
+            return false;
+        var encounter = new LegalityAnalysis(original);
+        if (!encounter.Valid || encounter.EncounterOriginal.Shiny != Shiny.Random)
+            return false;
+
+        // Try all eight legal shiny attack DVs; prefer minimal change from the original.
+        foreach (int attack in new[] { 2, 3, 6, 7, 10, 11, 14, 15 }.OrderBy(a => Math.Abs(a - gb.IV_ATK)))
+        {
+            var candidate = (GBPKM)gb.Clone();
+            candidate.DV16 = (ushort)((attack << 12) | 0xAAA);
+            candidate.ResetPartyStats();
+            candidate.RefreshChecksum();
+            if (!IsAcceptedLivingDexResult(candidate, species, form, true, true))
+                continue;
+            recovered = candidate;
+            return true;
+        }
+        return false;
+    }
 
     private static bool IsGeneratedFromShinyLockedEncounter(PKM pk)
     {

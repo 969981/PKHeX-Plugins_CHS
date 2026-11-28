@@ -40,6 +40,36 @@ public static class LivingDexFullSeriesTests
         SupportedMainlineVersions.Select(version => new object[] { version });
 
     [Theory]
+    [InlineData(RD)]
+    [InlineData(GN)]
+    [InlineData(BU)]
+    [InlineData(YW)]
+    [InlineData(GD)]
+    [InlineData(SI)]
+    [InlineData(C)]
+    public static void GBStarterShinyRequest_PreservesLegalityAndForm(GameVersion version)
+    {
+        using var settingsScope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Bulbasaur);
+        for (int i = 0; i < 12; i++)
+        {
+            var generated = new List<PKM>();
+            var report = trainer.GenerateLivingDex(personal, new LivingDexConfig { IncludeForms = true, SetShiny = true }, generated.Add, CancellationToken.None);
+            report.FailedTargets.Should().BeEmpty($"iteration={i}; version={version}");
+            generated.Should().ContainSingle();
+            var pk = generated[0];
+            pk.Species.Should().Be((ushort)Species.Bulbasaur);
+            pk.Form.Should().Be(0);
+            pk.IsShiny.Should().BeTrue($"iteration={i}; version={version}");
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+        }
+    }
+
+    [Theory]
     [InlineData(R)]
     [InlineData(S)]
     [InlineData(E)]
