@@ -35,6 +35,7 @@ public static class LegalizationHardeningTests
         foreach (var r in new[] { sync, asyncResult })
         {
             Assert.Equal(LegalizationResult.Regenerated, r.Status);
+            Assert.Null(r.Failure);
             Assert.Equal(set.Species, r.Created.Species);
             Assert.Equal(egg, r.Created.IsEgg);
             Assert.True(new LegalityAnalysis(r.Created).Valid);
@@ -70,5 +71,25 @@ public static class LegalizationHardeningTests
         Assert.Equal(LegalizationResult.Timeout, result.Status);
         var other = save.GetLegalFromTemplateTimeoutAsync(EntityBlank.GetBlank(save), set).GetAwaiter().GetResult();
         Assert.Equal(LegalizationResult.Timeout, other.Status);
+        Assert.Equal("DeadlineExceeded", result.Failure?.Code);
+        Assert.Equal("Preparation", result.Failure?.Stage);
+        Assert.Equal("DeadlineExceeded", other.Failure?.Code);
+    }
+    [Fact]
+    public static void AsyncBudgetIsCapturedBeforeScheduling()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        var save = CreateSave();
+        APILegality.Timeout = 0;
+        var set = new RegenTemplate(new ShowdownSet("Pikachu"), save.Generation);
+        var pending = save.GetLegalFromSetAsync(set);
+        APILegality.Timeout = 15;
+        var result = pending.GetAwaiter().GetResult();
+        Assert.Equal(LegalizationResult.Timeout, result.Status);
+        Assert.Equal("DeadlineExceeded", result.Failure?.Code);
+        Assert.Equal(15, APILegality.Timeout);
+        var next = save.GetLegalFromSet(new RegenTemplate(new ShowdownSet("Pikachu"), save.Generation));
+        Assert.Equal(LegalizationResult.Regenerated, next.Status);
+        Assert.Null(next.Failure);
     }
 }

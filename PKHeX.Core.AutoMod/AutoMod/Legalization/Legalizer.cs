@@ -153,7 +153,7 @@ public static class Legalizer
 
     public static void Dump(RegenTemplate set, bool invalid = false)
     {
-        var msg = (invalid ? $"[Invalid] [DateTime: {DateTime.Now}]" : $"[Timeout : {Timeout} seconds] [DateTime: {DateTime.Now}]") + Environment.NewLine + set.Text + Environment.NewLine;
+        var msg = (invalid ? $"[Invalid] [DateTime: {DateTime.Now}]" : $"[Timeout : {APILegality.Timeout} seconds] [DateTime: {DateTime.Now}]") + Environment.NewLine + set.Text + Environment.NewLine;
         System.IO.File.AppendAllText("error_log.txt", msg);
     }
 
@@ -166,7 +166,10 @@ public static class Legalizer
     public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set) =>
         GetLegalFromSet(tr, set, CancellationToken.None);
 
-    public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken)
+    public static AsyncLegalizationResult GetLegalFromSet(this ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken) =>
+        RunWithCapturedSettings(() => GetLegalFromSetCore(tr, set, cancellationToken));
+
+    private static AsyncLegalizationResult GetLegalFromSetCore(ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (set is ShowdownSet s)
@@ -191,7 +194,7 @@ public static class Legalizer
         GetLegalFromSetAsync(tr, set, CancellationToken.None);
 
     public static Task<AsyncLegalizationResult> GetLegalFromSetAsync(this ITrainerInfo tr, IBattleTemplate set, CancellationToken cancellationToken) =>
-        Task.Run(() => tr.GetLegalFromSet(set, cancellationToken), cancellationToken);
+        RunWithCapturedSettingsAsync(() => tr.GetLegalFromSet(set, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Regenerates the set by searching for an encounter that can generate the template.
@@ -287,7 +290,11 @@ public static class Legalizer
         cancellationToken.ThrowIfCancellationRequested();
         return FinalLegalityValidator.IsAccepted(pkm)
             ? almres with { Created = pkm }
-            : almres with { Status = LegalizationResult.Failed };
+            : almres with
+            {
+                Status = LegalizationResult.Failed,
+                Failure = new LegalizationFailure("TrainerFinalization", "InvalidAfterTrainerUpdate", "Trainer or handler edits failed the final legality check.", 0)
+            };
     }
 
     /// <summary>

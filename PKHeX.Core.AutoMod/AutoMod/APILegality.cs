@@ -14,6 +14,83 @@ namespace PKHeX.Core.AutoMod;
 public static class APILegality
 {
     private const int ConstrainedEggIVOptimizationAttempts = 512;
+    private static readonly AsyncLocal<InvocationSettings?> ActiveSettings = new();
+
+    private sealed record InvocationSettings(
+        bool UseTrainerData,
+        bool SetMatchingBalls,
+        bool ForceSpecifiedBall,
+        bool SetAllLegalRibbons,
+        bool MatchRequestedBuild,
+        bool MatchRequestedEVs,
+        CorrelationConstrainedIVStrategy ConstrainedIVStrategy,
+        bool UseCompetitiveMarkings,
+        bool UseMarkings,
+        bool EnableDevMode,
+        string LatestAllowedVersion,
+        GameVersionPriorityType GameVersionPriority,
+        List<GameVersion> PriorityOrder,
+        bool SetBattleVersion,
+        bool AllowTrainerOverride,
+        bool AllowBatchCommands,
+        bool ForceLevel100for50,
+        BattleTemplateDisplayStyle ExportFormat,
+        MoveType[] RandTypes,
+        int Timeout,
+        RequestedNatureMatchPolicy RequestedNatureMatchPolicy);
+
+    private static InvocationSettings CaptureSettings() => new(
+        UseTrainerData,
+        SetMatchingBalls,
+        ForceSpecifiedBall,
+        SetAllLegalRibbons,
+        MatchRequestedBuild,
+        MatchRequestedEVs,
+        ConstrainedIVStrategy,
+        UseCompetitiveMarkings,
+        UseMarkings,
+        EnableDevMode,
+        LatestAllowedVersion,
+        GameVersionPriority,
+        [.. PriorityOrder],
+        SetBattleVersion,
+        AllowTrainerOverride,
+        AllowBatchCommands,
+        ForceLevel100for50,
+        ExportFormat,
+        [.. RandTypes],
+        Timeout,
+        RequestedNatureMatchPolicy);
+
+    internal static T RunWithCapturedSettings<T>(Func<T> action)
+    {
+        var previous = ActiveSettings.Value;
+        ActiveSettings.Value = previous ?? CaptureSettings();
+        try { return action(); }
+        finally { ActiveSettings.Value = previous; }
+    }
+
+    internal static Task<T> RunWithCapturedSettingsAsync<T>(Func<T> action, CancellationToken cancellationToken)
+    {
+        // Capture before scheduling, not after a worker has started.
+        var snapshot = CaptureSettings();
+        return Task.Run(() =>
+        {
+            var previous = ActiveSettings.Value;
+            ActiveSettings.Value = snapshot;
+            try { return action(); }
+            finally { ActiveSettings.Value = previous; }
+        }, cancellationToken);
+    }
+
+    private sealed class LegalizationDeadlineException : Exception { }
+
+    internal static void CheckSearchBudget()
+    {
+        if (InvocationExpired()) throw new LegalizationDeadlineException();
+    }
+
+
     // Per logical invocation, not a mutable global cancellation flag.
     private static readonly AsyncLocal<LegalizationBudget?> ActiveBudget = new();
 
@@ -39,28 +116,83 @@ public static class APILegality
     /// <summary>
     /// 是否使用存档中的训练家数据（如 TID/SID/昵称 等）来生成 Pokémon。
     /// </summary>
-    public static bool UseTrainerData { get; set; } = true;
+    private static bool globalUseTrainerData = true;
+    public static bool UseTrainerData
+    {
+        get => ActiveSettings.Value is { } settings ? settings.UseTrainerData : globalUseTrainerData;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { UseTrainerData = value };
+            else
+                globalUseTrainerData = value;
+        }
+    }
 
     /// <summary>
     /// 是否设置与遭遇匹配的精灵球（以使外观/合法性一致）。
     /// </summary>
-    public static bool SetMatchingBalls { get; set; } = true;
+    private static bool globalSetMatchingBalls = true;
+    public static bool SetMatchingBalls
+    {
+        get => ActiveSettings.Value is { } settings ? settings.SetMatchingBalls : globalSetMatchingBalls;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { SetMatchingBalls = value };
+            else
+                globalSetMatchingBalls = value;
+        }
+    }
 
     /// <summary>
     /// 是否强制使用指定的精灵球（当使用 RegenTemplate 时）。
     /// </summary>
-    public static bool ForceSpecifiedBall { get; set; }
+    private static bool globalForceSpecifiedBall;
+    public static bool ForceSpecifiedBall
+    {
+        get => ActiveSettings.Value is { } settings ? settings.ForceSpecifiedBall : globalForceSpecifiedBall;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { ForceSpecifiedBall = value };
+            else
+                globalForceSpecifiedBall = value;
+        }
+    }
 
     /// <summary>
     /// 是否为所有可用精灵设置合法缎带。
     /// </summary>
-    public static bool SetAllLegalRibbons { get; set; } = true;
+    private static bool globalSetAllLegalRibbons = true;
+    public static bool SetAllLegalRibbons
+    {
+        get => ActiveSettings.Value is { } settings ? settings.SetAllLegalRibbons : globalSetAllLegalRibbons;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { SetAllLegalRibbons = value };
+            else
+                globalSetAllLegalRibbons = value;
+        }
+    }
 
     /// <summary>
     /// 是否严格匹配导入模板请求的个体、性格、努力值与技能。
     /// 关闭后会放宽这些限制以优先生成合法个体。
     /// </summary>
-    public static bool MatchRequestedBuild { get; set; } = true;
+    private static bool globalMatchRequestedBuild = true;
+    public static bool MatchRequestedBuild
+    {
+        get => ActiveSettings.Value is { } settings ? settings.MatchRequestedBuild : globalMatchRequestedBuild;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { MatchRequestedBuild = value };
+            else
+                globalMatchRequestedBuild = value;
+        }
+    }
 
     /// <summary>
     /// Controls how requested natures are matched during generation.
@@ -71,11 +203,13 @@ public static class APILegality
 
     public static RequestedNatureMatchPolicy RequestedNatureMatchPolicy
     {
-        get => RequestedNatureMatchPolicyOverride.Value ?? requestedNatureMatchPolicy;
+        get => RequestedNatureMatchPolicyOverride.Value ?? ActiveSettings.Value?.RequestedNatureMatchPolicy ?? requestedNatureMatchPolicy;
         set
         {
             if (RequestedNatureMatchPolicyOverride.Value is not null)
                 RequestedNatureMatchPolicyOverride.Value = value;
+            else if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { RequestedNatureMatchPolicy = value };
             else
                 requestedNatureMatchPolicy = value;
         }
@@ -113,78 +247,243 @@ public static class APILegality
     /// Whether requested EVs should still be applied after a legal candidate is generated.
     /// 生成出合法个体后，是否继续应用请求的努力值。
     /// </summary>
-    public static bool MatchRequestedEVs { get; set; } = true;
+    private static bool globalMatchRequestedEVs = true;
+    public static bool MatchRequestedEVs
+    {
+        get => ActiveSettings.Value is { } settings ? settings.MatchRequestedEVs : globalMatchRequestedEVs;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { MatchRequestedEVs = value };
+            else
+                globalMatchRequestedEVs = value;
+        }
+    }
 
     /// <summary>
     /// Controls how IVs should be handled for correlation-constrained older-generation encounters.
     /// 控制在相关性受限的旧世代遭遇中如何处理请求个体值。
     /// </summary>
-    public static CorrelationConstrainedIVStrategy ConstrainedIVStrategy { get; set; } = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+    private static CorrelationConstrainedIVStrategy globalConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+    public static CorrelationConstrainedIVStrategy ConstrainedIVStrategy
+    {
+        get => ActiveSettings.Value is { } settings ? settings.ConstrainedIVStrategy : globalConstrainedIVStrategy;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { ConstrainedIVStrategy = value };
+            else
+                globalConstrainedIVStrategy = value;
+        }
+    }
 
     /// <summary>
     /// 是否使用竞技场风格的标记规则（影响标记的算法）。
     /// </summary>
-    public static bool UseCompetitiveMarkings { get; set; }
+    private static bool globalUseCompetitiveMarkings;
+    public static bool UseCompetitiveMarkings
+    {
+        get => ActiveSettings.Value is { } settings ? settings.UseCompetitiveMarkings : globalUseCompetitiveMarkings;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { UseCompetitiveMarkings = value };
+            else
+                globalUseCompetitiveMarkings = value;
+        }
+    }
 
     /// <summary>
     /// 是否启用标记（一般为装饰性数据）。
     /// </summary>
-    public static bool UseMarkings { get; set; } = true;
+    private static bool globalUseMarkings = true;
+    public static bool UseMarkings
+    {
+        get => ActiveSettings.Value is { } settings ? settings.UseMarkings : globalUseMarkings;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { UseMarkings = value };
+            else
+                globalUseMarkings = value;
+        }
+    }
 
     /// <summary>
     /// 是否启用开发模式（绕过版本检查等）。
     /// </summary>
-    public static bool EnableDevMode { get; set; }
+    private static bool globalEnableDevMode;
+    public static bool EnableDevMode
+    {
+        get => ActiveSettings.Value is { } settings ? settings.EnableDevMode : globalEnableDevMode;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { EnableDevMode = value };
+            else
+                globalEnableDevMode = value;
+        }
+    }
 
     /// <summary>
     /// 允许的最新版本标识，用于版本兼容性检查。
     /// </summary>
-    public static string LatestAllowedVersion { get; set; } = "0.0.0.0";
+    private static string globalLatestAllowedVersion = "0.0.0.0";
+    public static string LatestAllowedVersion
+    {
+        get => ActiveSettings.Value is { } settings ? settings.LatestAllowedVersion : globalLatestAllowedVersion;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { LatestAllowedVersion = value };
+            else
+                globalLatestAllowedVersion = value;
+        }
+    }
 
     /// <summary>
     /// 游戏版本优先级策略（例如按最新、按原生等）。
     /// </summary>
-    public static GameVersionPriorityType GameVersionPriority { get; set; } = GameVersionPriorityType.NewestFirst;
+    private static GameVersionPriorityType globalGameVersionPriority = GameVersionPriorityType.NewestFirst;
+    public static GameVersionPriorityType GameVersionPriority
+    {
+        get => ActiveSettings.Value is { } settings ? settings.GameVersionPriority : globalGameVersionPriority;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { GameVersionPriority = value };
+            else
+                globalGameVersionPriority = value;
+        }
+    }
 
     /// <summary>
     /// 优先版本顺序列表（仅在 GameVersionPriorityType.PriorityOrder 时使用）。
     /// </summary>
-    public static List<GameVersion> PriorityOrder { get; set; } = [];
+    private static List<GameVersion> globalPriorityOrder = [];
+    public static List<GameVersion> PriorityOrder
+    {
+        get => ActiveSettings.Value is { } settings ? settings.PriorityOrder : globalPriorityOrder;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { PriorityOrder = value };
+            else
+                globalPriorityOrder = value;
+        }
+    }
 
     /// <summary>
     /// 是否设置战斗版本（BattleVersion）字段以便兼容在线比赛等。
     /// </summary>
-    public static bool SetBattleVersion { get; set; }
+    private static bool globalSetBattleVersion;
+    public static bool SetBattleVersion
+    {
+        get => ActiveSettings.Value is { } settings ? settings.SetBattleVersion : globalSetBattleVersion;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { SetBattleVersion = value };
+            else
+                globalSetBattleVersion = value;
+        }
+    }
 
     /// <summary>
     /// 是否允许 Regen 设置覆盖训练家信息。
     /// </summary>
-    public static bool AllowTrainerOverride { get; set; }
+    private static bool globalAllowTrainerOverride;
+    public static bool AllowTrainerOverride
+    {
+        get => ActiveSettings.Value is { } settings ? settings.AllowTrainerOverride : globalAllowTrainerOverride;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { AllowTrainerOverride = value };
+            else
+                globalAllowTrainerOverride = value;
+        }
+    }
 
     /// <summary>
     /// 是否允许批量命令（Batch commands）处理。
     /// </summary>
-    public static bool AllowBatchCommands { get; set; } = true;
+    private static bool globalAllowBatchCommands = true;
+    public static bool AllowBatchCommands
+    {
+        get => ActiveSettings.Value is { } settings ? settings.AllowBatchCommands : globalAllowBatchCommands;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { AllowBatchCommands = value };
+            else
+                globalAllowBatchCommands = value;
+        }
+    }
 
     /// <summary>
     /// 当传入等级为 50 时，是否强制将其视为 100（用于某些比赛 / 导入逻辑）。
     /// </summary>
-    public static bool ForceLevel100for50 { get; set; } = true;
+    private static bool globalForceLevel100for50 = true;
+    public static bool ForceLevel100for50
+    {
+        get => ActiveSettings.Value is { } settings ? settings.ForceLevel100for50 : globalForceLevel100for50;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { ForceLevel100for50 = value };
+            else
+                globalForceLevel100for50 = value;
+        }
+    }
 
     /// <summary>
     /// 导出 / 显示模板的格式风格（例如 Showdown）。
     /// </summary>
-    public static BattleTemplateDisplayStyle ExportFormat { get; set; } = BattleTemplateDisplayStyle.Showdown;
+    private static BattleTemplateDisplayStyle globalExportFormat = BattleTemplateDisplayStyle.Showdown;
+    public static BattleTemplateDisplayStyle ExportFormat
+    {
+        get => ActiveSettings.Value is { } settings ? settings.ExportFormat : globalExportFormat;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { ExportFormat = value };
+            else
+                globalExportFormat = value;
+        }
+    }
 
     /// <summary>
     /// 随机招式类型数组（用于某些随机化逻辑）。
     /// </summary>
-    public static MoveType[] RandTypes { get; set; } = [];
+    private static MoveType[] globalRandTypes = [];
+    public static MoveType[] RandTypes
+    {
+        get => ActiveSettings.Value is { } settings ? settings.RandTypes : globalRandTypes;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { RandTypes = value };
+            else
+                globalRandTypes = value;
+        }
+    }
 
     /// <summary>
     /// 全局超时时间（秒）。
     /// </summary>
-    public static int Timeout { get; set; } = 15;
+    private static int globalTimeout = 15;
+    public static int Timeout
+    {
+        get => ActiveSettings.Value is { } settings ? settings.Timeout : globalTimeout;
+        set
+        {
+            if (ActiveSettings.Value is { } settings)
+                ActiveSettings.Value = settings with { Timeout = value };
+            else
+                globalTimeout = value;
+        }
+    }
 
     /// <summary>
     /// Enters a serialized scope for temporary APILegality setting changes.
@@ -460,7 +759,10 @@ public static class APILegality
         {
             var wdest = WurmpleUtil.GetWurmpleEvoGroup(set.Species);
             while (WurmpleUtil.GetWurmpleEvoVal(basepkm.PID) != wdest)
+            {
+                CheckSearchBudget();
                 basepkm = enc.ConvertToPKM(tr, criteria);
+            }
         }
 
         return basepkm;
@@ -1504,6 +1806,7 @@ public static class APILegality
         Span<int> ivs = stackalloc int[6];
         do
         {
+            CheckSearchBudget();
             var pi = PersonalTable.SV.GetFormEntry(enc.Species, enc.Form);
             var rand = new Xoroshiro128Plus(seed);
             seed = rand.NextInt(uint.MaxValue);
@@ -1655,6 +1958,7 @@ public static class APILegality
         {
             while (true)
             {
+                CheckSearchBudget();
                 seed = Util.Rand32();
                 rng = new Xoroshiro128Plus(seed);
 
@@ -1962,13 +2266,22 @@ public static class APILegality
     {
         cancellationToken.ThrowIfCancellationRequested();
         var previous = ActiveBudget.Value;
+        var previousSettings = ActiveSettings.Value;
+        ActiveSettings.Value = previousSettings ?? CaptureSettings();
+        var timer = Stopwatch.StartNew();
         ActiveBudget.Value = new LegalizationBudget(Math.Max(0, Timeout), cancellationToken);
+        AsyncLegalizationResult Complete(PKM candidate, LegalizationResult status, string stage, string code, string message) =>
+            new(candidate, status)
+            {
+                Failure = status == LegalizationResult.Regenerated ? null :
+                    new LegalizationFailure(stage, code, message, timer.ElapsedMilliseconds)
+            };
         try
         {
             if (!EnableDevMode && ALMVersion.GetIsMismatch())
-                return new(template, LegalizationResult.VersionMismatch);
+                return Complete(template, LegalizationResult.VersionMismatch, "Compatibility", "CoreVersionMismatch", "PKHeX and plugin versions do not match.");
             if (InvocationExpired())
-                return new(template, LegalizationResult.Timeout);
+                return Complete(template, LegalizationResult.Timeout, "Preparation", "DeadlineExceeded", "The invocation budget expired before search.");
 
             // A ShowdownSet and its normalized RegenTemplate use the same egg dispatch.
             if (set is ShowdownSet showdown)
@@ -1982,19 +2295,24 @@ public static class APILegality
             else
                 res = dest.GetLegalFromTemplate(template, set, out status, enc);
 
-            if (InvocationExpired())
-                return new(res, LegalizationResult.Timeout);
+            if (InvocationExpired() || status == LegalizationResult.Timeout)
+                return Complete(res, LegalizationResult.Timeout, "Search", "DeadlineExceeded", "The invocation budget expired during generation.");
             if (status == LegalizationResult.Regenerated && !FinalLegalityValidator.IsAccepted(res))
-                status = LegalizationResult.Failed;
-            return new(res, status);
+                return Complete(res, LegalizationResult.Failed, "FinalValidation", "InvalidCandidate", "The generated candidate failed the final legality check.");
+            return Complete(res, status, isEggRequest ? "EggSearch" : "EncounterSearch", "GenerationFailed", "No accepted candidate was generated.");
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return Complete(template, LegalizationResult.Timeout, "RngSearch", "DeadlineExceeded", "The invocation budget expired inside an RNG search.");
         }
         catch (MissingMethodException)
         {
-            return new(template, LegalizationResult.VersionMismatch);
+            return Complete(template, LegalizationResult.VersionMismatch, "Compatibility", "MissingCoreMethod", "A required Core method is unavailable.");
         }
         finally
         {
             ActiveBudget.Value = previous;
+            ActiveSettings.Value = previousSettings;
         }
     }
 
@@ -2015,7 +2333,7 @@ public static class APILegality
         GetLegalFromTemplateTimeoutAsync(dest, template, set, CancellationToken.None);
 
     public static Task<AsyncLegalizationResult> GetLegalFromTemplateTimeoutAsync(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken) =>
-        Task.Run(() => dest.GetLegalFromTemplateTimeout(template, set, cancellationToken), cancellationToken);
+        RunWithCapturedSettingsAsync(() => dest.GetLegalFromTemplateTimeout(template, set, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Async Related actions for global timer.
@@ -2024,7 +2342,12 @@ public static class APILegality
     /// <summary>
     /// 异步合法化结果记录，包含生成的 PKM 与最终状态。
     /// </summary>
-    public sealed record AsyncLegalizationResult(PKM Created, LegalizationResult Status);
+    public sealed record AsyncLegalizationResult(PKM Created, LegalizationResult Status)
+    {
+        public LegalizationFailure? Failure { get; init; }
+    }
+
+    public sealed record LegalizationFailure(string Stage, string Code, string Message, long ElapsedMilliseconds);
 
     private static GameVersion[] GetPairedVersions(GameVersion version, IEnumerable<GameVersion> versionlist)
     {

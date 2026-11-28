@@ -203,6 +203,7 @@ public static class SimpleEdits
 
             while (true)
             {
+                APILegality.CheckSearchBudget();
                 pk.SetShiny();
                 switch (shiny)
                 {
@@ -228,6 +229,7 @@ public static class SimpleEdits
 
             do
             {
+                APILegality.CheckSearchBudget();
                 pk.SetShiny();
             } while (IsBit3Set());
 
@@ -245,6 +247,7 @@ public static class SimpleEdits
 
         while (true) // gen 5
         {
+            APILegality.CheckSearchBudget();
             pk.PID = EntityPID.GetRandomPID(Util.Rand, pk.Species, pk.Gender, pk.Version, pk.Nature, pk.Form, pk.PID);
             if (shiny == Shiny.AlwaysSquare && pk.ShinyXor != 0)
                 continue;
@@ -274,6 +277,7 @@ public static class SimpleEdits
 
         while (true)
         {
+            APILegality.CheckSearchBudget();
             pk.SetShiny();
             if (pk.Format <= 7)
                 return;
