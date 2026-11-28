@@ -1,0 +1,33 @@
+name: Develop validation
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: ['sync/santacrab2-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build-and-regression:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore CHS solution
+        run: dotnet restore PKHeX-Plugins.slnx
+      - name: Build CHS solution
+        run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
+      - name: Run upstream synchronization regression tests
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests"
+      - name: Upload testable plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: CHS-plugin
+          path: AutoLegalityMod/bin/Release/net10.0-windows/
+          if-no-files-found: error
