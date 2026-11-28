@@ -26,15 +26,20 @@ public static class ProtectedSlotImportTests
         save.TeamIndexes.TeamSlots[0] = 0;
         save.TeamIndexes.SetIsTeamLocked(0, true);
         Assert.True(save.IsBoxSlotOverwriteProtected(0));
-        var before = save.GetBoxSlotAtIndex(0).DecryptedBoxData;
+        var before = FirstSlotBytes(save);
         var template = new RegenTemplate(new ShowdownSet("Pikachu"), save.Generation);
         var result = save.ImportToExisting(new[] { template }, save.BoxData, out var invalid, out var timeout, overwrite: overwrite);
         Assert.Equal(AutoModErrorCode.None, result);
         Assert.Empty(invalid);
         Assert.Empty(timeout);
-        Assert.Equal(before, save.GetBoxSlotAtIndex(0).DecryptedBoxData);
+        Assert.Equal(before, FirstSlotBytes(save));
         var written = save.GetBoxSlotAtIndex(1);
         Assert.Equal((ushort)Species.Pikachu, written.Species);
         Assert.True(new LegalityAnalysis(written).Valid);
+    }
+    private static byte[] FirstSlotBytes(SaveFile save)
+    {
+        byte[] box = save.GetBoxBinary(0);
+        return box[..(box.Length / save.BoxSlotCount)];
     }
 }

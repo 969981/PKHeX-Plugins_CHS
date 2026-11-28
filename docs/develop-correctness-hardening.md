@@ -15,3 +15,7 @@ Follow-up: distinguish decoded LGPE box length from raw length with gaps; USB fa
 - Real SAV8SWSH fixture locks a battle-team slot and checks byte preservation plus legal import into next slot, both overwrite modes.
 - Shared write validation before protocol dispatch, host box index/version/protection checks, BDSP pointer table validation, FRLG slot box-offset bug and pointer underflow guards. No claim that every raw RAM/block editing entry is covered.
 - ZA hardware acceptance checklist added, no device results available. No new inferred layout field semantics.
+
+## Third round
+- f3e867c fallback build failed CS1061: PKM.DecryptedBoxData unavailable. Use first complete serialized slot from SaveFile.GetBoxBinary, verified in both upstream tags; preserve byte-for-byte assertion.
+- Add protocol tests using a synthetic ICommunicatorNX capturing actual writes: common invalid payload/index/disconnect, fixed slot address, LGPE split and gap, pointer null/underflow/repeated offset, ZA synthetic slot payload, BDSP null/duplicate object table and FRLG box index/underflow. No hardware claims. New tests run under both Core CI modes.
