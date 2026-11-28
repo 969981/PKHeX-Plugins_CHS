@@ -1,0 +1,38 @@
+name: Phase 1 recommended build diagnostics
+on:
+  push:
+    branches: ['ci/phase1-recommended-diagnosis']
+permissions:
+  contents: read
+jobs:
+  recommended:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        version: [E, Pt, B2, X, UM, SW, ZA]
+    env:
+      CHS_CORE_MODE: fallback
+      CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/living-dex-audit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run isolated version
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName=AutoModTests.LivingDexFullSeriesTests.DiagnoseRecommended_${{ matrix.version }}" --logger "console;verbosity=normal" --logger "trx;LogFileName=results.trx" --results-directory "${{ github.workspace }}/living-dex-results" --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
+      - name: Require exactly one passed case
+        shell: pwsh
+        run: |
+          [xml]$trx = Get-Content living-dex-results/results.trx
+          $counts = $trx.TestRun.ResultSummary.Counters
+          if ([int]$counts.total -ne 1 -or [int]$counts.passed -ne 1) { throw "Expected exactly one passed case" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnosis-${{ matrix.version }}
+          path: |
+            living-dex-results/
+            living-dex-audit/

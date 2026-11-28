@@ -264,6 +264,27 @@ public static class LivingDexFullSeriesTests
     [MemberData(nameof(GetRecommendedBuildVersions))]
     public static void AllFormsShinyRecommendedLivingDex_IsCompleteAndLegalForRepresentativeVersions(GameVersion version) =>
         VerifyShinyAllFormsLivingDex(version, true);
+    [Fact]
+    public static void DiagnoseRecommended_E() => VerifyShinyAllFormsLivingDex(E, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_Pt() => VerifyShinyAllFormsLivingDex(Pt, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_B2() => VerifyShinyAllFormsLivingDex(B2, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_X() => VerifyShinyAllFormsLivingDex(X, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_UM() => VerifyShinyAllFormsLivingDex(UM, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_SW() => VerifyShinyAllFormsLivingDex(SW, true);
+
+    [Fact]
+    public static void DiagnoseRecommended_ZA() => VerifyShinyAllFormsLivingDex(ZA, true);
+
     private static void VerifyShinyAllFormsLivingDex(GameVersion version, bool useRecommendedBattleBuild)
     {
         using var settingsScope = APILegality.EnterSettingsScope();
