@@ -284,6 +284,37 @@ namespace PKHeX.Core.AutoMod
             return success == LegalizationResult.Regenerated ? pk : null;
         }
 
+        /// <summary>Explicit trainer and nature request for Cindy exports; never edits an already generated PID.</summary>
+        internal static PKM? GetCindyEncounter(this SaveFile tr, ushort species, byte form, bool shiny, bool nativeOnly, Nature? nature)
+        {
+            var blank = EntityBlank.GetBlank(tr);
+            blank.Species = species;
+            blank.Form = form;
+            blank.Gender = blank.GetSaneGender();
+            if (species == (ushort)Species.Meowstic)
+                blank.Gender = form;
+            if (blank.GetIsFormInvalid(tr, form))
+                return null;
+            var item = GetFormSpecificItem((int)tr.Version, species, form);
+            if (item.HasValue)
+                blank.HeldItem = item.Value;
+            var first = new ShowdownSet(blank).Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0];
+            uint id = (uint)tr.TID16 | ((uint)tr.SID16 << 16);
+            var tid = tr.Generation >= 7 ? id % 1000000 : tr.TID16;
+            var sid = tr.Generation >= 7 ? id / 1000000 : tr.SID16;
+            var lines = new List<string> { first, $"OT: {tr.OT}", $"TID: {tid}", $"SID: {sid}",
+                $"Language: {(LanguageID)tr.Language}", $"Shiny: {(shiny ? "Yes" : "No")}" };
+            if (nature.HasValue)
+                lines.Add($"{nature.Value} Nature");
+            var set = new RegenTemplate(new ShowdownSet(string.Join(Environment.NewLine, lines)), tr.Generation) { Nickname = string.Empty };
+            var template = EntityBlank.GetBlank(tr);
+            template.ApplySetDetails(set);
+            var res = tr.TryAPIConvert(set, template, nativeOnly);
+            if (res.Status != LegalizationResult.Regenerated)
+                return null;
+            return EntityConverter.ConvertToType(res.Created, blank.GetType(), out _);
+        }
+
         private static bool GetIsFormInvalid(this PKM pk, ITrainerInfo tr, byte form)
         {
             var generation = tr.Generation;
