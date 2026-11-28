@@ -19,3 +19,9 @@ Follow-up: distinguish decoded LGPE box length from raw length with gaps; USB fa
 ## Third round
 - f3e867c fallback build failed CS1061: PKM.DecryptedBoxData unavailable. Use first complete serialized slot from SaveFile.GetBoxBinary, verified in both upstream tags; preserve byte-for-byte assertion.
 - Add protocol tests using a synthetic ICommunicatorNX capturing actual writes: common invalid payload/index/disconnect, fixed slot address, LGPE split and gap, pointer null/underflow/repeated offset, ZA synthetic slot payload, BDSP null/duplicate object table and FRLG box index/underflow. No hardware claims. New tests run under both Core CI modes.
+
+## Fourth round — dual-Core safety gate passed
+- 6be9648: push CI 46118751827 and PR CI 46118757075 completed successfully. Both fallback 26.7.7 and pinned source 26.10.18: 0 build warnings/errors, 71/71 targeted regressions (31 existing + 40 safety), 14/14 representative Living Dex. All 40 safety cases per Core passed, including real SaveFile protected-slot fixtures, USB frame faults, loopback TCP and five synthetic protocol implementations. Four CI jobs green.
+- This commit changes documentation only and explicitly triggers the existing full-living-dex push gate. Expected matrix: 87 version cases per Core, 174 total, plus four exact build/alpha sample cases across both Core modes. No business code changed. Actual full matrix results pending.
+- Phase 1 is not hardware-certified: USB physical endpoint behavior, ZA occupancy byte and trailing RAM semantics, save/reload and adjacent-slot verification remain untested. Raw block/memory write paths and exhaustive version/address guards are not fully covered. Do not conflate synthetic tests with device acceptance.
+- Keep develop and bundled DLL unchanged until review and acceptance.
