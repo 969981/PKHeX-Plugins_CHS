@@ -31,3 +31,5 @@
 
 - 新增原版 WA8 9018/9019/9020 三个固定体型配信测试，使用 Core 内置数据库生成并验证身高、体重及 Scale 保持不变。
 - CI 加入 Gen3 Jirachi、Gen7 Zygarde、BDSP 到 PLA Arceus 代表性回归；完整图鉴矩阵为手动启用的四组长时测试，尚未运行。
+
+- 第二轮 CI 46112495923 / 46112500958 已越过 Seed64 编译错误，暴露旧 DLL 无 EncounterTypeGroup.None 成员的问题；改用枚举值 0 保留上游过滤语义，兼容旧 DLL。

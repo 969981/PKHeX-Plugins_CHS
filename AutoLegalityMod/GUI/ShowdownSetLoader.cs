@@ -409,7 +409,7 @@ public static class ShowdownSetLoader
         }
 
         var validPriorities = Enum.GetValues<EncounterTypeGroup>()
-            .Where(static ep => ep != EncounterTypeGroup.None)
+            .Where(static ep => ep != (EncounterTypeGroup)0)
             .ToArray();
         settings.PrioritizeEncounters = [.. settings.PrioritizeEncounters
             .Where(ep => validPriorities.Contains(ep))
