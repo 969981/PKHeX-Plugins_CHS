@@ -45,8 +45,8 @@ jobs:
           if-no-files-found: error
 
   full-living-dex:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_living_dex }}
-    needs: windows-build-and-regression
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.full_living_dex) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[full-living-dex]')) }}
+    needs: [windows-build-and-regression, pinned-core-source]
     runs-on: windows-latest
     timeout-minutes: 240
     strategy:

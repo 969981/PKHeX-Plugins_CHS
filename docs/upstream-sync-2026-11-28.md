@@ -47,3 +47,9 @@
 - Celebi 用例改成明确的双版本验收合同：旧 Core 必须返回 Failed，且批量导入不写入盒子；新 Core 必须生成合法、指定来源/地点/语言/等级/球种。不是跳过失败用例，也不伪造配信数据。旧版仍不支持该配置，若实际使用需更新整个 PKHeX 环境。
 - 新版 Core 唯一失败为前导空行：在 CHS ParseSet 输入边界进行规范化，接入文本列表导入及蛋生成；不宣称原版 Core 解析器已修改。
 - 增加源码模式代表性图鉴回归与 CI 模式标识。内置 DLL、develop、Cindy PR #2 保持不变。
+
+## 第五轮（54b3426）
+- Push 46113537345 与 PR 46113541010 的 fallback/source 四个实际 CI job 全部 success；两个模式均为 0 warnings / 0 errors、定向 31/31、代表性 Living Dex 7/7。
+- 旧 Core 缺失 Celebi 配信时必须明确失败并禁止导入；新版必须完整合法生成。上述双版本验收均已通过。
+- 本轮仅修改 CI 与文档：保留手动触发入口，增加 push commit message 包含 [full-living-dex] 的显式触发路径；完整矩阵必须等待两个 Core 的定向 CI 均通过，PR 事件不重复执行。矩阵保持原四组 fallback 测试（39 普通版本、39 异色版本、7 推荐构筑版本、2 头目版本），总计 87 个版本级测试用例，实际耗时/结果待 CI。
+- 不修改 develop、内置 DLL、Cindy PR #2；不合并 PR #3，待完整图鉴矩阵验收。
