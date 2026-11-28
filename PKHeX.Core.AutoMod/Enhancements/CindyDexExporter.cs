@@ -39,10 +39,34 @@ namespace PKHeX.Core.AutoMod
             => pk != null && pk.Species == species && pk.Form == form && pk.Format == gen &&
                pk.IsShiny == shiny && !pk.IsEgg && new LegalityAnalysis(pk).Valid;
 
+        private static Nature[] PreferredNatures(PKM pk)
+        {
+            var info = pk.PersonalInfo;
+            if (info.ATK >= info.SPA + 15)
+                return [Nature.Adamant, Nature.Jolly];
+            if (info.SPA >= info.ATK + 15)
+                return [Nature.Modest, Nature.Timid];
+            if (info.DEF >= info.ATK && info.DEF >= info.SPA && info.DEF >= info.SPD)
+                return [Nature.Bold, Nature.Impish];
+            if (info.SPD >= info.ATK && info.SPD >= info.SPA)
+                return [Nature.Calm, Nature.Careful];
+            return info.ATK >= info.SPA ? [Nature.Adamant, Nature.Jolly] : [Nature.Modest, Nature.Timid];
+        }
+
+        private static int Quality(PKM pk)
+        {
+            var preferred = PreferredNatures(pk);
+            // Nature is more important than six perfect IVs; then prioritize IVs
+            // useful for the species, with total IVs as the last tiebreaker.
+            int useful = pk.IV_HP + pk.IV_DEF + pk.IV_SPD + pk.IV_SPE +
+                (pk.PersonalInfo.ATK >= pk.PersonalInfo.SPA ? pk.IV_ATK : pk.IV_SPA);
+            return (preferred.Contains(pk.Nature) ? 1000000 : 0) +
+                (IVTotal(pk) == 186 ? 100000 : 0) + useful * 200 + IVTotal(pk);
+        }
+
         private static PKM? Generate(Profile p, SaveFile[] saves, ushort species, byte form, bool shiny)
         {
             PKM? best = null;
-            // Two passes: same-generation origins first, then legal transfer candidates.
             foreach (var native in new[] { true, false })
             {
                 ModLogic.cfg = new LivingDexConfig { IncludeForms = true, SetShiny = shiny, NativeOnly = native };
@@ -52,14 +76,26 @@ namespace PKHeX.Core.AutoMod
                         continue;
                     APILegality.PrioritizeGameVersion = sav.Version;
                     RecentTrainerCache.SetRecentTrainer(sav);
-                    if (!sav.GetRandomEncounter(species, form, shiny, false, native, out var pk) ||
-                        !Accept(pk, species, form, p.Gen, shiny) || pk is null || !Identity(pk, p))
-                        continue;
-                    if (native && pk.Generation != p.Gen)
-                        continue;
-                    if (best is null || IVTotal(pk) > IVTotal(best))
-                        best = pk;
-                    if (IVTotal(best) == 186)
+                    var rough = EntityBlank.GetBlank(sav);
+                    rough.Species = species;
+                    rough.Form = form;
+                    var natures = PreferredNatures(rough);
+                    // Bounded legal search; no direct PID, IV or nature rewriting.
+                    foreach (Nature? nature in new Nature?[] { natures[0], natures[1], null })
+                    {
+                        var pk = sav.GetCindyEncounter(species, form, shiny, native, nature);
+                        if (!Accept(pk, species, form, p.Gen, shiny) || pk is null || !Identity(pk, p))
+                            continue;
+                        if (native && pk.Generation != p.Gen)
+                            continue;
+                        if (best is null || Quality(pk) > Quality(best))
+                            best = pk;
+                        if (IVTotal(best) == 186 && PreferredNatures(best).Contains(best.Nature))
+                            return best;
+                    }
+                    // Once a native, appropriate-nature candidate exists, retain it
+                    // rather than spending unbounded time on every sibling language.
+                    if (best != null && PreferredNatures(best).Contains(best.Nature))
                         return best;
                 }
                 if (best != null)
@@ -107,7 +143,7 @@ namespace PKHeX.Core.AutoMod
             var dir = Path.Combine(root, $"Gen{gen}", mode);
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(Path.Combine(dir, $"{key}.pk{pk.Format}"), pk.DecryptedPartyData);
-            log.WriteLine($"{gen}\t{mode}\t{key}\t{status}\t{pk.Version}\t{pk.Generation}\t{pk.OriginalTrainerName}\t{pk.TID16}\t{pk.ID32}\t{pk.IsShiny}\t{IVTotal(pk)}\t{pk.Language}");
+            log.WriteLine($"{gen}\t{mode}\t{key}\t{status}\t{pk.Version}\t{pk.Generation}\t{pk.OriginalTrainerName}\t{pk.TID16}\t{pk.ID32}\t{pk.IsShiny}\t{IVTotal(pk)}\t{pk.Language}\t{pk.Nature}\t{pk.IV_HP}\t{pk.IV_ATK}\t{pk.IV_DEF}\t{pk.IV_SPA}\t{pk.IV_SPD}\t{pk.IV_SPE}\t{PreferredNatures(pk).Contains(pk.Nature)}");
             log.Flush();
         }
 
@@ -167,15 +203,17 @@ namespace PKHeX.Core.AutoMod
         {
             Directory.CreateDirectory(root);
             using var log = new StreamWriter(Path.Combine(root, "manifest.tsv"), false, Encoding.UTF8);
-            log.WriteLine("Gen\tMode\tKey\tStatus\tOriginVersion\tOriginGen\tOT\tTID16\tID32\tShiny\tIVTotal\tLanguage");
+            log.WriteLine("Gen\tMode\tKey\tStatus\tOriginVersion\tOriginGen\tOT\tTID16\tID32\tShiny\tIVTotal\tLanguage\tNature\tHP_IV\tATK_IV\tDEF_IV\tSPA_IV\tSPD_IV\tSPE_IV\tPreferredNature");
             var old = ModLogic.cfg;
             var useTrainer = APILegality.UseTrainerData;
             var prioritize = APILegality.PrioritizeGame;
             var priorityGame = APILegality.PrioritizeGameVersion;
             var easter = Legalizer.EnableEasterEggs;
+            var allowOverride = APILegality.AllowTrainerOverride;
             try
             {
                 APILegality.UseTrainerData = false;
+                APILegality.AllowTrainerOverride = true;
                 APILegality.PrioritizeGame = true;
                 Legalizer.EnableEasterEggs = false;
                 foreach (var p in Profiles.Where(x => generation is null || x.Gen == generation))
@@ -209,6 +247,7 @@ namespace PKHeX.Core.AutoMod
             {
                 ModLogic.cfg = old;
                 APILegality.UseTrainerData = useTrainer;
+                APILegality.AllowTrainerOverride = allowOverride;
                 APILegality.PrioritizeGame = prioritize;
                 APILegality.PrioritizeGameVersion = priorityGame;
                 Legalizer.EnableEasterEggs = easter;
