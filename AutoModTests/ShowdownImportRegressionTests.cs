@@ -12,7 +12,7 @@ public static class ShowdownImportRegressionTests
     static ShowdownImportRegressionTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
-    public static void ShowdownSet_ShouldIgnoreLeadingBlankLines()
+    public static void ImportSupport_ShouldIgnoreLeadingBlankLines()
     {
         const string source = @"
 Tinkaton @ Leftovers
@@ -20,21 +20,34 @@ Ability: Mold Breaker
 Adamant Nature
 - Gigaton Hammer";
 
-        var spanSet = new ShowdownSet(source);
+        var spanSet = ShowdownImportSupport.ParseSet(source);
         spanSet.Species.Should().Be((ushort)Species.Tinkaton);
         spanSet.InvalidLines.Should().BeEmpty();
 
-        var lineSet = new ShowdownSet(source.Replace("\r\n", "\n").Split('\n'));
+        var lineSet = ShowdownImportSupport.ParseSet(source.Replace("\r\n", "\n").Split('\n'));
         lineSet.Species.Should().Be((ushort)Species.Tinkaton);
         lineSet.InvalidLines.Should().BeEmpty();
+
+        var sets = ShowdownUtil.ShowdownSets(source);
+        sets.Should().ContainSingle().Which.Species.Should().Be((ushort)Species.Tinkaton);
     }
 
-    [Fact]
-    public static void ShowdownSet_ShouldParseModernPumpkabooSizeNamesInLegacyContexts()
+    // The immutable fallback Core does not recognize Jumbo in old contexts.
+    // Assert the CHS import boundary, which must recover the intended form.
+    [Theory]
+    [InlineData("Pumpkaboo", "Medium", 7, 0)]
+    [InlineData("Pumpkaboo", "Average", 7, 0)]
+    [InlineData("Pumpkaboo", "Small", 7, 1)]
+    [InlineData("Pumpkaboo", "Large", 7, 2)]
+    [InlineData("Pumpkaboo", "Jumbo", 7, 3)]
+    [InlineData("Gourgeist", "Jumbo", 6, 3)]
+    [InlineData("Gourgeist", "Super", 6, 3)]
+    public static void RegenTemplate_ShouldParseModernPumpkabooSizeNamesInLegacyContexts(string species, string size, byte generation, byte expected)
     {
-        ShowdownParsing.GetFormFromString("Medium", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(0);
-        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(3);
-        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Gourgeist, EntityContext.Gen6).Should().Be(3);
+        var set = new ShowdownSet($"{species}-{size}\nDynamax Level: 10");
+        var regen = new RegenTemplate(set, generation);
+        regen.Species.Should().Be((ushort)System.Enum.Parse<Species>(species));
+        regen.Form.Should().Be(expected);
     }
 
     [Fact]

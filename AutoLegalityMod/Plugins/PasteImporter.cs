@@ -66,7 +66,7 @@ public class PasteImporter : AutoModPlugin
             // if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "Make an Egg from this set?", text) != DialogResult.Yes)
             if (WinFormsUtil.Prompt(MessageBoxButtons.YesNo, "根据此组生成一个蛋？", text) != DialogResult.Yes)
                 return;
-            var made = sav.GenerateEgg(new RegenTemplate(new ShowdownSet(text)), out _);
+            var made = sav.GenerateEgg(new RegenTemplate(ShowdownImportSupport.ParseSet(text), sav.Generation), out _);
             PKMEditor.PopulateFields(made);
         }
 

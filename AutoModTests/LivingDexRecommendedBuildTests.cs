@@ -118,6 +118,8 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
 
         generated.Should().ContainSingle();
         var blastoise = generated[0];
+        blastoise.IsShiny.Should().BeTrue();
+        (blastoise is IAlphaReadOnly { IsAlpha: true }).Should().BeTrue("ZA Blastoise has legal shiny alpha encounters");
         blastoise.Nature.Should().Be(Nature.Serious);
         blastoise.EV_HP.Should().Be(252);
         blastoise.EV_DEF.Should().Be(128);
@@ -349,11 +351,20 @@ public sealed class LivingDexRecommendedBuildTests : IDisposable
         var pikachu = generated.Single(pk => pk.Species == (ushort)Pikachu);
 
         pikachu.Nature.Should().Be(Nature.Timid);
+        pikachu.StatAlignment.Should().Be(Nature.Timid);
+        pikachu.IV_HP.Should().Be(31);
         pikachu.IV_ATK.Should().Be(0);
+        pikachu.IV_DEF.Should().Be(31);
+        pikachu.IV_SPA.Should().Be(31);
+        pikachu.IV_SPD.Should().Be(31);
+        pikachu.IV_SPE.Should().Be(31);
         pikachu.EV_HP.Should().Be(4);
+        pikachu.EV_ATK.Should().Be(0);
+        pikachu.EV_DEF.Should().Be(0);
         pikachu.EV_SPA.Should().Be(252);
+        pikachu.EV_SPD.Should().Be(0);
         pikachu.EV_SPE.Should().Be(252);
-        pikachu.Moves.Should().Contain([(ushort)Move.Thunderbolt, (ushort)Move.QuickAttack]);
+        pikachu.Moves.Should().BeEquivalentTo(new ushort[] { (ushort)Move.Thunderbolt, (ushort)Move.QuickAttack, (ushort)Move.IronTail, (ushort)Move.NastyPlot });
         new LegalityAnalysis(pikachu).Valid.Should().BeTrue();
     }
 
