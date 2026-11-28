@@ -317,7 +317,17 @@ public static class APILegality
                             break;
                         case IGenerateSeed64 GS64:
                             var converted64 = Convert.ToUInt64(regen.SeedFilters[0], 16);
-                            GS64.GenerateSeed64(raw, tr, converted64);
+                            // The tracked Core DLL and the newer source project expose different seed signatures.
+                            var seedApi = typeof(IGenerateSeed64);
+                            var withTrainer = seedApi.GetMethod("GenerateSeed64", [typeof(PKM), typeof(ITrainerInfo), typeof(ulong)]);
+                            if (withTrainer is not null)
+                                withTrainer.Invoke(GS64, [raw, tr, converted64]);
+                            else
+                            {
+                                var withoutTrainer = seedApi.GetMethod("GenerateSeed64", [typeof(PKM), typeof(ulong)])
+                                    ?? throw new MissingMethodException(seedApi.FullName, "GenerateSeed64");
+                                withoutTrainer.Invoke(GS64, [raw, converted64]);
+                            }
                             break;
                     }
                 }

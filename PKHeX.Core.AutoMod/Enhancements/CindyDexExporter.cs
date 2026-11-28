@@ -169,7 +169,7 @@ namespace PKHeX.Core.AutoMod
             {
                 var copy = template.Clone();
                 for (int i = 0; i < capacity; i++)
-                    copy.SetBoxSlotAtIndex(i < chunk.Length ? chunk[i].Clone() : copy.BlankPKM, i, PKMImportSetting.Skip, PKMImportSetting.Skip);
+                    copy.SetBoxSlotAtIndex(i < chunk.Length ? chunk[i].Clone() : copy.BlankPKM, i, EntityImportSettings.None);
                 var data = copy.Write();
                 var read = SaveUtil.GetSaveFile(data);
                 if (read == null || !read.ChecksumsValid)

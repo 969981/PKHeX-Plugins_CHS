@@ -7,6 +7,7 @@ on:
       - 'PKHeX.Core.AutoMod/Enhancements/CindyDexExporter.cs'
       - 'AutoLegalityMod/Plugins/CindyLivingDex.cs'
       - '.github/workflows/cindy-dex.yml'
+      - 'PKHeX.Core.AutoMod/AutoMod/APILegality.cs'
   workflow_dispatch:
 permissions:
   contents: read
