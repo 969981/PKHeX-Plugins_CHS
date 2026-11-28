@@ -29,12 +29,22 @@ Adamant Nature
         lineSet.InvalidLines.Should().BeEmpty();
     }
 
-    [Fact]
-    public static void ShowdownSet_ShouldParseModernPumpkabooSizeNamesInLegacyContexts()
+    // The immutable fallback Core does not recognize Jumbo in old contexts.
+    // Assert the CHS import boundary, which must recover the intended form.
+    [Theory]
+    [InlineData("Pumpkaboo", "Medium", 7, 0)]
+    [InlineData("Pumpkaboo", "Average", 7, 0)]
+    [InlineData("Pumpkaboo", "Small", 7, 1)]
+    [InlineData("Pumpkaboo", "Large", 7, 2)]
+    [InlineData("Pumpkaboo", "Jumbo", 7, 3)]
+    [InlineData("Gourgeist", "Jumbo", 6, 3)]
+    [InlineData("Gourgeist", "Super", 6, 3)]
+    public static void RegenTemplate_ShouldParseModernPumpkabooSizeNamesInLegacyContexts(string species, string size, byte generation, byte expected)
     {
-        ShowdownParsing.GetFormFromString("Medium", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(0);
-        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Pumpkaboo, EntityContext.Gen7).Should().Be(3);
-        ShowdownParsing.GetFormFromString("Jumbo", GameInfo.Strings, (ushort)Species.Gourgeist, EntityContext.Gen6).Should().Be(3);
+        var set = new ShowdownSet($"{species}-{size}\nDynamax Level: 10");
+        var regen = new RegenTemplate(set, generation);
+        regen.Species.Should().Be((ushort)System.Enum.Parse<Species>(species));
+        regen.Form.Should().Be(expected);
     }
 
     [Fact]

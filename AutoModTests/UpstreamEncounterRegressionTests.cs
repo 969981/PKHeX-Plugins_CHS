@@ -23,13 +23,27 @@ public static class UpstreamEncounterRegressionTests
         APILegality.EnableDevMode = true;
         APILegality.AllowBatchCommands = true;
         APILegality.UseTrainerData = false;
+        APILegality.ForceLevel100for50 = false;
         var save = BlankSaveFile.Get(destination, "ALM");
         RecentTrainerCache.SetRecentTrainer(save);
         TrainerSettings.Register(save);
-        var result = save.GetLegalFromSet(new RegenTemplate(new ShowdownSet(text)));
+        var template = new RegenTemplate(new ShowdownSet(text), save.Generation);
+        var result = save.GetLegalFromSet(template);
         var analysis = new LegalityAnalysis(result.Created);
-        Assert.True(analysis.Valid, $"Status={result.Status}; {analysis.Report()}");
+        var cards = template.Species == (ushort)Species.Celebi
+            ? string.Join("; ", EncounterEvent.MGDB_G8.Where(g => g.Species == template.Species)
+                .Select(g => $"Card={g.CardID}, Location={g.Location}, Version={g.Version}, Level={g.Level}, French={g.CanHaveLanguage((int)LanguageID.French)}"))
+            : string.Empty;
+        Assert.True(analysis.Valid, $"Status={result.Status}; Core={typeof(PKM).Assembly.GetName().Version}; Level={template.Level}; Cards=[{cards}]; {analysis.Report()}");
         Assert.Equal(origin, result.Created.Version);
+        Assert.Equal(template.Species, result.Created.Species);
+        Assert.Equal(template.Form, result.Created.Form);
+        if (template.Species == (ushort)Species.Celebi)
+        {
+            Assert.Equal((int)LanguageID.French, result.Created.Language);
+            Assert.Equal(59995, (int)result.Created.MetLocation);
+            Assert.Equal(50, (int)result.Created.CurrentLevel);
+        }
     }
 
     [Theory]

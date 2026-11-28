@@ -33,3 +33,10 @@
 - CI 加入 Gen3 Jirachi、Gen7 Zygarde、BDSP 到 PLA Arceus 代表性回归；完整图鉴矩阵为手动启用的四组长时测试，尚未运行。
 
 - 第二轮 CI 46112495923 / 46112500958 已越过 Seed64 编译错误，暴露旧 DLL 无 EncounterTypeGroup.None 成员的问题；改用枚举值 0 保留上游过滤语义，兼容旧 DLL。
+
+## 第三轮（f7456dc）
+- Push 46112600129、PR 46112603762 均完整编译成功；定向测试 23/25，通过率 92%。
+- 剩余两项：Core 旧世代 Jumbo 名称解析为 0；法语 Celebi 指定配信无法生成。
+- 在 CHS RegenTemplate.SanitizeForm 恢复四种南瓜体型的别名映射。将原先直接调用不可修改的 Core 方法的测试改为实际 CHS 再生成边界，并扩展七个断言；不声称原始 Core API 已修复。
+- Celebi 测试禁止默认 50->100 级调整，传入目标世代，保留原始来源/合法性要求，新增 Core 版本与匹配配信卡数据诊断；暂不判定根因已修复。
+- 新增独立源码构建 CI，固定 kwsch/PKHeX 26.10.18 对应 bfe89c74a3f5265805e364b79bc04ad38ebbc5ea，不替换仓库内置 DLL。即使定向测试失败，也运行代表性图鉴测试及上传标明 candidate 的编译产物。

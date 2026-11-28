@@ -18,6 +18,20 @@ public static class RegenTemplateExtensions
     /// <param name="gen">目标世代（用于形态判定）。</param>
     public static void SanitizeForm(this RegenTemplate set, byte gen)
     {
+        // Core uses Average/Super before Gen 9 and Medium/Jumbo in newer contexts.
+        // Normalize the retained input name rather than trusting a zero form from an older parser.
+        if (set.Species is (ushort)Species.Pumpkaboo or (ushort)Species.Gourgeist)
+        {
+            set.Form = set.FormName.ToUpperInvariant() switch
+            {
+                "AVERAGE" or "MEDIUM" => 0,
+                "SMALL" => 1,
+                "LARGE" => 2,
+                "SUPER" or "JUMBO" => 3,
+                _ => set.Form,
+            };
+        }
+
         //Zygarde can only be forms 2 or 3 until HOME compatibility
         if (set.Species == (ushort)Species.Zygarde && set.Context == EntityContext.Gen9a)
             set.Form = set.Form == 0 ? (byte)3 : set.Form == 1 ? (byte)2 : set.Form;

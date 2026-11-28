@@ -27,15 +27,18 @@ jobs:
       - name: Restore CHS solution
         run: dotnet restore PKHeX-Plugins.slnx
       - name: Build CHS solution
+        id: build
         run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
       - name: Run upstream synchronization regression tests
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests"
       - name: Run representative Living Dex encounter regressions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA"
-      - name: Upload testable plugin
+      - name: Upload candidate plugin (not a release)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: CHS-plugin
+          name: CHS-plugin-candidate
           path: AutoLegalityMod/bin/Release/net10.0-windows/
           if-no-files-found: error
 
@@ -64,3 +67,31 @@ jobs:
         with:
           name: living-dex-${{ matrix.suite }}
           path: AutoModTests/TestResults/
+
+  pinned-core-source:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify source reference layout
+        shell: pwsh
+        run: |
+          if (!(Test-Path ../../PKHeX.Core/PKHeX.Core.csproj)) { throw "PKHeX source layout missing" }
+          git -C ../.. rev-parse HEAD
+      - name: Build against pinned upstream Core (no DLL replacement)
+        run: dotnet build PKHeX-Plugins.slnx -c Release
+      - name: Test pinned Core
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests" --logger "console;verbosity=normal"
