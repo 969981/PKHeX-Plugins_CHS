@@ -6,3 +6,5 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 - Showdown batch import skips protected slots and refreshes after partial failure; protected-slot fixture pending.
 - ZA existing 344/345/408 sizes centralized; single-slot buffer initialized. Empty marker explicitly zeroed; existing box occupancy heuristic retained. Neither has hardware confirmation. No claim of native layout correctness or safe real-device release.
 - develop push CI enabled, dual-Core targeted tests; no dependency DLL changes. Phase 2–5 not implemented in this commit.
+
+Follow-up: distinguish decoded LGPE box length from raw length with gaps; USB failures invalidate the connection and require reconnect; USB heap query uses USB command framing; TCP negative fixture accepts actual transport/protocol exception types.

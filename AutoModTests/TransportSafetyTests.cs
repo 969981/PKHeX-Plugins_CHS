@@ -59,7 +59,8 @@ public static class TransportSafetyTests
                 Assert.Equal(new byte[] { 0xA0, 0xB1 }, bot.ReadBytesMain(0, 2));
             else
             {
-                Assert.ThrowsAny<IOException>(() => bot.ReadBytesMain(0, 2));
+                var error = Record.Exception(() => bot.ReadBytesMain(0, 2));
+                Assert.True(error is IOException or InvalidDataException or SocketException, $"Unexpected error: {error}");
                 Assert.False(bot.Connected);
             }
         }

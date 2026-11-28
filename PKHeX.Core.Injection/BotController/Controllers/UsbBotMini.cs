@@ -139,6 +139,8 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
 
             reader?.Dispose();
             writer?.Dispose();
+            reader = null;
+            writer = null;
             SwDevice = null;
             Connected = false;
         }
@@ -195,7 +197,7 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     {
         lock (_sync)
         {
-            SendInternal(SwitchCommand.GetHeapBase());
+            SendInternal(SwitchCommand.GetHeapBase(false));
             return ReadUInt64LittleEndian(ReadBulkUSB(8));
         }
     }
@@ -267,17 +269,28 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         return response.Length;
     }
 
+    private void MarkTransportFault()
+    {
+        Connected = false;
+        try { Disconnect(); }
+        catch (Exception ex) { Debug.WriteLine($"USB cleanup failed: {ex.Message}"); }
+    }
+
     private int SendInternal(byte[] buffer)
     {
-        if (writer == null) throw new IOException("USB device not connected.");
-        uint pack = checked((uint)buffer.Length + 2);
-        var ec = writer.Write(BitConverter.GetBytes(pack), 2000, out int ret);
-        if (ec != ErrorCode.None || ret != 4)
-            throw new IOException($"Incomplete USB command header: {ret}/4; {ec}.");
-        ec = writer.Write(buffer, 2000, out int written);
-        if (ec != ErrorCode.None || written != buffer.Length)
-            throw new IOException($"Incomplete USB command: {written}/{buffer.Length}; {ec}.");
-        return written;
+        try
+        {
+            if (!Connected || writer == null) throw new IOException("USB device not connected.");
+            uint pack = checked((uint)buffer.Length + 2);
+            var ec = writer.Write(BitConverter.GetBytes(pack), 2000, out int ret);
+            if (ec != ErrorCode.None || ret != 4)
+                throw new IOException($"Incomplete USB command header: {ret}/4; {ec}.");
+            ec = writer.Write(buffer, 2000, out int written);
+            if (ec != ErrorCode.None || written != buffer.Length)
+                throw new IOException($"Incomplete USB command: {written}/{buffer.Length}; {ec}.");
+            return written;
+        }
+        catch { MarkTransportFault(); throw; }
     }
 
     /// <summary>
@@ -339,25 +352,29 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     {
         lock (_sync)
         {
-            if (reader == null) throw new IOException("USB device not connected.");
-            byte[] header = new byte[4];
-            var ec = reader.Read(header, 5000, out int ret);
-            if (ec != ErrorCode.None || ret != header.Length)
-                throw new IOException($"Incomplete USB response header: {ret}/4; {ec}.");
-            int size = BitConverter.ToInt32(header, 0);
-            if (size < 0 || size > 64 * 1024 * 1024 || (expectedLength is int expected && size != expected))
-                throw new InvalidDataException($"Unexpected USB response size: {size}; expected {expectedLength}.");
-            byte[] buffer = new byte[size];
-            int transferred = 0;
-            while (transferred < size)
+            try
             {
-                int requested = Math.Min(reader.ReadBufferSize, size - transferred);
-                ec = reader.Read(buffer, transferred, requested, 5000, out int count);
-                if (ec != ErrorCode.None || count <= 0 || count > requested)
-                    throw new IOException($"USB payload failed at {transferred}/{size}; {ec}, count={count}.");
-                transferred += count;
+                if (!Connected || reader == null) throw new IOException("USB device not connected.");
+                byte[] header = new byte[4];
+                var ec = reader.Read(header, 5000, out int ret);
+                if (ec != ErrorCode.None || ret != header.Length)
+                    throw new IOException($"Incomplete USB response header: {ret}/4; {ec}.");
+                int size = BitConverter.ToInt32(header, 0);
+                if (size < 0 || size > 64 * 1024 * 1024 || (expectedLength is int expected && size != expected))
+                    throw new InvalidDataException($"Unexpected USB response size: {size}; expected {expectedLength}.");
+                byte[] buffer = new byte[size];
+                int transferred = 0;
+                while (transferred < size)
+                {
+                    int requested = Math.Min(reader.ReadBufferSize, size - transferred);
+                    ec = reader.Read(buffer, transferred, requested, 5000, out int count);
+                    if (ec != ErrorCode.None || count <= 0 || count > requested)
+                        throw new IOException($"USB payload failed at {transferred}/{size}; {ec}, count={count}.");
+                    transferred += count;
+                }
+                return buffer;
             }
-            return buffer;
+            catch { MarkTransportFault(); throw; }
         }
     }
 

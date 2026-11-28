@@ -65,8 +65,9 @@ public sealed class LiveHeXController
         var sav = SAV.SAV;
         var len = sav.BoxSlotCount * (RamOffsets.GetSlotSize(Bot.Version) + RamOffsets.GetGapSize(Bot.Version));
         var data = Bot.ReadBox(box, len);
-        if (data.Length != len)
-            throw new System.IO.InvalidDataException($"Incomplete box read: {data.Length}/{len}.");
+        int expected = checked(sav.BoxSlotCount * RamOffsets.GetSlotSize(Bot.Version));
+        if (data.Length != expected)
+            throw new System.IO.InvalidDataException($"Incomplete decoded box read: {data.Length}/{expected}.");
         if (!sav.SetBoxBinary(data, box))
             throw new InvalidOperationException("The save rejected the box data.");
         SAV.ReloadSlots();
