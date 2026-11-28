@@ -21,12 +21,12 @@ public static class TransportSafetyTests
         byte[] output = [0x55, 0x55];
         if (valid)
         {
-            Decoder.ConvertHexByteStringToBytes(Encoding.ASCII.GetBytes(hex), output);
+            PKHeX.Core.Injection.Decoder.ConvertHexByteStringToBytes(Encoding.ASCII.GetBytes(hex), output);
             Assert.Equal(new byte[] { 0xA0, 0xB1 }, output);
         }
         else
         {
-            Assert.Throws<InvalidDataException>(() => Decoder.ConvertHexByteStringToBytes(Encoding.ASCII.GetBytes(hex), output));
+            Assert.Throws<InvalidDataException>(() => PKHeX.Core.Injection.Decoder.ConvertHexByteStringToBytes(Encoding.ASCII.GetBytes(hex), output));
             Assert.Equal(new byte[] { 0x55, 0x55 }, output);
         }
     }

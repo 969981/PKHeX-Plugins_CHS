@@ -355,24 +355,14 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
             try
             {
                 if (!Connected || reader == null) throw new IOException("USB device not connected.");
-                byte[] header = new byte[4];
-                var ec = reader.Read(header, 5000, out int ret);
-                if (ec != ErrorCode.None || ret != header.Length)
-                    throw new IOException($"Incomplete USB response header: {ret}/4; {ec}.");
-                int size = BitConverter.ToInt32(header, 0);
-                if (size < 0 || size > 64 * 1024 * 1024 || (expectedLength is int expected && size != expected))
-                    throw new InvalidDataException($"Unexpected USB response size: {size}; expected {expectedLength}.");
-                byte[] buffer = new byte[size];
-                int transferred = 0;
-                while (transferred < size)
+                int ReadEndpoint(byte[] buffer, int offset, int length)
                 {
-                    int requested = Math.Min(reader.ReadBufferSize, size - transferred);
-                    ec = reader.Read(buffer, transferred, requested, 5000, out int count);
-                    if (ec != ErrorCode.None || count <= 0 || count > requested)
-                        throw new IOException($"USB payload failed at {transferred}/{size}; {ec}, count={count}.");
-                    transferred += count;
+                    var error = reader.Read(buffer, offset, length, 5000, out int count);
+                    if (error != ErrorCode.None)
+                        throw new IOException($"USB endpoint read failed: {error}.");
+                    return count;
                 }
-                return buffer;
+                return UsbFrameReader.Read(ReadEndpoint, reader.ReadBufferSize, expectedLength);
             }
             catch { MarkTransportFault(); throw; }
         }

@@ -8,3 +8,10 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 - develop push CI enabled, dual-Core targeted tests; no dependency DLL changes. Phase 2–5 not implemented in this commit.
 
 Follow-up: distinguish decoded LGPE box length from raw length with gaps; USB failures invalidate the connection and require reconnect; USB heap query uses USB command framing; TCP negative fixture accepts actual transport/protocol exception types.
+
+## Second round
+- b8852a6 failed both Core builds solely due to ambiguous Decoder type in tests (CS0104); qualify it.
+- Production USB frame reader extracted with endpoint delegate; tests cover fragmented payload, invalid lengths, short header, zero progress, oversized transfers and endpoint failure. No USB hardware confirmation.
+- Real SAV8SWSH fixture locks a battle-team slot and checks byte preservation plus legal import into next slot, both overwrite modes.
+- Shared write validation before protocol dispatch, host box index/version/protection checks, BDSP pointer table validation, FRLG slot box-offset bug and pointer underflow guards. No claim that every raw RAM/block editing entry is covered.
+- ZA hardware acceptance checklist added, no device results available. No new inferred layout field semantics.

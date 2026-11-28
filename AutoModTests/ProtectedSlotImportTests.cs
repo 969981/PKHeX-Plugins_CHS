@@ -1,0 +1,40 @@
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+using Xunit;
+
+namespace AutoModTests;
+
+[Collection(GlobalStateTestCollection.Name)]
+public static class ProtectedSlotImportTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public static void BatchImportSkipsActualBattleTeamSlot(bool overwrite)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = (SAV8SWSH)BlankSaveFile.Get(GameVersion.SW, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var existing = EntityBlank.GetBlank(save);
+        existing.Species = (ushort)Species.Bulbasaur;
+        save.SetBoxSlotAtIndex(existing, 0);
+        save.TeamIndexes.ClearBattleTeams();
+        save.TeamIndexes.TeamSlots[0] = 0;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        Assert.True(save.IsBoxSlotOverwriteProtected(0));
+        var before = save.GetBoxSlotAtIndex(0).DecryptedBoxData;
+        var template = new RegenTemplate(new ShowdownSet("Pikachu"), save.Generation);
+        var result = save.ImportToExisting(new[] { template }, save.BoxData, out var invalid, out var timeout, overwrite: overwrite);
+        Assert.Equal(AutoModErrorCode.None, result);
+        Assert.Empty(invalid);
+        Assert.Empty(timeout);
+        Assert.Equal(before, save.GetBoxSlotAtIndex(0).DecryptedBoxData);
+        var written = save.GetBoxSlotAtIndex(1);
+        Assert.Equal((ushort)Species.Pikachu, written.Species);
+        Assert.True(new LegalityAnalysis(written).Valid);
+    }
+}

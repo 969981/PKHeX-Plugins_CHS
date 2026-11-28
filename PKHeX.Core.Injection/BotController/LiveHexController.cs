@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 
 namespace PKHeX.Core.Injection;
 
@@ -80,7 +81,15 @@ public sealed class LiveHeXController
     /// <param name="box">The box index to write. / 要写入的箱子索引。</param>
     public void WriteBox(int box)
     {
-        var boxData = SAV.SAV.GetBoxBinary(box);
+        var sav = SAV.SAV;
+        if ((uint)box >= (uint)sav.BoxCount)
+            throw new ArgumentOutOfRangeException(nameof(box));
+        if (!RamOffsets.GetValidVersions(sav).Contains(Bot.Version))
+            throw new InvalidOperationException("Connected game and save version differ.");
+        for (int slot = 0; slot < sav.BoxSlotCount; slot++)
+            if (sav.IsBoxSlotOverwriteProtected(box, slot))
+                throw new InvalidOperationException("Box contains protected slots.");
+        var boxData = sav.GetBoxBinary(box);
         Bot.SendBox(boxData, box);
     }
 
