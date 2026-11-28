@@ -21,3 +21,10 @@
 - b13c011 新增 GO/HOME 事件测试集、其余分支历史及完整跨世代回归：后续独立验收。
 
 本轮新增 Smogon 单测尚未实际运行，须通过 Windows .NET 10 编译及回归后才能合并。
+
+## 第二轮（CI 46112232520 / 46112243468）
+- 两次 restore 成功，build 因已有 GenerateSeed64 三参数调用与 July fallback DLL 的两参数接口不匹配而失败。
+- 对照 kwsch/PKHeX 26.07.07 与 26.10.18 的 IGenerateSeed64 源码，增加双签名适配器，优先 trainer-aware，不更新 DLL。
+- 移植 b13c011 的 Celebi、Electrode-Hisui、Weezing-Galar、Gimmighoul-Roaming 四个独立回归测试，并增加 Gen 1/2 OT/语言测试。
+- ZA 连接仅添加截断读取保护，保留 344 字节现有解码行为；未实机验证，不制造全零数据。
+- 全世代 Living Dex 完整矩阵、真实 WA8 礼物尺寸、两种 Core 实际执行验收仍待完成。

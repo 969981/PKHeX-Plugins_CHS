@@ -24,7 +24,7 @@ jobs:
       - name: Build CHS solution
         run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
       - name: Run upstream synchronization regression tests
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests"
       - name: Upload testable plugin
         uses: actions/upload-artifact@v4
         with:

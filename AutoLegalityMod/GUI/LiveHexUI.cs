@@ -377,7 +377,12 @@ public partial class LiveHeXUI : Form, ISlotViewer<PictureBox>
             return (LiveHeXValidation.None, "", lv);
         var data = Remote.Bot.ReadSlot(0, 0);
         if (lv >= LiveHeXVersion.ZA_v101 && lv <= LiveHeXVersion.ZA_v202)
-            data = data[..344]; //shrink pa9 to incorrect size so debug build doesn't crash
+        {
+            // Preserve actual bytes; never manufacture an empty slot to pass validation.
+            if (data.Length < 344)
+                throw new InvalidOperationException($"Incomplete ZA slot read: expected at least 344 bytes, received {data.Length}.");
+            data = data[..344];
+        }
         var pkm = SAV.SAV.GetDecryptedPKM(data.ToArray());
         bool valid = pkm.Species <= pkm.MaxSpeciesID && pkm.ChecksumValid &&
                      pkm is { Species: 0, EncryptionConstant: 0 }
