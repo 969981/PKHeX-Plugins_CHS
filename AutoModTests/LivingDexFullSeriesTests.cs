@@ -36,8 +36,46 @@ public static class LivingDexFullSeriesTests
         ZA,
     ];
 
-    public static IEnumerable<object[]> GetSupportedMainlineVersions() =>
-        SupportedMainlineVersions.Select(version => new object[] { version });
+    public static IEnumerable<object[]> GetSupportedMainlineVersions()
+    {
+        var selected = System.Environment.GetEnvironmentVariable("CHS_LIVING_DEX_MATRIX_GENERATION");
+        var versions = SupportedMainlineVersions.AsEnumerable();
+        if (byte.TryParse(selected, out var generation))
+            versions = versions.Where(version => version.Generation == generation);
+        return versions.Select(version => new object[] { version });
+    }
+
+    [Theory]
+    [InlineData(E, (ushort)Species.Rayquaza)]
+    [InlineData(E, (ushort)Species.Groudon)]
+    [InlineData(FR, (ushort)Species.Mewtwo)]
+    [InlineData(Pt, (ushort)Species.Darkrai)]
+    [InlineData(Pt, (ushort)Species.Shaymin)]
+    [InlineData(Pt, (ushort)Species.Giratina)]
+    [InlineData(HG, (ushort)Species.HoOh)]
+    public static void ClassicNativeShinyStaticGenerationRemainsLegal(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+        var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = true, UseRecommendedBattleBuild = true };
+        for (int i = 0; i < 3; i++)
+        {
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            timer.Stop();
+            System.Console.WriteLine($"Classic shiny static {version} {species} run={i+1}: {generated.Count} in {timer.ElapsedMilliseconds}ms");
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.Species.Should().Be(species);
+            pk.IsShiny.Should().BeTrue();
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+        }
+    }
 
     [Theory]
     [InlineData(RD)]

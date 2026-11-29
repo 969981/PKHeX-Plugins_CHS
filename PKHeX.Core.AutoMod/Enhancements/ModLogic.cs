@@ -1330,6 +1330,16 @@ public static class ModLogic
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
 
+        // Classic static Method 1 encounters can be solved from shiny PID
+        // candidates instead of scanning random PID/IV frames. Restrict the
+        // native shortcut to known legendary/mythical targets and native
+        // origins; explicit origin overrides and custom builds keep old paths.
+        if (requireShiny && sav.Context is EntityContext.Gen3 or EntityContext.Gen4 &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateNativeClassicShinyStatic(sav, tr, species, form, cfg) is { } native)
+            return native;
+
         // Totem gifts are exact, shiny-locked Gen7 static encounters. Resolve
         // their actual version before generic egg/transfer/build search.
         if (sav.Context == EntityContext.Gen7 && customBuild is null &&
@@ -1620,6 +1630,95 @@ public static class ModLogic
 
     // Historical shiny sources for the exact missing targets found by the
     // full USUM runtime audit. Do not reinterpret them as shiny locked.
+    // Scope deliberately excludes fixed gifts, eggs, roaming encounters,
+    // special chain-shiny/Pokewalker methods and non-Method-1 correlations.
+    private static PKM? TryGenerateClassicStaticFromReversedSeed(IEncounterable encounter, ITrainerInfo source, Nature nature)
+    {
+        if (encounter.Shiny != Shiny.Random || encounter.IsEgg ||
+            encounter is not (EncounterStatic3 { IsRoaming: false } or EncounterStatic4 { IsRoaming: false }) ||
+            encounter.Species == (ushort)Pichu)
+            return null;
+
+        var template = encounter.ConvertToPKM(source, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        if (template is not (PK3 or PK4) || template.Gender != 2)
+            return null;
+
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        uint start = (uint)Random.Shared.Next(65536);
+        uint trainerXor = (uint)template.TID16 ^ template.SID16;
+        for (int i = 0; i < 8192; i++)
+        {
+            uint low = (start + (uint)i) & 0xFFFF;
+            uint high = low ^ trainerXor ^ (uint)(i & 7);
+            uint pid = (high << 16) | low;
+            if (nature.IsFixed && pid % 25 != (uint)nature)
+                continue;
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                var candidate = template.Clone();
+                candidate.PID = pid;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny && (!nature.IsFixed || candidate.Nature == nature) &&
+                    new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateNativeClassicShinyStatic(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    {
+        if (form != 0 || (Species)species is not
+            (Articuno or Zapdos or Moltres or Mewtwo or Mew or Raikou or Entei or Suicune or Lugia or HoOh or
+             Regirock or Regice or Registeel or Kyogre or Groudon or Rayquaza or Deoxys or
+             Uxie or Mesprit or Azelf or Dialga or Palkia or Heatran or Regigigas or Giratina or Cresselia or Darkrai or Shaymin))
+            return null;
+
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+        if (blank.Gender != 2)
+            return null;
+        var profile = LivingDexRecommendedBuild.GetProfile(blank);
+        var nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature ? profile.Nature : Nature.Random;
+        foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(blank, ReadOnlyMemory<ushort>.Empty, sav.Version))
+        {
+            if (enc.Species != species || enc.Form != form)
+                continue;
+            var pk = TryGenerateClassicStaticFromReversedSeed(enc, tr, nature);
+            if (pk is null || pk.Version != sav.Version)
+                continue;
+            pk.CurrentLevel = 100;
+            if (cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleMoves)
+                pk.SetSuggestedMoves();
+            if (APILegality.SetAllLegalRibbons)
+                pk.SetSuggestedRibbons(new RegenTemplate(pk, pk.Format), enc, true);
+            pk.Heal();
+            pk.RefreshChecksum();
+            if (!IsAcceptedLivingDexResult(pk, species, form, true, true))
+                continue;
+            if (!cfg.UseRecommendedBattleBuild)
+                return pk;
+            var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+            if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, true))
+                return built;
+            // Historical IVs must stay tied to the Method 1 PID. Apply safe EVs
+            // only; this matches the existing legal-build relaxation policy.
+            var relaxed = ApplyFastGen7UnownTransferBuild(pk, cfg, profile);
+            if (IsAcceptedLivingDexResult(relaxed, species, form, true, true))
+                return relaxed;
+        }
+        return null;
+    }
+
     private static PKM? TryGenerateGen7ShinyMythical(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, out string failure)
     {
         failure = string.Empty;
@@ -1685,7 +1784,8 @@ public static class ModLogic
                 PKM raw;
                 try
                 {
-                    raw = encounter.ConvertToPKM(source, criteria);
+                    raw = TryGenerateClassicStaticFromReversedSeed(encounter, source, Nature.Random)
+                        ?? encounter.ConvertToPKM(source, criteria);
                 }
                 catch (ArgumentException)
                 {
