@@ -1036,17 +1036,16 @@ public static class APILegality
         return null;
     }
 
-    // Initial rollout: one actual distribution per supported OT gender rule.
-    // Expand the allowlist only after template-specific Core acceptance.
+    // Restricted anti-shiny non-egg distributions in the pinned Core all
+    // use one of these six OT rules. Unknown rules and explicit seeds retain
+    // their existing path. Keep final Core legality as the acceptance gate.
     private static bool IsClassicRestrictedAnti(IEncounterable encounter) =>
-        encounter is EncounterGift3 { Method: PIDType.BACD_R_A, Shiny: Shiny.Never, IsEgg: false } gift &&
-        (gift.Species, gift.ID32, gift.OriginalTrainerName, gift.OriginalTrainerGender) is
-            (385, 40707, "タナバタ", GiftGender3.Only1) or
-            (25, 41205, "ＡＮＡ", GiftGender3.Only0) or
-            (151, 50716, "ハドウ", GiftGender3.RandD3) or
-            (25, 50425, "ＧＷ", GiftGender3.RandS3) or
-            (251, 60623, "ポケパーク", GiftGender3.RandS7) or
-            (377, 50901, "ハドウ", GiftGender3.RandSG15);
+        encounter is EncounterGift3
+        {
+            Method: PIDType.BACD_R_A, Shiny: Shiny.Never, IsEgg: false, Version: GameVersion.R,
+            OriginalTrainerGender: GiftGender3.Only0 or GiftGender3.Only1 or GiftGender3.RandD3
+                or GiftGender3.RandS3 or GiftGender3.RandS7 or GiftGender3.RandSG15,
+        };
 
     private static byte GetClassicRestrictedAntiOTGender(GiftGender3 rule, uint postIVState) =>
         (byte)(rule switch
