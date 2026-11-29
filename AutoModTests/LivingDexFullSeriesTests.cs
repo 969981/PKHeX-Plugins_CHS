@@ -510,6 +510,7 @@ public static class LivingDexFullSeriesTests
         var noNative = new List<ushort>();
         var noHatch = new List<ushort>();
         int totalNative = 0, totalHatch = 0, totalSamples = 0, totalHatchLegal = 0, totalEggFlagCleared = 0;
+        int nativeSolved = 0, hatchSolved = 0, ambiguousHatch = 0;
         foreach (var gift in gifts)
         {
             var egg = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
@@ -580,6 +581,48 @@ public static class LivingDexFullSeriesTests
                 var n = new LegalityAnalysis(native);
                 var h = new LegalityAnalysis(hatch);
                 if (h.Valid) hatchLegal++;
+                var nativeRequest = EncounterCriteria.Unrestricted with
+                {
+                    Nature = native.Nature, Shiny = native.IsShiny ? Shiny.Always : Shiny.Never,
+                    IV_HP = (sbyte)native.IV_HP, IV_ATK = (sbyte)native.IV_ATK,
+                    IV_DEF = (sbyte)native.IV_DEF, IV_SPE = (sbyte)native.IV_SPE,
+                    IV_SPA = (sbyte)native.IV_SPA, IV_SPD = (sbyte)native.IV_SPD,
+                };
+                var solved = APILegality.TryGenerateClassicRestrictedEventEgg(gift, sav, nativeRequest, out int searched);
+                solved.Should().NotBeNull($"native species {gift.Species}, seed {seed:X4}");
+                solved!.IsEgg.Should().BeTrue();
+                solved.FlagIsEgg.Should().BeTrue();
+                solved.IsShiny.Should().Be(native.IsShiny);
+                solved.Nature.Should().Be(native.Nature);
+                (solved.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                new LegalityAnalysis(solved).Valid.Should().BeTrue();
+                searched.Should().BeInRange(1, 65536);
+                nativeSolved++;
+                var hatchRequest = nativeRequest with { Shiny = hatch.IsShiny ? Shiny.Always : Shiny.Never };
+                var solvedHatch = APILegality.TryGenerateClassicRestrictedEventEgg(gift, hatchTrainer, hatchRequest, out int hatchSearched);
+                if (gift.Species == (ushort)Species.Skitty)
+                {
+                    solvedHatch.Should().BeNull();
+                    hatchSearched.Should().Be(0);
+                    h.Valid.Should().BeTrue();
+                    h.EncounterOriginal.Should().BeOfType<EncounterGift3>();
+                    var overlapping = (EncounterGift3)h.EncounterOriginal;
+                    overlapping.Method.Should().Be(PIDType.BACD_U);
+                    overlapping.OriginalTrainerName.Should().Be("AZUSA");
+                    ambiguousHatch++;
+                }
+                else
+                {
+                    solvedHatch.Should().NotBeNull($"hatched species {gift.Species}, seed {seed:X4}");
+                    solvedHatch!.IsEgg.Should().BeFalse();
+                    solvedHatch.ID32.Should().Be(hatched.ID32);
+                    solvedHatch.IsShiny.Should().Be(hatch.IsShiny);
+                    solvedHatch.Nature.Should().Be(hatch.Nature);
+                    (solvedHatch.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                    new LegalityAnalysis(solvedHatch).Valid.Should().BeTrue();
+                    hatchSearched.Should().BeInRange(1, 65536);
+                    hatchSolved++;
+                }
                 if (n.Valid && n.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) nativeValid++;
                 else
                 {
@@ -619,7 +662,13 @@ public static class LivingDexFullSeriesTests
         // failing. Do not treat a move-verifier failure as a legal output.
         totalEggFlagCleared.Should().Be(totalSamples, "Core seed writer overwrites PK3 egg metadata");
         totalHatchLegal.Should().Be(totalSamples, "all hatched samples must remain legal");
-        noNative.Concat(noHatch).Should().BeEmpty("each template must have a legal native and exactly attributed hatched sample before production rollout");
+        noNative.Should().BeEmpty("all native templates must match their exact distribution");
+        noHatch.Should().Equal(new ushort[] { 300 });
+        totalNative.Should().Be(totalSamples);
+        totalHatch.Should().Be(totalSamples - ambiguousHatch);
+        nativeSolved.Should().Be(totalSamples);
+        hatchSolved.Should().Be(totalHatch);
+        System.Console.WriteLine($"BACD_R egg solver native={nativeSolved} hatch={hatchSolved} ambiguous={ambiguousHatch}");
     }
 
     [Fact]

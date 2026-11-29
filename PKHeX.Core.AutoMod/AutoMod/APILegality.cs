@@ -1111,6 +1111,78 @@ public static class APILegality
         return null;
     }
 
+    private static bool IsClassicRestrictedEventEgg(IEncounterable encounter) =>
+        encounter is EncounterGift3
+        {
+            IsEgg: true, Method: PIDType.BACD_R, Version: GameVersion.R,
+            ID32: 50318, OriginalTrainerName: "ポケパーク",
+            OriginalTrainerGender: GiftGender3.Only0,
+            Species: 54 or 172 or 174 or 222 or 276 or 283 or 293 or 300 or 311 or 312 or 325 or 327 or 331 or 341 or 360,
+        };
+
+    internal static PK3? TryGenerateClassicRestrictedEventEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicRestrictedEventEgg(encounter) || encounter is not EncounterGift3 gift)
+            return null;
+        // Hatched Skitty is legal but both pinned Core modes attribute it to
+        // the overlapping AZUSA event. Do not claim exact source identity.
+        if (trainer.Generation != 3 && gift.Species == (ushort)Species.Skitty)
+            return null;
+
+        CheckSearchBudget();
+        var template = gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        bool isEgg = template.IsEgg;
+        uint start = Util.Rand32() & 0xFFFF;
+        for (int i = 0; i < 65536; i++)
+        {
+            if ((i & 255) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint seed = (start + (uint)i) & 0xFFFF;
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegular(ref state);
+            uint xor = (template.ID32 & 0xFFFF) ^ (template.ID32 >> 16) ^ (pid & 0xFFFF) ^ (pid >> 16);
+            bool shiny = xor < 8;
+            if (criteria.Shiny == Shiny.Never && shiny)
+                continue;
+            if (criteria.Shiny.IsShiny() && !shiny)
+                continue;
+            if (criteria.Shiny == Shiny.AlwaysSquare && xor != 0 ||
+                criteria.Shiny == Shiny.AlwaysStar && xor == 0)
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            CheckSearchBudget();
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            // The Core seed writer overwrites all IV32 bits, including egg state.
+            candidate.IsEgg = isEgg;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.PID == pid && (candidate.IV32 & 0x3FFFFFFF) == iv32 &&
+                candidate.IsEgg == isEgg && candidate.FlagIsEgg == isEgg &&
+                candidate.ID32 == template.ID32 && candidate.IsShiny == shiny && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 actual &&
+                actual.Method == PIDType.BACD_R && actual.IsEgg && actual.ID32 == gift.ID32 &&
+                actual.OriginalTrainerName == gift.OriginalTrainerName)
+                return candidate;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
@@ -2911,8 +2983,18 @@ public static class APILegality
             criteria = SetSpecialCriteria(criteria, enc, set);
             var tr = GetTrainer(regen, enc, set, dest);
 
-            // Create the PKM from the template.
-            var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
+            // Create the PKM from the template. Restricted event eggs must
+            // solve shiny status by seed, not by rewriting their PID afterward.
+            bool restrictedEvent = dest.Generation == 3 && tr.Generation == 3 &&
+                !regen.SeedFilters.Any() && IsClassicRestrictedEventEgg(enc);
+            var eventCriteria = criteria with { Shiny = set.Shiny
+                ? (regen.Extra.ShinyType.IsShiny() ? regen.Extra.ShinyType : Shiny.Always)
+                : Shiny.Never };
+            var raw = restrictedEvent
+                ? TryGenerateClassicRestrictedEventEgg(enc, tr, eventCriteria, out _)
+                : enc.GetPokemonFromEncounter(tr, criteria, set);
+            if (raw is null)
+                continue;
             raw.IsEgg = true;
             raw.SetEggMoves(set, enc);
             raw.CurrentFriendship = (byte)EggStateLegality.GetMinimumEggHatchCycles(raw);
@@ -2953,10 +3035,11 @@ public static class APILegality
 
             raw.SetSuggestedBall(enc, SetMatchingBalls, ForceSpecifiedBall, set.Regen.Extra.Ball);
             var pidiv = MethodFinder.Analyze(raw);
-            raw.SetShinyBoolean(set.Shiny, enc, set.Regen.Extra.ShinyType, pidiv.Type, criteria);
+            if (!restrictedEvent)
+                raw.SetShinyBoolean(set.Shiny, enc, set.Regen.Extra.ShinyType, pidiv.Type, criteria);
 
             var st = set.Regen.Extra.ShinyType;
-            if (raw.IsShiny && st is Shiny.AlwaysSquare or Shiny.AlwaysStar)
+            if (!restrictedEvent && raw.IsShiny && st is Shiny.AlwaysSquare or Shiny.AlwaysStar)
             {
                 var xor = raw.ShinyXor;
                 if (st == Shiny.AlwaysSquare && xor != 0)
