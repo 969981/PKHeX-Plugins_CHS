@@ -1150,6 +1150,75 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicNegaiBoshiAntiXCompetitiveIVAllNatures()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var gift = new EncounterGift3(385, 5, RS)
+        {
+            Moves = new(273,93,156,0), Method = PIDType.BACD_U_AX, ID32 = 30719,
+            OriginalTrainerName = "ネガイボシ", OriginalTrainerGender = GiftGender3.Recipient,
+            Language = (byte)LanguageID.Japanese, Shiny = Shiny.Never,
+        };
+        int[][] deficits =
+        [
+            [2,1,0,1,0,1,1,4,1,0,1,0,2,3,1,1,1,1,2,3,4,1,1,1,1],
+            [1,1,2,2,0,2,1,1,1,2,1,0,2,2,1,1,4,1,1,6,3,2,1,4,1],
+            [1,1,0,1,3,1,4,1,2,2,3,2,4,4,2,2,1,1,2,1,0,1,3,1,1],
+        ];
+        var watch = Stopwatch.StartNew();
+        int total = 0, maxPatterns = 0, maxCandidates = 0;
+        foreach (byte gender in new byte[] { 0, 1 })
+        {
+            var trainer = new SimpleTrainerInfo(R) { OT = "ALMUT", Gender = gender };
+            for (int mask = 1; mask <= 3; mask++)
+            {
+                int zeros = mask == 3 ? 2 : 1;
+                var target = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Never, IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                for (int n = 0; n < 25; n++)
+                {
+                    var pk = APILegality.TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(gift, trainer,
+                        target with { Nature = (Nature)n }, out int patterns, out int searched);
+                    pk.Should().NotBeNull($"mask {mask} nature {(Nature)n} gender {gender}");
+                    var result = pk!;
+                    result.Nature.Should().Be((Nature)n);
+                    result.OriginalTrainerGender.Should().Be(gender);
+                    result.IsShiny.Should().BeFalse();
+                    if ((mask & 1) != 0) result.IV_ATK.Should().Be(0);
+                    if ((mask & 2) != 0) result.IV_SPE.Should().Be(0);
+                    var ivs = new[] { result.IV_HP, result.IV_ATK, result.IV_DEF, result.IV_SPA, result.IV_SPD, result.IV_SPE };
+                    int deficit = (6 - zeros) * 31 - ivs.Sum();
+                    deficit.Should().Be(deficits[mask - 1][n]);
+                    ivs.Count(iv => iv == 31).Should().Be(6 - zeros - (deficit == 0 ? 0 : 1));
+                    var legality = new LegalityAnalysis(result);
+                    legality.Valid.Should().BeTrue(legality.Report());
+                    legality.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.BACD_U_AX);
+                    patterns.Should().BeInRange(1, 1 + (6 - zeros) * 6);
+                    searched.Should().BeInRange(1, patterns * 6);
+                    maxPatterns = System.Math.Max(maxPatterns, patterns);
+                    maxCandidates = System.Math.Max(maxCandidates, searched);
+                    total++;
+                    System.Console.WriteLine($"BACD_U_AX competitive mask={mask} nature={result.Nature} gender={gender} deficit={deficit} IVs={string.Join("/", ivs)} patterns={patterns} candidates={searched}");
+                }
+                APILegality.TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(gift, trainer, target with { Shiny = Shiny.Always }, out int skipped, out int none).Should().BeNull();
+                skipped.Should().Be(0);
+                none.Should().Be(0);
+                APILegality.TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(gift, trainer, target with { IV_HP = 30 }, out skipped, out none).Should().BeNull();
+                skipped.Should().Be(0);
+                none.Should().Be(0);
+            }
+        }
+        total.Should().Be(150);
+        System.Console.WriteLine($"BACD_U_AX competitive total={total} maxPatterns={maxPatterns} maxCandidates={maxCandidates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicNegaiBoshiAntiXExactPublicDispatch()
     {
         using var settings = APILegality.EnterSettingsScope();

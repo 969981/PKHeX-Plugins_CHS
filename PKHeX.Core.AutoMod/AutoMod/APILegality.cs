@@ -1425,19 +1425,43 @@ public static class APILegality
             criteria.IV_HP != 31 || criteria.IV_ATK != 31 || criteria.IV_DEF != 31 ||
             criteria.IV_SPA != 31 || criteria.IV_SPD != 31 || criteria.IV_SPE != 31)
             return null;
+        return TryGenerateClassicNegaiBoshiAntiXBestIVCore(encounter, trainer, criteria, out patterns, out searched);
+    }
+
+    // Keep competitive zeroes hard constraints. Only all-31 remaining stats
+    // are supported in this research pilot; no production dispatch.
+    internal static PK3? TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(IEncounterable encounter, ITrainerInfo trainer,
+        EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (!IsClassicNegaiBoshiAntiX(encounter) || criteria.Shiny.IsShiny() ||
+            criteria.IV_HP != 31 || criteria.IV_DEF != 31 || criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31) ||
+            criteria.IV_ATK != 0 && criteria.IV_SPE != 0)
+            return null;
+        return TryGenerateClassicNegaiBoshiAntiXBestIVCore(encounter, trainer, criteria, out patterns, out searched);
+    }
+
+    private static PK3? TryGenerateClassicNegaiBoshiAntiXBestIVCore(IEncounterable encounter, ITrainerInfo trainer,
+        EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
         CheckSearchBudget();
         patterns++;
         var exact = TryGenerateClassicNegaiBoshiAntiXExact(encounter, trainer, criteria, out int count);
         searched += count;
         if (exact is not null)
             return exact;
-        // Every 5V pattern is visited in descending sum order. A hit is
-        // globally optimal for this objective because any <=4V scores lower.
+        // Visit every one-stat deficit pattern in descending sum order.
+        // A hit is optimal under perfect-count-first scoring with fixed zeroes;
+        // patterns lowering more than one nonzero stat score lower.
         for (int deficit = 1; deficit <= 31; deficit++)
         {
             sbyte value = (sbyte)(31 - deficit);
             for (int stat = 0; stat < 6; stat++)
             {
+                if (stat == 1 && criteria.IV_ATK == 0 || stat == 5 && criteria.IV_SPE == 0)
+                    continue;
                 CheckSearchBudget();
                 var request = stat switch
                 {
@@ -1455,7 +1479,7 @@ public static class APILegality
                     return candidate;
             }
         }
-        return null; // no <=4V search in this bounded pilot
+        return null; // no multi-stat deficit search in this bounded pilot
     }
 
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
