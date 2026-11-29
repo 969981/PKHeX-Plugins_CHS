@@ -949,8 +949,11 @@ public static class LivingDexPerformanceRegressionTests
                 report.Cancelled.Should().BeFalse();
                 report.FailedTargets.Should().BeEmpty();
                 generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));
+                // GameVersion.Generation is a C# extension property in Core.
+                // Evaluate it in LINQ before entering FluentAssertions' expression tree.
+                generated.Select(pk => pk.Version.Generation).Should().OnlyContain(generation => generation == 4);
                 generated.Should().OnlyContain(pk => pk.IsShiny && pk.Nature == Nature.Serious &&
-                    pk.Version.Generation == 4 && new LegalityAnalysis(pk).Valid);
+                    new LegalityAnalysis(pk).Valid);
             }
         }
         finally
