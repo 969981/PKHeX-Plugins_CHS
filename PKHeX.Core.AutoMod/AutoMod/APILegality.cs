@@ -585,7 +585,8 @@ public static class APILegality
             moves: GetRequestedMovesForMatching(set),
             includeFatefulVariants,
             gamelist);
-        var criteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
+        var requestedCriteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
+        var criteria = requestedCriteria;
         if (regen.EncounterFilters.Any())
             encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));
         if (regen.SeedFilters.Any())
@@ -611,6 +612,12 @@ public static class APILegality
             if (!IsEncounterValid(set, enc, abilityreq, destVer))
                 continue;
 
+            // Preserve the unrelaxed request for this exact-only native pilot.
+            // Default criteria revision discards most IV constraints.
+            bool exactAntiX = dest.Generation == 3 && MatchRequestedBuild &&
+                ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
+                !regen.SeedFilters.Any() && requestedCriteria.IsSpecifiedIVsAll() &&
+                IsClassicNegaiBoshiAntiX(enc);
             criteria = SetSpecialCriteria(criteria, enc, set);
             bool optimizeConstrainedIVs = ShouldOptimizeConstrainedIVs(enc, set);
             int attempts = GetConstrainedIVOptimizationAttempts(enc, set);
@@ -628,7 +635,9 @@ public static class APILegality
                 // A shiny WISHMKR has exactly nine seeds. Exhaust that distribution
                 // without falling back to its incorrect fixed-nature shortcut.
                 // Explicit seed requests retain their existing path.
-                var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
+                var raw = exactAntiX
+                    ? TryGenerateClassicNegaiBoshiAntiXExact(enc, tr, requestedCriteria, out _)
+                    : IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
                     : !regen.SeedFilters.Any() && IsClassicBerryFix(enc)
                         ? TryGenerateClassicBerryFix(enc, tr, criteria, out _)
@@ -735,6 +744,14 @@ public static class APILegality
                 }
 
                 var la = new LegalityAnalysis(pk);
+                // The native strict route must preserve exact IVs and source
+                // attribution even after the common edit pipeline.
+                if (exactAntiX && (pk is not PK3 exactPk || exactPk.IsShiny ||
+                    !requestedCriteria.IsSatisfiedIVs(exactPk.IV32 & 0x3FFFFFFF) ||
+                    requestedCriteria.IsSpecifiedNature() && !requestedCriteria.IsSatisfiedNature(exactPk.PID) ||
+                    exactPk.OriginalTrainerGender != tr.Gender ||
+                    la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
+                    continue;
                 if (la.Valid && pk.Species == set.Species)
                 {
                     if (!optimizeConstrainedIVs)
@@ -1328,6 +1345,70 @@ public static class APILegality
                 analysis.EncounterOriginal is EncounterGift3 actual &&
                 actual.IsEgg && actual.Method == gift.Method && actual.Species == gift.Species &&
                 actual.OriginalTrainerName == gift.OriginalTrainerName && actual.Moves.Equals(gift.Moves))
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsClassicNegaiBoshiAntiX(IEncounterable encounter) =>
+        encounter is EncounterGift3
+        {
+            Species: (ushort)Species.Jirachi, Version: GameVersion.RS,
+            IsEgg: false, Method: PIDType.BACD_U_AX, ID32: 30719,
+            OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Recipient,
+            Shiny: Shiny.Never,
+        };
+
+    // All six exact IVs uniquely constrain a small set of pre-IV states.
+    // Reverse the two actual PID draws, excluding rejected A values (<8).
+    // Any earlier skipped A draws lead to the same PID/IV, so they do not
+    // need to be enumerated. Keep full Core validation as the final gate.
+    internal static PK3? TryGenerateClassicNegaiBoshiAntiXExact(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicNegaiBoshiAntiX(encounter) || encounter is not EncounterGift3 gift ||
+            criteria.Shiny.IsShiny() || !criteria.IsSpecifiedIVsAll())
+            return null;
+        CheckSearchBudget();
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states,
+            (uint)criteria.IV_HP, (uint)criteria.IV_ATK, (uint)criteria.IV_DEF,
+            (uint)criteria.IV_SPA, (uint)criteria.IV_SPD, (uint)criteria.IV_SPE);
+        uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+        PK3? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            CheckSearchBudget();
+            searched++;
+            uint origin = LCRNG.Prev2(states[i]);
+            if ((LCRNG.Next(origin) >> 16) < 8)
+                continue;
+            uint state = origin;
+            uint pid = CommonEvent3.GetAntishiny(ref state, idXor);
+            if (state != states[i] || criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (!criteria.IsSatisfiedIVs(iv32) || criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, origin))
+                continue;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            if (!candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 &&
+                candidate.OriginalTrainerGender == trainer.Gender && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3
+                {
+                    Method: PIDType.BACD_U_AX, ID32: 30719,
+                    OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Recipient,
+                })
                 return candidate;
         }
         return null;
