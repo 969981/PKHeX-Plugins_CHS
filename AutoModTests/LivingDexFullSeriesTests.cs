@@ -608,7 +608,7 @@ public static class LivingDexFullSeriesTests
                     h.EncounterOriginal.Should().BeOfType<EncounterGift3>();
                     var overlapping = (EncounterGift3)h.EncounterOriginal;
                     overlapping.Method.Should().Be(PIDType.BACD_U);
-                    overlapping.OriginalTrainerName.Should().Be("AZUSA");
+                    overlapping.OriginalTrainerName.Should().Be("ＡＺＵＳＡ");
                     ambiguousHatch++;
                 }
                 else
@@ -669,6 +669,41 @@ public static class LivingDexFullSeriesTests
         nativeSolved.Should().Be(totalSamples);
         hatchSolved.Should().Be(totalHatch);
         System.Console.WriteLine($"BACD_R egg solver native={nativeSolved} hatch={hatchSolved} ambiguous={ambiguousHatch}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static void ClassicRestrictedEventEggPublicDispatch(bool shiny)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        // Restrict the encounter, not just the species: a normal bred Psyduck
+        // cannot prove that the event-egg production dispatch was exercised.
+        var text = "Psyduck\nLevel: 5\nEgg: Yes\nShiny: " + (shiny ? "Yes" : "No") +
+            "\n~=ID32=50318\n~=Method=BACD_R\n- Water Sport\n- Scratch\n- Tail Whip\n- Mud Sport";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        set.Regen.EncounterFilters.Count.Should().Be(2);
+        var result = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), set);
+        result.Status.Should().Be(LegalizationResult.Regenerated);
+        result.Created.Should().BeOfType<PK3>();
+        var egg = (PK3)result.Created;
+        egg.IsEgg.Should().BeTrue();
+        egg.FlagIsEgg.Should().BeTrue();
+        egg.IsShiny.Should().Be(shiny);
+        egg.ID32.Should().Be(50318u);
+        egg.Language.Should().Be((int)LanguageID.Japanese);
+        egg.OriginalTrainerName.Should().Be("ポケパーク");
+        var analysis = new LegalityAnalysis(egg);
+        analysis.Valid.Should().BeTrue(analysis.Report());
+        analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>();
+        var gift = (EncounterGift3)analysis.EncounterOriginal;
+        gift.Method.Should().Be(PIDType.BACD_R);
+        gift.ID32.Should().Be(50318u);
+        System.Console.WriteLine($"BACD_R public egg shiny={shiny} pid={egg.PID:X8} iv={egg.IV32 & 0x3FFFFFFF:X8} legal={analysis.Valid}");
     }
 
     [Fact]
