@@ -169,6 +169,94 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicBerryFixFastPathHonorsCoreLegality()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        foreach (bool japanese in new[] { false, true })
+        foreach (int gender in new[] { 0, 1 })
+        {
+            var gift = new EncounterGift3((ushort)Species.Zigzagoon, 5, S)
+            {
+                Moves = new(33, 45, 39, 0), Method = PIDType.BACD_RBCD,
+                ID32 = japanese ? 21121u : 30317u, Shiny = Shiny.Always,
+                OriginalTrainerName = japanese ? (gender == 0 ? "サファイア" : "ルビー") : (gender == 0 ? "SAPHIRE" : "RUBY"),
+                OriginalTrainerGender = gender == 0 ? GiftGender3.RandD3_0 : GiftGender3.RandD3_1,
+                Language = (byte)(japanese ? LanguageID.Japanese : LanguageID.English),
+            };
+            var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+            var natures = new HashSet<Nature>();
+            int domain = 0, valid = 0, rejected = 0;
+            var watch = Stopwatch.StartNew();
+            for (uint seed = 0; seed < 214; seed++)
+            {
+                if (CommonEvent3.GetGenderBit0(LCRNG.Next6(seed) >> 16) != (uint)gender)
+                    continue;
+                domain++;
+                var expected = (PK3)template.Clone();
+                gift.GenerateSeed32(expected, seed).Should().BeTrue();
+                expected.OriginalTrainerGender = (byte)gender;
+                expected.RefreshAbility((int)(expected.PID & 1));
+                expected.RefreshChecksum();
+                var analysis = new LegalityAnalysis(expected);
+                var request = criteria with
+                {
+                    Nature = expected.Nature,
+                    IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+                    IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+                    IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+                };
+                var actual = APILegality.TryGenerateClassicBerryFix(gift, sav, request, out int searched);
+                searched.Should().BeInRange(1, 214);
+                if (analysis.Valid)
+                {
+                    valid++;
+                    natures.Add(expected.Nature);
+                    actual.Should().NotBeNull($"legal seed {seed:X8}");
+                }
+                else
+                {
+                    rejected++;
+                    System.Console.WriteLine($"Berry Fix rejected jpn={japanese} gender={gender} seed={seed:X8}: {analysis.Report()}");
+                }
+                if (actual is not null)
+                {
+                    actual.IsShiny.Should().BeTrue();
+                    actual.Nature.Should().Be(expected.Nature);
+                    (actual.IV32 & 0x3FFFFFFF).Should().Be(expected.IV32 & 0x3FFFFFFF);
+                    actual.OriginalTrainerGender.Should().Be((byte)gender);
+                    new LegalityAnalysis(actual).Valid.Should().BeTrue();
+                }
+            }
+            domain.Should().Be(gender == 0 ? 103 : 111);
+            valid.Should().BeGreaterThan(0);
+            for (int i = 0; i < 25; i++)
+            {
+                var nature = (Nature)i;
+                var actual = APILegality.TryGenerateClassicBerryFix(gift, sav, criteria with { Nature = nature }, out int searched);
+                if (natures.Contains(nature))
+                {
+                    actual.Should().NotBeNull();
+                    actual!.Nature.Should().Be(nature);
+                    new LegalityAnalysis(actual).Valid.Should().BeTrue();
+                }
+                else
+                {
+                    actual.Should().BeNull();
+                    searched.Should().Be(214);
+                }
+            }
+            APILegality.TryGenerateClassicBerryFix(gift, sav, criteria with { Shiny = Shiny.Never }, out int locked).Should().BeNull();
+            locked.Should().Be(0);
+            System.Console.WriteLine($"Berry Fix jpn={japanese} gender={gender} domain={domain} valid={valid} rejected={rejected} natures={natures.Count} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
