@@ -135,7 +135,7 @@ public static class ModLogic
         APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
         var pklist = new List<PKM>(personal.MaxSpeciesID);
         ApplyLivingDexGenerationContext(sav, cfg);
-        GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
+        GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None, collectDiagnostics: false);
         return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
     }
 
@@ -149,7 +149,7 @@ public static class ModLogic
     /// <param name="onGenerated">Callback invoked for each accepted <see cref="PKM"/>.</param>
     /// <returns>Total count of generated <see cref="PKM"/> entries.</returns>
     public static int GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, Action<PKM> onGenerated) =>
-        sav.GenerateLivingDex(personal, cfg, onGenerated, CancellationToken.None).Generated;
+        GenerateLivingDexWithCallbacks(sav, personal, cfg, onGenerated, null, CancellationToken.None, collectDiagnostics: false).Generated;
 
     /// <summary>
     /// Generates a living dex, streams accepted entries, and supports cooperative cancellation.
@@ -171,14 +171,20 @@ public static class ModLogic
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
         Action<int>? onProgress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        GenerateLivingDexWithCallbacks(sav, personal, cfg, onGenerated, onProgress, cancellationToken, collectDiagnostics: true);
+
+    private static LivingDexGenerationSummary GenerateLivingDexWithCallbacks(
+        ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg,
+        Action<PKM> onGenerated, Action<int>? onProgress, CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         using var settingsScope = APILegality.EnterSettingsScope();
         APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
         ApplyLivingDexGenerationContext(sav, cfg);
-        return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
+        return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken, collectDiagnostics);
     }
 
     /// <summary>
@@ -199,7 +205,8 @@ public static class ModLogic
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
         Action<int>? onProgress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         // Living Dex entries follow the same trainer-data selection as the regular
         // legalizer. When UseTrainerData is enabled this means the configured
@@ -211,7 +218,6 @@ public static class ModLogic
         var failures = new List<LivingDexTarget>();
         var targetResults = new List<LivingDexTargetResult>();
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
-        var resultSync = new object();
         var resultOrderSync = new object();
         var pendingResults = new SortedDictionary<int, LivingDexSpeciesResult>();
         int nextSpeciesToStream = 1;
@@ -222,12 +228,11 @@ public static class ModLogic
 
         bool MergeResult(LivingDexSpeciesResult result)
         {
-            Interlocked.Add(ref processedTargets, result.ProcessedTargets);
-            lock (resultSync)
-            {
-                failures.AddRange(result.Failures);
+            // MergeResult is only called under resultOrderSync.
+            processedTargets += result.ProcessedTargets;
+            failures.AddRange(result.Failures);
+            if (collectDiagnostics)
                 targetResults.AddRange(result.TargetResults);
-            }
 
             // The generated callback is serialized so callers can keep using a List<PKM>
             // while legalization itself runs in parallel.
@@ -243,7 +248,7 @@ public static class ModLogic
                 {
                     onGenerated(pk);
                 }
-                Interlocked.Increment(ref generated);
+                generated++;
 
                 if (cancellationToken.IsCancellationRequested)
                     return false;
@@ -301,7 +306,8 @@ public static class ModLogic
                 (ushort)id,
                 generation,
                 context,
-                cancellationToken);
+                cancellationToken,
+                collectDiagnostics);
             PublishResult(id, result);
         }
 
@@ -337,7 +343,7 @@ public static class ModLogic
             [.. failures],
             cancellationToken.IsCancellationRequested)
         {
-            Configuration = CaptureLivingDexConfiguration(sav, tr, cfg),
+            Configuration = collectDiagnostics ? CaptureLivingDexConfiguration(sav, tr, cfg) : null,
             TargetResults = [.. targetResults],
         };
     }
@@ -365,11 +371,12 @@ public static class ModLogic
         IPersonalTable personal,
         ITrainerInfo tr,
         LivingDexConfig cfg,
-        IReadOnlyList<LivingDexCustomShowdownBuild> customBuilds,
+        IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> customBuilds,
         ushort species,
         byte generation,
         EntityContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         var result = new LivingDexSpeciesResult();
         if (!personal.IsSpeciesInGame(species))
@@ -408,11 +415,15 @@ public static class ModLogic
 
             result.ProcessedTargets++;
             var customBuild = FindCustomShowdownBuild(customBuilds, species, form);
-            var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport);
+            long started = collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
+            using var eggScope = collectDiagnostics ? APILegality.BeginClassicEggSearch() : null;
+            var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport, out var rngSearch);
+            double elapsed = collectDiagnostics ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : 0;
             if (pk is null)
             {
                 var failure = new LivingDexTarget(species, form, formarg);
-                result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
+                if (collectDiagnostics)
+                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, EggSearch = eggScope?.Snapshot ?? default });
                 if (cfg.IncludeForms)
                     result.Failures.Add(failure);
                 else
@@ -421,7 +432,8 @@ public static class ModLogic
             }
 
             var accepted = pk;
-            result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted));
+            if (collectDiagnostics)
+                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, EggSearch = eggScope?.Snapshot ?? default, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
             if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                 continue;
 
@@ -618,7 +630,7 @@ public static class ModLogic
                         continue;
                 }
                 var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _);
+                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _, out _);
                 if (pk is null)
                     continue;
                 var accepted = pk!;
@@ -829,7 +841,7 @@ public static class ModLogic
         return null;
     }
 
-    private static LivingDexBuildFallbackStage[] GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, EntityContext context)
+    private static ReadOnlySpan<LivingDexBuildFallbackStage> GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, EntityContext context)
     {
         if (!cfg.UseRecommendedBattleBuild && customBuild is null)
             return [LivingDexBuildFallbackStage.FullBuild];
@@ -848,7 +860,15 @@ public static class ModLogic
             ];
         }
 
-        return Enum.GetValues<LivingDexBuildFallbackStage>();
+        return
+        [
+            LivingDexBuildFallbackStage.FullBuild,
+            LivingDexBuildFallbackStage.WithoutMoves,
+            LivingDexBuildFallbackStage.WithoutHeldItem,
+            LivingDexBuildFallbackStage.WithoutAbility,
+            LivingDexBuildFallbackStage.WithoutCompetitiveStats,
+            LivingDexBuildFallbackStage.WithoutVersionFilters,
+        ];
     }
 
     private static IEnumerable<byte?> GetLivingDexLevelCandidates(LivingDexConfig cfg)
@@ -1119,16 +1139,10 @@ public static class ModLogic
         return set;
     }
 
-    private static LivingDexCustomShowdownBuild? FindCustomShowdownBuild(IReadOnlyList<LivingDexCustomShowdownBuild> builds, ushort species, byte form)
-    {
-        foreach (var build in builds)
-        {
-            if (build.Set.Species == species && build.Set.Form == form)
-                return build;
-        }
-
-        return null;
-    }
+    private static LivingDexCustomShowdownBuild? FindCustomShowdownBuild(
+        IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> builds,
+        ushort species, byte form) =>
+        builds.TryGetValue((species, form), out var build) ? build : null;
 
     private static string GetCustomShowdownText(LivingDexCustomShowdownBuild customBuild, string fallbackFirstLine, LivingDexConfig cfg, ushort species, byte form)
     {
@@ -1168,7 +1182,7 @@ public static class ModLogic
         tr.Context == EntityContext.Gen7 && species == (ushort)Zygarde && form == 1 ||
         (tr.Context is EntityContext.Gen4 or EntityContext.Gen5) && species == (ushort)Arceus ||
         (tr.Context is EntityContext.Gen5 or EntityContext.Gen6 or EntityContext.Gen7) && species == (ushort)Meloetta ||
-        tr.Context == EntityContext.Gen7 && species == (ushort)Raticate && form == 2 ||
+        FormInfo.IsTotemForm(species, form, tr.Context) ||
         tr.Context == EntityContext.Gen7 && species == (ushort)Zeraora ||
         tr.Context == EntityContext.Gen7b && species == (ushort)Pikachu && form == 8 ||
         tr.Context == EntityContext.Gen7b && species == (ushort)Eevee && form == 1 ||
@@ -1220,12 +1234,11 @@ public static class ModLogic
         bool HasEVs,
         bool HasMoves)
     {
-        public static IReadOnlyList<LivingDexCustomShowdownBuild> Parse(string? text)
+        public static IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> Parse(string? text)
         {
+            var result = new Dictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild>();
             if (string.IsNullOrWhiteSpace(text))
-                return [];
-
-            var result = new List<LivingDexCustomShowdownBuild>();
+                return result;
             var memory = text.AsMemory();
             var start = 0;
             while (start < memory.Length)
@@ -1246,27 +1259,23 @@ public static class ModLogic
                     continue;
                 }
 
-                result.Add(new LivingDexCustomShowdownBuild(
+                // Preserve the former linear lookup's first valid set precedence.
+                var key = (set.Species, set.Form);
+                if (result.ContainsKey(key))
+                    continue;
+                var lines = GetLines(block);
+                result.Add(key, new LivingDexCustomShowdownBuild(
                     set,
-                    HasNatureLine(block),
-                    HasTokenLine(block, "IVs:"),
-                    HasTokenLine(block, "EVs:"),
-                    HasMoveLine(block)));
+                    lines.Any(line => line.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("IVs:", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("EVs:", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("-", StringComparison.Ordinal) || line.StartsWith("–", StringComparison.Ordinal))));
             }
 
             return result;
         }
 
-        private static bool HasTokenLine(string block, string token) =>
-            GetLines(block).Any(line => line.StartsWith(token, StringComparison.OrdinalIgnoreCase));
-
-        private static bool HasNatureLine(string block) =>
-            GetLines(block).Any(line => line.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase));
-
-        private static bool HasMoveLine(string block) =>
-            GetLines(block).Any(line => line.StartsWith("-", StringComparison.Ordinal) || line.StartsWith("–", StringComparison.Ordinal));
-
-        private static IEnumerable<string> GetLines(string block) =>
+        private static string[] GetLines(string block) =>
             block.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
@@ -1275,14 +1284,83 @@ public static class ModLogic
         pk.Species == species &&
         (!requireExactForm || pk.Form == form);
 
-    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
+    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport, out LivingDexUnownSearch rngSearch)
     {
+        rngSearch = default;
+        string historicalFailure = string.Empty;
+        if (sav.Context == EntityContext.Gen7 && cfg.SetShiny == true &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateGen7ShinyMythical(sav, tr, species, form, cfg, out historicalFailure) is { } historical)
+        {
+            failureReason = LivingDexFailureReason.None;
+            failureReport = string.Empty;
+            return historical;
+        }
+
+        var pk = TryGenerateRequestedPKMCore(sav, tr, species, form, cfg, customBuild, out failureReason, out failureReport, out rngSearch);
+        // Start with the reported Gen7 workload. A legal non-shiny encounter
+        // is not evidence that the entire species/form cannot be shiny.
+        if (sav.Context != EntityContext.Gen7 || cfg.SetShiny != true ||
+            pk is null || pk.IsShiny || IsLivingDexShinyLocked(sav, species, form))
+        {
+            if (pk is null && historicalFailure.Length != 0)
+                failureReport += Environment.NewLine + historicalFailure;
+            return pk;
+        }
+
+        failureReason = LivingDexFailureReason.ShinyRequirementFailed;
+        failureReport = $"Legal non-shiny fallback rejected for shiny target {species}:{form}; source={pk.Version}.";
+        if (historicalFailure.Length != 0)
+            failureReport += Environment.NewLine + historicalFailure;
+        return null;
+    }
+
+    private static PKM? TryGenerateRequestedPKMCore(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport, out LivingDexUnownSearch rngSearch)
+    {
+        rngSearch = default;
         failureReason = LivingDexFailureReason.None;
         failureReport = string.Empty;
+        // Alpha is not a field in PK7. Avoid repeating an identical search
+        // through the non-Alpha fallback when the destination cannot store it.
+        if (sav.Context == EntityContext.Gen7 && cfg.SetAlpha)
+            cfg = cfg with { SetAlpha = false };
+
         int generateAttempts = GetLivingDexGenerateAttempts(sav);
         bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, species, form);
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
+
+        // Native Unown has different RNG form rules in Gen3 and Gen4.
+        // Only native, unconstrained shiny requests use the fast path.
+        if (requireShiny && species == (ushort)Unown &&
+            sav.Context is EntityContext.Gen3 or EntityContext.Gen4 &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateNativeClassicShinyUnown(sav, tr, form, cfg, out rngSearch) is { } nativeUnown)
+            return nativeUnown;
+
+        // Classic static Method 1 encounters can be solved from shiny PID
+        // candidates instead of scanning random PID/IV frames. Restrict the
+        // native shortcut to known legendary/mythical targets and native
+        // origins; explicit origin overrides and custom builds keep old paths.
+        if (requireShiny && sav.Context is EntityContext.Gen3 or EntityContext.Gen4 &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateNativeClassicShinyStatic(sav, tr, species, form, cfg) is { } native)
+            return native;
+
+        // Totem gifts are exact, shiny-locked Gen7 static encounters. Resolve
+        // their actual version before generic egg/transfer/build search.
+        if (sav.Context == EntityContext.Gen7 && customBuild is null &&
+            !cfg.UseLivingDexMinimumLevel && cfg.LivingDexTargetVersion == GameVersion.Any &&
+            cfg.LivingDexTargetGeneration is 0 or 7 &&
+            FormInfo.IsTotemForm(species, form, sav.Context))
+        {
+            var totem = TryGenerateGen7TotemGift(sav, tr, species, form, cfg);
+            if (totem is not null)
+                return totem;
+        }
 
         // ZA's shiny/Alpha encounters are seed-correlated. Keep the fast legal
         // encounter path for the full-dex workload, but apply and validate every
@@ -1339,7 +1417,7 @@ public static class ModLogic
         // species 200 while the 28 Unown forms time out one by one.
         if (ShouldPreferFastGen7UnownTransfer(sav, species, form, customBuild))
         {
-            var transfer = TryGenerateGen7UnownTransferPKM(sav, tr, species, form, cfg, requireShiny);
+            var transfer = TryGenerateGen7UnownTransferPKM(sav, tr, species, form, cfg, requireShiny, out rngSearch);
             if (transfer is not null)
             {
                 transfer = ApplyLivingDexLanguageFallback(transfer, tr);
@@ -1560,8 +1638,242 @@ public static class ModLogic
         return species == (ushort)Zygarde && (form is 0 or 1);
     }
 
-    private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny)
+    // Historical shiny sources for the exact missing targets found by the
+    // full USUM runtime audit. Do not reinterpret them as shiny locked.
+    // Scope deliberately excludes fixed gifts, eggs, roaming encounters,
+    // special chain-shiny/Pokewalker methods and non-Method-1 correlations.
+    private static PKM? TryGenerateClassicStaticFromReversedSeed(IEncounterable encounter, ITrainerInfo source, Nature nature)
     {
+        if (encounter.Shiny != Shiny.Random || encounter.IsEgg ||
+            encounter is not (EncounterStatic3 { IsRoaming: false } or EncounterStatic4 { IsRoaming: false }) ||
+            encounter.Species == (ushort)Pichu)
+            return null;
+
+        var template = encounter.ConvertToPKM(source, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        if (template is not (PK3 or PK4) || template.Gender != 2)
+            return null;
+
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        uint start = (uint)Random.Shared.Next(65536);
+        uint trainerXor = (uint)template.TID16 ^ template.SID16;
+        for (int i = 0; i < 8192; i++)
+        {
+            uint low = (start + (uint)i) & 0xFFFF;
+            uint high = low ^ trainerXor ^ (uint)(i & 7);
+            uint pid = (high << 16) | low;
+            if (nature.IsFixed && pid % 25 != (uint)nature)
+                continue;
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                var candidate = template.Clone();
+                candidate.PID = pid;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                uint iv32 = iv1 | (iv2 << 15);
+                // IV32 is format-specific (PK3/PK4), not a PKM base property.
+                if (candidate is PK3 pk3)
+                    pk3.IV32 = (pk3.IV32 & 0xC0000000u) | iv32;
+                else if (candidate is PK4 pk4)
+                    pk4.IV32 = (pk4.IV32 & 0xC0000000u) | iv32;
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny && (!nature.IsFixed || candidate.Nature == nature) &&
+                    new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateNativeClassicShinyStatic(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    {
+        if (form != 0 || (Species)species is not
+            (Articuno or Zapdos or Moltres or Mewtwo or Mew or Raikou or Entei or Suicune or Lugia or HoOh or
+             Regirock or Regice or Registeel or Kyogre or Groudon or Rayquaza or Deoxys or
+             Uxie or Mesprit or Azelf or Dialga or Palkia or Heatran or Regigigas or Giratina or Cresselia or Darkrai or Shaymin))
+            return null;
+
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+        if (blank.Gender != 2)
+            return null;
+        var profile = LivingDexRecommendedBuild.GetProfile(blank);
+        var nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature ? profile.Nature : Nature.Random;
+        foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(blank, ReadOnlyMemory<ushort>.Empty, sav.Version))
+        {
+            if (enc.Species != species || enc.Form != form)
+                continue;
+            var pk = TryGenerateClassicStaticFromReversedSeed(enc, tr, nature);
+            if (pk is null || pk.Version != sav.Version)
+                continue;
+            pk.CurrentLevel = 100;
+            if (cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleMoves)
+                pk.SetSuggestedMoves();
+            if (APILegality.SetAllLegalRibbons)
+                pk.SetSuggestedRibbons(new RegenTemplate(pk, pk.Format), enc, true);
+            pk.Heal();
+            pk.RefreshChecksum();
+            if (!IsAcceptedLivingDexResult(pk, species, form, true, true))
+                continue;
+            if (!cfg.UseRecommendedBattleBuild)
+                return pk;
+            var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+            if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, true))
+                return built;
+            // Historical IVs must stay tied to the Method 1 PID. Apply safe EVs
+            // only; this matches the existing legal-build relaxation policy.
+            var relaxed = ApplyFastGen7UnownTransferBuild(pk, cfg, profile);
+            if (IsAcceptedLivingDexResult(relaxed, species, form, true, true))
+                return relaxed;
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateGen7ShinyMythical(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, out string failure)
+    {
+        failure = string.Empty;
+        // Static entries copied from Core Encounters2.CelebiVC,
+        // Encounters3FRLG and Encounters4DPPt. Gifts remain database-driven.
+        IEncounterable? known = (Species)species switch
+        {
+            Celebi => new EncounterStatic2(species, 30, GameVersion.C) { Location = 14 },
+            Deoxys => new EncounterStatic3(species, 30, GameVersion.FR) { Location = 187, Form = 1, FatefulEncounter = true },
+            Darkrai => new EncounterStatic4(GameVersion.Pt) { Species = species, Level = 50, Location = 79, GroundTile = GroundTileAllowed.Grass },
+            Shaymin => new EncounterStatic4(GameVersion.Pt) { Species = species, Level = 30, Location = 63, FatefulEncounter = true },
+            _ => null,
+        };
+        if (known is null && species != (ushort)Genesect)
+            return null;
+
+        var destination = GetLivingDexBlank(sav);
+        destination.Species = species;
+        destination.Form = 0;
+        destination.Gender = destination.GetSaneGender();
+        destination.FatefulEncounter = true;
+        var version = known?.Version ?? GameVersion.B2;
+        // Gen2–5 cannot represent all modern trainer languages or long names.
+        // Preserve compatible IDs and OT where representable; use a valid
+        // English source trainer otherwise. Fixed gifts retain their own OT.
+        var sourceOT = tr.OT.Length is > 0 and <= 7 && tr.OT.All(c => c >= 'A' && c <= 'z')
+            ? tr.OT : "ALM";
+        var source = new SimpleTrainerInfo(version)
+        {
+            OT = sourceOT, TID16 = tr.TID16, SID16 = tr.SID16,
+            Language = (int)(species == (ushort)Genesect ? LanguageID.Japanese : LanguageID.English),
+            Gender = tr.Gender,
+        };
+        IEnumerable<IEncounterable> candidates = known is not null
+            ? new[] { known }
+            : EncounterMovesetGenerator.GenerateEncounters(destination, source, ReadOnlyMemory<ushort>.Empty,
+                GameVersion.B2, GameVersion.W2, GameVersion.B, GameVersion.W)
+                .Where(enc => enc is MysteryGift && enc.Species == species && enc.Shiny.IsShiny());
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+        if (known is EncounterStatic2)
+        {
+            // Core GetRandomDVs passes HiddenPowerType=-1 into SetTypeGB,
+            // overwriting the shiny DV bits and falling back to random DVs.
+            // Supply one of the eight naturally possible shiny Gen2 DV tuples
+            // as encounter criteria instead. HP DV is derived from parity.
+            int index = Random.Shared.Next(8);
+            sbyte attack = (sbyte)(2 + (index & 1) + ((index >> 1) << 2));
+            criteria = criteria with
+            {
+                IV_HP = (sbyte)((attack & 1) << 3),
+                IV_ATK = attack,
+                IV_DEF = 10,
+                IV_SPE = 10,
+                IV_SPA = 10,
+                IV_SPD = 10,
+                HiddenPowerType = (sbyte)(((attack & 3) << 2) | 2),
+            };
+        }
+        foreach (var encounter in candidates)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                PKM raw;
+                try
+                {
+                    raw = TryGenerateClassicStaticFromReversedSeed(encounter, source, Nature.Random)
+                        ?? encounter.ConvertToPKM(source, criteria);
+                }
+                catch (ArgumentException)
+                {
+                    break;
+                }
+                if (!raw.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version}: source was not shiny.";
+                    continue;
+                }
+                var pk = EntityConverter.ConvertToType(raw, destination.GetType(), out var conversion);
+                if (pk is null || pk.Species != species || !pk.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version}: transfer failed or lost shiny ({conversion}).";
+                    continue;
+                }
+
+                // These stored forms can be changed in the receiving Gen7 game.
+                // No PID/IV or event OT modification is performed.
+                pk.Form = form;
+                if (GetFormSpecificItem(sav.Version, sav.Generation, species, form) is { } item)
+                    pk.HeldItem = item;
+                if (pk is IHandlerUpdate handler)
+                    handler.UpdateHandler(sav);
+                if (species == (ushort)Shaymin && form == 1)
+                {
+                    // Land and Sky forms have different first abilities.
+                    // A form assignment alone leaves Natural Cure on Sky.
+                    pk.RefreshAbility(0);
+                    pk.CurrentLevel = 100;
+                }
+                if (species == (ushort)Celebi && pk is PK7 vc &&
+                    !Locale3DS.IsRegionLockedLanguageValidVC(vc.ConsoleRegion, vc.Language))
+                {
+                    // PK2 conversion uses RecentTrainerCache locale. The English
+                    // Crystal VC source cannot originate from a Chinese-region
+                    // console. Use a matching English VC transfer locale without
+                    // changing the global trainer cache or the source PID/IV.
+                    vc.ConsoleRegion = 1;
+                    vc.Country = 49;
+                    vc.Region = 7;
+                    vc.Geo1_Country = vc.Country;
+                    vc.Geo1_Region = vc.Region;
+                }
+                pk.SetSuggestedMoves();
+                pk.Heal();
+                pk.RefreshChecksum();
+                var analysis = new LegalityAnalysis(pk);
+                if (!analysis.Valid || !IsRequestedDexResult(pk, species, form, true) || !pk.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version} / {encounter.GetType().Name}: {analysis.Report()}";
+                    continue;
+                }
+
+                if (cfg.UseRecommendedBattleBuild)
+                {
+                    var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+                    if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, true))
+                        return built;
+
+                    // EVs are independent of historical PID/IV and fixed gifts.
+                    // Retain legal correlated nature/IV if the full build conflicts.
+                    pk = ApplyFastGen7UnownTransferBuild(pk, cfg, LivingDexRecommendedBuild.GetProfile(pk));
+                }
+                return pk;
+            }
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny, out LivingDexUnownSearch rngSearch)
+    {
+        rngSearch = default;
         var destinationBlank = GetLivingDexBlank(sav);
         destinationBlank.Species = species;
         destinationBlank.Form = form;
@@ -1594,9 +1906,23 @@ public static class ModLogic
                     continue;
 
                 PKM sourcePKM;
+                bool reversed = false;
                 try
                 {
-                    sourcePKM = convertible.ConvertToPKM(source, criteria);
+                    PK4? fast = null;
+                    if (requireShiny && encounter is EncounterSlot4 slot)
+                    {
+                        fast = TryGenerateShinyUnownFromReversedSeed(slot, source, form, criteria, out int searched);
+                        rngSearch = rngSearch with
+                        {
+                            ReverseSlots = rngSearch.ReverseSlots + (searched > 0 ? 1 : 0),
+                            CandidatePids = rngSearch.CandidatePids + searched,
+                        };
+                    }
+                    reversed = fast is not null;
+                    if (!reversed)
+                        rngSearch = rngSearch with { RandomFallbackCalls = rngSearch.RandomFallbackCalls + 1 };
+                    sourcePKM = fast is not null ? fast : convertible.ConvertToPKM(source, criteria);
                 }
                 catch (ArgumentException)
                 {
@@ -1613,12 +1939,183 @@ public static class ModLogic
                 if (IsAcceptedLivingDexResult(validConverted, species, form, true, requireShiny))
                 {
                     validConverted = ApplyFastGen7UnownTransferBuild(validConverted, cfg, recommended);
+                    rngSearch = rngSearch with { AcceptedReverse = reversed };
                     Debug.WriteLine($"Living Dex direct Gen 4 transfer succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
                     return validConverted;
                 }
             }
         }
 
+        return null;
+    }
+
+    // FR/LG Unown consumes the PID high half first; its form is PID-derived,
+    // unlike the separate Gen4 form roll. Verify the native Method H slot.
+    private static PK3? TryGenerateGen3ShinyUnownFromReversedSeed(
+        EncounterSlot3 slot, ITrainerInfo source, byte form, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (slot.Species != (ushort)Unown || slot.Form != form ||
+            slot.LevelMin != slot.LevelMax || slot.Version is not (GameVersion.FR or GameVersion.LG))
+            return null;
+
+        var template = slot.ConvertToPKM(source, EncounterCriteria.Unrestricted);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        // Enumerate eight shiny XOR variants per low half in a randomized
+        // window. A Gen3 PID must satisfy both the form and shiny conditions.
+        uint start = (uint)Random.Shared.Next(1 << 19);
+        uint trainerXor = (uint)template.TID16 ^ template.SID16;
+        const int maxPids = 32768;
+        for (int i = 0; i < maxPids; i++)
+        {
+            searched++;
+            uint key = (start + (uint)i) & 0x7FFFF;
+            uint low = key >> 3;
+            uint high = low ^ trainerXor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (EntityPID.GetUnownForm3(pid) != form ||
+                (criteria.Nature.IsFixed && pid % 25 != (uint)criteria.Nature))
+                continue;
+            // Unown Method H reverses the order of the two PID RNG calls.
+            int count = LCRNGReversal.GetSeeds(seeds, high << 16, low << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                if (!MethodH.GetSeed(slot, seed, false, 2).IsValid)
+                    continue;
+                var candidate = (PK3)template.Clone();
+                candidate.PID = pid;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny && candidate.Form == form &&
+                    (!criteria.Nature.IsFixed || candidate.Nature == criteria.Nature) &&
+                    new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateNativeClassicShinyUnown(
+        ITrainerInfo sav, ITrainerInfo tr, byte form, LivingDexConfig cfg, out LivingDexUnownSearch search)
+    {
+        search = default;
+        if (sav.Context == EntityContext.Gen3 && sav.Version is not (GameVersion.FR or GameVersion.LG))
+            return null;
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = (ushort)Unown;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+        var profile = LivingDexRecommendedBuild.GetProfile(blank);
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Form = (sbyte)form,
+            Shiny = Shiny.Always,
+            Nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature ? profile.Nature : Nature.Random,
+        };
+        // Bound the whole fast path as well as each slot; the ordinary
+        // generation pipeline remains available for unusual trainers/forms.
+        const int maxSlots = 4;
+        foreach (var encounter in EncounterMovesetGenerator.GenerateEncounters(blank, ReadOnlyMemory<ushort>.Empty, sav.Version))
+        {
+            if (encounter.Species != (ushort)Unown)
+                continue;
+            int searched = 0;
+            PKM? candidate = encounter switch
+            {
+                EncounterSlot3 slot => TryGenerateGen3ShinyUnownFromReversedSeed(slot, tr, form, criteria, out searched),
+                EncounterSlot4 slot => TryGenerateShinyUnownFromReversedSeed(slot, tr, form, criteria, out searched),
+                _ => null,
+            };
+            search = search with
+            {
+                ReverseSlots = search.ReverseSlots + (searched > 0 ? 1 : 0),
+                CandidatePids = search.CandidatePids + searched,
+            };
+            if (candidate is not null && candidate.Version == sav.Version)
+            {
+                candidate.CurrentLevel = 100;
+                if (cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleMoves)
+                    candidate.SetSuggestedMoves();
+                if (APILegality.SetAllLegalRibbons)
+                    candidate.SetSuggestedRibbons(new RegenTemplate(candidate, candidate.Format), encounter, true);
+                candidate.Heal();
+                candidate.RefreshChecksum();
+                candidate = ApplyFastGen7UnownTransferBuild(candidate, cfg, profile);
+                if (IsAcceptedLivingDexResult(candidate, (ushort)Unown, form, true, true))
+                {
+                    search = search with { AcceptedReverse = true };
+                    return candidate;
+                }
+            }
+            if (search.ReverseSlots >= maxSlots)
+                break;
+        }
+        // Count entry into the ordinary generation path, not individual
+        // random draws inside Core. No fallback count for ineligible targets.
+        if (search.ReverseSlots > 0)
+            search = search with { RandomFallbackCalls = 1 };
+        return null;
+    }
+
+    // Reverse a candidate shiny PID to its original Method 1 RNG seed rather
+    // than walking millions of random wild encounter frames. Limit this path to
+    // fixed-level Unown slots; retain the original Core generator on failure.
+    private static PK4? TryGenerateShinyUnownFromReversedSeed(
+        EncounterSlot4 slot, ITrainerInfo source, byte form, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (slot.Species != (ushort)Unown || slot.LevelMin != slot.LevelMax ||
+            slot.Location is not (RuinsOfAlph4.Location or SolaceonRuins4.Location))
+            return null;
+
+        bool hgss = slot.Version is GameVersion.HG or GameVersion.SS;
+        var template = slot.ConvertToPKM(source, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        uint start = (uint)Random.Shared.Next(65536);
+        uint shinyXor = (uint)source.TID16 ^ source.SID16;
+        const int maxPids = 8192;
+        for (int i = 0; i < maxPids; i++)
+        {
+            searched++;
+            uint low = (start + (uint)i) & 0xFFFF;
+            uint high = low ^ shinyXor ^ (uint)(i & 7);
+            uint pid = (high << 16) | low;
+            if (criteria.Nature.IsFixed && pid % 25 != (uint)criteria.Nature)
+                continue;
+
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                if (!(hgss ? RuinsOfAlph4.IsFormValid(seed, form) : SolaceonRuins4.IsFormValid(seed, form)))
+                    continue;
+                // Verify the wild slot, lead and nature against Core's actual
+                // Method J/K frame rules before applying a correlated spread.
+                var lead = hgss ? MethodK.GetSeed(slot, seed) : MethodJ.GetSeed(slot, seed);
+                if (!lead.IsValid)
+                    continue;
+
+                var candidate = (PK4)template.Clone();
+                candidate.PID = pid;
+                candidate.Form = form;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (!candidate.IsShiny || candidate.Form != form ||
+                    (criteria.Nature.IsFixed && candidate.Nature != criteria.Nature))
+                    continue;
+                if (new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
         return null;
     }
 
@@ -1707,6 +2204,76 @@ public static class ModLogic
                 Debug.WriteLine($"Living Dex compatible transfer fallback accepted non-shiny {GameInfo.Strings.Species[species]}:{form} from shiny-locked {source.Version} encounter.");
                 return converted;
             }
+        }
+
+        return null;
+    }
+
+    // Query the Core's own encounter table first. Raticate's exact UM gift
+    // is also an explicit fallback for Core versions whose moveset generator
+    // does not enumerate the requested Totem form. Final legality must pass.
+    private static PKM? TryGenerateGen7TotemGift(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    {
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+
+        var versions = sav.Version == GameVersion.UM
+            ? new[] { GameVersion.UM, GameVersion.US }
+            : new[] { GameVersion.US, GameVersion.UM };
+        var candidates = EncounterMovesetGenerator.GenerateEncounters(
+                blank, ReadOnlyMemory<ushort>.Empty, versions)
+            .OfType<EncounterStatic7>()
+            .Where(enc => enc.Species == species && enc.Form == form && enc.Shiny == Shiny.Never)
+            .ToList();
+
+        // PKHeX 26.10.18 Encounters7USUM.StaticUM: Totem Raticate.
+        if (species == (ushort)Raticate && form == 2 && candidates.Count == 0)
+        {
+            candidates.Add(new EncounterStatic7(GameVersion.UM)
+            {
+                Species = species, Form = form, Level = 20, Location = 202,
+                FixedBall = Ball.Poke, Ability = AbilityPermission.OnlyHidden,
+                Shiny = Shiny.Never, FlawlessIVCount = 3,
+            });
+        }
+
+        foreach (var enc in candidates)
+        {
+            var version = enc.Version == GameVersion.USUM
+                ? versions[0] : enc.Version;
+            var source = new SimpleTrainerInfo(version)
+            {
+                OT = tr.OT, TID16 = tr.TID16, SID16 = tr.SID16,
+                Language = tr.Language, Gender = tr.Gender,
+            };
+            var profile = LivingDexRecommendedBuild.GetProfile(blank);
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Shiny = Shiny.Never,
+                Nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature
+                    ? profile.Nature : Nature.Random,
+            };
+            var pk = enc.ConvertToPKM(source, criteria);
+            if (pk is IHandlerUpdate handler)
+                handler.UpdateHandler(sav);
+            pk.Heal();
+            if (APILegality.SetAllLegalRibbons)
+                pk.SetSuggestedRibbons(new RegenTemplate(pk, pk.Format), enc, true);
+            pk.RefreshChecksum();
+            if (!IsAcceptedLivingDexResult(pk, species, form, true, false) || pk.IsShiny)
+                continue;
+
+            if (cfg.UseRecommendedBattleBuild)
+            {
+                var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+                if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, false) && !built.IsShiny)
+                    return built;
+                // Preserve the legitimate gift when optional battle fields
+                // conflict with fixed encounter attributes.
+            }
+            return pk;
         }
 
         return null;

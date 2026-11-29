@@ -1,0 +1,65 @@
+name: Living Dex generation performance matrix
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [develop]
+    paths: ['.github/workflows/living-dex-performance-matrix.yml']
+
+concurrency:
+  group: living-dex-matrix-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Gen ${{ matrix.generation }} / ${{ matrix.core }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        generation: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        core: [fallback, source]
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+      CHS_LIVING_DEX_MATRIX_GENERATION: ${{ matrix.generation }}
+      CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/matrix-audit
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Full normal and shiny all-form acceptance
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~AllFormsLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion|FullyQualifiedName~AllFormsShinyLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion" --logger "console;verbosity=normal" --logger "trx;LogFileName=matrix.trx" --results-directory "${{ github.workspace }}/matrix-results"
+      - name: Summarize measured output
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @('| Version | Mode | Generated | Failed | Illegal | ms | Entries/s | Cancelled |', '|---|---|---:|---:|---:|---:|---:|---|')
+          $rows = Get-ChildItem matrix-audit -Filter '*.json' -ErrorAction SilentlyContinue
+          foreach ($file in $rows) {
+            $a = Get-Content $file.FullName -Raw | ConvertFrom-Json
+            $lines += "| $($a.Game) | $($a.Mode) | $($a.Generated) | $($a.FailedTargets.Count) | $($a.Illegal) | $([math]::Round($a.ElapsedMilliseconds,2)) | $([math]::Round($a.EntriesPerSecond,2)) | $($a.Cancelled) |"
+          }
+          if (!$rows) { $lines += 'No completed measurements; inspect test/build logs.' }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matrix-gen${{ matrix.generation }}-${{ matrix.core }}
+          path: |
+            matrix-audit/
+            matrix-results/

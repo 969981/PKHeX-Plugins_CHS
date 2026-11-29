@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AutoModTests")]
+
 namespace PKHeX.Core.AutoMod;
 
 /// <summary>
@@ -610,7 +612,14 @@ public static class APILegality
                 }
 
                 var tr = trainerOverride ?? (TradeRestrictions.IsUntradableEncounter(enc) ? dest : GetTrainer(regen, enc, set, dest));
-                var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
+                // A shiny WISHMKR has exactly nine seeds. Exhaust that distribution
+                // without falling back to its incorrect fixed-nature shortcut.
+                // Explicit seed requests retain their existing path.
+                var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
+                    ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
+                    : enc.GetPokemonFromEncounter(tr, criteria, set);
+                if (raw is null)
+                    break; // No matching WISHMKR seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
                 {
                     raw.Language = tr.Language;
@@ -752,7 +761,13 @@ public static class APILegality
             if (tr.Language == (byte)LanguageID.Japanese)
                 tr = tr.MutateLanguage(LanguageID.English, tr.Version);
         }
-        var basepkm = enc.ConvertToPKM(tr, criteria);
+        var branch = enc.Species == (ushort)Species.Wurmple
+            ? WurmpleUtil.GetWurmpleEvoGroup(set.Species) : WurmpleEvolution.None;
+        var fastEgg = TryGenerateClassicShinyEgg(enc, tr, criteria, out int searched, branch);
+        if (searched > 0)
+            ClassicEggSearchCurrent.Value?.Record(searched, fastEgg is not null);
+        var basepkm = fastEgg ?? TryGenerateClassicChannelShiny(enc, tr, criteria, out _)
+            ?? enc.ConvertToPKM(tr, criteria);
 
         // If the encounter is a Wurmple, we need to make sure the evolution is correct.
         if (enc.Species == (int)Species.Wurmple && set.Species != (int)Species.Wurmple)
@@ -766,6 +781,192 @@ public static class APILegality
         }
 
         return basepkm;
+    }
+
+    // Gen3/4 egg templates explicitly permit independent PID and IVs.
+    // Preserve Core's hatch data and generated IVs, and solve the shiny PID
+    // directly. Do not use this for fixed gifts, wild or static encounters.
+    // Channel has a generated SID, not the recipient's TID/SID.
+    // Test the three XDRNG outputs before evaluating the menu/accept history
+    // or materializing a PK3. Reuse Core's complete correlated field writer.
+    internal static PK3? TryGenerateClassicChannelShiny(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterGift3 { Species: (ushort)Species.Jirachi, Method: PIDType.Channel } gift ||
+            criteria.Shiny != Shiny.Always || gift.Shiny == Shiny.Never ||
+            criteria.IsSpecifiedIVs() || criteria.IsSpecifiedHiddenPower() ||
+            (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2)))
+            return null;
+
+        const uint tid = 40122;
+        const int maxCandidates = 1 << 24;
+        uint start = Util.Rand32();
+        PK3? template = null;
+        for (int i = 0; i < maxCandidates; i++)
+        {
+            searched++;
+            uint seed = unchecked(start + (uint)i * 0x9E3779B9u);
+            uint state = seed;
+            uint sid = XDRNG.Next16(ref state);
+            uint high = XDRNG.Next16(ref state);
+            uint low = XDRNG.Next16(ref state);
+            uint pid = (high << 16) | low;
+            // Identical to EncounterGift3.SetValuesFromSeedChannel.
+            if ((low > 7 ? 0u : 1u) != (high ^ sid ^ tid))
+                pid ^= 0x80000000u;
+            if (!ShinyUtil.GetIsShiny3((sid << 16) | tid, pid))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            if (!ChannelJirachi.IsPossible(seed))
+                continue;
+
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+            var candidate = (PK3)template.Clone();
+            EncounterGift3.SetValuesFromSeedChannel(candidate, seed);
+            candidate.RefreshChecksum();
+            // Confirm every generated field using the same Core legality rules.
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.Channel })
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsClassicWishmkrShiny(IEncounterable encounter, EncounterCriteria criteria) =>
+        encounter is EncounterGift3 { Species: (ushort)Species.Jirachi, Method: PIDType.BACD_R,
+            ID32: Wishmkr.TrainerID, OriginalTrainerName: "WISHMKR", Shiny: Shiny.Random } &&
+        criteria.Shiny.IsShiny();
+
+    // Use the Core seed writer, but select by the actual generated nature.
+    // The pinned Core nature-to-seed table swaps Timid and Serious.
+    internal static PK3? TryGenerateClassicWishmkrShiny(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicWishmkrShiny(encounter, criteria) || encounter is not EncounterGift3 gift)
+            return null;
+
+        PK3? template = null;
+        foreach (var seed in Wishmkr.All9)
+        {
+            searched++;
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegular(ref state);
+            if (!ShinyUtil.GetIsShiny3(gift.ID32, pid))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+            var candidate = (PK3)template.Clone();
+            EncounterGift3.GenerateWishmkr(candidate, seed);
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, ID32: Wishmkr.TrainerID })
+                return candidate;
+        }
+        return null;
+    }
+
+    private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
+
+    internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
+
+    // One scope per diagnosed target; flows only through its execution context.
+    // Count raw candidate calls, not final accepted Living Dex outputs.
+    internal sealed class ClassicEggSearchScope : IDisposable
+    {
+        private readonly ClassicEggSearchScope? previous;
+        private int attempts, hits, candidates, fallbacks;
+        internal ClassicEggSearchScope()
+        {
+            previous = ClassicEggSearchCurrent.Value;
+            ClassicEggSearchCurrent.Value = this;
+        }
+        internal void Record(int searched, bool hit)
+        {
+            Interlocked.Increment(ref attempts);
+            Interlocked.Add(ref candidates, searched);
+            if (hit)
+                Interlocked.Increment(ref hits);
+            else
+                Interlocked.Increment(ref fallbacks);
+        }
+        internal LivingDexEggSearch Snapshot => new(
+            Volatile.Read(ref attempts), Volatile.Read(ref hits),
+            Volatile.Read(ref candidates), Volatile.Read(ref fallbacks));
+        public void Dispose() => ClassicEggSearchCurrent.Value = previous;
+    }
+
+    internal static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched, WurmpleEvolution branch = WurmpleEvolution.None)
+    {
+        searched = 0;
+        if (criteria.Shiny != Shiny.Always || encounter is not (EncounterEgg3 or EncounterEgg4) ||
+            (branch != WurmpleEvolution.None && encounter.Species != (ushort)Species.Wurmple))
+            return null;
+
+        // Preserve the actual IV criteria (including constrained breeding IVs)
+        // and all other settings while avoiding the rare-shiny random loop.
+        var pk = encounter.ConvertToPKM(trainer, criteria with { Shiny = Shiny.Never });
+        if (pk is not (PK3 or PK4))
+            return null;
+        byte ratio = pk.PersonalInfo.Gender;
+        uint trainerXor = (uint)pk.TID16 ^ pk.SID16;
+        uint start = (uint)Random.Shared.Next(1 << 19);
+        const int maxCandidates = 8192;
+        for (int i = 0; i < maxCandidates; i++)
+        {
+            searched++;
+            // A contiguous 8192-key window spans only ~1024 low PID halves,
+            // so bit 15 may never change. Split-breed eggs (Nidoran and
+            // Volbeat/Illumise) explicitly constrain that bit. An odd stride
+            // permutes the entire 19-bit shiny candidate space without repeats.
+            uint key = (start + (uint)i * 0x1E377u) & 0x7FFFF;
+            uint low = key >> 3;
+            uint high = low ^ trainerXor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (branch != WurmpleEvolution.None && WurmpleUtil.GetWurmpleEvoVal(pid) != branch)
+                continue;
+            byte gender = EntityGender.GetFromPIDAndRatio(pid, ratio);
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            int ability = (int)(pid & 1);
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))
+                continue;
+            if (Breeding.IsGenderSpeciesDetermination(encounter.Species) &&
+                !Breeding.IsValidSpeciesBit34(pid, gender))
+                continue;
+            if (pk is PK3 && !Daycare3.IsValidProcPID(pid, pk.Version))
+                continue;
+
+            pk.PID = pid;
+            if (pk is PK4)
+                pk.Gender = gender;
+            pk.RefreshAbility(ability);
+            pk.ResetPartyStats();
+            pk.RefreshChecksum();
+            // Validate the actual hatch before returning to the existing
+            // evolution, transfer and battle-build legalization pipeline.
+            if (pk.IsShiny && new LegalityAnalysis(pk).Valid)
+                return pk;
+        }
+        return null;
     }
 
     /// <summary>

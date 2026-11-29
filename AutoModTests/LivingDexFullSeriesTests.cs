@@ -36,8 +36,403 @@ public static class LivingDexFullSeriesTests
         ZA,
     ];
 
-    public static IEnumerable<object[]> GetSupportedMainlineVersions() =>
-        SupportedMainlineVersions.Select(version => new object[] { version });
+    public static IEnumerable<object[]> GetSupportedMainlineVersions()
+    {
+        var selected = System.Environment.GetEnvironmentVariable("CHS_LIVING_DEX_MATRIX_GENERATION");
+        var versions = SupportedMainlineVersions.AsEnumerable();
+        if (byte.TryParse(selected, out var generation))
+            versions = versions.Where(version => version.Generation == generation);
+        return versions.Select(version => new object[] { version });
+    }
+
+    [Fact]
+    public static void ClassicMystryFiniteSeedDomainPreservesCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var mew = new EncounterGift3((ushort)Species.Mew, 10, R)
+        {
+            Moves = new(1, 144, 0, 0), Method = PIDType.BACD_M,
+            ID32 = 6930, Shiny = Shiny.Never, OriginalTrainerName = "MYSTRY",
+            OriginalTrainerGender = GiftGender3.RandD3, Language = (int)LanguageID.English,
+            FatefulEncounter = true,
+        };
+        var baseMew = mew.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+        var seeds = new HashSet<uint>();
+        var natures = new HashSet<Nature>();
+        int invalidMew = 0;
+        var watch = Stopwatch.StartNew();
+        for (int rootIndex = 0; rootIndex < 86; rootIndex++)
+        {
+            uint root = MystryMew.GetSeed(rootIndex);
+            uint seed = root;
+            for (int subIndex = 0; subIndex < 5; subIndex++, seed = LCRNG.Next5(seed))
+            {
+                if (!MystryMew.IsValidSeed(root, subIndex))
+                    continue;
+                seeds.Add(seed).Should().BeTrue();
+                var candidate = (PK3)baseMew.Clone();
+                mew.GenerateSeed32(candidate, seed).Should().BeTrue();
+                candidate.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+                candidate.RefreshAbility((int)(candidate.PID & 1));
+                candidate.RefreshChecksum();
+                candidate.IsShiny.Should().BeFalse();
+                natures.Add(candidate.Nature);
+                var analysis = new LegalityAnalysis(candidate);
+                if (!analysis.Valid || analysis.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_M })
+                {
+                    invalidMew++;
+                    System.Console.WriteLine($"BACD MYSTRY invalid {seed:X8}: {analysis.Report()}");
+                }
+            }
+        }
+        var defaultSeeds = new HashSet<uint>();
+        for (uint random = 0; random < 172; random++)
+            defaultSeeds.Add(MystryMew.GetSeed(random));
+        System.Console.WriteLine($"BACD MYSTRY domain={seeds.Count} default={defaultSeeds.Count} natures={natures.Count} invalid={invalidMew} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        seeds.Should().HaveCount(426);
+        defaultSeeds.Should().HaveCount(171);
+        natures.Should().HaveCount(25);
+        invalidMew.Should().Be(0);
+
+    }
+
+    [Fact]
+    public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3((ushort)Species.Jirachi, 5, R)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.BACD_R,
+            ID32 = Wishmkr.TrainerID, Shiny = Shiny.Random, OriginalTrainerName = "WISHMKR",
+            OriginalTrainerGender = GiftGender3.Only0, Language = (int)LanguageID.English,
+        };
+        var seen = new HashSet<ushort>();
+        int unavailable = 0;
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            // Independent expected mapping: calculate PID from each Core seed,
+            // rather than using the faulty fixed-nature index.
+            ushort seed = 0;
+            foreach (var possible in Wishmkr.All9)
+            {
+                uint state = possible;
+                if (CommonEvent3.GetRegular(ref state) % 25 == (uint)nature)
+                    seed = possible;
+            }
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
+            var watch = Stopwatch.StartNew();
+            var pk = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, criteria, out int searched);
+            watch.Stop();
+            searched.Should().BeInRange(1, 9);
+            if (seed == 0)
+            {
+                unavailable++;
+                pk.Should().BeNull();
+                searched.Should().Be(9);
+                continue;
+            }
+            seen.Add(seed).Should().BeTrue();
+            pk.Should().NotBeNull();
+            if (pk is null)
+                throw new System.InvalidOperationException("Missing supported WISHMKR seed");
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(nature);
+            pk.TID16.Should().Be(Wishmkr.TrainerID);
+            pk.SID16.Should().Be(0);
+            pk.OriginalTrainerName.Should().Be("WISHMKR");
+            pk.HeldItem.Should().Be(Wishmkr.GetHeldItemFromSeed(seed));
+            var expected = (PK3)pk.Clone();
+            EncounterGift3.GenerateWishmkr(expected, seed);
+            pk.PID.Should().Be(expected.PID);
+            pk.IV32.Should().Be(expected.IV32);
+            var analysis = new LegalityAnalysis(pk);
+            analysis.Valid.Should().BeTrue(analysis.Report());
+            analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.ID32.Should().Be((uint)Wishmkr.TrainerID);
+            var exact = criteria with { IV_ATK = (sbyte)pk.IV_ATK };
+            var matched = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, exact, out _);
+            matched.Should().NotBeNull();
+            matched!.PID.Should().Be(pk.PID);
+            var impossible = criteria with { IV_ATK = (sbyte)((pk.IV_ATK + 1) % 32) };
+            APILegality.TryGenerateClassicWishmkrShiny(gift, sav, impossible, out int exhausted).Should().BeNull();
+            exhausted.Should().Be(9);
+            System.Console.WriteLine($"Classic WISHMKR {nature}: seed={seed:X4} candidates={searched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        seen.Should().HaveCount(9);
+        unavailable.Should().Be(16);
+        foreach (var seed in Wishmkr.All9)
+            seen.Should().Contain(seed);
+    }
+
+    [Fact]
+    public static void ClassicChannelShinyAllNaturesPreserveCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        // Core EncountersWC3.Common: original CHANNEL distribution template.
+        var gift = new EncounterGift3((ushort)Species.Jirachi, 5, RS, false, met: 0)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.Channel,
+            TID16 = 40122, Shiny = Shiny.Random, OriginalTrainerName = "CHANNEL",
+            OriginalTrainerGender = GiftGender3.RandAlgo,
+        };
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
+            var watch = Stopwatch.StartNew();
+            var pk = APILegality.TryGenerateClassicChannelShiny(gift, sav, criteria, out int searched);
+            pk.Should().NotBeNull();
+            searched.Should().BeInRange(1, 1 << 24);
+            pk!.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(nature);
+            pk.TID16.Should().Be(40122);
+            pk.OriginalTrainerName.Should().Be("CHANNEL");
+            pk.Version.Should().BeOneOf(R, S);
+            var analysis = new LegalityAnalysis(pk);
+            analysis.Valid.Should().BeTrue(analysis.Report());
+            analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.Channel);
+            System.Console.WriteLine($"Classic CHANNEL {nature}: candidates={searched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        // Explicit IV requests remain on the original Core solver.
+        var constrained = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, IV_ATK = 0 };
+        APILegality.TryGenerateClassicChannelShiny(gift, sav, constrained, out int skipped).Should().BeNull();
+        skipped.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(E)]
+    [InlineData(Pt)]
+    public static void ClassicShinyWurmpleBranchAndEggTelemetry(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        IEncounterable enc = version.Generation == 3
+            ? new EncounterEgg3((ushort)Species.Wurmple, version)
+            : new EncounterEgg4((ushort)Species.Wurmple, version);
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = Nature.Adamant };
+        foreach (var branch in new[] { WurmpleEvolution.Silcoon, WurmpleEvolution.Cascoon })
+        {
+            int candidates = 0;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < 64; i++)
+            {
+                var pk = APILegality.TryGenerateClassicShinyEgg(enc, sav, criteria, out int searched, branch);
+                pk.Should().NotBeNull();
+                searched.Should().BeInRange(1, 8192);
+                pk!.IsShiny.Should().BeTrue();
+                pk.Nature.Should().Be(Nature.Adamant);
+                WurmpleUtil.GetWurmpleEvoVal(pk.PID).Should().Be(branch);
+                new LegalityAnalysis(pk).Valid.Should().BeTrue();
+                candidates += searched;
+            }
+            System.Console.WriteLine($"Classic Wurmple {version} {branch}: hits=64/64 candidates={candidates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+
+        foreach (var species in new ushort[] { 265, 266, 267, 268, 269 })
+        {
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+            var generated = new List<PKM>();
+            var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = true };
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.IsShiny.Should().BeTrue();
+            pk.Species.Should().Be(species);
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            if (species != (ushort)Species.Wurmple)
+                WurmpleUtil.GetWurmpleEvoVal(pk.PID).Should().Be(WurmpleUtil.GetWurmpleEvoGroup(species));
+            var stats = report.TargetResults.Should().ContainSingle().Subject.EggSearch;
+            stats.Attempts.Should().Be(stats.Hits + stats.FallbackCalls);
+            stats.CandidatePids.Should().BeLessThanOrEqualTo(stats.Attempts * 8192);
+            System.Console.WriteLine($"Classic Wurmple dex {version} {species}: attempts={stats.Attempts} hits={stats.Hits} candidates={stats.CandidatePids} fallback={stats.FallbackCalls}");
+        }
+    }
+
+    [Theory]
+    [InlineData(E, (ushort)Species.Treecko)]
+    [InlineData(E, (ushort)Species.Torchic)]
+    [InlineData(FR, (ushort)Species.Omanyte)]
+    [InlineData(Pt, (ushort)Species.Turtwig)]
+    [InlineData(Pt, (ushort)Species.Cranidos)]
+    [InlineData(HG, (ushort)Species.NidoranF)]
+    [InlineData(HG, (ushort)Species.NidoranM)]
+    [InlineData(E, (ushort)Species.NidoranF)]
+    [InlineData(E, (ushort)Species.NidoranM)]
+    [InlineData(E, (ushort)Species.Volbeat)]
+    [InlineData(E, (ushort)Species.Illumise)]
+    [InlineData(HG, (ushort)Species.Volbeat)]
+    [InlineData(HG, (ushort)Species.Illumise)]
+    public static void ClassicShinyEggFastPathDirectlySatisfiesCriteria(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        IEncounterable enc = version.Generation == 3
+            ? new EncounterEgg3(species, version)
+            : new EncounterEgg4(species, version);
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Adamant,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31,
+            IV_SPE = 31, IV_SPA = 0, IV_SPD = 31,
+        };
+        int total = 0;
+        var watch = Stopwatch.StartNew();
+        int repeats = Breeding.IsGenderSpeciesDetermination(species) ? 64 : 16;
+        for (int i = 0; i < repeats; i++)
+        {
+            var pk = APILegality.TryGenerateClassicShinyEgg(enc, sav, criteria, out int searched);
+            searched.Should().BeInRange(1, 8192);
+            pk.Should().NotBeNull("direct fast path must not depend on random fallback");
+            pk!.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(Nature.Adamant);
+            pk.Species.Should().Be(species);
+            if (Breeding.IsGenderSpeciesDetermination(species))
+                Breeding.IsValidSpeciesBit34(pk.PID, pk.Gender).Should().BeTrue();
+            pk.IV_HP.Should().Be(31);
+            pk.IV_ATK.Should().Be(31);
+            pk.IV_DEF.Should().Be(31);
+            pk.IV_SPE.Should().Be(31);
+            pk.IV_SPA.Should().Be(0);
+            pk.IV_SPD.Should().Be(31);
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            total += searched;
+        }
+        System.Console.WriteLine($"Classic egg direct {version} {species}: hits={repeats}/{repeats} candidates={total} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Theory]
+    [InlineData(E, (ushort)Species.Treecko)]
+    [InlineData(E, (ushort)Species.Torchic)]
+    [InlineData(E, (ushort)Species.Mudkip)]
+    [InlineData(FR, (ushort)Species.Omanyte)]
+    [InlineData(FR, (ushort)Species.Kabuto)]
+    [InlineData(Pt, (ushort)Species.Turtwig)]
+    [InlineData(Pt, (ushort)Species.Chimchar)]
+    [InlineData(Pt, (ushort)Species.Piplup)]
+    [InlineData(Pt, (ushort)Species.Cranidos)]
+    [InlineData(Pt, (ushort)Species.Shieldon)]
+    [InlineData(HG, (ushort)Species.NidoranF)]
+    [InlineData(HG, (ushort)Species.NidoranM)]
+    public static void ClassicShinyEggGenerationPreservesLegality(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+        for (int i = 0; i < 3; i++)
+        {
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = false, SetShiny = true,
+                UseRecommendedBattleBuild = i != 0,
+                UseRecommendedBattleNature = i != 0,
+                UseRecommendedBattleIVs = i != 0,
+            };
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            timer.Stop();
+            System.Console.WriteLine($"Classic shiny egg {version} {species} run={i+1}: {generated.Count} in {timer.Elapsed.TotalMilliseconds:F3}ms");
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.Species.Should().Be(species);
+            pk.IsShiny.Should().BeTrue();
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData(FR)]
+    [InlineData(LG)]
+    [InlineData(Pt)]
+    [InlineData(HG)]
+    [InlineData(SS)]
+    public static void ClassicNativeShinyUnownReverseGeneration(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Unown);
+        for (int i = 0; i < 2; i++)
+        {
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true,
+                UseRecommendedBattleBuild = i != 0,
+                UseRecommendedBattleNature = i != 0,
+            };
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            using var cancellation = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+            timer.Stop();
+            var reverse = report.TargetResults.Count(x => x.UnownSearch.AcceptedReverse);
+            var slots = report.TargetResults.Sum(x => x.UnownSearch.ReverseSlots);
+            var candidates = report.TargetResults.Sum(x => x.UnownSearch.CandidatePids);
+            var fallback = report.TargetResults.Sum(x => x.UnownSearch.RandomFallbackCalls);
+            System.Console.WriteLine($"Classic native shiny Unown {version} recommended={i != 0}: {generated.Count}/28 in {timer.ElapsedMilliseconds}ms; reverse={reverse}, slots={slots}, candidates={candidates}, fallback={fallback}");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));
+            generated.Should().OnlyContain(pk => pk.IsShiny && new LegalityAnalysis(pk).Valid);
+            reverse.Should().BeGreaterThan(0);
+            candidates.Should().BeLessThanOrEqualTo(slots * 32768);
+        }
+    }
+
+    [Theory]
+    [InlineData(E, (ushort)Species.Rayquaza)]
+    [InlineData(E, (ushort)Species.Groudon)]
+    [InlineData(FR, (ushort)Species.Mewtwo)]
+    [InlineData(Pt, (ushort)Species.Darkrai)]
+    [InlineData(Pt, (ushort)Species.Shaymin)]
+    [InlineData(Pt, (ushort)Species.Giratina)]
+    [InlineData(HG, (ushort)Species.HoOh)]
+    public static void ClassicNativeShinyStaticGenerationRemainsLegal(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+        var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = true, UseRecommendedBattleBuild = true };
+        for (int i = 0; i < 3; i++)
+        {
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            timer.Stop();
+            System.Console.WriteLine($"Classic shiny static {version} {species} run={i+1}: {generated.Count} in {timer.ElapsedMilliseconds}ms");
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.Species.Should().Be(species);
+            pk.IsShiny.Should().BeTrue();
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+        }
+    }
 
     [Theory]
     [InlineData(RD)]
@@ -186,6 +581,123 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData((ushort)Species.Celebi, 1)]
+    [InlineData((ushort)Species.Deoxys, 4)]
+    [InlineData((ushort)Species.Darkrai, 1)]
+    [InlineData((ushort)Species.Shaymin, 2)]
+    [InlineData((ushort)Species.Genesect, 5)]
+    public static void USUM_HistoricalShinySourcesRemainLegal(ushort species, int forms)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(US, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(US), species);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true,
+            };
+            var generated = new List<PKM>();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            report.FailedTargets.Should().BeEmpty(string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => z.FinalLegalityReport)));
+            generated.Should().HaveCount(forms);
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(System.Linq.Enumerable.Range(0, forms).Select(x => (byte)x));
+            generated.Should().OnlyContain(pk => pk.IsShiny && new LegalityAnalysis(pk).Valid);
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
+    [InlineData(US)]
+    [InlineData(UM)]
+    public static void USUM_CrystalVCCelebiShinyTransferIsRepeatable(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Celebi);
+            var cfg = new LivingDexConfig { IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true };
+            for (int iteration = 0; iteration < 8; iteration++)
+            {
+                var generated = new List<PKM>();
+                var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+                report.FailedTargets.Should().BeEmpty(string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => z.FinalLegalityReport)));
+                generated.Should().ContainSingle();
+                var pk = generated.Single();
+                pk.Version.Should().Be(C);
+                pk.IsShiny.Should().BeTrue();
+                pk.Format.Should().Be(7);
+                pk.FatefulEncounter.Should().BeTrue();
+                pk.MetLocation.Should().Be(Locations.Transfer2);
+                new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
+    [InlineData(US)]
+    [InlineData(UM)]
+    public static void USUM_FullRuntimeSettings_AllFormsShinyComplete(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        Legalizer.EnableEasterEggs = false;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+        try
+        {
+            APILegality.PriorityOrder = [US, ZA, VL, SL, SP, BD, PLA, SH, SW, GE, GP, C, SI, GD, YW, BU, GN, RD, GO, UM, MN, SN, OR, AS, Y, X, B2, W2, B, W, BATREV, CXD, Pt, P, D, SS, HG, LG, FR, E, R, S, CP];
+            EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Egg, EncounterTypeGroup.Mystery, EncounterTypeGroup.Static, EncounterTypeGroup.Trade, EncounterTypeGroup.Slot];
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, SetAlpha = true,
+                TransferVersion = ZA, UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true, UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true, UseRecommendedBattleMoves = true,
+            };
+            var generated = new List<PKM>();
+            using var cancel = new CancellationTokenSource(System.TimeSpan.FromMinutes(8));
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(sav.Personal, config, generated.Add, cancel.Token);
+            timer.Stop();
+            LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
+            var expected = GetExpectedAllFormTargets(sav.Personal, sav.Context, sav.Generation);
+            System.Console.WriteLine($"USUM full runtime {version}: expected={expected.Length}, generated={generated.Count}, failed={report.FailedTargets.Length}, elapsed={timer.ElapsedMilliseconds}ms, cancelled={report.Cancelled}");
+            foreach (var result in report.TargetResults.OrderByDescending(z => z.ElapsedMilliseconds).Take(20))
+                System.Console.WriteLine($"Slow target {result.Target.Species}:{result.Target.Form} {result.ElapsedMilliseconds:F2}ms success={result.Succeeded}");
+            var failures = string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => $"{z.Target.Species}:{z.Target.Form} {z.FailureReason} {z.FinalLegalityReport}"));
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty(failures);
+            report.Generated.Should().Be(generated.Count);
+            generated.Select(pk => (pk.Species, pk.Form, GetFormArgument(pk))).Should().BeEquivalentTo(expected);
+            generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+            generated.Where(pk => !pk.IsShiny && !IsExpectedShinyPreferenceFallback(sav, pk)).Should().BeEmpty();
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(GetSupportedMainlineVersions))]
     public static void AllFormsLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion(GameVersion version)
     {
@@ -285,6 +797,15 @@ public static class LivingDexFullSeriesTests
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
         timer.Stop();
         LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
+        var eggAttempts = report.TargetResults.Sum(x => x.EggSearch.Attempts);
+        var eggHits = report.TargetResults.Sum(x => x.EggSearch.Hits);
+        var eggFallbacks = report.TargetResults.Sum(x => x.EggSearch.FallbackCalls);
+        var eggCandidates = report.TargetResults.Sum(x => x.EggSearch.CandidatePids);
+        eggAttempts.Should().Be(eggHits + eggFallbacks);
+        eggCandidates.Should().BeLessThanOrEqualTo(eggAttempts * 8192);
+        if (version.Generation is 3 or 4)
+            eggHits.Should().BeGreaterThan(0, "full shiny dex must exercise the classic egg fast path");
+        System.Console.WriteLine($"Classic egg matrix {version}: attempts={eggAttempts} hits={eggHits} candidates={eggCandidates} fallback={eggFallbacks}");
         var failures = string.Join(
             " | ",
             report.TargetResults

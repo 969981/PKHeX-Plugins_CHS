@@ -17,6 +17,42 @@ public static class LivingDexPerformanceRegressionTests
     static LivingDexPerformanceRegressionTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public static void GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = false;
+        APILegality.SetAllLegalRibbons = false;
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new LimitedPersonalTable(GameData.GetPersonal(GameVersion.SW), 25, species => species == 25);
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Pikachu\nTimid Nature\n\nPikachu\nBold Nature",
+        };
+
+        var list = trainer.GenerateLivingDex(personal, cfg).ToArray();
+        var counted = new List<PKM>();
+        int count = trainer.GenerateLivingDex(personal, cfg, counted.Add);
+        var audited = new List<PKM>();
+        var summary = trainer.GenerateLivingDex(personal, cfg, audited.Add, CancellationToken.None);
+
+        list.Should().ContainSingle();
+        count.Should().Be(1);
+        summary.Generated.Should().Be(1);
+        summary.Configuration.Should().NotBeNull();
+        summary.TargetResults.Should().ContainSingle();
+        summary.TargetResults[0].Succeeded.Should().BeTrue();
+        summary.TargetResults[0].FinalLegalityReport.Should().NotBeNullOrWhiteSpace();
+        summary.FailedTargets.Should().BeEmpty();
+        list.Concat(counted).Concat(audited).Should().OnlyContain(pk =>
+            pk.Species == 25 && pk.Form == 0 && pk.StatAlignment == Nature.Timid &&
+            new LegalityAnalysis(pk).Valid);
+    }
+
+    [Fact]
     public static void GenerateLivingEggDex_NoEggGame_ReturnsEmpty()
     {
         var sav = BlankSaveFile.Get(GameVersion.PLA, "ALMUT");
@@ -649,6 +685,49 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.UM)]
+    public static void GenerateLivingDex_USUM_TotemRaticateCompleteness(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new LimitedPersonalTable(GameData.GetPersonal(version), 20, species => species == 20);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, SetAlpha = true,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true, UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true, UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var generated = new List<PKM>();
+            var stopwatch = Stopwatch.StartNew();
+            var summary = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+            Console.WriteLine($"USUM Raticate {version}: {summary.Generated} entries in {stopwatch.ElapsedMilliseconds} ms");
+            summary.Cancelled.Should().BeFalse();
+            summary.FailedTargets.Should().BeEmpty();
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(new byte[] { 0, 1, 2 });
+            var totem = generated.Single(pk => pk.Form == 2);
+            totem.Version.Should().Be(GameVersion.UM);
+            totem.IsShiny.Should().BeFalse();
+            totem.AbilityNumber.Should().Be(4);
+            totem.MetLocation.Should().Be(202);
+            totem.MetLevel.Should().Be(20);
+            totem.Ball.Should().Be((byte)Ball.Poke);
+            generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+            generated.Where(pk => pk.Form != 2).Should().OnlyContain(pk => pk.IsShiny);
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
     [Fact]
     public static void GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies()
     {
@@ -843,6 +922,53 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.UM)]
+    public static void GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new LimitedPersonalTable(GameData.GetPersonal(version), 201, species => species == 201);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true,
+            };
+            for (int iteration = 0; iteration < 3; iteration++)
+            {
+                var generated = new List<PKM>();
+                var timer = Stopwatch.StartNew();
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                var report = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+                timer.Stop();
+                Console.WriteLine($"USUM shiny Unown {version} run={iteration + 1}: {generated.Count}/28 in {timer.ElapsedMilliseconds}ms");
+                var reverse = report.TargetResults.Count(x => x.UnownSearch.AcceptedReverse);
+                var slots = report.TargetResults.Sum(x => x.UnownSearch.ReverseSlots);
+                var candidates = report.TargetResults.Sum(x => x.UnownSearch.CandidatePids);
+                var fallback = report.TargetResults.Sum(x => x.UnownSearch.RandomFallbackCalls);
+                Console.WriteLine($"USUM Unown search {version} run={iteration + 1}: reverse={reverse}/28, slots={slots}, candidates={candidates}, fallbackCalls={fallback}");
+                reverse.Should().BeGreaterThan(0, "the tested fast path must actually be used");
+                candidates.Should().BeLessThanOrEqualTo(slots * 8192);
+                report.Cancelled.Should().BeFalse();
+                report.FailedTargets.Should().BeEmpty();
+                generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));
+                // GameVersion.Generation is a C# extension property in Core.
+                // Evaluate it in LINQ before entering FluentAssertions' expression tree.
+                generated.Select(pk => pk.Version.Generation).Should().OnlyContain(generation => generation == 4);
+                generated.Should().OnlyContain(pk => pk.IsShiny && pk.Nature == Nature.Serious &&
+                    new LegalityAnalysis(pk).Valid);
+            }
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
     [Fact]
     public static void GenerateLivingDex_USUM_UnownTransferDoesNotPerturbParallelTargets()
     {
@@ -902,7 +1028,7 @@ public static class LivingDexPerformanceRegressionTests
         public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && (includeSpecies?.Invoke(species) ?? true) && inner.IsPresentInGame(species, form);
     }
 
-    private static void ApplyActualRuntimeSettings()
+    internal static void ApplyActualRuntimeSettings()
     {
         APILegality.Timeout = 15;
         APILegality.UseTrainerData = true;
