@@ -94,3 +94,9 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 ## Phase 18 — promote Wurmple and classic egg telemetry
 - Fourth complete matrix 46223043634 finished all 18 jobs successfully. Keep the accepted baa05c4 baseline (156 version/mode/Core combinations and 1184 direct egg calls).
 - Promote staged c237c6b descendant into PR #6 now that the previous matrix is complete. Require both focused validation and fresh full matrix, including Wurmple branch tests and actual per-target egg candidate hit counters. No merge into develop until new candidate passes.
+
+## Phase 19 — Channel candidate and full classic egg telemetry
+- CI 46223765905 both Core modes passed: 512 direct Wurmple PID/branch checks and 20 public dex outputs, each public target 1/1 raw hit. USUM fallback US754ms UM1026ms; source US1278ms UM2295ms, all 1035/1035.
+- Matrix 46223765904 Gen3 and Gen4 both Core modes: 5*363*2 + (465+465+470+470+470)*2 = 8310/8310 raw classic egg candidate hits, zero fallback. This counts raw candidate calls, not final provenance. All four classic jobs passed; other matrix jobs still running at time of query.
+- Upstream pinned EncountersWC3.Common CHANNEL gift uses XDRNG, fixed TID 40122, generated SID/PID, held item, version, OT gender, IVs. ChannelJirachi.IsPossible validates menu/accept history. Unlike ordinary Method1 and eggs, do not choose recipient IDs or independently assign IVs. New bounded candidate scans three RNG outputs cheaply, applies exact PID correction, checks shiny/nature before history, then uses original SetValuesFromSeedChannel and final legality. Only unrestricted IV/Hidden Power requests; constrained criteria remain on original generator. Add all 25 natures direct tests per Core; preserve WISHMKR and other distributions. Candidate scan is forward filtering, not a complete mathematical inverse. No measured speedup yet.
+- Stage candidate on perf/classic-channel-rng until fifth matrix finishes; no merge. 

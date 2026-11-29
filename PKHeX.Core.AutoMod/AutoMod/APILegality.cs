@@ -438,7 +438,8 @@ public static class APILegality
         var fastEgg = TryGenerateClassicShinyEgg(enc, tr, criteria, out int searched, branch);
         if (searched > 0)
             ClassicEggSearchCurrent.Value?.Record(searched, fastEgg is not null);
-        var basepkm = fastEgg ?? enc.ConvertToPKM(tr, criteria);
+        var basepkm = fastEgg ?? TryGenerateClassicChannelShiny(enc, tr, criteria, out _)
+            ?? enc.ConvertToPKM(tr, criteria);
 
         // If the encounter is a Wurmple, we need to make sure the evolution is correct.
         if (enc.Species == (int)Species.Wurmple && set.Species != (int)Species.Wurmple)
@@ -454,6 +455,56 @@ public static class APILegality
     // Gen3/4 egg templates explicitly permit independent PID and IVs.
     // Preserve Core's hatch data and generated IVs, and solve the shiny PID
     // directly. Do not use this for fixed gifts, wild or static encounters.
+    // Channel has a generated SID, not the recipient's TID/SID.
+    // Test the three XDRNG outputs before evaluating the menu/accept history
+    // or materializing a PK3. Reuse Core's complete correlated field writer.
+    internal static PK3? TryGenerateClassicChannelShiny(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterGift3 { Species: (ushort)Species.Jirachi, Method: PIDType.Channel } gift ||
+            criteria.Shiny != Shiny.Always || gift.Shiny == Shiny.Never ||
+            criteria.IsSpecifiedIVs() || criteria.IsSpecifiedHiddenPower() ||
+            (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2)))
+            return null;
+
+        const uint tid = 40122;
+        const int maxCandidates = 1 << 24;
+        uint start = Util.Rand32();
+        PK3? template = null;
+        for (int i = 0; i < maxCandidates; i++)
+        {
+            searched++;
+            uint seed = unchecked(start + (uint)i * 0x9E3779B9u);
+            uint state = seed;
+            uint sid = XDRNG.Next16(ref state);
+            uint high = XDRNG.Next16(ref state);
+            uint low = XDRNG.Next16(ref state);
+            uint pid = (high << 16) | low;
+            // Identical to EncounterGift3.SetValuesFromSeedChannel.
+            if ((low > 7 ? 0u : 1u) != (high ^ sid ^ tid))
+                pid ^= 0x80000000u;
+            if (!ShinyUtil.GetIsShiny3((sid << 16) | tid, pid))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            if (!ChannelJirachi.IsPossible(seed))
+                continue;
+
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+            var candidate = (PK3)template.Clone();
+            EncounterGift3.SetValuesFromSeedChannel(candidate, seed);
+            candidate.RefreshChecksum();
+            // Confirm every generated field using the same Core legality rules.
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.Channel })
+                return candidate;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();

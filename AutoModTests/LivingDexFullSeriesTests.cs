@@ -45,6 +45,45 @@ public static class LivingDexFullSeriesTests
         return versions.Select(version => new object[] { version });
     }
 
+    [Fact]
+    public static void ClassicChannelShinyAllNaturesPreserveCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        // Core EncountersWC3.Common: original CHANNEL distribution template.
+        var gift = new EncounterGift3((ushort)Species.Jirachi, 5, RS, false, met: 0)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.Channel,
+            TID16 = 40122, Shiny = Shiny.Random, OriginalTrainerName = "CHANNEL",
+            OriginalTrainerGender = GiftGender3.RandAlgo,
+        };
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
+            var watch = Stopwatch.StartNew();
+            var pk = APILegality.TryGenerateClassicChannelShiny(gift, sav, criteria, out int searched);
+            pk.Should().NotBeNull();
+            searched.Should().BeInRange(1, 1 << 24);
+            pk!.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(nature);
+            pk.TID16.Should().Be(40122);
+            pk.OriginalTrainerName.Should().Be("CHANNEL");
+            pk.Version.Should().BeOneOf(R, S);
+            var analysis = new LegalityAnalysis(pk);
+            analysis.Valid.Should().BeTrue(analysis.Report());
+            analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.Channel);
+            System.Console.WriteLine($"Classic CHANNEL {nature}: candidates={searched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        // Explicit IV requests remain on the original Core solver.
+        var constrained = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, IV_ATK = 0 };
+        APILegality.TryGenerateClassicChannelShiny(gift, sav, constrained, out int skipped).Should().BeNull();
+        skipped.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(E)]
     [InlineData(Pt)]
