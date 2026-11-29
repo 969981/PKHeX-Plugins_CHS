@@ -17,6 +17,42 @@ public static class LivingDexPerformanceRegressionTests
     static LivingDexPerformanceRegressionTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public static void GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        APILegality.UseTrainerData = false;
+        APILegality.SetAllLegalRibbons = false;
+        var trainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        RecentTrainerCache.SetRecentTrainer(trainer);
+        var personal = new LimitedPersonalTable(GameData.GetPersonal(GameVersion.SW), 25, species => species == 25);
+        var cfg = new LivingDexConfig
+        {
+            IncludeForms = false,
+            SetShiny = false,
+            UseRecommendedBattleBuild = true,
+            CustomShowdownSets = "Pikachu\nTimid Nature\n\nPikachu\nBold Nature",
+        };
+
+        var list = trainer.GenerateLivingDex(personal, cfg).ToArray();
+        var counted = new List<PKM>();
+        int count = trainer.GenerateLivingDex(personal, cfg, counted.Add);
+        var audited = new List<PKM>();
+        var summary = trainer.GenerateLivingDex(personal, cfg, audited.Add, CancellationToken.None);
+
+        list.Should().ContainSingle();
+        count.Should().Be(1);
+        summary.Generated.Should().Be(1);
+        summary.Configuration.Should().NotBeNull();
+        summary.TargetResults.Should().ContainSingle();
+        summary.TargetResults[0].Succeeded.Should().BeTrue();
+        summary.TargetResults[0].FinalLegalityReport.Should().NotBeNullOrWhiteSpace();
+        summary.FailedTargets.Should().BeEmpty();
+        list.Concat(counted).Concat(audited).Should().OnlyContain(pk =>
+            pk.Species == 25 && pk.Form == 0 && pk.StatAlignment == Nature.Timid &&
+            new LegalityAnalysis(pk).Valid);
+    }
+
+    [Fact]
     public static void GenerateLivingEggDex_NoEggGame_ReturnsEmpty()
     {
         var sav = BlankSaveFile.Get(GameVersion.PLA, "ALMUT");

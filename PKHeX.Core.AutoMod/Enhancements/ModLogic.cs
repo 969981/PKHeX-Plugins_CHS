@@ -135,7 +135,7 @@ public static class ModLogic
         APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
         var pklist = new List<PKM>(personal.MaxSpeciesID);
         ApplyLivingDexGenerationContext(sav, cfg);
-        GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None);
+        GenerateLivingDexCore(sav, personal, cfg, pklist.Add, null, CancellationToken.None, collectDiagnostics: false);
         return pklist.OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
     }
 
@@ -149,7 +149,7 @@ public static class ModLogic
     /// <param name="onGenerated">Callback invoked for each accepted <see cref="PKM"/>.</param>
     /// <returns>Total count of generated <see cref="PKM"/> entries.</returns>
     public static int GenerateLivingDex(this ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg, Action<PKM> onGenerated) =>
-        sav.GenerateLivingDex(personal, cfg, onGenerated, CancellationToken.None).Generated;
+        GenerateLivingDexWithCallbacks(sav, personal, cfg, onGenerated, null, CancellationToken.None, collectDiagnostics: false).Generated;
 
     /// <summary>
     /// Generates a living dex, streams accepted entries, and supports cooperative cancellation.
@@ -171,14 +171,20 @@ public static class ModLogic
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
         Action<int>? onProgress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        GenerateLivingDexWithCallbacks(sav, personal, cfg, onGenerated, onProgress, cancellationToken, collectDiagnostics: true);
+
+    private static LivingDexGenerationSummary GenerateLivingDexWithCallbacks(
+        ITrainerInfo sav, IPersonalTable personal, LivingDexConfig cfg,
+        Action<PKM> onGenerated, Action<int>? onProgress, CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         ArgumentNullException.ThrowIfNull(onGenerated);
 
         using var settingsScope = APILegality.EnterSettingsScope();
         APILegality.Timeout = GetBoundedLivingDexTimeout(APILegality.Timeout);
         ApplyLivingDexGenerationContext(sav, cfg);
-        return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken);
+        return GenerateLivingDexCore(sav, personal, cfg, onGenerated, onProgress, cancellationToken, collectDiagnostics);
     }
 
     /// <summary>
@@ -199,7 +205,8 @@ public static class ModLogic
         LivingDexConfig cfg,
         Action<PKM> onGenerated,
         Action<int>? onProgress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         // Living Dex entries follow the same trainer-data selection as the regular
         // legalizer. When UseTrainerData is enabled this means the configured
@@ -211,7 +218,6 @@ public static class ModLogic
         var failures = new List<LivingDexTarget>();
         var targetResults = new List<LivingDexTargetResult>();
         var customBuilds = LivingDexCustomShowdownBuild.Parse(cfg.CustomShowdownSets);
-        var resultSync = new object();
         var resultOrderSync = new object();
         var pendingResults = new SortedDictionary<int, LivingDexSpeciesResult>();
         int nextSpeciesToStream = 1;
@@ -222,12 +228,11 @@ public static class ModLogic
 
         bool MergeResult(LivingDexSpeciesResult result)
         {
-            Interlocked.Add(ref processedTargets, result.ProcessedTargets);
-            lock (resultSync)
-            {
-                failures.AddRange(result.Failures);
+            // MergeResult is only called under resultOrderSync.
+            processedTargets += result.ProcessedTargets;
+            failures.AddRange(result.Failures);
+            if (collectDiagnostics)
                 targetResults.AddRange(result.TargetResults);
-            }
 
             // The generated callback is serialized so callers can keep using a List<PKM>
             // while legalization itself runs in parallel.
@@ -243,7 +248,7 @@ public static class ModLogic
                 {
                     onGenerated(pk);
                 }
-                Interlocked.Increment(ref generated);
+                generated++;
 
                 if (cancellationToken.IsCancellationRequested)
                     return false;
@@ -301,7 +306,8 @@ public static class ModLogic
                 (ushort)id,
                 generation,
                 context,
-                cancellationToken);
+                cancellationToken,
+                collectDiagnostics);
             PublishResult(id, result);
         }
 
@@ -337,7 +343,7 @@ public static class ModLogic
             [.. failures],
             cancellationToken.IsCancellationRequested)
         {
-            Configuration = CaptureLivingDexConfiguration(sav, tr, cfg),
+            Configuration = collectDiagnostics ? CaptureLivingDexConfiguration(sav, tr, cfg) : null,
             TargetResults = [.. targetResults],
         };
     }
@@ -365,11 +371,12 @@ public static class ModLogic
         IPersonalTable personal,
         ITrainerInfo tr,
         LivingDexConfig cfg,
-        IReadOnlyList<LivingDexCustomShowdownBuild> customBuilds,
+        IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> customBuilds,
         ushort species,
         byte generation,
         EntityContext context,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool collectDiagnostics)
     {
         var result = new LivingDexSpeciesResult();
         if (!personal.IsSpeciesInGame(species))
@@ -412,7 +419,8 @@ public static class ModLogic
             if (pk is null)
             {
                 var failure = new LivingDexTarget(species, form, formarg);
-                result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
+                if (collectDiagnostics)
+                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
                 if (cfg.IncludeForms)
                     result.Failures.Add(failure);
                 else
@@ -421,7 +429,8 @@ public static class ModLogic
             }
 
             var accepted = pk;
-            result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted));
+            if (collectDiagnostics)
+                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted));
             if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                 continue;
 
@@ -829,7 +838,7 @@ public static class ModLogic
         return null;
     }
 
-    private static LivingDexBuildFallbackStage[] GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, EntityContext context)
+    private static ReadOnlySpan<LivingDexBuildFallbackStage> GetLivingDexFallbackStages(LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, EntityContext context)
     {
         if (!cfg.UseRecommendedBattleBuild && customBuild is null)
             return [LivingDexBuildFallbackStage.FullBuild];
@@ -848,7 +857,15 @@ public static class ModLogic
             ];
         }
 
-        return Enum.GetValues<LivingDexBuildFallbackStage>();
+        return
+        [
+            LivingDexBuildFallbackStage.FullBuild,
+            LivingDexBuildFallbackStage.WithoutMoves,
+            LivingDexBuildFallbackStage.WithoutHeldItem,
+            LivingDexBuildFallbackStage.WithoutAbility,
+            LivingDexBuildFallbackStage.WithoutCompetitiveStats,
+            LivingDexBuildFallbackStage.WithoutVersionFilters,
+        ];
     }
 
     private static IEnumerable<byte?> GetLivingDexLevelCandidates(LivingDexConfig cfg)
@@ -1119,16 +1136,10 @@ public static class ModLogic
         return set;
     }
 
-    private static LivingDexCustomShowdownBuild? FindCustomShowdownBuild(IReadOnlyList<LivingDexCustomShowdownBuild> builds, ushort species, byte form)
-    {
-        foreach (var build in builds)
-        {
-            if (build.Set.Species == species && build.Set.Form == form)
-                return build;
-        }
-
-        return null;
-    }
+    private static LivingDexCustomShowdownBuild? FindCustomShowdownBuild(
+        IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> builds,
+        ushort species, byte form) =>
+        builds.TryGetValue((species, form), out var build) ? build : null;
 
     private static string GetCustomShowdownText(LivingDexCustomShowdownBuild customBuild, string fallbackFirstLine, LivingDexConfig cfg, ushort species, byte form)
     {
@@ -1220,12 +1231,11 @@ public static class ModLogic
         bool HasEVs,
         bool HasMoves)
     {
-        public static IReadOnlyList<LivingDexCustomShowdownBuild> Parse(string? text)
+        public static IReadOnlyDictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild> Parse(string? text)
         {
+            var result = new Dictionary<(ushort Species, byte Form), LivingDexCustomShowdownBuild>();
             if (string.IsNullOrWhiteSpace(text))
-                return [];
-
-            var result = new List<LivingDexCustomShowdownBuild>();
+                return result;
             var memory = text.AsMemory();
             var start = 0;
             while (start < memory.Length)
@@ -1246,27 +1256,23 @@ public static class ModLogic
                     continue;
                 }
 
-                result.Add(new LivingDexCustomShowdownBuild(
+                // Preserve the former linear lookup's first valid set precedence.
+                var key = (set.Species, set.Form);
+                if (result.ContainsKey(key))
+                    continue;
+                var lines = GetLines(block);
+                result.Add(key, new LivingDexCustomShowdownBuild(
                     set,
-                    HasNatureLine(block),
-                    HasTokenLine(block, "IVs:"),
-                    HasTokenLine(block, "EVs:"),
-                    HasMoveLine(block)));
+                    lines.Any(line => line.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("IVs:", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("EVs:", StringComparison.OrdinalIgnoreCase)),
+                    lines.Any(line => line.StartsWith("-", StringComparison.Ordinal) || line.StartsWith("–", StringComparison.Ordinal))));
             }
 
             return result;
         }
 
-        private static bool HasTokenLine(string block, string token) =>
-            GetLines(block).Any(line => line.StartsWith(token, StringComparison.OrdinalIgnoreCase));
-
-        private static bool HasNatureLine(string block) =>
-            GetLines(block).Any(line => line.EndsWith(" Nature", StringComparison.OrdinalIgnoreCase));
-
-        private static bool HasMoveLine(string block) =>
-            GetLines(block).Any(line => line.StartsWith("-", StringComparison.Ordinal) || line.StartsWith("–", StringComparison.Ordinal));
-
-        private static IEnumerable<string> GetLines(string block) =>
+        private static string[] GetLines(string block) =>
             block.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
