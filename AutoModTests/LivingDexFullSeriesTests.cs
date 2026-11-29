@@ -509,7 +509,7 @@ public static class LivingDexFullSeriesTests
         gifts.Length.Should().Be(15);
         var noNative = new List<ushort>();
         var noHatch = new List<ushort>();
-        int totalNative = 0, totalHatch = 0, totalSamples = 0;
+        int totalNative = 0, totalHatch = 0, totalSamples = 0, totalHatchLegal = 0, totalEggFlagCleared = 0;
         foreach (var gift in gifts)
         {
             var egg = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
@@ -523,7 +523,7 @@ public static class LivingDexFullSeriesTests
             hatched.OriginalTrainerName.Should().Be(hatchTrainer.OT);
             hatched.OriginalTrainerGender.Should().Be(hatchTrainer.Gender);
             int nativeValid = 0, hatchValid = 0, nativeShiny = 0, hatchShiny = 0;
-            int nativeRejected = 0, hatchRejected = 0;
+            int nativeRejected = 0, hatchRejected = 0, hatchLegal = 0, eggFlagCleared = 0;
             var watch = Stopwatch.StartNew();
             // Stratified seeds plus the first actually shiny seed for each
             // trainer identity, when present. The same PID can change shiny state.
@@ -555,6 +555,13 @@ public static class LivingDexFullSeriesTests
                 var hatch = (PK3)hatched.Clone();
                 gift.GenerateSeed32(native, seed).Should().BeTrue();
                 gift.GenerateSeed32(hatch, seed).Should().BeTrue();
+                // PK3 IV32 also stores IsEgg at bit 30 and AbilityBit at bit 31.
+                // GenerateSeed32 replaces the full word with 30-bit IV data.
+                if (!native.IsEgg) eggFlagCleared++;
+                native.IsEgg = true;
+                native.IsEgg.Should().BeTrue();
+                native.FlagIsEgg.Should().BeTrue();
+                hatch.IsEgg.Should().BeFalse();
                 foreach (var pk in new[] { native, hatch })
                 {
                     pk.RefreshAbility((int)(pk.PID & 1));
@@ -562,12 +569,17 @@ public static class LivingDexFullSeriesTests
                     pk.PID.Should().Be(pid);
                     (pk.IV32 & 0x3FFFFFFF).Should().Be(iv32);
                 }
+                native.IsEgg.Should().BeTrue();
+                native.FlagIsEgg.Should().BeTrue();
+                native.OriginalTrainerName.Should().Be(egg.OriginalTrainerName);
                 native.ID32.Should().Be(egg.ID32);
+                hatch.IsEgg.Should().BeFalse();
                 hatch.ID32.Should().Be(hatched.ID32);
                 if (native.IsShiny) nativeShiny++;
                 if (hatch.IsShiny) hatchShiny++;
                 var n = new LegalityAnalysis(native);
                 var h = new LegalityAnalysis(hatch);
+                if (h.Valid) hatchLegal++;
                 if (n.Valid && n.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) nativeValid++;
                 else
                 {
@@ -597,13 +609,17 @@ public static class LivingDexFullSeriesTests
             if (hatchValid == 0) noHatch.Add(gift.Species);
             totalNative += nativeValid;
             totalHatch += hatchValid;
+            totalHatchLegal += hatchLegal;
+            totalEggFlagCleared += eggFlagCleared;
             totalSamples += samples.Count;
-            System.Console.WriteLine($"BACD_R egg species={gift.Species} samples={samples.Count} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+            System.Console.WriteLine($"BACD_R egg species={gift.Species} samples={samples.Count} eggFlagCleared={eggFlagCleared} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchLegal={hatchLegal} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
         }
-        System.Console.WriteLine($"BACD_R egg totals templates={gifts.Length} samples={totalSamples} nativeValid={totalNative} hatchValid={totalHatch} noNative={string.Join(",", noNative)} noHatch={string.Join(",", noHatch)}");
+        System.Console.WriteLine($"BACD_R egg totals templates={gifts.Length} samples={totalSamples} eggFlagCleared={totalEggFlagCleared} nativeValid={totalNative} hatchLegal={totalHatchLegal} hatchValid={totalHatch} noNative={string.Join(",", noNative)} noHatch={string.Join(",", noHatch)}");
         // Preserve the original acceptance gate, but report all templates before
         // failing. Do not treat a move-verifier failure as a legal output.
-        noNative.Concat(noHatch).Should().BeEmpty("each template must have a legal native and hatched sample before production rollout");
+        totalEggFlagCleared.Should().Be(totalSamples, "Core seed writer overwrites PK3 egg metadata");
+        totalHatchLegal.Should().Be(totalSamples, "all hatched samples must remain legal");
+        noNative.Concat(noHatch).Should().BeEmpty("each template must have a legal native and exactly attributed hatched sample before production rollout");
     }
 
     [Fact]
