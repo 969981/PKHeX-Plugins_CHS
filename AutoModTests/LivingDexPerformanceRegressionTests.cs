@@ -981,7 +981,7 @@ public static class LivingDexPerformanceRegressionTests
         public bool IsPresentInGame(ushort species, byte form) => species <= maxSpeciesId && (includeSpecies?.Invoke(species) ?? true) && inner.IsPresentInGame(species, form);
     }
 
-    private static void ApplyActualRuntimeSettings()
+    internal static void ApplyActualRuntimeSettings()
     {
         APILegality.Timeout = 15;
         APILegality.UseTrainerData = true;

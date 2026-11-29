@@ -186,6 +186,54 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(US)]
+    [InlineData(UM)]
+    public static void USUM_FullRuntimeSettings_AllFormsShinyComplete(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        Legalizer.EnableEasterEggs = false;
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+        try
+        {
+            APILegality.PriorityOrder = [US, ZA, VL, SL, SP, BD, PLA, SH, SW, GE, GP, C, SI, GD, YW, BU, GN, RD, GO, UM, MN, SN, OR, AS, Y, X, B2, W2, B, W, BATREV, CXD, Pt, P, D, SS, HG, LG, FR, E, R, S, CP];
+            EncounterMovesetGenerator.PriorityList = [EncounterTypeGroup.Egg, EncounterTypeGroup.Mystery, EncounterTypeGroup.Static, EncounterTypeGroup.Trade, EncounterTypeGroup.Slot];
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var config = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, SetAlpha = true,
+                TransferVersion = ZA, UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true, UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true, UseRecommendedBattleMoves = true,
+            };
+            var generated = new List<PKM>();
+            using var cancel = new CancellationTokenSource(System.TimeSpan.FromMinutes(8));
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(sav.Personal, config, generated.Add, cancel.Token);
+            timer.Stop();
+            LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
+            var expected = GetExpectedAllFormTargets(sav.Personal, sav.Context, sav.Generation);
+            System.Console.WriteLine($"USUM full runtime {version}: expected={expected.Length}, generated={generated.Count}, failed={report.FailedTargets.Length}, elapsed={timer.ElapsedMilliseconds}ms, cancelled={report.Cancelled}");
+            foreach (var result in report.TargetResults.OrderByDescending(z => z.ElapsedMilliseconds).Take(20))
+                System.Console.WriteLine($"Slow target {result.Target.Species}:{result.Target.Form} {result.ElapsedMilliseconds:F2}ms success={result.Succeeded}");
+            var failures = string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => $"{z.Target.Species}:{z.Target.Form} {z.FailureReason}"));
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty(failures);
+            report.Generated.Should().Be(generated.Count);
+            generated.Select(pk => (pk.Species, pk.Form, GetFormArgument(pk))).Should().BeEquivalentTo(expected);
+            generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+            generated.Where(pk => !pk.IsShiny && !IsExpectedShinyPreferenceFallback(sav, pk)).Should().BeEmpty();
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(GetSupportedMainlineVersions))]
     public static void AllFormsLivingDex_IsCompleteAndLegalForEverySupportedMainlineVersion(GameVersion version)
     {

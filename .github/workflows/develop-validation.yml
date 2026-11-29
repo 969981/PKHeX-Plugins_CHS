@@ -36,6 +36,16 @@ jobs:
       - name: Run representative Living Dex encounter regressions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"
+      - name: USUM full runtime acceptance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usum-full-runtime-fallback
+          path: usum-audit/
       - name: Upload candidate plugin (not a release)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -123,3 +133,14 @@ jobs:
       - name: Run representative Living Dex on pinned Core
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"
+
+      - name: USUM full runtime acceptance
+        if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
+        env:
+          CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usum-full-runtime-source
+          path: usum-audit/

@@ -415,12 +415,14 @@ public static class ModLogic
 
             result.ProcessedTargets++;
             var customBuild = FindCustomShowdownBuild(customBuilds, species, form);
+            long started = collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
             var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport);
+            double elapsed = collectDiagnostics ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : 0;
             if (pk is null)
             {
                 var failure = new LivingDexTarget(species, form, formarg);
                 if (collectDiagnostics)
-                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport));
+                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed });
                 if (cfg.IncludeForms)
                     result.Failures.Add(failure);
                 else
@@ -430,7 +432,7 @@ public static class ModLogic
 
             var accepted = pk;
             if (collectDiagnostics)
-                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted));
+                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
             if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                 continue;
 
@@ -1282,6 +1284,20 @@ public static class ModLogic
         (!requireExactForm || pk.Form == form);
 
     private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
+    {
+        var pk = TryGenerateRequestedPKMCore(sav, tr, species, form, cfg, customBuild, out failureReason, out failureReport);
+        // Start with the reported Gen7 workload. A legal non-shiny encounter
+        // is not evidence that the entire species/form cannot be shiny.
+        if (sav.Context != EntityContext.Gen7 || cfg.SetShiny != true ||
+            pk is null || pk.IsShiny || IsLivingDexShinyLocked(sav, species, form))
+            return pk;
+
+        failureReason = LivingDexFailureReason.ShinyRequirementFailed;
+        failureReport = $"Legal non-shiny fallback rejected for shiny target {species}:{form}; source={pk.Version}.";
+        return null;
+    }
+
+    private static PKM? TryGenerateRequestedPKMCore(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
     {
         failureReason = LivingDexFailureReason.None;
         failureReport = string.Empty;

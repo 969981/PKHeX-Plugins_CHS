@@ -32,7 +32,12 @@ public sealed record LivingDexTargetResult(
     bool Succeeded,
     LivingDexFailureReason FailureReason,
     LivingDexGenerationAttempt[] Attempts,
-    string FinalLegalityReport);
+    string FinalLegalityReport)
+{
+    public double ElapsedMilliseconds { get; init; }
+    public bool? ActualShiny { get; init; }
+    public bool ShinyLockPolicyApplied { get; init; }
+}
 
 public sealed record LivingDexConfigurationDiagnostic
 {

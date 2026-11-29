@@ -68,10 +68,14 @@ public static class LivingDexDiagnosticLog
             sb.AppendLine($"{group.Key}={group.Count()}");
 
         sb.AppendLine();
+        sb.AppendLine("[SlowestTargets]");
+        foreach (var result in summary.TargetResults.OrderByDescending(z => z.ElapsedMilliseconds).Take(20))
+            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; ElapsedMs={result.ElapsedMilliseconds:F3}; Succeeded={result.Succeeded}");
+        sb.AppendLine();
         sb.AppendLine("[Targets]");
         foreach (var result in summary.TargetResults)
         {
-            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; FormArgument={result.Target.FormArgument}; Succeeded={result.Succeeded}; FailureReason={result.FailureReason}");
+            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; FormArgument={result.Target.FormArgument}; Succeeded={result.Succeeded}; FailureReason={result.FailureReason}; ElapsedMs={result.ElapsedMilliseconds:F3}; ActualShiny={result.ActualShiny}; ShinyLockPolicyApplied={result.ShinyLockPolicyApplied}");
             foreach (var attempt in result.Attempts)
             {
                 sb.AppendLine($"  SourceVersion={attempt.SourceVersion}; EncounterType={attempt.EncounterType}; Stage={attempt.Stage}; Succeeded={attempt.Succeeded}; FailureReason={attempt.FailureReason}");
