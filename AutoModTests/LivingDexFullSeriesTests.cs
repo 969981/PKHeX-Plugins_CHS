@@ -46,6 +46,49 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(E, (ushort)Species.Treecko)]
+    [InlineData(E, (ushort)Species.Torchic)]
+    [InlineData(E, (ushort)Species.Mudkip)]
+    [InlineData(FR, (ushort)Species.Omanyte)]
+    [InlineData(FR, (ushort)Species.Kabuto)]
+    [InlineData(Pt, (ushort)Species.Turtwig)]
+    [InlineData(Pt, (ushort)Species.Chimchar)]
+    [InlineData(Pt, (ushort)Species.Piplup)]
+    [InlineData(Pt, (ushort)Species.Cranidos)]
+    [InlineData(Pt, (ushort)Species.Shieldon)]
+    [InlineData(HG, (ushort)Species.NidoranF)]
+    [InlineData(HG, (ushort)Species.NidoranM)]
+    public static void ClassicShinyEggGenerationPreservesLegality(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+        for (int i = 0; i < 3; i++)
+        {
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = false, SetShiny = true,
+                UseRecommendedBattleBuild = i != 0,
+                UseRecommendedBattleNature = i != 0,
+                UseRecommendedBattleIVs = i != 0,
+            };
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            timer.Stop();
+            System.Console.WriteLine($"Classic shiny egg {version} {species} run={i+1}: {generated.Count} in {timer.Elapsed.TotalMilliseconds:F3}ms");
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.Species.Should().Be(species);
+            pk.IsShiny.Should().BeTrue();
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+        }
+    }
+
+    [Theory]
     [InlineData(FR)]
     [InlineData(LG)]
     [InlineData(Pt)]

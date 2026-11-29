@@ -431,7 +431,8 @@ public static class APILegality
             if (tr.Language == (byte)LanguageID.Japanese)
                 tr = tr.MutateLanguage(LanguageID.English, tr.Version);
         }
-        var basepkm = enc.ConvertToPKM(tr, criteria);
+        var basepkm = TryGenerateClassicShinyEgg(enc, tr, criteria)
+            ?? enc.ConvertToPKM(tr, criteria);
 
         // If the encounter is a Wurmple, we need to make sure the evolution is correct.
         if (enc.Species == (int)Species.Wurmple && set.Species != (int)Species.Wurmple)
@@ -442,6 +443,58 @@ public static class APILegality
         }
 
         return basepkm;
+    }
+
+    // Gen3/4 egg templates explicitly permit independent PID and IVs.
+    // Preserve Core's hatch data and generated IVs, and solve the shiny PID
+    // directly. Do not use this for fixed gifts, wild or static encounters.
+    private static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria)
+    {
+        if (criteria.Shiny != Shiny.Always || encounter is not (EncounterEgg3 or EncounterEgg4) ||
+            encounter.Species == (ushort)Species.Wurmple)
+            return null;
+
+        // Preserve the actual IV criteria (including constrained breeding IVs)
+        // and all other settings while avoiding the rare-shiny random loop.
+        var pk = encounter.ConvertToPKM(trainer, criteria with { Shiny = Shiny.Never });
+        if (pk is not (PK3 or PK4))
+            return null;
+        byte ratio = pk.PersonalInfo.Gender;
+        uint trainerXor = (uint)pk.TID16 ^ pk.SID16;
+        uint start = (uint)Random.Shared.Next(1 << 19);
+        const int maxCandidates = 8192;
+        for (int i = 0; i < maxCandidates; i++)
+        {
+            uint key = (start + (uint)i) & 0x7FFFF;
+            uint low = key >> 3;
+            uint high = low ^ trainerXor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            byte gender = EntityGender.GetFromPIDAndRatio(pid, ratio);
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            int ability = (int)(pid & 1);
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))
+                continue;
+            if (Breeding.IsGenderSpeciesDetermination(encounter.Species) &&
+                !Breeding.IsValidSpeciesBit34(pid, gender))
+                continue;
+            if (pk is PK3 && !Daycare3.IsValidProcPID(pid, pk.Version))
+                continue;
+
+            pk.PID = pid;
+            if (pk is PK4)
+                pk.Gender = gender;
+            pk.RefreshAbility(ability);
+            pk.ResetPartyStats();
+            pk.RefreshChecksum();
+            // Validate the actual hatch before returning to the existing
+            // evolution, transfer and battle-build legalization pipeline.
+            if (pk.IsShiny && new LegalityAnalysis(pk).Valid)
+                return pk;
+        }
+        return null;
     }
 
     /// <summary>
