@@ -264,15 +264,126 @@ public static class LivingDexFullSeriesTests
         ConfigureGeneration();
         var sav = BlankSaveFile.Get(R, "ALMUT");
         RecentTrainerCache.SetRecentTrainer(sav);
+        // All 114 BACD_R_A declarations in pinned upstream EncountersWC3.cs
+        // (bfe89c74a3f5265805e364b79bc04ad38ebbc5ea).
         var gifts = new EncounterGift3[]
         {
             new(385, 5, R) { Moves = new(273,93,156,0), Method = PIDType.BACD_R_A, ID32 = 40707, Shiny = Shiny.Never, OriginalTrainerName = "タナバタ", OriginalTrainerGender = GiftGender3.Only1, Language = (byte)LanguageID.Japanese },
             new(25, 10, R) { Moves = new(19,84,39,86), Method = PIDType.BACD_R_A, ID32 = 41205, Shiny = Shiny.Never, OriginalTrainerName = "ＡＮＡ", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese },
+            new(52, 5, R) { Moves = new(10,45,0,0), Method = PIDType.BACD_R_A, ID32 = 50318, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese },
+            new(25, 10, R) { Moves = new(84,45,86,57), Method = PIDType.BACD_R_A, ID32 = 50319, Shiny = Shiny.Never, OriginalTrainerName = "ヨコハマ", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese },
             new(151, 10, R) { Moves = new(1,144,0,0), Method = PIDType.BACD_R_A, ID32 = 50716, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandD3, Language = (byte)LanguageID.Japanese, FatefulEncounter = true },
             new(25, 10, R) { Moves = new(45,39,86,19), Method = PIDType.BACD_R_A, ID32 = 50425, Shiny = Shiny.Never, OriginalTrainerName = "ＧＷ", OriginalTrainerGender = GiftGender3.RandS3, Language = (byte)LanguageID.Japanese },
-            new(251, 30, R) { Moves = new(215,219,246,248), Method = PIDType.BACD_R_A, ID32 = 60623, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Japanese },
+            new(25, 10, R) { Moves = new(45,39,86,19), Method = PIDType.BACD_R_A, ID32 = 50701, Shiny = Shiny.Never, OriginalTrainerName = "サッポロ", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese },
+            new(385, 5, R) { Moves = new(273,93,156,0), Method = PIDType.BACD_R_A, ID32 = 50707, Shiny = Shiny.Never, OriginalTrainerName = "タナバタ", OriginalTrainerGender = GiftGender3.Only1, Language = (byte)LanguageID.Japanese },
+            new(375, 30, R) { Moves = new(36,93,232,287), Method = PIDType.BACD_R_A, ID32 = 2005, Shiny = Shiny.Never, OriginalTrainerName = "フェスタ", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese, RibbonNational = true },
+            new(202, 5, R) { Moves = new(68,243,219,194), Method = PIDType.BACD_R_A, ID32 = 50701, Shiny = Shiny.Never, OriginalTrainerName = "サンデー", OriginalTrainerGender = GiftGender3.RandS3, Language = (byte)LanguageID.Japanese },
             new(377, 40, R) { Moves = new(174,276,246,63), Method = PIDType.BACD_R_A, ID32 = 50901, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandSG15, Language = (byte)LanguageID.Japanese },
+            new(378, 40, R) { Moves = new(174,276,246,63), Method = PIDType.BACD_R_A, ID32 = 50901, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandSG15, Language = (byte)LanguageID.Japanese },
+            new(379, 40, R) { Moves = new(174,276,246,63), Method = PIDType.BACD_R_A, ID32 = 50901, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandSG15, Language = (byte)LanguageID.Japanese },
+            new(151, 30, R) { Moves = new(1,144,5,118), Method = PIDType.BACD_R_A, ID32 = 60510, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandD3, Language = (byte)LanguageID.Japanese, FatefulEncounter = true },
+            new(251, 30, R) { Moves = new(215,219,246,248), Method = PIDType.BACD_R_A, ID32 = 60623, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Japanese },
+            new(385, 5, R) { Moves = new(273,93,156,0), Method = PIDType.BACD_R_A, ID32 = 60707, Shiny = Shiny.Never, OriginalTrainerName = "タナバタ", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Japanese },
+            new(251, 10, R) { Moves = new(73,105,215,219), Method = PIDType.BACD_R_A, ID32 = 60720, Shiny = Shiny.Never, OriginalTrainerName = "ミツリン", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Japanese },
+            new(385, 30, R) { Moves = new(273,94,270,156), Method = PIDType.BACD_R_A, ID32 = 60731, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandD3, Language = (byte)LanguageID.Japanese },
+            new(385, 30, R) { Moves = new(273,94,270,156), Method = PIDType.BACD_R_A, ID32 = 60830, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandD3, Language = (byte)LanguageID.Japanese },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(249, 70, R) { Moves = new(105,56,240,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(250, 70, R) { Moves = new(105,126,241,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(249, 70, R) { Moves = new(105,56,240,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(250, 70, R) { Moves = new(105,126,241,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.French },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(249, 70, R) { Moves = new(105,56,240,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(250, 70, R) { Moves = new(105,126,241,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10JAHRE", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.German },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(249, 70, R) { Moves = new(105,56,240,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(250, 70, R) { Moves = new(105,126,241,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANNI", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Italian },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(249, 70, R) { Moves = new(105,56,240,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(250, 70, R) { Moves = new(105,126,241,129), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6227, Shiny = Shiny.Never, OriginalTrainerName = "10ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Spanish },
+            new(151, 10, R) { Moves = new(1,144,0,0), Method = PIDType.BACD_R_A, ID32 = 20078, Shiny = Shiny.Never, OriginalTrainerName = "Aura", OriginalTrainerGender = GiftGender3.RandS7, FatefulEncounter = true },
+            new(375, 30, R) { Moves = new(36,93,232,287), Method = PIDType.BACD_R_A, ID32 = 2005, Shiny = Shiny.Never, OriginalTrainerName = "ROCKS", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.English, RibbonNational = true },
+            new(386, 70, R) { Moves = new(322,105,354,63), Method = PIDType.BACD_R_A, ID32 = 28606, Shiny = Shiny.Never, OriginalTrainerName = "DOEL", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English, FatefulEncounter = true },
+            new(386, 70, R) { Moves = new(322,105,354,63), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "SPACE C", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English, FatefulEncounter = true },
+            new(1, 70, R) { Moves = new(230,74,76,235), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(9, 70, R) { Moves = new(182,240,130,56), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(25, 70, R) { Moves = new(85,87,113,19), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(65, 70, R) { Moves = new(248,347,94,271), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(145, 70, R) { Moves = new(97,197,65,268), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(146, 70, R) { Moves = new(97,203,53,219), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(149, 70, R) { Moves = new(97,219,17,200), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(157, 70, R) { Moves = new(98,172,129,53), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(196, 70, R) { Moves = new(60,244,94,234), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(197, 70, R) { Moves = new(185,212,103,236), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(248, 70, R) { Moves = new(37,184,242,89), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(257, 70, R) { Moves = new(299,163,119,327), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(359, 70, R) { Moves = new(104,163,248,195), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 6808, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(1, 70, R) { Moves = new(230,74,76,235), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(6, 70, R) { Moves = new(17,163,82,83), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(9, 70, R) { Moves = new(182,240,130,56), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(25, 70, R) { Moves = new(85,97,87,113), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(65, 70, R) { Moves = new(248,347,94,271), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(144, 70, R) { Moves = new(97,170,58,115), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(145, 70, R) { Moves = new(97,197,65,268), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(146, 70, R) { Moves = new(97,203,53,219), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(149, 70, R) { Moves = new(97,219,17,200), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(157, 70, R) { Moves = new(98,172,129,53), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(196, 70, R) { Moves = new(60,244,94,234), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(197, 70, R) { Moves = new(185,212,103,236), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(243, 70, R) { Moves = new(98,209,115,242), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(244, 70, R) { Moves = new(83,23,53,207), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(245, 70, R) { Moves = new(16,62,54,243), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(248, 70, R) { Moves = new(37,184,242,89), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(251, 70, R) { Moves = new(246,248,226,195), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(257, 70, R) { Moves = new(299,163,119,327), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(359, 70, R) { Moves = new(104,163,248,195), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(380, 70, R) { Moves = new(296,94,105,204), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
+            new(381, 70, R) { Moves = new(295,94,105,349), Method = PIDType.BACD_R_A, ID32 = 10, Shiny = Shiny.Never, OriginalTrainerName = "10 ANIV", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.English },
         };
+        gifts.Length.Should().Be(114);
         var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Never };
         foreach (var gift in gifts)
         {
@@ -290,10 +401,22 @@ public static class LivingDexFullSeriesTests
             }
             var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
             uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
-            // Stratified samples include both domain boundaries and the interior.
+            // Keep the original 32 boundary/interior samples per template,
+            // plus one actual anti-shiny correction seed if present.
+            var samples = new HashSet<uint>();
             for (int i = 0; i < 32; i++)
+                samples.Add((uint)(i * 65535 / 31));
+            for (uint seed = 0; seed < 65536; seed++)
             {
-                uint seed = (uint)(i * 65535 / 31);
+                uint regularState = seed, antiState = seed;
+                if (CommonEvent3.GetRegular(ref regularState) != CommonEvent3.GetRegularAntishiny(ref antiState, idXor))
+                {
+                    samples.Add(seed);
+                    break;
+                }
+            }
+            foreach (uint seed in samples)
+            {
                 var expected = (PK3)template.Clone();
                 gift.GenerateSeed32(expected, seed).Should().BeTrue();
                 uint state = LCRNG.Next4(seed);
@@ -351,7 +474,7 @@ public static class LivingDexFullSeriesTests
             var impossible = criteria with { IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPE = 31, IV_SPA = 31, IV_SPD = 31 };
             APILegality.TryGenerateClassicRestrictedAnti(gift, sav, impossible, out int exhausted).Should().BeNull();
             exhausted.Should().Be(65536);
-            System.Console.WriteLine($"BACD_R_A gift={gift.ID32} gender={gift.OriginalTrainerGender} natures=25 exact={exact} rejected={rejected} exhausted={exhausted} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+            System.Console.WriteLine($"BACD_R_A gift={gift.ID32} species={gift.Species} OT={gift.OriginalTrainerName} language={gift.Language} gender={gift.OriginalTrainerGender} natures=25 samples={samples.Count} exact={exact} rejected={rejected} exhausted={exhausted} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
         }
     }
 
@@ -384,6 +507,9 @@ public static class LivingDexFullSeriesTests
             new(360, 5, R, true, 5) { Moves = new(150,204,227,321), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
         };
         gifts.Length.Should().Be(15);
+        var noNative = new List<ushort>();
+        var noHatch = new List<ushort>();
+        int totalNative = 0, totalHatch = 0, totalSamples = 0;
         foreach (var gift in gifts)
         {
             var egg = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
@@ -399,9 +525,29 @@ public static class LivingDexFullSeriesTests
             int nativeValid = 0, hatchValid = 0, nativeShiny = 0, hatchShiny = 0;
             int nativeRejected = 0, hatchRejected = 0;
             var watch = Stopwatch.StartNew();
+            // Stratified seeds plus the first actually shiny seed for each
+            // trainer identity, when present. The same PID can change shiny state.
+            var samples = new HashSet<uint>();
             for (int i = 0; i < 32; i++)
+                samples.Add((uint)(i * 65535 / 31));
+            bool foundNativeShiny = false, foundHatchShiny = false;
+            for (uint seed = 0; seed < 65536 && (!foundNativeShiny || !foundHatchShiny); seed++)
             {
-                uint seed = (uint)(i * 65535 / 31);
+                uint state = seed;
+                uint pid = CommonEvent3.GetRegular(ref state);
+                if (!foundNativeShiny && ShinyUtil.GetIsShiny3(egg.ID32, pid))
+                {
+                    samples.Add(seed);
+                    foundNativeShiny = true;
+                }
+                if (!foundHatchShiny && ShinyUtil.GetIsShiny3(hatched.ID32, pid))
+                {
+                    samples.Add(seed);
+                    foundHatchShiny = true;
+                }
+            }
+            foreach (uint seed in samples)
+            {
                 uint state = seed;
                 uint pid = CommonEvent3.GetRegular(ref state);
                 uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
@@ -426,19 +572,38 @@ public static class LivingDexFullSeriesTests
                 else
                 {
                     nativeRejected++;
-                    System.Console.WriteLine($"BACD_R egg native rejected species={gift.Species} seed={seed:X4}: {n.Report()}");
+                    if (nativeRejected == 1)
+                    {
+                        var match = n.EncounterOriginal;
+                        System.Console.WriteLine($"BACD_R egg native rejected species={gift.Species} seed={seed:X4} enc={match.GetType().Name} version={match.Version} moves={native.Move1},{native.Move2},{native.Move3},{native.Move4} id={native.ID32} OT={native.OriginalTrainerName} lang={native.Language} met={native.MetLocation}/{native.MetLevel}: {n.Report()}");
+                        if (match is EncounterGift3 g)
+                            System.Console.WriteLine($"BACD_R egg native match method={g.Method} id={g.ID32} OT={g.OriginalTrainerName} moves={g.Moves} egg={g.IsEgg}");
+                    }
                 }
                 if (h.Valid && h.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) hatchValid++;
                 else
                 {
                     hatchRejected++;
-                    System.Console.WriteLine($"BACD_R egg hatched rejected species={gift.Species} seed={seed:X4}: {h.Report()}");
+                    if (hatchRejected == 1)
+                    {
+                        var match = h.EncounterOriginal;
+                        System.Console.WriteLine($"BACD_R egg hatched rejected species={gift.Species} seed={seed:X4} enc={match.GetType().Name} version={match.Version} moves={hatch.Move1},{hatch.Move2},{hatch.Move3},{hatch.Move4} id={hatch.ID32} OT={hatch.OriginalTrainerName} lang={hatch.Language} met={hatch.MetLocation}/{hatch.MetLevel}: {h.Report()}");
+                        if (match is EncounterGift3 g)
+                            System.Console.WriteLine($"BACD_R egg hatched match method={g.Method} id={g.ID32} OT={g.OriginalTrainerName} moves={g.Moves} egg={g.IsEgg}");
+                    }
                 }
             }
-            nativeValid.Should().BeGreaterThan(0);
-            hatchValid.Should().BeGreaterThan(0);
-            System.Console.WriteLine($"BACD_R egg species={gift.Species} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+            if (nativeValid == 0) noNative.Add(gift.Species);
+            if (hatchValid == 0) noHatch.Add(gift.Species);
+            totalNative += nativeValid;
+            totalHatch += hatchValid;
+            totalSamples += samples.Count;
+            System.Console.WriteLine($"BACD_R egg species={gift.Species} samples={samples.Count} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
         }
+        System.Console.WriteLine($"BACD_R egg totals templates={gifts.Length} samples={totalSamples} nativeValid={totalNative} hatchValid={totalHatch} noNative={string.Join(",", noNative)} noHatch={string.Join(",", noHatch)}");
+        // Preserve the original acceptance gate, but report all templates before
+        // failing. Do not treat a move-verifier failure as a legal output.
+        noNative.Concat(noHatch).Should().BeEmpty("each template must have a legal native and hatched sample before production rollout");
     }
 
     [Fact]
