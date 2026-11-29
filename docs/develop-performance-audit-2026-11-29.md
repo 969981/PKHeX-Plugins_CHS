@@ -90,3 +90,7 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 - Core WurmpleUtil: branch = (PID high16 % 10) / 5 for classic formats; require that branch within bounded classic egg PID search. Keep ordinary fallback and existing generic Wurmple loop unchanged for other encounter types. New direct tests 512 planned candidates across Gen3/4, two branches, both cores; public dex five evolutionary species each game/core (20 planned). Verify exact branch and final legality.
 - Add optional diagnostic-only per-target AsyncLocal scope, counters for raw candidate calls/hits/PIDs/fallback calls; no global cumulative counter, nested context restored. Export per-target and aggregate JSON/log. Assert attempts=hits+fallbacks and candidate bound in full shiny tests; require actual hit for Gen3/4. Raw hits are not proof the same candidate was accepted as final output. No speed claim until CI.
 - Stage on perf/classic-egg-telemetry to avoid cancelling in-flight matrix; promote after baseline finishes.
+
+## Phase 18 — promote Wurmple and classic egg telemetry
+- Fourth complete matrix 46223043634 finished all 18 jobs successfully. Keep the accepted baa05c4 baseline (156 version/mode/Core combinations and 1184 direct egg calls).
+- Promote staged c237c6b descendant into PR #6 now that the previous matrix is complete. Require both focused validation and fresh full matrix, including Wurmple branch tests and actual per-target egg candidate hit counters. No merge into develop until new candidate passes.
