@@ -1356,6 +1356,112 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicFifthAnniversaryTsFullHatchDomainAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        int[] identityXors = [0,1,2,3,4,5,6,7,8,12345];
+        var watch = Stopwatch.StartNew();
+        int total = 0, allOrigins = 0, nativeExactTotal = 0;
+        foreach (bool wish in new[] { false, true })
+        {
+            var gift = new EncounterGift3(172, 5, R, true)
+            {
+                Moves = wish ? new(84,204,273,0) : new(84,204,298,0),
+                Method = PIDType.BACD_TS, Shiny = Shiny.Always,
+                OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0,
+            };
+            var nativeTemplate = (PK3)gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            var recipients = identityXors.Select(x => new SimpleTrainerInfo(SW)
+            {
+                OT = "ALMUT", TID16 = 12345, SID16 = (ushort)(12345 ^ x),
+            }).ToArray();
+            var hatchTemplates = recipients.Select(r => (PK3)gift.ConvertToPKM(r, EncounterCriteria.Unrestricted)).ToArray();
+            int[] legal = new int[identityXors.Length], exact = new int[identityXors.Length],
+                alternate = new int[identityXors.Length], invalid = new int[identityXors.Length];
+            bool[] logged = new bool[identityXors.Length];
+            int origins = 0, nativeExact = 0, nativeRejected = 0;
+            for (uint origin = 0; origin <= ushort.MaxValue; origin++)
+            {
+                if (!PCJPFifthAnniversary.IsMatch(172, true, wish, (ushort)origin))
+                    continue;
+                origins++;
+                var native = (PK3)nativeTemplate.Clone();
+                gift.GenerateSeed32(native, LCRNG.Next2(origin)).Should().BeTrue();
+                native.IsEgg = true;
+                native.RefreshAbility((int)(native.PID & 1));
+                native.RefreshChecksum();
+                native.ID32.Should().Be(0u);
+                native.IsShiny.Should().BeTrue();
+                var nla = new LegalityAnalysis(native);
+                if (nla.Valid && nla.EncounterOriginal is EncounterGift3 ng &&
+                    ng.Method == PIDType.BACD_TS && ng.IsEgg && ng.Moves.Equals(gift.Moves))
+                    nativeExact++;
+                else
+                {
+                    nativeRejected++;
+                    wish.Should().BeTrue();
+                    origin.Should().Be(0x7975u);
+                    System.Console.WriteLine($"PCJP TS full native rejection wish={wish} origin={origin:X4}: {nla.Report()}");
+                }
+
+                // Include the previously rejected native origin as an audit
+                // row, rather than hiding potential hatch attribution changes.
+                for (int i = 0; i < identityXors.Length; i++)
+                {
+                    var hatch = (PK3)hatchTemplates[i].Clone();
+                    hatch.PID = native.PID;
+                    hatch.IV32 = native.IV32 & 0x3FFFFFFF;
+                    hatch.IsEgg = false;
+                    hatch.RefreshAbility((int)(hatch.PID & 1));
+                    hatch.RefreshChecksum();
+                    hatch.ID32.Should().Be(recipients[i].ID32);
+                    hatch.PID.Should().Be(native.PID);
+                    (hatch.IV32 & 0x3FFFFFFF).Should().Be(native.IV32 & 0x3FFFFFFF);
+                    hatch.IsShiny.Should().Be(identityXors[i] < 8);
+                    var la = new LegalityAnalysis(hatch);
+                    bool attributed = la.Valid && la.EncounterOriginal is EncounterGift3 hg &&
+                        hg.Method == PIDType.BACD_TS && hg.IsEgg &&
+                        hg.OriginalTrainerName == gift.OriginalTrainerName && hg.Moves.Equals(gift.Moves);
+                    if (la.Valid) legal[i]++;
+                    if (attributed) exact[i]++;
+                    else if (la.Valid) alternate[i]++;
+                    else invalid[i]++;
+                    if (identityXors[i] >= 8)
+                        attributed.Should().BeFalse("the forced-shiny source cannot accept a nonshiny hatch");
+                    if (!logged[i] && (identityXors[i] < 8 ? !attributed : la.Valid))
+                    {
+                        logged[i] = true;
+                        System.Console.WriteLine($"PCJP TS full diagnostic wish={wish} origin={origin:X4} idXor={identityXors[i]} shiny={hatch.IsShiny} legal={la.Valid} exact={attributed} match={la.EncounterOriginal}: {la.Report()}");
+                    }
+                    total++;
+                }
+            }
+            origins.Should().Be(wish ? 1646 : 1638);
+            nativeRejected.Should().Be(wish ? 1 : 0);
+            nativeExact.Should().Be(origins - nativeRejected);
+            allOrigins += origins;
+            nativeExactTotal += nativeExact;
+            for (int i = 0; i < identityXors.Length; i++)
+            {
+                (exact[i] + alternate[i] + invalid[i]).Should().Be(origins);
+                (exact[i] + alternate[i]).Should().Be(legal[i]);
+                if (identityXors[i] < 8)
+                    exact[i].Should().BeGreaterThan(0);
+                else
+                    exact[i].Should().Be(0);
+                System.Console.WriteLine($"PCJP TS full wish={wish} idXor={identityXors[i]} origins={origins} nativeExact={nativeExact} legal={legal[i]} exact={exact[i]} alternate={alternate[i]} invalid={invalid[i]}");
+            }
+        }
+        allOrigins.Should().Be(3284);
+        nativeExactTotal.Should().Be(3283);
+        total.Should().Be(32840);
+        System.Console.WriteLine($"PCJP TS full totals origins={allOrigins} nativeExact={nativeExactTotal} hatchChecks={total} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
