@@ -257,6 +257,105 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicRestrictedAntiFastPathAllGenderRules()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gifts = new EncounterGift3[]
+        {
+            new(385, 5, R) { Moves = new(273,93,156,0), Method = PIDType.BACD_R_A, ID32 = 40707, Shiny = Shiny.Never, OriginalTrainerName = "タナバタ", OriginalTrainerGender = GiftGender3.Only1, Language = (byte)LanguageID.Japanese },
+            new(25, 10, R) { Moves = new(19,84,39,86), Method = PIDType.BACD_R_A, ID32 = 41205, Shiny = Shiny.Never, OriginalTrainerName = "ＡＮＡ", OriginalTrainerGender = GiftGender3.Only0, Language = (byte)LanguageID.Japanese },
+            new(151, 10, R) { Moves = new(1,144,0,0), Method = PIDType.BACD_R_A, ID32 = 50716, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandD3, Language = (byte)LanguageID.Japanese, FatefulEncounter = true },
+            new(25, 10, R) { Moves = new(45,39,86,19), Method = PIDType.BACD_R_A, ID32 = 50425, Shiny = Shiny.Never, OriginalTrainerName = "ＧＷ", OriginalTrainerGender = GiftGender3.RandS3, Language = (byte)LanguageID.Japanese },
+            new(251, 30, R) { Moves = new(215,219,246,248), Method = PIDType.BACD_R_A, ID32 = 60623, Shiny = Shiny.Never, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.RandS7, Language = (byte)LanguageID.Japanese },
+            new(377, 40, R) { Moves = new(174,276,246,63), Method = PIDType.BACD_R_A, ID32 = 50901, Shiny = Shiny.Never, OriginalTrainerName = "ハドウ", OriginalTrainerGender = GiftGender3.RandSG15, Language = (byte)LanguageID.Japanese },
+        };
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Never };
+        foreach (var gift in gifts)
+        {
+            var watch = Stopwatch.StartNew();
+            int exact = 0, rejected = 0;
+            for (int i = 0; i < 25; i++)
+            {
+                var nature = (Nature)i;
+                var actual = APILegality.TryGenerateClassicRestrictedAnti(gift, sav, criteria with { Nature = nature }, out int searched);
+                actual.Should().NotBeNull($"gift {gift.ID32}, nature {nature}");
+                actual!.Nature.Should().Be(nature);
+                actual.IsShiny.Should().BeFalse();
+                searched.Should().BeInRange(1, 65536);
+                new LegalityAnalysis(actual).Valid.Should().BeTrue();
+            }
+            var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+            // Stratified samples include both domain boundaries and the interior.
+            for (int i = 0; i < 32; i++)
+            {
+                uint seed = (uint)(i * 65535 / 31);
+                var expected = (PK3)template.Clone();
+                gift.GenerateSeed32(expected, seed).Should().BeTrue();
+                uint state = LCRNG.Next4(seed);
+                uint gender5 = LCRNG.Next(state) >> 16;
+                uint gender6 = LCRNG.Next2(state) >> 16;
+                expected.OriginalTrainerGender = (byte)(gift.OriginalTrainerGender switch
+                {
+                    GiftGender3.Only0 => 0u, GiftGender3.Only1 => 1u,
+                    GiftGender3.RandD3 => (gender5 / 3) & 1,
+                    GiftGender3.RandS3 => (gender5 >> 3) & 1,
+                    GiftGender3.RandS7 => ((gender5 >> 7) & 1) ^ 1,
+                    GiftGender3.RandSG15 => (gender6 >> 15) & 1,
+                    _ => 0u,
+                });
+                expected.RefreshAbility((int)(expected.PID & 1));
+                expected.RefreshChecksum();
+                var analysis = new LegalityAnalysis(expected);
+                var request = criteria with
+                {
+                    Nature = expected.Nature,
+                    IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+                    IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+                    IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+                };
+                var actual = APILegality.TryGenerateClassicRestrictedAnti(gift, sav, request, out int searched);
+                searched.Should().BeInRange(1, 65536);
+                if (analysis.Valid)
+                {
+                    exact++;
+                    actual.Should().NotBeNull($"gift {gift.ID32}, seed {seed:X4}");
+                }
+                else
+                    rejected++;
+                if (actual is not null)
+                {
+                    actual.IsShiny.Should().BeFalse();
+                    actual.Nature.Should().Be(expected.Nature);
+                    (actual.IV32 & 0x3FFFFFFF).Should().Be(expected.IV32 & 0x3FFFFFFF);
+                    new LegalityAnalysis(actual).Valid.Should().BeTrue();
+                }
+            }
+            exact.Should().BeGreaterThan(0);
+            APILegality.TryGenerateClassicRestrictedAnti(gift, sav, criteria with { Shiny = Shiny.Always }, out int locked).Should().BeNull();
+            locked.Should().Be(0);
+            // Independently check that perfect IVs are unavailable before asserting exhaustion.
+            bool perfect = false;
+            for (uint seed = 0; seed < 65536; seed++)
+            {
+                uint state = seed;
+                CommonEvent3.GetRegularAntishiny(ref state, idXor);
+                if (ClassicEraRNG.GetSequentialIVs(ref state) == 0x3FFFFFFF)
+                    perfect = true;
+            }
+            perfect.Should().BeFalse();
+            var impossible = criteria with { IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPE = 31, IV_SPA = 31, IV_SPD = 31 };
+            APILegality.TryGenerateClassicRestrictedAnti(gift, sav, impossible, out int exhausted).Should().BeNull();
+            exhausted.Should().Be(65536);
+            System.Console.WriteLine($"BACD_R_A gift={gift.ID32} gender={gift.OriginalTrainerGender} natures=25 exact={exact} rejected={rejected} exhausted={exhausted} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();

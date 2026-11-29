@@ -632,9 +632,11 @@ public static class APILegality
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
                     : !regen.SeedFilters.Any() && IsClassicBerryFix(enc)
                         ? TryGenerateClassicBerryFix(enc, tr, criteria, out _)
-                        : !regen.SeedFilters.Any() && IsClassicMystry(enc)
-                            ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
-                            : enc.GetPokemonFromEncounter(tr, criteria, set);
+                        : !regen.SeedFilters.Any() && IsClassicRestrictedAnti(enc)
+                            ? TryGenerateClassicRestrictedAnti(enc, tr, criteria, out _)
+                            : !regen.SeedFilters.Any() && IsClassicMystry(enc)
+                                ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
+                                : enc.GetPokemonFromEncounter(tr, criteria, set);
                 if (raw is null)
                     break; // A finite distribution has no matching legal seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
@@ -1028,6 +1030,82 @@ public static class APILegality
                 (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
                 analysis.EncounterOriginal is EncounterGift3 actual &&
                 actual.Method == PIDType.BACD_RBCD && actual.ID32 == gift.ID32 &&
+                actual.OriginalTrainerGender == gift.OriginalTrainerGender)
+                return candidate;
+        }
+        return null;
+    }
+
+    // Initial rollout: one actual distribution per supported OT gender rule.
+    // Expand the allowlist only after template-specific Core acceptance.
+    private static bool IsClassicRestrictedAnti(IEncounterable encounter) =>
+        encounter is EncounterGift3 { Method: PIDType.BACD_R_A, Shiny: Shiny.Never, IsEgg: false } gift &&
+        (gift.Species, gift.ID32, gift.OriginalTrainerName, gift.OriginalTrainerGender) is
+            (385, 40707, "タナバタ", GiftGender3.Only1) or
+            (25, 41205, "ＡＮＡ", GiftGender3.Only0) or
+            (151, 50716, "ハドウ", GiftGender3.RandD3) or
+            (25, 50425, "ＧＷ", GiftGender3.RandS3) or
+            (251, 60623, "ポケパーク", GiftGender3.RandS7) or
+            (377, 50901, "ハドウ", GiftGender3.RandSG15);
+
+    private static byte GetClassicRestrictedAntiOTGender(GiftGender3 rule, uint postIVState) =>
+        (byte)(rule switch
+        {
+            GiftGender3.Only0 => 0u,
+            GiftGender3.Only1 => 1u,
+            GiftGender3.RandD3 => CommonEvent3.GetGenderBit0(LCRNG.Next(postIVState) >> 16),
+            GiftGender3.RandS3 => CommonEvent3.GetGenderBit3(LCRNG.Next(postIVState) >> 16),
+            GiftGender3.RandS7 => CommonEvent3.GetGenderBit7(LCRNG.Next(postIVState) >> 16),
+            GiftGender3.RandSG15 => CommonEvent3.GetGenderBit15(LCRNG.Next2(postIVState) >> 16),
+            _ => throw new ArgumentOutOfRangeException(nameof(rule)),
+        });
+
+    internal static PK3? TryGenerateClassicRestrictedAnti(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicRestrictedAnti(encounter) || encounter is not EncounterGift3 gift || criteria.Shiny.IsShiny())
+            return null;
+
+        CheckSearchBudget();
+        const int count = 1 << 16;
+        uint start = Util.Rand32() & 0xFFFF;
+        uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+        PK3? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            if ((i & 255) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint seed = (start + (uint)i) & 0xFFFF;
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            CheckSearchBudget();
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            candidate.OriginalTrainerGender = GetClassicRestrictedAntiOTGender(gift.OriginalTrainerGender, state);
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+
+            var analysis = new LegalityAnalysis(candidate);
+            if (!candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 actual &&
+                actual.Method == PIDType.BACD_R_A && actual.ID32 == gift.ID32 &&
+                actual.OriginalTrainerName == gift.OriginalTrainerName &&
                 actual.OriginalTrainerGender == gift.OriginalTrainerGender)
                 return candidate;
         }
