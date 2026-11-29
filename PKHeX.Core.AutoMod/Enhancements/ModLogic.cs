@@ -1657,6 +1657,25 @@ public static class ModLogic
                 GameVersion.B2, GameVersion.W2, GameVersion.B, GameVersion.W)
                 .Where(enc => enc is MysteryGift && enc.Species == species && enc.Shiny.IsShiny());
         var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+        if (known is EncounterStatic2)
+        {
+            // Core GetRandomDVs passes HiddenPowerType=-1 into SetTypeGB,
+            // overwriting the shiny DV bits and falling back to random DVs.
+            // Supply one of the eight naturally possible shiny Gen2 DV tuples
+            // as encounter criteria instead. HP DV is derived from parity.
+            int index = Random.Shared.Next(8);
+            sbyte attack = (sbyte)(2 + (index & 1) + ((index >> 1) << 2));
+            criteria = criteria with
+            {
+                IV_HP = (sbyte)((attack & 1) << 3),
+                IV_ATK = attack,
+                IV_DEF = 10,
+                IV_SPE = 10,
+                IV_SPA = 10,
+                IV_SPD = 10,
+                HiddenPowerType = (sbyte)(((attack & 3) << 2) | 2),
+            };
+        }
         foreach (var encounter in candidates)
         {
             for (int attempt = 0; attempt < 3; attempt++)

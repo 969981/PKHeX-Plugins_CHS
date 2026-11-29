@@ -220,6 +220,43 @@ public static class LivingDexFullSeriesTests
     [Theory]
     [InlineData(US)]
     [InlineData(UM)]
+    public static void USUM_CrystalVCCelebiShinyTransferIsRepeatable(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        var originalLanguage = GameInfo.CurrentLanguage;
+        GameInfo.CurrentLanguage = "zh-Hans";
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Celebi);
+            var cfg = new LivingDexConfig { IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true };
+            for (int iteration = 0; iteration < 8; iteration++)
+            {
+                var generated = new List<PKM>();
+                var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+                report.FailedTargets.Should().BeEmpty(string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => z.FinalLegalityReport)));
+                generated.Should().ContainSingle();
+                var pk = generated.Single();
+                pk.Version.Should().Be(C);
+                pk.IsShiny.Should().BeTrue();
+                pk.Format.Should().Be(7);
+                pk.FatefulEncounter.Should().BeTrue();
+                pk.MetLocation.Should().Be(Locations.Transfer2);
+                new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            GameInfo.CurrentLanguage = originalLanguage;
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
+    [InlineData(US)]
+    [InlineData(UM)]
     public static void USUM_FullRuntimeSettings_AllFormsShinyComplete(GameVersion version)
     {
         using var settings = APILegality.EnterSettingsScope();
