@@ -1661,7 +1661,12 @@ public static class ModLogic
                 candidate.PID = pid;
                 uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
                 uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
-                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                uint iv32 = iv1 | (iv2 << 15);
+                // IV32 is format-specific (PK3/PK4), not a PKM base property.
+                if (candidate is PK3 pk3)
+                    pk3.IV32 = (pk3.IV32 & 0xC0000000u) | iv32;
+                else if (candidate is PK4 pk4)
+                    pk4.IV32 = (pk4.IV32 & 0xC0000000u) | iv32;
                 candidate.RefreshAbility((int)(pid & 1));
                 candidate.ResetPartyStats();
                 candidate.RefreshChecksum();
