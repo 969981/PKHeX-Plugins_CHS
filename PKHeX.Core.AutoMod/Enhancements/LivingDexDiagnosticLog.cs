@@ -68,10 +68,29 @@ public static class LivingDexDiagnosticLog
             sb.AppendLine($"{group.Key}={group.Count()}");
 
         sb.AppendLine();
+        sb.AppendLine("[UnownSearch]");
+        var unown = summary.TargetResults.Where(z => z.Target.Species == (ushort)Species.Unown).ToArray();
+        sb.AppendLine($"ReverseAccepted={unown.Count(z => z.UnownSearch.AcceptedReverse)}");
+        sb.AppendLine($"ReverseSlots={unown.Sum(z => z.UnownSearch.ReverseSlots)}");
+        sb.AppendLine($"CandidatePids={unown.Sum(z => z.UnownSearch.CandidatePids)}");
+        sb.AppendLine($"RandomFallbackCalls={unown.Sum(z => z.UnownSearch.RandomFallbackCalls)}");
+        sb.AppendLine();
+        sb.AppendLine("[ClassicEggSearch]");
+        sb.AppendLine($"TargetsAttempted={summary.TargetResults.Count(z => z.EggSearch.Attempts > 0)}");
+        sb.AppendLine($"TargetsWithHit={summary.TargetResults.Count(z => z.EggSearch.Hits > 0)}");
+        sb.AppendLine($"Attempts={summary.TargetResults.Sum(z => z.EggSearch.Attempts)}");
+        sb.AppendLine($"Hits={summary.TargetResults.Sum(z => z.EggSearch.Hits)}");
+        sb.AppendLine($"CandidatePids={summary.TargetResults.Sum(z => z.EggSearch.CandidatePids)}");
+        sb.AppendLine($"FallbackCalls={summary.TargetResults.Sum(z => z.EggSearch.FallbackCalls)}");
+        sb.AppendLine();
+        sb.AppendLine("[SlowestTargets]");
+        foreach (var result in summary.TargetResults.OrderByDescending(z => z.ElapsedMilliseconds).Take(20))
+            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; ElapsedMs={result.ElapsedMilliseconds:F3}; Succeeded={result.Succeeded}");
+        sb.AppendLine();
         sb.AppendLine("[Targets]");
         foreach (var result in summary.TargetResults)
         {
-            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; FormArgument={result.Target.FormArgument}; Succeeded={result.Succeeded}; FailureReason={result.FailureReason}");
+            sb.AppendLine($"Species={result.Target.Species}; Form={result.Target.Form}; FormArgument={result.Target.FormArgument}; Succeeded={result.Succeeded}; FailureReason={result.FailureReason}; ElapsedMs={result.ElapsedMilliseconds:F3}; ActualShiny={result.ActualShiny}; ShinyLockPolicyApplied={result.ShinyLockPolicyApplied}; UnownReverseAccepted={result.UnownSearch.AcceptedReverse}; UnownCandidatePids={result.UnownSearch.CandidatePids}; UnownFallbackCalls={result.UnownSearch.RandomFallbackCalls}; EggAttempts={result.EggSearch.Attempts}; EggHits={result.EggSearch.Hits}; EggCandidatePids={result.EggSearch.CandidatePids}; EggFallbackCalls={result.EggSearch.FallbackCalls}");
             foreach (var attempt in result.Attempts)
             {
                 sb.AppendLine($"  SourceVersion={attempt.SourceVersion}; EncounterType={attempt.EncounterType}; Stage={attempt.Stage}; Succeeded={attempt.Succeeded}; FailureReason={attempt.FailureReason}");

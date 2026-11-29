@@ -32,10 +32,20 @@ jobs:
         id: build
         run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
       - name: Run upstream synchronization regression tests
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies"
       - name: Run representative Living Dex encounter regressions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm|FullyQualifiedName~ClassicNativeShinyStaticGenerationRemainsLegal|FullyQualifiedName~ClassicNativeShinyUnownReverseGeneration|FullyQualifiedName~ClassicShinyEggGenerationPreservesLegality|FullyQualifiedName~ClassicShinyEggFastPathDirectlySatisfiesCriteria|FullyQualifiedName~ClassicShinyWurmpleBranchAndEggTelemetry|FullyQualifiedName~ClassicChannelShinyAllNaturesPreserveCorrelation|FullyQualifiedName~ClassicWishmkrShinySeedTablePreservesCorrelation|FullyQualifiedName~ClassicMystryFiniteSeedDomainPreservesCorrelation" --logger "console;verbosity=normal"
+      - name: USUM full runtime acceptance
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable|FullyQualifiedName~GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usum-full-runtime-fallback
+          path: usum-audit/
       - name: Upload candidate plugin (not a release)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -119,7 +129,18 @@ jobs:
         id: source_build
         run: dotnet build PKHeX-Plugins.slnx -c Release
       - name: Test pinned Core
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests" --logger "console;verbosity=normal"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies" --logger "console;verbosity=normal"
       - name: Run representative Living Dex on pinned Core
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm|FullyQualifiedName~ClassicNativeShinyStaticGenerationRemainsLegal|FullyQualifiedName~ClassicNativeShinyUnownReverseGeneration|FullyQualifiedName~ClassicShinyEggGenerationPreservesLegality|FullyQualifiedName~ClassicShinyEggFastPathDirectlySatisfiesCriteria|FullyQualifiedName~ClassicShinyWurmpleBranchAndEggTelemetry|FullyQualifiedName~ClassicChannelShinyAllNaturesPreserveCorrelation|FullyQualifiedName~ClassicWishmkrShinySeedTablePreservesCorrelation|FullyQualifiedName~ClassicMystryFiniteSeedDomainPreservesCorrelation" --logger "console;verbosity=normal"
+
+      - name: USUM full runtime acceptance
+        if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
+        env:
+          CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable|FullyQualifiedName~GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usum-full-runtime-source
+          path: usum-audit/
