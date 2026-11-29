@@ -817,6 +817,170 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicFifthAnniversaryEggNativeSolverAndHatchAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var hatchTrainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        var gifts = new EncounterGift3[]
+        {
+            new(172,5,R,true) { Moves = new(84,204,298,0), Method = PIDType.BACD_TS, Shiny = Shiny.Always, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(172,5,R,true) { Moves = new(84,204,273,0), Method = PIDType.BACD_TS, Shiny = Shiny.Always, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(172,5,R,true) { Moves = new(84,204,298,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(172,5,R,true) { Moves = new(84,204,273,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(280,5,R,true) { Moves = new(45,204,0,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(280,5,R,true) { Moves = new(45,273,0,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(359,5,R,true) { Moves = new(10,43,180,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(359,5,R,true) { Moves = new(10,43,273,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(371,5,R,true) { Moves = new(99,44,334,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+            new(371,5,R,true) { Moves = new(99,44,273,0), Method = PIDType.BACD_TA, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0 },
+        };
+        int tsCount = 0, totalLegal = 0, totalSolved = 0;
+        foreach (var gift in gifts)
+        {
+            bool forced = gift.Method == PIDType.BACD_TS;
+            bool wish = gift.Moves.Contains((ushort)Move.Wish);
+            var origins = new List<uint>();
+            for (uint origin = 0; origin < 65536; origin++)
+                if (PCJPFifthAnniversary.IsMatch(gift.Species, forced, wish, (ushort)origin))
+                    origins.Add(origin);
+            var native = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            var hatch = gift.ConvertToPKM(hatchTrainer, EncounterCriteria.Unrestricted);
+            native.IsEgg.Should().BeTrue();
+            hatch.IsEgg.Should().BeFalse();
+            int nativeLegal = 0, exact = 0, solved = 0, rejected = 0, hatchLegal = 0, hatchExact = 0, hatchShiny = 0;
+            int samples = forced ? origins.Count : 32;
+            if (forced) tsCount += samples;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < samples; i++)
+            {
+                uint origin = origins[forced ? i : i * (origins.Count - 1) / 31];
+                uint seed = LCRNG.Next2(origin);
+                var pk = (PK3)native.Clone();
+                gift.GenerateSeed32(pk, seed).Should().BeTrue();
+                pk.IsEgg = true;
+                pk.RefreshAbility((int)(pk.PID & 1));
+                pk.RefreshChecksum();
+                if (forced) pk.IsShiny.Should().BeTrue();
+                var la = new LegalityAnalysis(pk);
+                if (la.Valid) nativeLegal++;
+                bool attributed = la.Valid && la.EncounterOriginal is EncounterGift3 g &&
+                    g.Method == gift.Method && g.IsEgg && g.OriginalTrainerName == gift.OriginalTrainerName && g.Moves.Equals(gift.Moves);
+                if (attributed)
+                {
+                    exact++;
+                    var criteria = EncounterCriteria.Unrestricted with
+                    {
+                        Nature = pk.Nature, Shiny = pk.IsShiny ? Shiny.Always : Shiny.Never,
+                        IV_HP = (sbyte)pk.IV_HP, IV_ATK = (sbyte)pk.IV_ATK,
+                        IV_DEF = (sbyte)pk.IV_DEF, IV_SPE = (sbyte)pk.IV_SPE,
+                        IV_SPA = (sbyte)pk.IV_SPA, IV_SPD = (sbyte)pk.IV_SPD,
+                    };
+                    var actual = APILegality.TryGenerateClassicFifthAnniversaryEgg(gift, sav, criteria, out int searched);
+                    actual.Should().NotBeNull($"species {gift.Species} wish {wish} origin {origin:X4}");
+                    actual!.IsEgg.Should().BeTrue();
+                    actual.FlagIsEgg.Should().BeTrue();
+                    actual.IsShiny.Should().Be(pk.IsShiny);
+                    actual.Nature.Should().Be(pk.Nature);
+                    (actual.IV32 & 0x3FFFFFFF).Should().Be(pk.IV32 & 0x3FFFFFFF);
+                    new LegalityAnalysis(actual).Valid.Should().BeTrue();
+                    searched.Should().BeInRange(1, origins.Count);
+                    solved++;
+                }
+                else
+                {
+                    rejected++;
+                    // Both tested Core modes attribute the single Wish TS
+                    // origin 7975 to the earlier Teeter Dance encounter.
+                    forced.Should().BeTrue();
+                    wish.Should().BeTrue();
+                    origin.Should().Be(0x7975u);
+                    la.Valid.Should().BeFalse();
+                    if (rejected == 1)
+                        System.Console.WriteLine($"PCJP egg rejected species={gift.Species} wish={wish} forced={forced} origin={origin:X4} match={la.EncounterOriginal}: {la.Report()}");
+                }
+                // Simulate the same PID/IV after the egg is hatched by a
+                // different trainer. Never regenerate the PID for that ID.
+                if (!forced || i % 53 == 0)
+                {
+                    var h = (PK3)hatch.Clone();
+                    h.PID = pk.PID;
+                    h.IV32 = pk.IV32 & 0x3FFFFFFF;
+                    h.IsEgg = false;
+                    h.RefreshAbility((int)(h.PID & 1));
+                    h.RefreshChecksum();
+                    h.ID32.Should().Be(hatchTrainer.ID32);
+                    var hl = new LegalityAnalysis(h);
+                    if (hl.Valid) hatchLegal++;
+                    else if (forced && i == 0)
+                        System.Console.WriteLine($"PCJP TS hatch rejected wish={wish} origin={origin:X4} nativeID={pk.ID32} hatchID={h.ID32} PID={h.PID:X8}: {hl.Report()}");
+                    if (hl.Valid && hl.EncounterOriginal is EncounterGift3 hg && hg.Method == gift.Method && hg.Moves.Equals(gift.Moves)) hatchExact++;
+                    if (h.IsShiny) hatchShiny++;
+                }
+            }
+            totalLegal += nativeLegal;
+            totalSolved += solved;
+            exact.Should().BeGreaterThan(0);
+            solved.Should().Be(exact);
+            rejected.Should().Be(forced && wish ? 1 : 0);
+            if (!forced) hatchExact.Should().Be(32);
+            if (forced)
+            {
+                APILegality.TryGenerateClassicFifthAnniversaryEgg(gift, sav, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never }, out int locked).Should().BeNull();
+                locked.Should().Be(0);
+            }
+            System.Console.WriteLine($"PCJP egg species={gift.Species} wish={wish} forced={forced} domain={origins.Count} samples={samples} legal={nativeLegal} exact={exact} solved={solved} rejected={rejected} hatchLegal={hatchLegal} hatchExact={hatchExact} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        tsCount.Should().Be(3284);
+        totalLegal.Should().Be(3539);
+        totalSolved.Should().Be(3539);
+        System.Console.WriteLine($"PCJP egg totals TS={tsCount} legal={totalLegal} solved={totalSolved}");
+    }
+
+    [Theory]
+    [InlineData("Pichu", "Thunder Shock\n- Charm\n- Teeter Dance", 298, false)]
+    [InlineData("Pichu", "Thunder Shock\n- Charm\n- Wish", 273, false)]
+    [InlineData("Pichu", "Thunder Shock\n- Charm\n- Teeter Dance", 298, true)]
+    [InlineData("Pichu", "Thunder Shock\n- Charm\n- Wish", 273, true)]
+    [InlineData("Ralts", "Growl\n- Charm", 204, false)]
+    [InlineData("Ralts", "Growl\n- Wish", 273, false)]
+    [InlineData("Absol", "Scratch\n- Leer\n- Spite", 180, false)]
+    [InlineData("Absol", "Scratch\n- Leer\n- Wish", 273, false)]
+    [InlineData("Bagon", "Rage\n- Bite\n- Iron Defense", 334, false)]
+    [InlineData("Bagon", "Rage\n- Bite\n- Wish", 273, false)]
+    public static void ClassicFifthAnniversaryEggPublicDispatch(string species, string moves, int eventMove, bool shiny)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var method = shiny ? PIDType.BACD_TS : PIDType.BACD_TA;
+        var text = $"{species}\nLevel: 5\nEgg: Yes\nShiny: {(shiny ? "Yes" : "No")}\n~=Method={method}\n~=IsEgg=True\n- {moves}";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        set.Regen.EncounterFilters.Count.Should().Be(2);
+        var result = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), set);
+        result.Status.Should().Be(LegalizationResult.Regenerated, text);
+        result.Created.Should().BeOfType<PK3>();
+        var egg = (PK3)result.Created;
+        egg.IsEgg.Should().BeTrue();
+        egg.FlagIsEgg.Should().BeTrue();
+        egg.IsShiny.Should().Be(shiny);
+        egg.Language.Should().Be((int)LanguageID.Japanese);
+        var analysis = new LegalityAnalysis(egg);
+        analysis.Valid.Should().BeTrue(analysis.Report());
+        analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>();
+        var gift = (EncounterGift3)analysis.EncounterOriginal;
+        gift.Method.Should().Be(method);
+        gift.OriginalTrainerName.Should().Be("オヤＮＡＭＥ");
+        gift.Moves.Contains((ushort)eventMove).Should().BeTrue();
+        System.Console.WriteLine($"PCJP public species={species} move={eventMove} method={method} shiny={shiny} legal={analysis.Valid}");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();

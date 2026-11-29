@@ -1247,6 +1247,92 @@ public static class APILegality
         return null;
     }
 
+    private static bool IsClassicFifthAnniversaryEgg(IEncounterable encounter) =>
+        encounter is EncounterGift3
+        {
+            IsEgg: true, Version: GameVersion.R, OriginalTrainerName: "オヤＮＡＭＥ",
+            OriginalTrainerGender: GiftGender3.Only0, ID32: uint.MaxValue,
+        } gift && (gift.Method == PIDType.BACD_TA && gift.Shiny == Shiny.Random &&
+            gift.Species is 172 or 280 or 359 or 371 ||
+            gift.Method == PIDType.BACD_TS && gift.Shiny == Shiny.Always && gift.Species == 172);
+
+    private static int FifthAnniversaryBucket(uint index, bool wish, bool shiny) =>
+        index == 0 ? (wish ? 2 : 0) + (shiny ? 1 : 0) : (int)(index * 2 + 2 + (wish ? 1u : 0u));
+
+    private static readonly Lazy<uint[][]> FifthAnniversarySeeds = new(() =>
+    {
+        var lists = new List<uint>[10];
+        for (int i = 0; i < lists.Length; i++)
+            lists[i] = new List<uint>();
+        for (uint origin = 0; origin < 65536; origin++)
+        {
+            var (index, wish, shiny) = PCJPFifthAnniversary.GetResult((ushort)origin);
+            lists[FifthAnniversaryBucket(index, wish, shiny)].Add(LCRNG.Next2(origin));
+        }
+        return lists.Select(list => list.ToArray()).ToArray();
+    });
+
+    // Native-only pilot. A later-generation trainer changes the egg's IDs
+    // after PID creation, so the hatched route must be audited separately.
+    internal static PK3? TryGenerateClassicFifthAnniversaryEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicFifthAnniversaryEgg(encounter) || encounter is not EncounterGift3 gift || trainer.Generation != 3)
+            return null;
+        bool forced = gift.Method == PIDType.BACD_TS;
+        if (forced && criteria.Shiny == Shiny.Never)
+            return null;
+        CheckSearchBudget();
+        var seeds = FifthAnniversarySeeds.Value[FifthAnniversaryBucket(
+            PCJPFifthAnniversary.GetIndex(gift.Species), gift.Moves.Contains((ushort)Move.Wish), forced)];
+        var template = gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        if (!template.IsEgg)
+            return null;
+        uint idXor = (template.ID32 & 0xFFFF) ^ (template.ID32 >> 16);
+        int start = (int)(Util.Rand32() % (uint)seeds.Length);
+        for (int i = 0; i < seeds.Length; i++)
+        {
+            if ((i & 127) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint seed = seeds[(start + i) % seeds.Length];
+            uint state = seed;
+            uint pid = forced ? CommonEvent3.GetForceShiny(ref state, idXor) : CommonEvent3.GetRegular(ref state);
+            uint xor = idXor ^ (pid & 0xFFFF) ^ (pid >> 16);
+            bool shiny = xor < 8;
+            if (criteria.Shiny == Shiny.Never && shiny || criteria.Shiny.IsShiny() && !shiny ||
+                criteria.Shiny == Shiny.AlwaysSquare && xor != 0 || criteria.Shiny == Shiny.AlwaysStar && xor == 0)
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            CheckSearchBudget();
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            candidate.IsEgg = true;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.IsEgg && candidate.FlagIsEgg && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 && candidate.ID32 == template.ID32 &&
+                candidate.IsShiny == shiny && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 actual &&
+                actual.IsEgg && actual.Method == gift.Method && actual.Species == gift.Species &&
+                actual.OriginalTrainerName == gift.OriginalTrainerName && actual.Moves.Equals(gift.Moves))
+                return candidate;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
@@ -3049,14 +3135,17 @@ public static class APILegality
 
             // Create the PKM from the template. Restricted event eggs must
             // solve shiny status by seed, not by rewriting their PID afterward.
-            bool restrictedEvent = dest.Generation == 3 && tr.Generation == 3 &&
-                !regen.SeedFilters.Any() && IsClassicRestrictedEventEgg(enc);
+            bool nativeFiniteEvent = dest.Generation == 3 && tr.Generation == 3 && !regen.SeedFilters.Any();
+            bool tableEvent = nativeFiniteEvent && IsClassicFifthAnniversaryEgg(enc);
+            bool restrictedEvent = nativeFiniteEvent && (IsClassicRestrictedEventEgg(enc) || tableEvent);
             var eventCriteria = criteria with { Shiny = set.Shiny
                 ? (regen.Extra.ShinyType.IsShiny() ? regen.Extra.ShinyType : Shiny.Always)
                 : Shiny.Never };
-            var raw = restrictedEvent
-                ? TryGenerateClassicRestrictedEventEgg(enc, tr, eventCriteria, out _)
-                : enc.GetPokemonFromEncounter(tr, criteria, set);
+            var raw = tableEvent
+                ? TryGenerateClassicFifthAnniversaryEgg(enc, tr, eventCriteria, out _)
+                : restrictedEvent
+                    ? TryGenerateClassicRestrictedEventEgg(enc, tr, eventCriteria, out _)
+                    : enc.GetPokemonFromEncounter(tr, criteria, set);
             if (raw is null)
                 continue;
             raw.IsEgg = true;
