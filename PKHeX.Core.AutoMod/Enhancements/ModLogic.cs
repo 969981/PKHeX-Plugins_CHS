@@ -1790,7 +1790,10 @@ public static class ModLogic
                 PKM sourcePKM;
                 try
                 {
-                    sourcePKM = convertible.ConvertToPKM(source, criteria);
+                    sourcePKM = requireShiny && encounter is EncounterSlot4 slot
+                        ? TryGenerateShinyUnownFromReversedSeed(slot, source, form, criteria)
+                            ?? convertible.ConvertToPKM(source, criteria)
+                        : convertible.ConvertToPKM(source, criteria);
                 }
                 catch (ArgumentException)
                 {
@@ -1813,6 +1816,61 @@ public static class ModLogic
             }
         }
 
+        return null;
+    }
+
+    // Reverse a candidate shiny PID to its original Method 1 RNG seed rather
+    // than walking millions of random wild encounter frames. Limit this path to
+    // fixed-level Unown slots; retain the original Core generator on failure.
+    private static PK4? TryGenerateShinyUnownFromReversedSeed(
+        EncounterSlot4 slot, ITrainerInfo source, byte form, EncounterCriteria criteria)
+    {
+        if (slot.Species != (ushort)Unown || slot.LevelMin != slot.LevelMax ||
+            slot.Location is not (RuinsOfAlph4.Location or SolaceonRuins4.Location))
+            return null;
+
+        bool hgss = slot.Version is GameVersion.HG or GameVersion.SS;
+        var template = slot.ConvertToPKM(source, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        uint start = (uint)Random.Shared.Next(65536);
+        uint shinyXor = (uint)source.TID16 ^ source.SID16;
+        const int maxPids = 8192;
+        for (int i = 0; i < maxPids; i++)
+        {
+            uint low = (start + (uint)i) & 0xFFFF;
+            uint high = low ^ shinyXor ^ (uint)(i & 7);
+            uint pid = (high << 16) | low;
+            if (criteria.Nature.IsFixed && pid % 25 != (uint)criteria.Nature)
+                continue;
+
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                if (!(hgss ? RuinsOfAlph4.IsFormValid(seed, form) : SolaceonRuins4.IsFormValid(seed, form)))
+                    continue;
+                // Verify the wild slot, lead and nature against Core's actual
+                // Method J/K frame rules before applying a correlated spread.
+                var lead = hgss ? MethodK.GetSeed(slot, seed) : MethodJ.GetSeed(slot, seed);
+                if (!lead.IsValid)
+                    continue;
+
+                var candidate = (PK4)template.Clone();
+                candidate.PID = pid;
+                candidate.Form = form;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (!candidate.IsShiny || candidate.Form != form ||
+                    (criteria.Nature.IsFixed && candidate.Nature != criteria.Nature))
+                    continue;
+                if (new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
         return null;
     }
 

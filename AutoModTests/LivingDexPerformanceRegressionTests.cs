@@ -922,6 +922,43 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.UM)]
+    public static void GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new LimitedPersonalTable(GameData.GetPersonal(version), 201, species => species == 201);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true,
+            };
+            for (int iteration = 0; iteration < 3; iteration++)
+            {
+                var generated = new List<PKM>();
+                var timer = Stopwatch.StartNew();
+                using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                var report = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+                timer.Stop();
+                Console.WriteLine($"USUM shiny Unown {version} run={iteration + 1}: {generated.Count}/28 in {timer.ElapsedMilliseconds}ms");
+                report.Cancelled.Should().BeFalse();
+                report.FailedTargets.Should().BeEmpty();
+                generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));
+                generated.Should().OnlyContain(pk => pk.IsShiny && pk.Nature == Nature.Serious &&
+                    pk.Version.Generation == 4 && new LegalityAnalysis(pk).Valid);
+            }
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
     [Fact]
     public static void GenerateLivingDex_USUM_UnownTransferDoesNotPerturbParallelTargets()
     {

@@ -40,7 +40,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable|FullyQualifiedName~GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,7 +138,7 @@ jobs:
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
         env:
           CHS_LIVING_DEX_AUDIT: ${{ github.workspace }}/usum-audit
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~USUM_FullRuntimeSettings_AllFormsShinyComplete|FullyQualifiedName~USUM_HistoricalShinySourcesRemainLegal|FullyQualifiedName~USUM_CrystalVCCelebiShinyTransferIsRepeatable|FullyQualifiedName~GenerateLivingDex_USUM_ShinyUnownRepeatedPerformance" --logger "console;verbosity=normal" --logger "trx;LogFileName=usum.trx" --results-directory "${{ github.workspace }}/usum-audit"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
