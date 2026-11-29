@@ -1285,10 +1285,11 @@ public static class ModLogic
 
     private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
     {
+        string historicalFailure = string.Empty;
         if (sav.Context == EntityContext.Gen7 && cfg.SetShiny == true &&
             customBuild is null && !cfg.UseLivingDexMinimumLevel &&
             cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
-            TryGenerateGen7ShinyMythical(sav, tr, species, form, cfg) is { } historical)
+            TryGenerateGen7ShinyMythical(sav, tr, species, form, cfg, out historicalFailure) is { } historical)
         {
             failureReason = LivingDexFailureReason.None;
             failureReport = string.Empty;
@@ -1300,10 +1301,16 @@ public static class ModLogic
         // is not evidence that the entire species/form cannot be shiny.
         if (sav.Context != EntityContext.Gen7 || cfg.SetShiny != true ||
             pk is null || pk.IsShiny || IsLivingDexShinyLocked(sav, species, form))
+        {
+            if (pk is null && historicalFailure.Length != 0)
+                failureReport += Environment.NewLine + historicalFailure;
             return pk;
+        }
 
         failureReason = LivingDexFailureReason.ShinyRequirementFailed;
         failureReport = $"Legal non-shiny fallback rejected for shiny target {species}:{form}; source={pk.Version}.";
+        if (historicalFailure.Length != 0)
+            failureReport += Environment.NewLine + historicalFailure;
         return null;
     }
 
@@ -1611,8 +1618,9 @@ public static class ModLogic
 
     // Historical shiny sources for the exact missing targets found by the
     // full USUM runtime audit. Do not reinterpret them as shiny locked.
-    private static PKM? TryGenerateGen7ShinyMythical(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    private static PKM? TryGenerateGen7ShinyMythical(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, out string failure)
     {
+        failure = string.Empty;
         // Static entries copied from Core Encounters2.CelebiVC,
         // Encounters3FRLG and Encounters4DPPt. Gifts remain database-driven.
         IEncounterable? known = (Species)species switch
@@ -1663,10 +1671,16 @@ public static class ModLogic
                     break;
                 }
                 if (!raw.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version}: source was not shiny.";
                     continue;
-                var pk = EntityConverter.ConvertToType(raw, destination.GetType(), out _);
+                }
+                var pk = EntityConverter.ConvertToType(raw, destination.GetType(), out var conversion);
                 if (pk is null || pk.Species != species || !pk.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version}: transfer failed or lost shiny ({conversion}).";
                     continue;
+                }
 
                 // These stored forms can be changed in the receiving Gen7 game.
                 // No PID/IV or event OT modification is performed.
@@ -1676,12 +1690,34 @@ public static class ModLogic
                 if (pk is IHandlerUpdate handler)
                     handler.UpdateHandler(sav);
                 if (species == (ushort)Shaymin && form == 1)
+                {
+                    // Land and Sky forms have different first abilities.
+                    // A form assignment alone leaves Natural Cure on Sky.
+                    pk.RefreshAbility(0);
                     pk.CurrentLevel = 100;
+                }
+                if (species == (ushort)Celebi && pk is PK7 vc &&
+                    !Locale3DS.IsRegionLockedLanguageValidVC(vc.ConsoleRegion, vc.Language))
+                {
+                    // PK2 conversion uses RecentTrainerCache locale. The English
+                    // Crystal VC source cannot originate from a Chinese-region
+                    // console. Use a matching English VC transfer locale without
+                    // changing the global trainer cache or the source PID/IV.
+                    vc.ConsoleRegion = 1;
+                    vc.Country = 49;
+                    vc.Region = 7;
+                    vc.Geo1_Country = vc.Country;
+                    vc.Geo1_Region = vc.Region;
+                }
                 pk.SetSuggestedMoves();
                 pk.Heal();
                 pk.RefreshChecksum();
-                if (!IsAcceptedLivingDexResult(pk, species, form, true, true))
+                var analysis = new LegalityAnalysis(pk);
+                if (!analysis.Valid || !IsRequestedDexResult(pk, species, form, true) || !pk.IsShiny)
+                {
+                    failure = $"Historical {encounter.Version} / {encounter.GetType().Name}: {analysis.Report()}";
                     continue;
+                }
 
                 if (cfg.UseRecommendedBattleBuild)
                 {

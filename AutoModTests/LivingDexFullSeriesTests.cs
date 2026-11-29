@@ -206,7 +206,7 @@ public static class LivingDexFullSeriesTests
             };
             var generated = new List<PKM>();
             var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
-            report.FailedTargets.Should().BeEmpty();
+            report.FailedTargets.Should().BeEmpty(string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => z.FinalLegalityReport)));
             generated.Should().HaveCount(forms);
             generated.Select(pk => pk.Form).Should().BeEquivalentTo(System.Linq.Enumerable.Range(0, forms).Select(x => (byte)x));
             generated.Should().OnlyContain(pk => pk.IsShiny && new LegalityAnalysis(pk).Valid);
@@ -250,7 +250,7 @@ public static class LivingDexFullSeriesTests
             System.Console.WriteLine($"USUM full runtime {version}: expected={expected.Length}, generated={generated.Count}, failed={report.FailedTargets.Length}, elapsed={timer.ElapsedMilliseconds}ms, cancelled={report.Cancelled}");
             foreach (var result in report.TargetResults.OrderByDescending(z => z.ElapsedMilliseconds).Take(20))
                 System.Console.WriteLine($"Slow target {result.Target.Species}:{result.Target.Form} {result.ElapsedMilliseconds:F2}ms success={result.Succeeded}");
-            var failures = string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => $"{z.Target.Species}:{z.Target.Form} {z.FailureReason}"));
+            var failures = string.Join(" | ", report.TargetResults.Where(z => !z.Succeeded).Select(z => $"{z.Target.Species}:{z.Target.Form} {z.FailureReason} {z.FinalLegalityReport}"));
             report.Cancelled.Should().BeFalse();
             report.FailedTargets.Should().BeEmpty(failures);
             report.Generated.Should().Be(generated.Count);
