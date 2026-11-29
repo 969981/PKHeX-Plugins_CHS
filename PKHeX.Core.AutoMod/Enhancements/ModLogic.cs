@@ -1330,6 +1330,15 @@ public static class ModLogic
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
 
+        // Native Unown has different RNG form rules in Gen3 and Gen4.
+        // Only native, unconstrained shiny requests use the fast path.
+        if (requireShiny && species == (ushort)Unown &&
+            sav.Context is EntityContext.Gen3 or EntityContext.Gen4 &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateNativeClassicShinyUnown(sav, tr, form, cfg, out rngSearch) is { } nativeUnown)
+            return nativeUnown;
+
         // Classic static Method 1 encounters can be solved from shiny PID
         // candidates instead of scanning random PID/IV frames. Restrict the
         // native shortcut to known legendary/mythical targets and native
@@ -1936,6 +1945,119 @@ public static class ModLogic
             }
         }
 
+        return null;
+    }
+
+    // FR/LG Unown consumes the PID high half first; its form is PID-derived,
+    // unlike the separate Gen4 form roll. Verify the native Method H slot.
+    private static PK3? TryGenerateGen3ShinyUnownFromReversedSeed(
+        EncounterSlot3 slot, ITrainerInfo source, byte form, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (slot.Species != (ushort)Unown || slot.Form != form ||
+            slot.LevelMin != slot.LevelMax || slot.Version is not (GameVersion.FR or GameVersion.LG))
+            return null;
+
+        var template = slot.ConvertToPKM(source, EncounterCriteria.Unrestricted);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        // Enumerate eight shiny XOR variants per low half in a randomized
+        // window. A Gen3 PID must satisfy both the form and shiny conditions.
+        uint start = (uint)Random.Shared.Next(1 << 19);
+        uint trainerXor = (uint)template.TID16 ^ template.SID16;
+        const int maxPids = 32768;
+        for (int i = 0; i < maxPids; i++)
+        {
+            searched++;
+            uint key = (start + (uint)i) & 0x7FFFF;
+            uint low = key >> 3;
+            uint high = low ^ trainerXor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (EntityPID.GetUnownForm3(pid) != form ||
+                (criteria.Nature.IsFixed && pid % 25 != (uint)criteria.Nature))
+                continue;
+            // Unown Method H reverses the order of the two PID RNG calls.
+            int count = LCRNGReversal.GetSeeds(seeds, high << 16, low << 16);
+            for (int j = 0; j < count; j++)
+            {
+                uint seed = seeds[j];
+                if (!MethodH.GetSeed(slot, seed, false, 2).IsValid)
+                    continue;
+                var candidate = (PK3)template.Clone();
+                candidate.PID = pid;
+                uint iv1 = (LCRNG.Next3(seed) >> 16) & 0x7FFF;
+                uint iv2 = (LCRNG.Next4(seed) >> 16) & 0x7FFF;
+                candidate.IV32 = (candidate.IV32 & 0xC0000000u) | iv1 | (iv2 << 15);
+                candidate.RefreshAbility((int)(pid & 1));
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny && candidate.Form == form &&
+                    (!criteria.Nature.IsFixed || candidate.Nature == criteria.Nature) &&
+                    new LegalityAnalysis(candidate).Valid)
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static PKM? TryGenerateNativeClassicShinyUnown(
+        ITrainerInfo sav, ITrainerInfo tr, byte form, LivingDexConfig cfg, out LivingDexUnownSearch search)
+    {
+        search = default;
+        if (sav.Context == EntityContext.Gen3 && sav.Version is not (GameVersion.FR or GameVersion.LG))
+            return null;
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = (ushort)Unown;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+        var profile = LivingDexRecommendedBuild.GetProfile(blank);
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Form = (sbyte)form,
+            Shiny = Shiny.Always,
+            Nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature ? profile.Nature : Nature.Random,
+        };
+        // Bound the whole fast path as well as each slot; the ordinary
+        // generation pipeline remains available for unusual trainers/forms.
+        const int maxSlots = 4;
+        foreach (var encounter in EncounterMovesetGenerator.GenerateEncounters(blank, ReadOnlyMemory<ushort>.Empty, sav.Version))
+        {
+            if (encounter.Species != (ushort)Unown)
+                continue;
+            int searched = 0;
+            PKM? candidate = encounter switch
+            {
+                EncounterSlot3 slot => TryGenerateGen3ShinyUnownFromReversedSeed(slot, tr, form, criteria, out searched),
+                EncounterSlot4 slot => TryGenerateShinyUnownFromReversedSeed(slot, tr, form, criteria, out searched),
+                _ => null,
+            };
+            search = search with
+            {
+                ReverseSlots = search.ReverseSlots + (searched > 0 ? 1 : 0),
+                CandidatePids = search.CandidatePids + searched,
+            };
+            if (candidate is not null && candidate.Version == sav.Version)
+            {
+                candidate.CurrentLevel = 100;
+                if (cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleMoves)
+                    candidate.SetSuggestedMoves();
+                if (APILegality.SetAllLegalRibbons)
+                    candidate.SetSuggestedRibbons(new RegenTemplate(candidate, candidate.Format), encounter, true);
+                candidate.Heal();
+                candidate.RefreshChecksum();
+                candidate = ApplyFastGen7UnownTransferBuild(candidate, cfg, profile);
+                if (IsAcceptedLivingDexResult(candidate, (ushort)Unown, form, true, true))
+                {
+                    search = search with { AcceptedReverse = true };
+                    return candidate;
+                }
+            }
+            if (search.ReverseSlots >= maxSlots)
+                break;
+        }
+        // Count entry into the ordinary generation path, not individual
+        // random draws inside Core. No fallback count for ineligible targets.
+        if (search.ReverseSlots > 0)
+            search = search with { RandomFallbackCalls = 1 };
         return null;
     }
 

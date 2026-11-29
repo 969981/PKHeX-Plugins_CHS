@@ -46,6 +46,47 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(FR)]
+    [InlineData(LG)]
+    [InlineData(Pt)]
+    [InlineData(HG)]
+    [InlineData(SS)]
+    public static void ClassicNativeShinyUnownReverseGeneration(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), (ushort)Species.Unown);
+        for (int i = 0; i < 2; i++)
+        {
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true,
+                UseRecommendedBattleBuild = i != 0,
+                UseRecommendedBattleNature = i != 0,
+            };
+            var generated = new List<PKM>();
+            var timer = Stopwatch.StartNew();
+            using var cancellation = new CancellationTokenSource(System.TimeSpan.FromMinutes(2));
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+            timer.Stop();
+            var reverse = report.TargetResults.Count(x => x.UnownSearch.AcceptedReverse);
+            var slots = report.TargetResults.Sum(x => x.UnownSearch.ReverseSlots);
+            var candidates = report.TargetResults.Sum(x => x.UnownSearch.CandidatePids);
+            var fallback = report.TargetResults.Sum(x => x.UnownSearch.RandomFallbackCalls);
+            System.Console.WriteLine($"Classic native shiny Unown {version} recommended={i != 0}: {generated.Count}/28 in {timer.ElapsedMilliseconds}ms; reverse={reverse}, slots={slots}, candidates={candidates}, fallback={fallback}");
+            report.Cancelled.Should().BeFalse();
+            report.FailedTargets.Should().BeEmpty();
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));
+            generated.Should().OnlyContain(pk => pk.IsShiny && new LegalityAnalysis(pk).Valid);
+            reverse.Should().BeGreaterThan(0);
+            candidates.Should().BeLessThanOrEqualTo(slots * 32768);
+        }
+    }
+
+    [Theory]
     [InlineData(E, (ushort)Species.Rayquaza)]
     [InlineData(E, (ushort)Species.Groudon)]
     [InlineData(FR, (ushort)Species.Mewtwo)]

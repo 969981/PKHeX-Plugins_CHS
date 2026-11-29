@@ -59,3 +59,8 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 
 - CI 46220307716 later completed successfully on source Core: 168/168 additional reverse hits, zero random fallback calls; US 963ms, UM 1580ms, both 1035/1035. Overall telemetry 336/336 reverse accepted.
 - Correct format-specific IV32 assignment (PK3/PK4, not PKM). Matrix initial PR path trigger plus manual dispatch; cancel superseded matrix runs for the same PR. No measured classic static speedup or all-version pass claim yet.
+
+## Phase 12 — native Gen3 Method H and Gen4 Unown reversal
+- Baseline 46220720202: all 18 matrix jobs completed successfully (Gen1–9, both Core modes, normal and shiny all forms). Develop validation 46220720228 also passed. Preserve that run as baseline, not a benchmark for the new commit.
+- Gen3 native FR/LG Unown uses high-first PID halves and PID-derived form, unlike Gen4. New bounded reverse search enumerates shiny PID candidates with the exact original form, reverses high then low RNG output, verifies Method H encounter frame, reconstructs next-two IV outputs, validates PK3. Fixed-level native slots only; up to 32768 candidates/slot. Gen4 native uses previously accepted Method J/K helper. Native combined cap four attempted slots, preserve generic fallback for unsupported configurations or failed candidates. No new shiny-lock exception.
+- Add native FR/LG/Pt/HG/SS repeated 28-form tests with regular shiny and recommended-nature settings; require final legality, correct forms and shiny, and prove some accepted reverse hits. Per-target diagnostics expose candidates and fallback path entry. Representative CI logs include timings. Exact recommended IVs remain subject to historical correlation constraints. Pending CI, no merge.
