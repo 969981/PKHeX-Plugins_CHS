@@ -46,6 +46,56 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3((ushort)Species.Jirachi, 5, R)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.BACD_R,
+            ID32 = Wishmkr.TrainerID, Shiny = Shiny.Random, OriginalTrainerName = "WISHMKR",
+            OriginalTrainerGender = GiftGender3.Only0, Language = (int)LanguageID.English,
+        };
+        var seen = new HashSet<ushort>();
+        int unavailable = 0;
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            if (!Wishmkr.TryGetSeed(nature, out var seed))
+            {
+                unavailable++;
+                continue; // The original distribution cannot supply this shiny nature.
+            }
+            seen.Add(seed).Should().BeTrue();
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
+            var watch = Stopwatch.StartNew();
+            var pk = gift.ConvertToPKM(sav, criteria);
+            watch.Stop();
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(nature);
+            pk.TID16.Should().Be(Wishmkr.TrainerID);
+            pk.SID16.Should().Be(0);
+            pk.OriginalTrainerName.Should().Be("WISHMKR");
+            pk.HeldItem.Should().Be(Wishmkr.GetHeldItemFromSeed(seed));
+            var expected = (PK3)pk.Clone();
+            EncounterGift3.GenerateWishmkr(expected, seed);
+            pk.PID.Should().Be(expected.PID);
+            pk.IV32.Should().Be(expected.IV32);
+            var analysis = new LegalityAnalysis(pk);
+            analysis.Valid.Should().BeTrue(analysis.Report());
+            analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.ID32.Should().Be((uint)Wishmkr.TrainerID);
+            System.Console.WriteLine($"Classic WISHMKR {nature}: seed={seed:X4} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        seen.Should().HaveCount(9);
+        unavailable.Should().Be(16);
+        foreach (var seed in Wishmkr.All9)
+            seen.Should().Contain(seed);
+    }
+
+    [Fact]
     public static void ClassicChannelShinyAllNaturesPreserveCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
