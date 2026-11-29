@@ -1285,6 +1285,16 @@ public static class ModLogic
 
     private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
     {
+        if (sav.Context == EntityContext.Gen7 && cfg.SetShiny == true &&
+            customBuild is null && !cfg.UseLivingDexMinimumLevel &&
+            cfg.LivingDexTargetVersion == GameVersion.Any && cfg.LivingDexTargetGeneration == 0 &&
+            TryGenerateGen7ShinyMythical(sav, tr, species, form, cfg) is { } historical)
+        {
+            failureReason = LivingDexFailureReason.None;
+            failureReport = string.Empty;
+            return historical;
+        }
+
         var pk = TryGenerateRequestedPKMCore(sav, tr, species, form, cfg, customBuild, out failureReason, out failureReport);
         // Start with the reported Gen7 workload. A legal non-shiny encounter
         // is not evidence that the entire species/form cannot be shiny.
@@ -1597,6 +1607,96 @@ public static class ModLogic
         // Sword/Shield stores these forms, but its native encounter data does not
         // expose them; Gen7 is the compatible source for the transfer.
         return species == (ushort)Zygarde && (form is 0 or 1);
+    }
+
+    // Historical shiny sources for the exact missing targets found by the
+    // full USUM runtime audit. Do not reinterpret them as shiny locked.
+    private static PKM? TryGenerateGen7ShinyMythical(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    {
+        // Static entries copied from Core Encounters2.CelebiVC,
+        // Encounters3FRLG and Encounters4DPPt. Gifts remain database-driven.
+        IEncounterable? known = (Species)species switch
+        {
+            Celebi => new EncounterStatic2(species, 30, GameVersion.C) { Location = 14 },
+            Deoxys => new EncounterStatic3(species, 30, GameVersion.FR) { Location = 187, Form = 1, FatefulEncounter = true },
+            Darkrai => new EncounterStatic4(GameVersion.Pt) { Species = species, Level = 50, Location = 79, GroundTile = GroundTileAllowed.Grass },
+            Shaymin => new EncounterStatic4(GameVersion.Pt) { Species = species, Level = 30, Location = 63, FatefulEncounter = true },
+            _ => null,
+        };
+        if (known is null && species != (ushort)Genesect)
+            return null;
+
+        var destination = GetLivingDexBlank(sav);
+        destination.Species = species;
+        destination.Form = 0;
+        destination.Gender = destination.GetSaneGender();
+        destination.FatefulEncounter = true;
+        var version = known?.Version ?? GameVersion.B2;
+        // Gen2–5 cannot represent all modern trainer languages or long names.
+        // Preserve compatible IDs and OT where representable; use a valid
+        // English source trainer otherwise. Fixed gifts retain their own OT.
+        var sourceOT = tr.OT.Length is > 0 and <= 7 && tr.OT.All(c => c >= 'A' && c <= 'z')
+            ? tr.OT : "ALM";
+        var source = new SimpleTrainerInfo(version)
+        {
+            OT = sourceOT, TID16 = tr.TID16, SID16 = tr.SID16,
+            Language = (int)(species == (ushort)Genesect ? LanguageID.Japanese : LanguageID.English),
+            Gender = tr.Gender,
+        };
+        IEnumerable<IEncounterable> candidates = known is not null
+            ? new[] { known }
+            : EncounterMovesetGenerator.GenerateEncounters(destination, source, ReadOnlyMemory<ushort>.Empty,
+                GameVersion.B2, GameVersion.W2, GameVersion.B, GameVersion.W)
+                .Where(enc => enc is MysteryGift && enc.Species == species && enc.Shiny.IsShiny());
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+        foreach (var encounter in candidates)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                PKM raw;
+                try
+                {
+                    raw = encounter.ConvertToPKM(source, criteria);
+                }
+                catch (ArgumentException)
+                {
+                    break;
+                }
+                if (!raw.IsShiny)
+                    continue;
+                var pk = EntityConverter.ConvertToType(raw, destination.GetType(), out _);
+                if (pk is null || pk.Species != species || !pk.IsShiny)
+                    continue;
+
+                // These stored forms can be changed in the receiving Gen7 game.
+                // No PID/IV or event OT modification is performed.
+                pk.Form = form;
+                if (GetFormSpecificItem(sav.Version, sav.Generation, species, form) is { } item)
+                    pk.HeldItem = item;
+                if (pk is IHandlerUpdate handler)
+                    handler.UpdateHandler(sav);
+                if (species == (ushort)Shaymin && form == 1)
+                    pk.CurrentLevel = 100;
+                pk.SetSuggestedMoves();
+                pk.Heal();
+                pk.RefreshChecksum();
+                if (!IsAcceptedLivingDexResult(pk, species, form, true, true))
+                    continue;
+
+                if (cfg.UseRecommendedBattleBuild)
+                {
+                    var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+                    if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, true))
+                        return built;
+
+                    // EVs are independent of historical PID/IV and fixed gifts.
+                    // Retain legal correlated nature/IV if the full build conflicts.
+                    pk = ApplyFastGen7UnownTransferBuild(pk, cfg, LivingDexRecommendedBuild.GetProfile(pk));
+                }
+                return pk;
+            }
+        }
+        return null;
     }
 
     private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny)

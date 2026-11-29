@@ -186,6 +186,38 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData((ushort)Species.Celebi, 1)]
+    [InlineData((ushort)Species.Deoxys, 4)]
+    [InlineData((ushort)Species.Darkrai, 1)]
+    [InlineData((ushort)Species.Shaymin, 2)]
+    [InlineData((ushort)Species.Genesect, 5)]
+    public static void USUM_HistoricalShinySourcesRemainLegal(ushort species, int forms)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        LivingDexPerformanceRegressionTests.ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(US, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(US), species);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, UseRecommendedBattleBuild = true,
+            };
+            var generated = new List<PKM>();
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            report.FailedTargets.Should().BeEmpty();
+            generated.Should().HaveCount(forms);
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(System.Linq.Enumerable.Range(0, forms).Select(x => (byte)x));
+            generated.Should().OnlyContain(pk => pk.IsShiny && new LegalityAnalysis(pk).Valid);
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
+    [Theory]
     [InlineData(US)]
     [InlineData(UM)]
     public static void USUM_FullRuntimeSettings_AllFormsShinyComplete(GameVersion version)
