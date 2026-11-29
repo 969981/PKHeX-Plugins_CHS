@@ -46,6 +46,100 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicBacdFiniteSeedDomainsPreserveCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var mew = new EncounterGift3((ushort)Species.Mew, 10, R)
+        {
+            Moves = new(1, 144, 0, 0), Method = PIDType.BACD_M,
+            ID32 = 6930, Shiny = Shiny.Never, OriginalTrainerName = "MYSTRY",
+            OriginalTrainerGender = GiftGender3.RandD3, Language = (int)LanguageID.English,
+            FatefulEncounter = true,
+        };
+        var baseMew = mew.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+        var seeds = new HashSet<uint>();
+        var natures = new HashSet<Nature>();
+        int invalidMew = 0;
+        var watch = Stopwatch.StartNew();
+        for (int rootIndex = 0; rootIndex < 86; rootIndex++)
+        {
+            uint root = MystryMew.GetSeed(rootIndex);
+            uint seed = root;
+            for (int subIndex = 0; subIndex < 5; subIndex++, seed = LCRNG.Next5(seed))
+            {
+                if (!MystryMew.IsValidSeed(root, subIndex))
+                    continue;
+                seeds.Add(seed).Should().BeTrue();
+                var candidate = (PK3)baseMew.Clone();
+                mew.GenerateSeed32(candidate, seed).Should().BeTrue();
+                candidate.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+                candidate.RefreshAbility((int)(candidate.PID & 1));
+                candidate.RefreshChecksum();
+                candidate.IsShiny.Should().BeFalse();
+                natures.Add(candidate.Nature);
+                var analysis = new LegalityAnalysis(candidate);
+                if (!analysis.Valid || analysis.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_M })
+                {
+                    invalidMew++;
+                    System.Console.WriteLine($"BACD MYSTRY invalid {seed:X8}: {analysis.Report()}");
+                }
+            }
+        }
+        var defaultSeeds = new HashSet<uint>();
+        for (uint random = 0; random < 172; random++)
+            defaultSeeds.Add(MystryMew.GetSeed(random));
+        System.Console.WriteLine($"BACD MYSTRY domain={seeds.Count} default={defaultSeeds.Count} natures={natures.Count} invalid={invalidMew} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        seeds.Should().HaveCount(426);
+        defaultSeeds.Should().HaveCount(171);
+        natures.Should().HaveCount(25);
+        invalidMew.Should().Be(0);
+
+        // International Berry Fix: both fixed OT genders, all 214 RTC candidates.
+        foreach (var gender in new[] { 0, 1 })
+        {
+            var gift = new EncounterGift3((ushort)Species.Zigzagoon, 5, S)
+            {
+                Moves = new(33, 45, 39, 0), Method = PIDType.BACD_RBCD,
+                ID32 = 30317, Shiny = Shiny.Always,
+                OriginalTrainerName = gender == 0 ? "SAPHIRE" : "RUBY",
+                OriginalTrainerGender = gender == 0 ? GiftGender3.RandD3_0 : GiftGender3.RandD3_1,
+                Language = (int)LanguageID.English,
+            };
+            var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            int accepted = 0, invalid = 0;
+            natures.Clear();
+            watch.Restart();
+            for (uint seed = 0; seed <= 213; seed++)
+            {
+                if (CommonEvent3.GetGenderBit0(LCRNG.Next6(seed) >> 16) != (uint)gender)
+                    continue;
+                var candidate = (PK3)template.Clone();
+                gift.GenerateSeed32(candidate, seed).Should().BeTrue();
+                candidate.OriginalTrainerGender = (byte)gender;
+                candidate.RefreshAbility((int)(candidate.PID & 1));
+                candidate.RefreshChecksum();
+                candidate.IsShiny.Should().BeTrue();
+                natures.Add(candidate.Nature);
+                accepted++;
+                var analysis = new LegalityAnalysis(candidate);
+                if (!analysis.Valid || analysis.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_RBCD })
+                {
+                    invalid++;
+                    System.Console.WriteLine($"BACD Berry invalid {seed:X8}: {analysis.Report()}");
+                }
+            }
+            System.Console.WriteLine($"BACD Berry gender={gender} domain={accepted} natures={natures.Count} invalid={invalid} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+            accepted.Should().Be(gender == 0 ? 103 : 111);
+            natures.Should().HaveCount(25);
+            invalid.Should().Be(0);
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
