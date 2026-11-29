@@ -141,3 +141,8 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 
 ## Phase 31 — Berry Fix regression compile correction
 - CI 46230258675 and 46230258681 failed at the same test compilation error CS0266 (line 188, nonconstant language enum expression converted to int while EncounterGift3.Language requires byte). Use explicit byte conversion. Production solver and all assertions unchanged. No runtime acceptance or performance claims from these failed runs.
+
+## Phase 32 — accepted Berry Fix and restricted anti-shiny pilot
+- CI 46230991462 passed both Core jobs (82+58+11 each); Berry Fix Fallback 422/428, Source 428/428. Fallback rejects seeds 0,1,2 for both languages, total six template/seed combinations. All returned candidates passed legality. Matrix 46230991475 passed 18/18. PR #9 merged, develop 7f79069.
+- BACD_R_A pilot only six exact upstream templates, covering fixed OT genders and RandD3/RandS3/RandS7/RandSG15. Enumerate 65536 seeds without replacement, preserve anti-shiny PID/IV and correlated OT gender, test requested nature, IV, HP, ability and Pokemon gender, final Core legality. Check cancellation every 256 candidates; preserve explicit seed requests. No unbounded fallback for exhausted pilot encounters. Other 108 template declarations unchanged; event eggs not included.
+- Per Core: 150 nature requests, 192 stratified exact-IV requests, six shiny-lock and six impossible-IV exhaustion tests. Independently enumerate mathematical IV domain before asserting perfect-IV exhaustion. Require fresh dual Core and full matrix before merge. No measured speedup claimed yet.
