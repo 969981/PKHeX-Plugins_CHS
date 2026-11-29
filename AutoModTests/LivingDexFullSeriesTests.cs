@@ -46,6 +46,133 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicMystryFiniteSeedDomainPreservesCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var mew = new EncounterGift3((ushort)Species.Mew, 10, R)
+        {
+            Moves = new(1, 144, 0, 0), Method = PIDType.BACD_M,
+            ID32 = 6930, Shiny = Shiny.Never, OriginalTrainerName = "MYSTRY",
+            OriginalTrainerGender = GiftGender3.RandD3, Language = (int)LanguageID.English,
+            FatefulEncounter = true,
+        };
+        var baseMew = mew.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+        var seeds = new HashSet<uint>();
+        var natures = new HashSet<Nature>();
+        int invalidMew = 0;
+        var watch = Stopwatch.StartNew();
+        for (int rootIndex = 0; rootIndex < 86; rootIndex++)
+        {
+            uint root = MystryMew.GetSeed(rootIndex);
+            uint seed = root;
+            for (int subIndex = 0; subIndex < 5; subIndex++, seed = LCRNG.Next5(seed))
+            {
+                if (!MystryMew.IsValidSeed(root, subIndex))
+                    continue;
+                seeds.Add(seed).Should().BeTrue();
+                var candidate = (PK3)baseMew.Clone();
+                mew.GenerateSeed32(candidate, seed).Should().BeTrue();
+                candidate.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+                candidate.RefreshAbility((int)(candidate.PID & 1));
+                candidate.RefreshChecksum();
+                candidate.IsShiny.Should().BeFalse();
+                natures.Add(candidate.Nature);
+                var analysis = new LegalityAnalysis(candidate);
+                if (!analysis.Valid || analysis.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_M })
+                {
+                    invalidMew++;
+                    System.Console.WriteLine($"BACD MYSTRY invalid {seed:X8}: {analysis.Report()}");
+                }
+            }
+        }
+        var defaultSeeds = new HashSet<uint>();
+        for (uint random = 0; random < 172; random++)
+            defaultSeeds.Add(MystryMew.GetSeed(random));
+        System.Console.WriteLine($"BACD MYSTRY domain={seeds.Count} default={defaultSeeds.Count} natures={natures.Count} invalid={invalidMew} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        seeds.Should().HaveCount(426);
+        defaultSeeds.Should().HaveCount(171);
+        natures.Should().HaveCount(25);
+        invalidMew.Should().Be(0);
+
+    }
+
+    [Fact]
+    public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3((ushort)Species.Jirachi, 5, R)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.BACD_R,
+            ID32 = Wishmkr.TrainerID, Shiny = Shiny.Random, OriginalTrainerName = "WISHMKR",
+            OriginalTrainerGender = GiftGender3.Only0, Language = (int)LanguageID.English,
+        };
+        var seen = new HashSet<ushort>();
+        int unavailable = 0;
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            // Independent expected mapping: calculate PID from each Core seed,
+            // rather than using the faulty fixed-nature index.
+            ushort seed = 0;
+            foreach (var possible in Wishmkr.All9)
+            {
+                uint state = possible;
+                if (CommonEvent3.GetRegular(ref state) % 25 == (uint)nature)
+                    seed = possible;
+            }
+            var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
+            var watch = Stopwatch.StartNew();
+            var pk = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, criteria, out int searched);
+            watch.Stop();
+            searched.Should().BeInRange(1, 9);
+            if (seed == 0)
+            {
+                unavailable++;
+                pk.Should().BeNull();
+                searched.Should().Be(9);
+                continue;
+            }
+            seen.Add(seed).Should().BeTrue();
+            pk.Should().NotBeNull();
+            if (pk is null)
+                throw new System.InvalidOperationException("Missing supported WISHMKR seed");
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(nature);
+            pk.TID16.Should().Be(Wishmkr.TrainerID);
+            pk.SID16.Should().Be(0);
+            pk.OriginalTrainerName.Should().Be("WISHMKR");
+            pk.HeldItem.Should().Be(Wishmkr.GetHeldItemFromSeed(seed));
+            var expected = (PK3)pk.Clone();
+            EncounterGift3.GenerateWishmkr(expected, seed);
+            pk.PID.Should().Be(expected.PID);
+            pk.IV32.Should().Be(expected.IV32);
+            var analysis = new LegalityAnalysis(pk);
+            analysis.Valid.Should().BeTrue(analysis.Report());
+            analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.ID32.Should().Be((uint)Wishmkr.TrainerID);
+            var exact = criteria with { IV_ATK = (sbyte)pk.IV_ATK };
+            var matched = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, exact, out _);
+            matched.Should().NotBeNull();
+            matched!.PID.Should().Be(pk.PID);
+            var impossible = criteria with { IV_ATK = (sbyte)((pk.IV_ATK + 1) % 32) };
+            APILegality.TryGenerateClassicWishmkrShiny(gift, sav, impossible, out int exhausted).Should().BeNull();
+            exhausted.Should().Be(9);
+            System.Console.WriteLine($"Classic WISHMKR {nature}: seed={seed:X4} candidates={searched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        seen.Should().HaveCount(9);
+        unavailable.Should().Be(16);
+        foreach (var seed in Wishmkr.All9)
+            seen.Should().Contain(seed);
+    }
+
+    [Fact]
     public static void ClassicChannelShinyAllNaturesPreserveCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
