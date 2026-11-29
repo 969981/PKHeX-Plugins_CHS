@@ -3135,14 +3135,17 @@ public static class APILegality
 
             // Create the PKM from the template. Restricted event eggs must
             // solve shiny status by seed, not by rewriting their PID afterward.
-            bool restrictedEvent = dest.Generation == 3 && tr.Generation == 3 &&
-                !regen.SeedFilters.Any() && IsClassicRestrictedEventEgg(enc);
+            bool nativeFiniteEvent = dest.Generation == 3 && tr.Generation == 3 && !regen.SeedFilters.Any();
+            bool tableEvent = nativeFiniteEvent && IsClassicFifthAnniversaryEgg(enc);
+            bool restrictedEvent = nativeFiniteEvent && (IsClassicRestrictedEventEgg(enc) || tableEvent);
             var eventCriteria = criteria with { Shiny = set.Shiny
                 ? (regen.Extra.ShinyType.IsShiny() ? regen.Extra.ShinyType : Shiny.Always)
                 : Shiny.Never };
-            var raw = restrictedEvent
-                ? TryGenerateClassicRestrictedEventEgg(enc, tr, eventCriteria, out _)
-                : enc.GetPokemonFromEncounter(tr, criteria, set);
+            var raw = tableEvent
+                ? TryGenerateClassicFifthAnniversaryEgg(enc, tr, eventCriteria, out _)
+                : restrictedEvent
+                    ? TryGenerateClassicRestrictedEventEgg(enc, tr, eventCriteria, out _)
+                    : enc.GetPokemonFromEncounter(tr, criteria, set);
             if (raw is null)
                 continue;
             raw.IsEgg = true;
