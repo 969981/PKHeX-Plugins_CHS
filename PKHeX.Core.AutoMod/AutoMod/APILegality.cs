@@ -1414,6 +1414,50 @@ public static class APILegality
         return null;
     }
 
+    // Research-only: maximize the number of 31s first, then the IV sum.
+    // This bounded pilot covers an all-31 target with at most one lowered IV.
+    // Do not route competitive zeroes, partial IV targets or other encounters here.
+    internal static PK3? TryGenerateClassicNegaiBoshiAntiXBestIV(IEncounterable encounter, ITrainerInfo trainer,
+        EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (!IsClassicNegaiBoshiAntiX(encounter) || criteria.Shiny.IsShiny() ||
+            criteria.IV_HP != 31 || criteria.IV_ATK != 31 || criteria.IV_DEF != 31 ||
+            criteria.IV_SPA != 31 || criteria.IV_SPD != 31 || criteria.IV_SPE != 31)
+            return null;
+        CheckSearchBudget();
+        patterns++;
+        var exact = TryGenerateClassicNegaiBoshiAntiXExact(encounter, trainer, criteria, out int count);
+        searched += count;
+        if (exact is not null)
+            return exact;
+        // Every 5V pattern is visited in descending sum order. A hit is
+        // globally optimal for this objective because any <=4V scores lower.
+        for (int deficit = 1; deficit <= 31; deficit++)
+        {
+            sbyte value = (sbyte)(31 - deficit);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                CheckSearchBudget();
+                var request = stat switch
+                {
+                    0 => criteria with { IV_HP = value },
+                    1 => criteria with { IV_ATK = value },
+                    2 => criteria with { IV_DEF = value },
+                    3 => criteria with { IV_SPA = value },
+                    4 => criteria with { IV_SPD = value },
+                    _ => criteria with { IV_SPE = value },
+                };
+                patterns++;
+                var candidate = TryGenerateClassicNegaiBoshiAntiXExact(encounter, trainer, request, out count);
+                searched += count;
+                if (candidate is not null)
+                    return candidate;
+            }
+        }
+        return null; // no <=4V search in this bounded pilot
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
