@@ -1218,6 +1218,38 @@ public static class LivingDexFullSeriesTests
         System.Console.WriteLine($"BACD_U_AX competitive total={total} maxPatterns={maxPatterns} maxCandidates={maxCandidates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
     }
 
+    [Theory]
+    [InlineData(0, 31, 31, 185, 5)]
+    [InlineData(1, 0, 31, 154, 4)]
+    [InlineData(2, 31, 0, 154, 4)]
+    [InlineData(3, 0, 0, 122, 3)]
+    public static void ClassicNegaiBoshiAntiXBestIVPublicDispatch(int mask, int atk, int spe, int expectedSum, int perfect)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var text = $"Jirachi\nLevel: 5\nShiny: No\nModest Nature\nIVs: 31 HP / {atk} Atk / 31 Def / 31 SpA / 31 SpD / {spe} Spe\n~=Method=BACD_U_AX\n- Wish\n- Confusion\n- Rest";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        var result = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), set);
+        result.Status.Should().Be(LegalizationResult.Regenerated, text);
+        result.Created.Should().BeOfType<PK3>();
+        var pk = (PK3)result.Created;
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.IsShiny.Should().BeFalse();
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+        ivs.Sum().Should().Be(expectedSum);
+        ivs.Count(iv => iv == 31).Should().Be(perfect);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.BACD_U_AX);
+        System.Console.WriteLine($"BACD_U_AX public best mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} sum={ivs.Sum()}");
+    }
+
     [Fact]
     public static void ClassicNegaiBoshiAntiXExactPublicDispatch()
     {

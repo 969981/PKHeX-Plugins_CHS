@@ -621,6 +621,16 @@ public static class APILegality
             criteria = SetSpecialCriteria(criteria, enc, set);
             bool optimizeConstrainedIVs = ShouldOptimizeConstrainedIVs(enc, set);
             int attempts = GetConstrainedIVOptimizationAttempts(enc, set);
+            // Only optimize native, fully specified builds. Explicit seed
+            // and batch editing paths keep their existing semantics.
+            bool bestAntiX = optimizeConstrainedIVs && dest.Generation == 3 &&
+                !batchedit && !regen.SeedFilters.Any() && IsClassicNegaiBoshiAntiX(enc) &&
+                requestedCriteria.IsSpecifiedIVsAll() &&
+                requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
+                requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
+                 requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
@@ -635,7 +645,16 @@ public static class APILegality
                 // A shiny WISHMKR has exactly nine seeds. Exhaust that distribution
                 // without falling back to its incorrect fixed-nature shortcut.
                 // Explicit seed requests retain their existing path.
-                var raw = exactAntiX
+                PK3? optimized = null;
+                if (bestAntiX && attempt == 0)
+                    optimized = requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31
+                        ? TryGenerateClassicNegaiBoshiAntiXBestIV(enc, tr, requestedCriteria, out _, out _)
+                        : TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(enc, tr, requestedCriteria, out _, out _);
+                // Remember the verified correlation before the shared edit
+                // pipeline; the raw object may itself be mutated.
+                uint optimizedPID = optimized?.PID ?? 0;
+                uint optimizedIV = optimized?.IV32 & 0x3FFFFFFF ?? 0;
+                var raw = optimized ?? (exactAntiX
                     ? TryGenerateClassicNegaiBoshiAntiXExact(enc, tr, requestedCriteria, out _)
                     : IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
@@ -647,7 +666,7 @@ public static class APILegality
                                 ? TryGenerateClassicNegaiBoshi(enc, tr, criteria, out _)
                                 : !regen.SeedFilters.Any() && IsClassicMystry(enc)
                                     ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
-                                    : enc.GetPokemonFromEncounter(tr, criteria, set);
+                                    : enc.GetPokemonFromEncounter(tr, criteria, set));
                 if (raw is null)
                     break; // A finite distribution has no matching legal seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
@@ -752,6 +771,11 @@ public static class APILegality
                     exactPk.OriginalTrainerGender != tr.Gender ||
                     la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
                     continue;
+                if (optimized is not null && (pk is not PK3 optimizedPK || optimizedPK.IsShiny ||
+                    optimizedPK.PID != optimizedPID || (optimizedPK.IV32 & 0x3FFFFFFF) != optimizedIV ||
+                    optimizedPK.OriginalTrainerGender != tr.Gender ||
+                    la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
+                    continue; // retry using the old path if shared edits changed the candidate
                 if (la.Valid && pk.Species == set.Species)
                 {
                     if (!optimizeConstrainedIVs)
@@ -766,6 +790,10 @@ public static class APILegality
                         bestLegal = pk;
                         bestLegalScore = score;
                     }
+                    // The verified reverse result is optimal for this encounter.
+                    // Keep evaluating other encounters using the existing score.
+                    if (optimized is not null)
+                        break;
                     continue;
                 }
 
