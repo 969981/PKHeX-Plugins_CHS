@@ -101,6 +101,74 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicMystryFastPathAllNaturesAndExactIVs()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3((ushort)Species.Mew, 10, R)
+        {
+            Moves = new(1, 144, 0, 0), Method = PIDType.BACD_M,
+            ID32 = 6930, Shiny = Shiny.Never, OriginalTrainerName = "MYSTRY",
+            OriginalTrainerGender = GiftGender3.RandD3, Language = (int)LanguageID.English,
+            FatefulEncounter = true,
+        };
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Never };
+        var template = (PK3)gift.ConvertToPKM(sav, criteria);
+        int exact = 0, totalCandidates = 0, maxCandidates = 0;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            var result = APILegality.TryGenerateClassicMystry(gift, sav, criteria with { Nature = nature }, out int searched);
+            result.Should().NotBeNull();
+            result!.Nature.Should().Be(nature);
+            result.IsShiny.Should().BeFalse();
+            searched.Should().BeInRange(1, 426);
+            new LegalityAnalysis(result).Valid.Should().BeTrue();
+        }
+        for (int rootIndex = 0; rootIndex < 86; rootIndex++)
+        {
+            uint root = MystryMew.GetSeed(rootIndex);
+            uint seed = root;
+            for (int sibling = 0; sibling < 5; sibling++, seed = LCRNG.Next5(seed))
+            {
+                if (!MystryMew.IsValidSeed(root, sibling))
+                    continue;
+                var expected = (PK3)template.Clone();
+                gift.GenerateSeed32(expected, seed).Should().BeTrue();
+                var request = criteria with
+                {
+                    Nature = expected.Nature,
+                    IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+                    IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+                    IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+                };
+                var result = APILegality.TryGenerateClassicMystry(gift, sav, request, out int searched);
+                result.Should().NotBeNull($"seed {seed:X8} is in the verified domain");
+                result!.Nature.Should().Be(expected.Nature);
+                (result.IV32 & 0x3FFFFFFF).Should().Be(expected.IV32 & 0x3FFFFFFF);
+                result.IsShiny.Should().BeFalse();
+                new LegalityAnalysis(result).Valid.Should().BeTrue();
+                searched.Should().BeInRange(1, 426);
+                totalCandidates += searched;
+                maxCandidates = Math.Max(maxCandidates, searched);
+                exact++;
+            }
+        }
+        exact.Should().Be(426);
+        var shiny = APILegality.TryGenerateClassicMystry(gift, sav, criteria with { Shiny = Shiny.Always }, out int rejected);
+        shiny.Should().BeNull();
+        rejected.Should().Be(0);
+        var impossible = criteria with { IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPE = 31, IV_SPA = 31, IV_SPD = 31 };
+        APILegality.TryGenerateClassicMystry(gift, sav, impossible, out int exhausted).Should().BeNull();
+        exhausted.Should().Be(426);
+        System.Console.WriteLine($"Classic MYSTRY fast path: natures=25 exact={exact} candidates={totalCandidates} max={maxCandidates} exhausted={exhausted} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();

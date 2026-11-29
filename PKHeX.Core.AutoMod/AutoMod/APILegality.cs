@@ -630,7 +630,9 @@ public static class APILegality
                 // Explicit seed requests retain their existing path.
                 var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
-                    : enc.GetPokemonFromEncounter(tr, criteria, set);
+                    : !regen.SeedFilters.Any() && IsClassicMystry(enc)
+                        ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
+                        : enc.GetPokemonFromEncounter(tr, criteria, set);
                 if (raw is null)
                     break; // No matching WISHMKR seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
@@ -895,6 +897,76 @@ public static class APILegality
             var analysis = new LegalityAnalysis(candidate);
             if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
                 analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, ID32: Wishmkr.TrainerID })
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsClassicMystry(IEncounterable encounter) =>
+        encounter is EncounterGift3 { Species: (ushort)Species.Mew, Method: PIDType.BACD_M,
+            ID32: 6930, OriginalTrainerName: "MYSTRY", Shiny: Shiny.Never };
+
+    // The released distribution has 86 roots, five sibling positions per root,
+    // except 0x6065 where only the released sibling is accepted by Core.
+    private static readonly Lazy<uint[]> ClassicMystrySeeds = new(() =>
+    {
+        var seeds = new List<uint>(426);
+        for (int rootIndex = 0; rootIndex < 86; rootIndex++)
+        {
+            uint root = MystryMew.GetSeed(rootIndex);
+            uint seed = root;
+            for (int sibling = 0; sibling < 5; sibling++, seed = LCRNG.Next5(seed))
+            {
+                if (MystryMew.IsValidSeed(root, sibling))
+                    seeds.Add(seed);
+            }
+        }
+        return seeds.ToArray();
+    });
+
+    internal static PK3? TryGenerateClassicMystry(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicMystry(encounter) || encounter is not EncounterGift3 gift ||
+            criteria.Shiny.IsShiny() || (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2)))
+            return null;
+
+        CheckSearchBudget();
+        var seeds = ClassicMystrySeeds.Value;
+        int start = (int)(Util.Rand32() % (uint)seeds.Length);
+        PK3? template = null;
+        for (int i = 0; i < seeds.Length; i++)
+        {
+            if ((i & 31) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint seed = seeds[(start + i) % seeds.Length];
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegular(ref state);
+            if (ShinyUtil.GetIsShiny3(gift.ID32, pid))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            CheckSearchBudget();
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            candidate.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (!candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_M, ID32: 6930 })
                 return candidate;
         }
         return null;
