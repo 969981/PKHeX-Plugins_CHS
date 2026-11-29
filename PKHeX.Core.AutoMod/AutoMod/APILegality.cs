@@ -630,11 +630,13 @@ public static class APILegality
                 // Explicit seed requests retain their existing path.
                 var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
-                    : !regen.SeedFilters.Any() && IsClassicMystry(enc)
-                        ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
-                        : enc.GetPokemonFromEncounter(tr, criteria, set);
+                    : !regen.SeedFilters.Any() && IsClassicBerryFix(enc)
+                        ? TryGenerateClassicBerryFix(enc, tr, criteria, out _)
+                        : !regen.SeedFilters.Any() && IsClassicMystry(enc)
+                            ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
+                            : enc.GetPokemonFromEncounter(tr, criteria, set);
                 if (raw is null)
-                    break; // No matching WISHMKR seed; try the next encounter.
+                    break; // A finite distribution has no matching legal seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
                 {
                     raw.Language = tr.Language;
@@ -967,6 +969,66 @@ public static class APILegality
             if (!candidate.IsShiny && candidate.PID == pid &&
                 (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
                 analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_M, ID32: 6930 })
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsClassicBerryFix(IEncounterable encounter) =>
+        encounter is EncounterGift3 { Species: (ushort)Species.Zigzagoon, Method: PIDType.BACD_RBCD,
+            Shiny: Shiny.Always, ID32: 21121 or 30317,
+            OriginalTrainerGender: GiftGender3.RandD3_0 or GiftGender3.RandD3_1 };
+
+    internal static PK3? TryGenerateClassicBerryFix(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicBerryFix(encounter) || encounter is not EncounterGift3 gift || criteria.Shiny == Shiny.Never)
+            return null;
+
+        CheckSearchBudget();
+        uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+        uint gender = gift.OriginalTrainerGender == GiftGender3.RandD3_0 ? 0u : 1u;
+        const int count = 214;
+        int start = (int)(Util.Rand32() % count);
+        PK3? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            if ((i & 31) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint seed = (uint)((start + i) % count);
+            if (CommonEvent3.GetGenderBit0(LCRNG.Next6(seed) >> 16) != gender)
+                continue;
+            uint state = seed;
+            uint pid = CommonEvent3.GetForceShiny(ref state, idXor);
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            CheckSearchBudget();
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            candidate.OriginalTrainerGender = (byte)gender;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            // Old Core rejects some mathematically valid seeds. Never bypass
+            // its verifier or return an invalid candidate on that Core.
+            if (candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 actual &&
+                actual.Method == PIDType.BACD_RBCD && actual.ID32 == gift.ID32 &&
+                actual.OriginalTrainerGender == gift.OriginalTrainerGender)
                 return candidate;
         }
         return null;
