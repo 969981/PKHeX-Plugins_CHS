@@ -1333,6 +1333,70 @@ public static class APILegality
         return null;
     }
 
+    private static bool IsClassicNegaiBoshiAntiX(IEncounterable encounter) =>
+        encounter is EncounterGift3
+        {
+            Species: (ushort)Species.Jirachi, Version: GameVersion.RS,
+            IsEgg: false, Method: PIDType.BACD_U_AX, ID32: 30719,
+            OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Recipient,
+            Shiny: Shiny.Never,
+        };
+
+    // All six exact IVs uniquely constrain a small set of pre-IV states.
+    // Reverse the two actual PID draws, excluding rejected A values (<8).
+    // Any earlier skipped A draws lead to the same PID/IV, so they do not
+    // need to be enumerated. Keep full Core validation as the final gate.
+    internal static PK3? TryGenerateClassicNegaiBoshiAntiXExact(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicNegaiBoshiAntiX(encounter) || encounter is not EncounterGift3 gift ||
+            criteria.Shiny.IsShiny() || !criteria.IsSpecifiedIVsAll())
+            return null;
+        CheckSearchBudget();
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states,
+            (uint)criteria.IV_HP, (uint)criteria.IV_ATK, (uint)criteria.IV_DEF,
+            (uint)criteria.IV_SPA, (uint)criteria.IV_SPD, (uint)criteria.IV_SPE);
+        uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+        PK3? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            CheckSearchBudget();
+            searched++;
+            uint origin = LCRNG.Prev2(states[i]);
+            if ((LCRNG.Next(origin) >> 16) < 8)
+                continue;
+            uint state = origin;
+            uint pid = CommonEvent3.GetAntishiny(ref state, idXor);
+            if (state != states[i] || criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (!criteria.IsSatisfiedIVs(iv32) || criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, origin))
+                continue;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            if (!candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 &&
+                candidate.OriginalTrainerGender == trainer.Gender && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3
+                {
+                    Method: PIDType.BACD_U_AX, ID32: 30719,
+                    OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Recipient,
+                })
+                return candidate;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();

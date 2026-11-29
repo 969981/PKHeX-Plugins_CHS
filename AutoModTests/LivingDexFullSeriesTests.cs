@@ -981,6 +981,98 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicNegaiBoshiAntiXExactReversal()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var gift = new EncounterGift3(385,5,RS)
+        {
+            Moves = new(273,93,156,0), Method = PIDType.BACD_U_AX, ID32 = 30719,
+            OriginalTrainerName = "ネガイボシ", OriginalTrainerGender = GiftGender3.Recipient,
+            Language = (byte)LanguageID.Japanese, Shiny = Shiny.Never,
+        };
+        var watch = Stopwatch.StartNew();
+        int total = 0, accepted = 0, rejected = 0, skippedA = 0, maxSearched = 0;
+        foreach (byte gender in new byte[] { 0, 1 })
+        {
+            var trainer = new SimpleTrainerInfo(R) { OT = "ALMUT", Gender = gender };
+            var template = gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+            // Include boundary origins and cases with a rejected first A.
+            var origins = new HashSet<uint> { 0, uint.MaxValue };
+            for (uint i = 0; i < 128; i++)
+                origins.Add(unchecked(i * 0x9E3779B9u));
+            for (uint a16 = 0; a16 < 8; a16++)
+                origins.Add(LCRNG.Prev(a16 << 16));
+            foreach (uint origin in origins)
+            {
+                uint state = origin;
+                uint pid = CommonEvent3.GetAntishiny(ref state, 30719);
+                uint preIV = state;
+                uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+                int n = LCRNGReversal.GetSeedsIVs(states,
+                    (iv32 & 0x7FFF) << 16, ((iv32 >> 15) & 0x7FFF) << 16);
+                n.Should().BeInRange(1, 6);
+                bool found = false;
+                for (int i = 0; i < n; i++)
+                    if (states[i] == preIV) found = true;
+                found.Should().BeTrue();
+                uint normalized = LCRNG.Prev2(preIV);
+                if ((LCRNG.Next(origin) >> 16) < 8) skippedA++;
+                (LCRNG.Next(normalized) >> 16).Should().BeGreaterThanOrEqualTo(8u);
+                uint replay = normalized;
+                CommonEvent3.GetAntishiny(ref replay, 30719).Should().Be(pid);
+                ClassicEraRNG.GetSequentialIVs(ref replay).Should().Be(iv32);
+                var expected = (PK3)template.Clone();
+                gift.GenerateSeed32(expected, origin).Should().BeTrue();
+                expected.RefreshAbility((int)(expected.PID & 1));
+                expected.RefreshChecksum();
+                expected.IsShiny.Should().BeFalse();
+                expected.OriginalTrainerGender.Should().Be(gender);
+                expected.PID.Should().Be(pid);
+                (expected.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                var la = new LegalityAnalysis(expected);
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Never, Nature = expected.Nature,
+                    IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+                    IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+                    IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+                };
+                var actual = APILegality.TryGenerateClassicNegaiBoshiAntiXExact(gift, trainer, request, out int searched);
+                searched.Should().BeInRange(1, 6);
+                maxSearched = System.Math.Max(maxSearched, searched);
+                total++;
+                if (la.Valid && la.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719 })
+                {
+                    accepted++;
+                    actual.Should().NotBeNull($"origin {origin:X8}, recipient gender {gender}");
+                }
+                else
+                {
+                    rejected++;
+                    if (rejected == 1)
+                        System.Console.WriteLine($"BACD_U_AX rejected origin={origin:X8}: {la.Report()}");
+                }
+                if (actual is not null)
+                {
+                    actual.Nature.Should().Be(expected.Nature);
+                    (actual.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                    actual.OriginalTrainerGender.Should().Be(gender);
+                    actual.IsShiny.Should().BeFalse();
+                    new LegalityAnalysis(actual).Valid.Should().BeTrue();
+                }
+                APILegality.TryGenerateClassicNegaiBoshiAntiXExact(gift, trainer, request with { Shiny = Shiny.Always }, out int locked).Should().BeNull();
+                locked.Should().Be(0);
+            }
+        }
+        accepted.Should().BeGreaterThan(0);
+        skippedA.Should().BeGreaterThanOrEqualTo(16);
+        System.Console.WriteLine($"BACD_U_AX reversal total={total} accepted={accepted} rejected={rejected} skippedA={skippedA} maxSearched={maxSearched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
