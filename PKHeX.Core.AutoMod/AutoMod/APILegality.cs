@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AutoModTests")]
+
 namespace PKHeX.Core.AutoMod;
 
 /// <summary>
@@ -431,7 +433,7 @@ public static class APILegality
             if (tr.Language == (byte)LanguageID.Japanese)
                 tr = tr.MutateLanguage(LanguageID.English, tr.Version);
         }
-        var basepkm = TryGenerateClassicShinyEgg(enc, tr, criteria)
+        var basepkm = TryGenerateClassicShinyEgg(enc, tr, criteria, out _)
             ?? enc.ConvertToPKM(tr, criteria);
 
         // If the encounter is a Wurmple, we need to make sure the evolution is correct.
@@ -448,8 +450,9 @@ public static class APILegality
     // Gen3/4 egg templates explicitly permit independent PID and IVs.
     // Preserve Core's hatch data and generated IVs, and solve the shiny PID
     // directly. Do not use this for fixed gifts, wild or static encounters.
-    private static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria)
+    internal static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
     {
+        searched = 0;
         if (criteria.Shiny != Shiny.Always || encounter is not (EncounterEgg3 or EncounterEgg4) ||
             encounter.Species == (ushort)Species.Wurmple)
             return null;
@@ -465,6 +468,7 @@ public static class APILegality
         const int maxCandidates = 8192;
         for (int i = 0; i < maxCandidates; i++)
         {
+            searched++;
             uint key = (start + (uint)i) & 0x7FFFF;
             uint low = key >> 3;
             uint high = low ^ trainerXor ^ (key & 7);

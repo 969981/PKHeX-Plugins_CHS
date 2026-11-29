@@ -74,3 +74,8 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 ## Phase 14 — independent egg candidate validation
 - Matrix 46221417574: at last query 13/18 jobs passed; no completed failures. Gen3/4 both modes all passed (40 reports). Compare actual JSON from baseline and current runs: old FR shiny 2927.3 -> 2664.5ms, LG 3056.3 -> 1801.0ms, E 3088.2 -> 1775.9ms; source FR 2495.0 -> 2449.9ms, LG 1826.4 -> 1960.4ms, E 1513.1 -> 2153.4ms. Overall wall time varies; no uniform speedup claim. Gen4 source times also rose in these samples; isolate egg bottleneck before further tuning.
 - Enable independent branch push validation for perf/classic-egg-pid, without changing PR #6 head or cancelling its in-flight matrix. Candidate remains unmerged; verify its new build, focused tests and USUM acceptance before promotion.
+
+## Phase 15 — promote egg candidate for real PR validation
+- Matrix 46221417574 finished all 18 jobs successfully. This validates native Gen3/4 Unown changes across all 39 versions, ordinary and shiny modes, both cores. Preserve this complete run as the pre-egg baseline.
+- Independent push workflow for f2d6336 did not expose a run; promote its descendant to PR #6 only after the previous matrix finished. Restore ordinary develop-validation trigger to avoid permanent scratch-branch rules.
+- Add internal direct egg candidate seam with per-call candidate count, friend access restricted to AutoModTests, and seven targeted direct tests (16 calls per case/core). Validate actual fast-path return, candidate bounds, shiny, requested nature, six IVs and final legality, separately from the 72 public Living Dex sample generations. Direct tests prove candidate use but not whole-dex hit rate. Pending new CI.

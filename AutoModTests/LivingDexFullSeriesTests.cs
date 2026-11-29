@@ -48,6 +48,52 @@ public static class LivingDexFullSeriesTests
     [Theory]
     [InlineData(E, (ushort)Species.Treecko)]
     [InlineData(E, (ushort)Species.Torchic)]
+    [InlineData(FR, (ushort)Species.Omanyte)]
+    [InlineData(Pt, (ushort)Species.Turtwig)]
+    [InlineData(Pt, (ushort)Species.Cranidos)]
+    [InlineData(HG, (ushort)Species.NidoranF)]
+    [InlineData(HG, (ushort)Species.NidoranM)]
+    public static void ClassicShinyEggFastPathDirectlySatisfiesCriteria(GameVersion version, ushort species)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        IEncounterable enc = version.Generation == 3
+            ? new EncounterEgg3(species, version)
+            : new EncounterEgg4(species, version);
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Adamant,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31,
+            IV_SPE = 31, IV_SPA = 0, IV_SPD = 31,
+        };
+        int total = 0;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < 16; i++)
+        {
+            var pk = APILegality.TryGenerateClassicShinyEgg(enc, sav, criteria, out int searched);
+            searched.Should().BeInRange(1, 8192);
+            pk.Should().NotBeNull("direct fast path must not depend on random fallback");
+            pk!.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(Nature.Adamant);
+            pk.Species.Should().Be(species);
+            pk.IV_HP.Should().Be(31);
+            pk.IV_ATK.Should().Be(31);
+            pk.IV_DEF.Should().Be(31);
+            pk.IV_SPE.Should().Be(31);
+            pk.IV_SPA.Should().Be(0);
+            pk.IV_SPD.Should().Be(31);
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            total += searched;
+        }
+        System.Console.WriteLine($"Classic egg direct {version} {species}: hits=16/16 candidates={total} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Theory]
+    [InlineData(E, (ushort)Species.Treecko)]
+    [InlineData(E, (ushort)Species.Torchic)]
     [InlineData(E, (ushort)Species.Mudkip)]
     [InlineData(FR, (ushort)Species.Omanyte)]
     [InlineData(FR, (ushort)Species.Kabuto)]
