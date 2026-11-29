@@ -998,7 +998,7 @@ public static class LivingDexFullSeriesTests
         {
             var trainer = new SimpleTrainerInfo(R) { OT = "ALMUT", Gender = gender };
             var template = gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
-            Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+            System.Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
             // Include boundary origins and cases with a rejected first A.
             var origins = new HashSet<uint> { 0, uint.MaxValue };
             for (uint i = 0; i < 128; i++)
@@ -1070,6 +1070,50 @@ public static class LivingDexFullSeriesTests
         accepted.Should().BeGreaterThan(0);
         skippedA.Should().BeGreaterThanOrEqualTo(16);
         System.Console.WriteLine($"BACD_U_AX reversal total={total} accepted={accepted} rejected={rejected} skippedA={skippedA} maxSearched={maxSearched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
+    public static void ClassicFifthAnniversaryTsHatchIdentityAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        var gift = new EncounterGift3(172, 5, R, true)
+        {
+            Moves = new(84,204,298,0), Method = PIDType.BACD_TS,
+            Shiny = Shiny.Always, OriginalTrainerName = "オヤＮＡＭＥ", OriginalTrainerGender = GiftGender3.Only0,
+        };
+        var native = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+        uint origin = 0x81;
+        PCJPFifthAnniversary.IsMatch(172, true, false, (ushort)origin).Should().BeTrue();
+        gift.GenerateSeed32(native, LCRNG.Next2(origin)).Should().BeTrue();
+        native.IsEgg = true;
+        native.RefreshAbility((int)(native.PID & 1));
+        native.RefreshChecksum();
+        native.IsShiny.Should().BeTrue();
+        native.ID32.Should().Be(0u);
+        new LegalityAnalysis(native).Valid.Should().BeTrue();
+        foreach (var recipient in new[]
+        {
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 0, SID16 = 0 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 0 },
+        })
+        {
+            var hatch = gift.ConvertToPKM(recipient, EncounterCriteria.Unrestricted);
+            hatch.PID = native.PID;
+            hatch.IV32 = native.IV32 & 0x3FFFFFFF;
+            hatch.IsEgg = false;
+            hatch.RefreshAbility((int)(hatch.PID & 1));
+            hatch.RefreshChecksum();
+            hatch.ID32.Should().Be(recipient.ID32);
+            hatch.PID.Should().Be(native.PID);
+            uint xor = (uint)(recipient.TID16 ^ recipient.SID16) ^ (native.PID >> 16) ^ (native.PID & 0xFFFF);
+            hatch.IsShiny.Should().Be(xor < 8);
+            var la = new LegalityAnalysis(hatch);
+            System.Console.WriteLine($"PCJP TS hatch identity TID={recipient.TID16} SID={recipient.SID16} xor={xor} shiny={hatch.IsShiny} legal={la.Valid} match={la.EncounterOriginal}: {la.Report()}");
+        }
     }
 
     [Fact]
