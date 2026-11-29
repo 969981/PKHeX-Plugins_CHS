@@ -158,16 +158,31 @@ public static class LivingDexFullSeriesTests
         for (int i = 0; i < 25; i++)
         {
             var nature = (Nature)i;
-            if (!Wishmkr.TryGetSeed(nature, out var seed))
+            // Independent expected mapping: calculate PID from each Core seed,
+            // rather than using the faulty fixed-nature index.
+            ushort seed = 0;
+            foreach (var possible in Wishmkr.All9)
             {
-                unavailable++;
-                continue; // The original distribution cannot supply this shiny nature.
+                uint state = possible;
+                if (CommonEvent3.GetRegular(ref state) % 25 == (uint)nature)
+                    seed = possible;
             }
-            seen.Add(seed).Should().BeTrue();
             var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = nature };
             var watch = Stopwatch.StartNew();
-            var pk = gift.ConvertToPKM(sav, criteria);
+            var pk = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, criteria, out int searched);
             watch.Stop();
+            searched.Should().BeInRange(1, 9);
+            if (seed == 0)
+            {
+                unavailable++;
+                pk.Should().BeNull();
+                searched.Should().Be(9);
+                continue;
+            }
+            seen.Add(seed).Should().BeTrue();
+            pk.Should().NotBeNull();
+            if (pk is null)
+                throw new System.InvalidOperationException("Missing supported WISHMKR seed");
             pk.IsShiny.Should().BeTrue();
             pk.Nature.Should().Be(nature);
             pk.TID16.Should().Be(Wishmkr.TrainerID);
@@ -181,7 +196,14 @@ public static class LivingDexFullSeriesTests
             var analysis = new LegalityAnalysis(pk);
             analysis.Valid.Should().BeTrue(analysis.Report());
             analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.ID32.Should().Be((uint)Wishmkr.TrainerID);
-            System.Console.WriteLine($"Classic WISHMKR {nature}: seed={seed:X4} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+            var exact = criteria with { IV_ATK = (sbyte)pk.IV_ATK };
+            var matched = APILegality.TryGenerateClassicWishmkrShiny(gift, sav, exact, out _);
+            matched.Should().NotBeNull();
+            matched!.PID.Should().Be(pk.PID);
+            var impossible = criteria with { IV_ATK = (sbyte)((pk.IV_ATK + 1) % 32) };
+            APILegality.TryGenerateClassicWishmkrShiny(gift, sav, impossible, out int exhausted).Should().BeNull();
+            exhausted.Should().Be(9);
+            System.Console.WriteLine($"Classic WISHMKR {nature}: seed={seed:X4} candidates={searched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
         }
         seen.Should().HaveCount(9);
         unavailable.Should().Be(16);

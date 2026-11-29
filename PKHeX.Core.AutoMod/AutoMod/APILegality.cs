@@ -291,7 +291,14 @@ public static class APILegality
                 }
 
                 var tr = trainerOverride ?? (TradeRestrictions.IsUntradableEncounter(enc) ? dest : GetTrainer(regen, enc, set, dest));
-                var raw = enc.GetPokemonFromEncounter(tr, criteria, set);
+                // A shiny WISHMKR has exactly nine seeds. Exhaust that distribution
+                // without falling back to its incorrect fixed-nature shortcut.
+                // Explicit seed requests retain their existing path.
+                var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
+                    ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
+                    : enc.GetPokemonFromEncounter(tr, criteria, set);
+                if (raw is null)
+                    break; // No matching WISHMKR seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
                 {
                     raw.Language = tr.Language;
@@ -500,6 +507,52 @@ public static class APILegality
             var analysis = new LegalityAnalysis(candidate);
             if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
                 analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.Channel })
+                return candidate;
+        }
+        return null;
+    }
+
+    private static bool IsClassicWishmkrShiny(IEncounterable encounter, EncounterCriteria criteria) =>
+        encounter is EncounterGift3 { Species: (ushort)Species.Jirachi, Method: PIDType.BACD_R,
+            ID32: Wishmkr.TrainerID, OriginalTrainerName: "WISHMKR", Shiny: Shiny.Random } &&
+        criteria.Shiny.IsShiny();
+
+    // Use the Core seed writer, but select by the actual generated nature.
+    // The pinned Core nature-to-seed table swaps Timid and Serious.
+    internal static PK3? TryGenerateClassicWishmkrShiny(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicWishmkrShiny(encounter, criteria) || encounter is not EncounterGift3 gift)
+            return null;
+
+        PK3? template = null;
+        foreach (var seed in Wishmkr.All9)
+        {
+            searched++;
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegular(ref state);
+            if (!ShinyUtil.GetIsShiny3(gift.ID32, pid))
+                continue;
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+            var candidate = (PK3)template.Clone();
+            EncounterGift3.GenerateWishmkr(candidate, seed);
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (candidate.IsShiny && candidate.PID == pid && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, ID32: Wishmkr.TrainerID })
                 return candidate;
         }
         return null;
