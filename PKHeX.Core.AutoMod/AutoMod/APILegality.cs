@@ -111,6 +111,19 @@ public static class APILegality
 
     private static bool InvocationExpired() => ActiveBudget.Value?.Expired == true;
 
+    internal static IDisposable EnterSearchBudget(int timeoutSeconds, CancellationToken cancellationToken) =>
+        new SearchBudgetScope(timeoutSeconds, cancellationToken);
+
+    private sealed class SearchBudgetScope : IDisposable
+    {
+        private readonly LegalizationBudget? previous = ActiveBudget.Value;
+
+        public SearchBudgetScope(int timeoutSeconds, CancellationToken cancellationToken) =>
+            ActiveBudget.Value = new LegalizationBudget(Math.Max(0, timeoutSeconds), cancellationToken);
+
+        public void Dispose() => ActiveBudget.Value = previous;
+    }
+
     /// <summary>
     /// Settings
     /// </summary>
@@ -798,12 +811,15 @@ public static class APILegality
             (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2)))
             return null;
 
+        CheckSearchBudget();
         const uint tid = 40122;
         const int maxCandidates = 1 << 24;
         uint start = Util.Rand32();
         PK3? template = null;
         for (int i = 0; i < maxCandidates; i++)
         {
+            if ((i & 1023) == 0)
+                CheckSearchBudget();
             searched++;
             uint seed = unchecked(start + (uint)i * 0x9E3779B9u);
             uint state = seed;
@@ -823,6 +839,7 @@ public static class APILegality
             if (!ChannelJirachi.IsPossible(seed))
                 continue;
 
+            CheckSearchBudget();
             template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
             var candidate = (PK3)template.Clone();
             EncounterGift3.SetValuesFromSeedChannel(candidate, seed);
@@ -852,6 +869,7 @@ public static class APILegality
         PK3? template = null;
         foreach (var seed in Wishmkr.All9)
         {
+            CheckSearchBudget();
             searched++;
             uint state = seed;
             uint pid = CommonEvent3.GetRegular(ref state);
@@ -921,6 +939,7 @@ public static class APILegality
 
         // Preserve the actual IV criteria (including constrained breeding IVs)
         // and all other settings while avoiding the rare-shiny random loop.
+        CheckSearchBudget();
         var pk = encounter.ConvertToPKM(trainer, criteria with { Shiny = Shiny.Never });
         if (pk is not (PK3 or PK4))
             return null;
@@ -930,6 +949,8 @@ public static class APILegality
         const int maxCandidates = 8192;
         for (int i = 0; i < maxCandidates; i++)
         {
+            if ((i & 1023) == 0)
+                CheckSearchBudget();
             searched++;
             // A contiguous 8192-key window spans only ~1024 low PID halves,
             // so bit 15 may never change. Split-breed eggs (Nidoran and
@@ -2466,11 +2487,10 @@ public static class APILegality
     public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var previous = ActiveBudget.Value;
         var previousSettings = ActiveSettings.Value;
         ActiveSettings.Value = previousSettings ?? CaptureSettings();
         var timer = Stopwatch.StartNew();
-        ActiveBudget.Value = new LegalizationBudget(Math.Max(0, Timeout), cancellationToken);
+        using var budget = EnterSearchBudget(Timeout, cancellationToken);
         AsyncLegalizationResult Complete(PKM candidate, LegalizationResult status, string stage, string code, string message) =>
             new(candidate, status)
             {
@@ -2512,7 +2532,6 @@ public static class APILegality
         }
         finally
         {
-            ActiveBudget.Value = previous;
             ActiveSettings.Value = previousSettings;
         }
     }

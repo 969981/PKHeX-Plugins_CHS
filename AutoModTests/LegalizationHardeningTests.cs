@@ -76,6 +76,41 @@ public static class LegalizationHardeningTests
         Assert.Equal("DeadlineExceeded", other.Failure?.Code);
     }
     [Fact]
+    public static void ClassicFastPathsRespectActiveCancellation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var save = BlankSaveFile.Get(GameVersion.R, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        var channel = new EncounterGift3((ushort)Species.Jirachi, 5, GameVersion.RS, false, met: 0)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.Channel, TID16 = 40122,
+            Shiny = Shiny.Random, OriginalTrainerName = "CHANNEL", OriginalTrainerGender = GiftGender3.RandAlgo,
+        };
+        var wish = new EncounterGift3((ushort)Species.Jirachi, 5, GameVersion.R)
+        {
+            Moves = new(273, 93, 156, 0), Method = PIDType.BACD_R, ID32 = Wishmkr.TrainerID,
+            Shiny = Shiny.Random, OriginalTrainerName = "WISHMKR", OriginalTrainerGender = GiftGender3.Only0,
+            Language = (int)LanguageID.English,
+        };
+        var egg = new EncounterEgg3((ushort)Species.Pikachu, GameVersion.R);
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
+        using var cts = new CancellationTokenSource();
+        using (APILegality.EnterSearchBudget(15, cts.Token))
+        {
+            cts.Cancel();
+            Assert.ThrowsAny<OperationCanceledException>(() => APILegality.TryGenerateClassicChannelShiny(channel, save, criteria, out _));
+            Assert.ThrowsAny<OperationCanceledException>(() => APILegality.TryGenerateClassicWishmkrShiny(wish, save, criteria, out _));
+            Assert.ThrowsAny<OperationCanceledException>(() => APILegality.TryGenerateClassicShinyEgg(egg, save, criteria, out _));
+        }
+        var next = APILegality.TryGenerateClassicWishmkrShiny(wish, save, criteria with { Nature = Nature.Timid }, out _);
+        Assert.NotNull(next);
+        Assert.Equal(Nature.Timid, next!.Nature);
+        Assert.True(new LegalityAnalysis(next).Valid);
+    }
+
+    [Fact]
     public static void AsyncBudgetIsCapturedBeforeScheduling()
     {
         using var scope = APILegality.EnterSettingsScope();
