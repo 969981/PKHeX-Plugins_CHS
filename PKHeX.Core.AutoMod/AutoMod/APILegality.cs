@@ -634,9 +634,11 @@ public static class APILegality
                         ? TryGenerateClassicBerryFix(enc, tr, criteria, out _)
                         : !regen.SeedFilters.Any() && IsClassicRestrictedAnti(enc)
                             ? TryGenerateClassicRestrictedAnti(enc, tr, criteria, out _)
-                            : !regen.SeedFilters.Any() && IsClassicMystry(enc)
-                                ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
-                                : enc.GetPokemonFromEncounter(tr, criteria, set);
+                            : !regen.SeedFilters.Any() && IsClassicNegaiBoshi(enc)
+                                ? TryGenerateClassicNegaiBoshi(enc, tr, criteria, out _)
+                                : !regen.SeedFilters.Any() && IsClassicMystry(enc)
+                                    ? TryGenerateClassicMystry(enc, tr, criteria, out _) ?? enc.GetPokemonFromEncounter(tr, criteria, set)
+                                    : enc.GetPokemonFromEncounter(tr, criteria, set);
                 if (raw is null)
                     break; // A finite distribution has no matching legal seed; try the next encounter.
                 if (raw.OriginalTrainerName.Length == 0 || (enc.Context == EntityContext.Gen1 && enc is EncounterSlot1 or EncounterStatic1 && enc.Species != (ushort)Species.Porygon))
@@ -1178,6 +1180,68 @@ public static class APILegality
                 analysis.EncounterOriginal is EncounterGift3 actual &&
                 actual.Method == PIDType.BACD_R && actual.IsEgg && actual.ID32 == gift.ID32 &&
                 actual.OriginalTrainerName == gift.OriginalTrainerName)
+                return candidate;
+        }
+        return null;
+    }
+
+    // The 2003 Negai Boshi table has only one result. Its restricted origin
+    // advances two RNG calls before generating the anti-shiny PID and IVs.
+    private static bool IsClassicNegaiBoshi(IEncounterable encounter) =>
+        encounter is EncounterGift3
+        {
+            Species: (ushort)Species.Jirachi, Version: GameVersion.R,
+            IsEgg: false, Method: PIDType.BACD_TA, ID32: 30719,
+            OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Only0,
+            Shiny: Shiny.Never,
+        };
+
+    internal static PK3? TryGenerateClassicNegaiBoshi(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (!IsClassicNegaiBoshi(encounter) || encounter is not EncounterGift3 gift || criteria.Shiny.IsShiny())
+            return null;
+
+        CheckSearchBudget();
+        uint start = Util.Rand32() & 0xFFFF;
+        uint idXor = (gift.ID32 & 0xFFFF) ^ (gift.ID32 >> 16);
+        PK3? template = null;
+        for (int i = 0; i < 65536; i++)
+        {
+            if ((i & 255) == 0)
+                CheckSearchBudget();
+            searched++;
+            uint origin = (start + (uint)i) & 0xFFFF;
+            uint seed = LCRNG.Next2(origin);
+            uint state = seed;
+            uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
+            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
+                continue;
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            CheckSearchBudget();
+            template ??= gift.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var candidate = (PK3)template.Clone();
+            if (!gift.GenerateSeed32(candidate, seed))
+                continue;
+            candidate.OriginalTrainerGender = 0;
+            candidate.RefreshAbility((int)(candidate.PID & 1));
+            candidate.RefreshChecksum();
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(candidate.Gender))
+                continue;
+            if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(candidate.AbilityNumber >> 1))
+                continue;
+            var analysis = new LegalityAnalysis(candidate);
+            if (!candidate.IsShiny && candidate.PID == pid &&
+                (candidate.IV32 & 0x3FFFFFFF) == iv32 && analysis.Valid &&
+                analysis.EncounterOriginal is EncounterGift3
+                {
+                    Method: PIDType.BACD_TA, ID32: 30719,
+                    OriginalTrainerName: "ネガイボシ", OriginalTrainerGender: GiftGender3.Only0,
+                })
                 return candidate;
         }
         return null;

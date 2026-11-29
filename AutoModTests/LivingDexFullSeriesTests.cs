@@ -707,6 +707,116 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicFifthAnniversaryTableCompleteDomain()
+    {
+        // Exact independent enumeration of the fixed upstream weighted table.
+        var expected = new int[] { 6557, 1638, 6551, 1646, 8195, 8190, 8189, 8192, 8190, 8188 };
+        var counts = new int[10];
+        ushort[] species = { 172, 371, 359, 280 };
+        for (uint origin = 0; origin < 65536; origin++)
+        {
+            uint state = origin;
+            uint first = LCRNG.Next16(ref state), second = LCRNG.Next16(ref state);
+            uint a = ((first << 2) & 0xFFFF) + first;
+            uint b = (second << 1) + (a >> 16);
+            b += first + (b >> 16);
+            uint weight = (1000 * (b & 0xFFFF)) >> 16;
+            uint entry = weight / 125;
+            uint index = entry >> 1;
+            bool wish = (entry & 1) != 0;
+            bool shiny = index == 0 && weight % 125 >= 100;
+            var result = PCJPFifthAnniversary.GetResult((ushort)origin);
+            result.Index.Should().Be(index);
+            result.Wish.Should().Be(wish);
+            result.Shiny.Should().Be(shiny);
+            PCJPFifthAnniversary.IsMatch(species[index], shiny, wish, (ushort)origin).Should().BeTrue();
+            LCRNG.Prev2(state).Should().Be(origin);
+            int bucket = index == 0 ? (wish ? 2 : 0) + (shiny ? 1 : 0) : (int)(entry + 2);
+            counts[bucket]++;
+        }
+        counts.Should().Equal(expected);
+        System.Console.WriteLine($"BACD table domain counts={string.Join(",", counts)} total={counts.Sum()}");
+    }
+
+    [Fact]
+    public static void ClassicNegaiBoshiTableSeedFastPath()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3(385, 5, R)
+        {
+            Moves = new(273,93,156,0), Method = PIDType.BACD_TA, ID32 = 30719,
+            OriginalTrainerName = "ネガイボシ", OriginalTrainerGender = GiftGender3.Only0,
+            Language = (byte)LanguageID.Japanese, Shiny = Shiny.Never,
+        };
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Never };
+        var template = gift.ConvertToPKM(sav, criteria);
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < 25; i++)
+        {
+            var nature = (Nature)i;
+            var candidate = APILegality.TryGenerateClassicNegaiBoshi(gift, sav, criteria with { Nature = nature }, out int searched);
+            candidate.Should().NotBeNull($"nature {nature}");
+            candidate!.Nature.Should().Be(nature);
+            candidate.IsShiny.Should().BeFalse();
+            searched.Should().BeInRange(1, 65536);
+            new LegalityAnalysis(candidate).Valid.Should().BeTrue();
+        }
+        var samples = new HashSet<uint>();
+        for (int i = 0; i < 32; i++)
+            samples.Add((uint)(i * 65535 / 31));
+        for (uint origin = 0; origin < 65536; origin++)
+        {
+            uint regular = LCRNG.Next2(origin), anti = regular;
+            if (CommonEvent3.GetRegular(ref regular) != CommonEvent3.GetRegularAntishiny(ref anti, 30719))
+            {
+                samples.Add(origin);
+                break;
+            }
+        }
+        int accepted = 0, rejected = 0;
+        foreach (uint origin in samples)
+        {
+            var expected = (PK3)template.Clone();
+            gift.GenerateSeed32(expected, LCRNG.Next2(origin)).Should().BeTrue();
+            expected.OriginalTrainerGender = 0;
+            expected.RefreshAbility((int)(expected.PID & 1));
+            expected.RefreshChecksum();
+            var analysis = new LegalityAnalysis(expected);
+            var request = criteria with
+            {
+                Nature = expected.Nature,
+                IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+                IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+                IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+            };
+            var actual = APILegality.TryGenerateClassicNegaiBoshi(gift, sav, request, out int searched);
+            searched.Should().BeInRange(1, 65536);
+            if (analysis.Valid && analysis.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_TA, ID32: 30719 })
+            {
+                actual.Should().NotBeNull($"origin {origin:X4}");
+                accepted++;
+            }
+            else
+                rejected++;
+            if (actual is not null)
+            {
+                actual.IsShiny.Should().BeFalse();
+                actual.Nature.Should().Be(expected.Nature);
+                (actual.IV32 & 0x3FFFFFFF).Should().Be(expected.IV32 & 0x3FFFFFFF);
+                new LegalityAnalysis(actual).Valid.Should().BeTrue();
+            }
+        }
+        accepted.Should().BeGreaterThan(0);
+        APILegality.TryGenerateClassicNegaiBoshi(gift, sav, criteria with { Shiny = Shiny.Always }, out int locked).Should().BeNull();
+        locked.Should().Be(0);
+        System.Console.WriteLine($"BACD_TA Negai Boshi natures=25 samples={samples.Count} accepted={accepted} rejected={rejected} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
