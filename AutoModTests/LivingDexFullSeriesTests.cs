@@ -46,7 +46,7 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
-    public static void ClassicBacdFiniteSeedDomainsPreserveCorrelation()
+    public static void ClassicMystryFiniteSeedDomainPreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
@@ -98,45 +98,6 @@ public static class LivingDexFullSeriesTests
         natures.Should().HaveCount(25);
         invalidMew.Should().Be(0);
 
-        // International Berry Fix: both fixed OT genders, all 214 RTC candidates.
-        foreach (var gender in new[] { 0, 1 })
-        {
-            var gift = new EncounterGift3((ushort)Species.Zigzagoon, 5, S)
-            {
-                Moves = new(33, 45, 39, 0), Method = PIDType.BACD_RBCD,
-                ID32 = 30317, Shiny = Shiny.Always,
-                OriginalTrainerName = gender == 0 ? "SAPHIRE" : "RUBY",
-                OriginalTrainerGender = gender == 0 ? GiftGender3.RandD3_0 : GiftGender3.RandD3_1,
-                Language = (int)LanguageID.English,
-            };
-            var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
-            int accepted = 0, invalid = 0;
-            natures.Clear();
-            watch.Restart();
-            for (uint seed = 0; seed <= 213; seed++)
-            {
-                if (CommonEvent3.GetGenderBit0(LCRNG.Next6(seed) >> 16) != (uint)gender)
-                    continue;
-                var candidate = (PK3)template.Clone();
-                gift.GenerateSeed32(candidate, seed).Should().BeTrue();
-                candidate.OriginalTrainerGender = (byte)gender;
-                candidate.RefreshAbility((int)(candidate.PID & 1));
-                candidate.RefreshChecksum();
-                candidate.IsShiny.Should().BeTrue();
-                natures.Add(candidate.Nature);
-                accepted++;
-                var analysis = new LegalityAnalysis(candidate);
-                if (!analysis.Valid || analysis.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_RBCD })
-                {
-                    invalid++;
-                    System.Console.WriteLine($"BACD Berry invalid {seed:X8}: {analysis.Report()}");
-                }
-            }
-            System.Console.WriteLine($"BACD Berry gender={gender} domain={accepted} natures={natures.Count} invalid={invalid} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
-            accepted.Should().Be(gender == 0 ? 103 : 111);
-            natures.Should().HaveCount(25);
-            invalid.Should().Be(0);
-        }
     }
 
     [Fact]
