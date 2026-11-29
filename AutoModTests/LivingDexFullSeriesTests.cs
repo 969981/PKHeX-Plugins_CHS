@@ -356,6 +356,92 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicRestrictedEventEggNativeAndHatchedAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var hatchTrainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        // All 15 PokePark BACD_R event egg declarations in pinned Core.
+        var gifts = new EncounterGift3[]
+        {
+            new(54, 5, R, true, 5) { Moves = new(346,10,39,300), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(172, 5, R, true, 5) { Moves = new(84,204,266,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(174, 5, R, true, 5) { Moves = new(47,204,111,321), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(222, 5, R, true, 5) { Moves = new(33,300,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(276, 5, R, true, 5) { Moves = new(64,45,116,297), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(283, 5, R, true, 5) { Moves = new(145,300,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(293, 5, R, true, 5) { Moves = new(1,253,298,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(300, 5, R, true, 5) { Moves = new(45,33,39,205), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(311, 5, R, true, 5) { Moves = new(45,86,346,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(312, 5, R, true, 5) { Moves = new(45,86,300,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(325, 5, R, true, 5) { Moves = new(150,253,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(327, 5, R, true, 5) { Moves = new(33,253,47,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(331, 5, R, true, 5) { Moves = new(40,43,71,227), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(341, 5, R, true, 5) { Moves = new(145,346,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(360, 5, R, true, 5) { Moves = new(150,204,227,321), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+        };
+        gifts.Length.Should().Be(15);
+        foreach (var gift in gifts)
+        {
+            var egg = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            var hatched = gift.ConvertToPKM(hatchTrainer, EncounterCriteria.Unrestricted);
+            egg.IsEgg.Should().BeTrue();
+            egg.Language.Should().Be((int)LanguageID.Japanese);
+            egg.ID32.Should().Be(50318u);
+            egg.OriginalTrainerGender.Should().Be(0);
+            hatched.IsEgg.Should().BeFalse();
+            hatched.ID32.Should().Be(hatchTrainer.ID32);
+            hatched.OriginalTrainerName.Should().Be(hatchTrainer.OT);
+            hatched.OriginalTrainerGender.Should().Be(hatchTrainer.Gender);
+            int nativeValid = 0, hatchValid = 0, nativeShiny = 0, hatchShiny = 0;
+            int nativeRejected = 0, hatchRejected = 0;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < 32; i++)
+            {
+                uint seed = (uint)(i * 65535 / 31);
+                uint state = seed;
+                uint pid = CommonEvent3.GetRegular(ref state);
+                uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+                var native = (PK3)egg.Clone();
+                var hatch = (PK3)hatched.Clone();
+                gift.GenerateSeed32(native, seed).Should().BeTrue();
+                gift.GenerateSeed32(hatch, seed).Should().BeTrue();
+                foreach (var pk in new[] { native, hatch })
+                {
+                    pk.RefreshAbility((int)(pk.PID & 1));
+                    pk.RefreshChecksum();
+                    pk.PID.Should().Be(pid);
+                    (pk.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                }
+                native.ID32.Should().Be(egg.ID32);
+                hatch.ID32.Should().Be(hatched.ID32);
+                if (native.IsShiny) nativeShiny++;
+                if (hatch.IsShiny) hatchShiny++;
+                var n = new LegalityAnalysis(native);
+                var h = new LegalityAnalysis(hatch);
+                if (n.Valid && n.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) nativeValid++;
+                else
+                {
+                    nativeRejected++;
+                    System.Console.WriteLine($"BACD_R egg native rejected species={gift.Species} seed={seed:X4}: {n.Report()}");
+                }
+                if (h.Valid && h.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) hatchValid++;
+                else
+                {
+                    hatchRejected++;
+                    System.Console.WriteLine($"BACD_R egg hatched rejected species={gift.Species} seed={seed:X4}: {h.Report()}");
+                }
+            }
+            nativeValid.Should().BeGreaterThan(0);
+            hatchValid.Should().BeGreaterThan(0);
+            System.Console.WriteLine($"BACD_R egg species={gift.Species} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
