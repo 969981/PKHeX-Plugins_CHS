@@ -130,3 +130,6 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 - PR #7 adc6602 CI 46228863561 passed both Core jobs (82+56+11 each). Matrix 46228863627 still in progress at candidate preparation; no early merge.
 - Build a lazy 426-seed domain from Core's 86 roots and released-sibling predicate. Start at random offset, walk all candidates without replacement, check budget each 32 iterations, prefilter nature, gender, ability, IV, hidden power and shiny lock, materialize only matches using Core GenerateSeed32 plus correlated OT gender and ability. Final full legality and BACD_M source required. Preserve explicit seed requests and existing fallback on no exact match to retain relaxed-build behavior. No changes to Berry Fix or other distributions.
 - Add 25 nature checks, 426 exact IV/nature requests, shiny rejection and full exhaustion for impossible perfect IVs per Core. No measured speedup claimed until CI. Candidate branch based on adc6602; keep separate from running matrix.
+
+## Phase 29 — MYSTRY test compilation correction
+- CI 46229522356 fallback compilation failed CS0103 in LivingDexFullSeriesTests.cs line 157: Math not in scope. Qualify System.Math.Max, preserving all test assertions and production code. No candidate acceptance can be inferred from the failed build. Require fresh dual Core and matrix runs.

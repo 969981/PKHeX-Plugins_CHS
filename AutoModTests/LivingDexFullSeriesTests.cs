@@ -154,7 +154,7 @@ public static class LivingDexFullSeriesTests
                 new LegalityAnalysis(result).Valid.Should().BeTrue();
                 searched.Should().BeInRange(1, 426);
                 totalCandidates += searched;
-                maxCandidates = Math.Max(maxCandidates, searched);
+                maxCandidates = System.Math.Max(maxCandidates, searched);
                 exact++;
             }
         }
