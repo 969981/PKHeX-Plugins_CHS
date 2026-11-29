@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [develop]
   push:
-    branches: ['sync/santacrab2-*']
+    branches: ['sync/santacrab2-*', 'perf/classic-egg-pid']
   workflow_dispatch:
     inputs:
       full_living_dex:
