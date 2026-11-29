@@ -38,10 +38,14 @@ public sealed record LivingDexTargetResult(
     public bool? ActualShiny { get; init; }
     public bool ShinyLockPolicyApplied { get; init; }
     public LivingDexUnownSearch UnownSearch { get; init; }
+    public LivingDexEggSearch EggSearch { get; init; }
 }
 
 /// <summary>Per-target RNG search counters; no shared mutable state.</summary>
 public readonly record struct LivingDexUnownSearch(int ReverseSlots, int CandidatePids, int RandomFallbackCalls, bool AcceptedReverse);
+
+/// <summary>Raw classic shiny egg candidate calls for a single target; not final output provenance.</summary>
+public readonly record struct LivingDexEggSearch(int Attempts, int Hits, int CandidatePids, int FallbackCalls);
 
 public sealed record LivingDexConfigurationDiagnostic
 {

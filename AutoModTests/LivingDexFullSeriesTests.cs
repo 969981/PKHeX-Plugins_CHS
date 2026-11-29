@@ -46,6 +46,58 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(E)]
+    [InlineData(Pt)]
+    public static void ClassicShinyWurmpleBranchAndEggTelemetry(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        IEncounterable enc = version.Generation == 3
+            ? new EncounterEgg3((ushort)Species.Wurmple, version)
+            : new EncounterEgg4((ushort)Species.Wurmple, version);
+        var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = Nature.Adamant };
+        foreach (var branch in new[] { WurmpleEvolution.Silcoon, WurmpleEvolution.Cascoon })
+        {
+            int candidates = 0;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < 64; i++)
+            {
+                var pk = APILegality.TryGenerateClassicShinyEgg(enc, sav, criteria, out int searched, branch);
+                pk.Should().NotBeNull();
+                searched.Should().BeInRange(1, 8192);
+                pk!.IsShiny.Should().BeTrue();
+                pk.Nature.Should().Be(Nature.Adamant);
+                WurmpleUtil.GetWurmpleEvoVal(pk.PID).Should().Be(branch);
+                new LegalityAnalysis(pk).Valid.Should().BeTrue();
+                candidates += searched;
+            }
+            System.Console.WriteLine($"Classic Wurmple {version} {branch}: hits=64/64 candidates={candidates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+
+        foreach (var species in new ushort[] { 265, 266, 267, 268, 269 })
+        {
+            var personal = new SingleSpeciesPersonalTable(GameData.GetPersonal(version), species);
+            var generated = new List<PKM>();
+            var cfg = new LivingDexConfig { IncludeForms = false, SetShiny = true };
+            var report = sav.GenerateLivingDex(personal, cfg, generated.Add, CancellationToken.None);
+            report.FailedTargets.Should().BeEmpty();
+            var pk = generated.Should().ContainSingle().Subject;
+            pk.IsShiny.Should().BeTrue();
+            pk.Species.Should().Be(species);
+            new LegalityAnalysis(pk).Valid.Should().BeTrue();
+            if (species != (ushort)Species.Wurmple)
+                WurmpleUtil.GetWurmpleEvoVal(pk.PID).Should().Be(WurmpleUtil.GetWurmpleEvoGroup(species));
+            var stats = report.TargetResults.Should().ContainSingle().Subject.EggSearch;
+            stats.Attempts.Should().Be(stats.Hits + stats.FallbackCalls);
+            stats.CandidatePids.Should().BeLessThanOrEqualTo(stats.Attempts * 8192);
+            System.Console.WriteLine($"Classic Wurmple dex {version} {species}: attempts={stats.Attempts} hits={stats.Hits} candidates={stats.CandidatePids} fallback={stats.FallbackCalls}");
+        }
+    }
+
+    [Theory]
     [InlineData(E, (ushort)Species.Treecko)]
     [InlineData(E, (ushort)Species.Torchic)]
     [InlineData(FR, (ushort)Species.Omanyte)]
@@ -579,6 +631,15 @@ public static class LivingDexFullSeriesTests
         var report = trainer.GenerateLivingDex(personal, config, generated.Add, CancellationToken.None);
         timer.Stop();
         LivingDexAcceptanceAudit.Write(version, config, generated, report, timer.Elapsed);
+        var eggAttempts = report.TargetResults.Sum(x => x.EggSearch.Attempts);
+        var eggHits = report.TargetResults.Sum(x => x.EggSearch.Hits);
+        var eggFallbacks = report.TargetResults.Sum(x => x.EggSearch.FallbackCalls);
+        var eggCandidates = report.TargetResults.Sum(x => x.EggSearch.CandidatePids);
+        eggAttempts.Should().Be(eggHits + eggFallbacks);
+        eggCandidates.Should().BeLessThanOrEqualTo(eggAttempts * 8192);
+        if (version.Generation is 3 or 4)
+            eggHits.Should().BeGreaterThan(0, "full shiny dex must exercise the classic egg fast path");
+        System.Console.WriteLine($"Classic egg matrix {version}: attempts={eggAttempts} hits={eggHits} candidates={eggCandidates} fallback={eggFallbacks}");
         var failures = string.Join(
             " | ",
             report.TargetResults

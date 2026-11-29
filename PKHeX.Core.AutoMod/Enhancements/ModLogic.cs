@@ -416,13 +416,14 @@ public static class ModLogic
             result.ProcessedTargets++;
             var customBuild = FindCustomShowdownBuild(customBuilds, species, form);
             long started = collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
+            using var eggScope = collectDiagnostics ? APILegality.BeginClassicEggSearch() : null;
             var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport, out var rngSearch);
             double elapsed = collectDiagnostics ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : 0;
             if (pk is null)
             {
                 var failure = new LivingDexTarget(species, form, formarg);
                 if (collectDiagnostics)
-                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch });
+                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, EggSearch = eggScope?.Snapshot ?? default });
                 if (cfg.IncludeForms)
                     result.Failures.Add(failure);
                 else
@@ -432,7 +433,7 @@ public static class ModLogic
 
             var accepted = pk;
             if (collectDiagnostics)
-                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
+                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, EggSearch = eggScope?.Snapshot ?? default, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
             if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                 continue;
 

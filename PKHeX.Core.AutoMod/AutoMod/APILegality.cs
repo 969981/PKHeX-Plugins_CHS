@@ -433,8 +433,12 @@ public static class APILegality
             if (tr.Language == (byte)LanguageID.Japanese)
                 tr = tr.MutateLanguage(LanguageID.English, tr.Version);
         }
-        var basepkm = TryGenerateClassicShinyEgg(enc, tr, criteria, out _)
-            ?? enc.ConvertToPKM(tr, criteria);
+        var branch = enc.Species == (ushort)Species.Wurmple
+            ? WurmpleUtil.GetWurmpleEvoGroup(set.Species) : WurmpleEvolution.None;
+        var fastEgg = TryGenerateClassicShinyEgg(enc, tr, criteria, out int searched, branch);
+        if (searched > 0)
+            ClassicEggSearchCurrent.Value?.Record(searched, fastEgg is not null);
+        var basepkm = fastEgg ?? enc.ConvertToPKM(tr, criteria);
 
         // If the encounter is a Wurmple, we need to make sure the evolution is correct.
         if (enc.Species == (int)Species.Wurmple && set.Species != (int)Species.Wurmple)
@@ -450,11 +454,41 @@ public static class APILegality
     // Gen3/4 egg templates explicitly permit independent PID and IVs.
     // Preserve Core's hatch data and generated IVs, and solve the shiny PID
     // directly. Do not use this for fixed gifts, wild or static encounters.
-    internal static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
+
+    internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
+
+    // One scope per diagnosed target; flows only through its execution context.
+    // Count raw candidate calls, not final accepted Living Dex outputs.
+    internal sealed class ClassicEggSearchScope : IDisposable
+    {
+        private readonly ClassicEggSearchScope? previous;
+        private int attempts, hits, candidates, fallbacks;
+        internal ClassicEggSearchScope()
+        {
+            previous = ClassicEggSearchCurrent.Value;
+            ClassicEggSearchCurrent.Value = this;
+        }
+        internal void Record(int searched, bool hit)
+        {
+            Interlocked.Increment(ref attempts);
+            Interlocked.Add(ref candidates, searched);
+            if (hit)
+                Interlocked.Increment(ref hits);
+            else
+                Interlocked.Increment(ref fallbacks);
+        }
+        internal LivingDexEggSearch Snapshot => new(
+            Volatile.Read(ref attempts), Volatile.Read(ref hits),
+            Volatile.Read(ref candidates), Volatile.Read(ref fallbacks));
+        public void Dispose() => ClassicEggSearchCurrent.Value = previous;
+    }
+
+    internal static PKM? TryGenerateClassicShinyEgg(IEncounterable encounter, ITrainerInfo trainer, EncounterCriteria criteria, out int searched, WurmpleEvolution branch = WurmpleEvolution.None)
     {
         searched = 0;
         if (criteria.Shiny != Shiny.Always || encounter is not (EncounterEgg3 or EncounterEgg4) ||
-            encounter.Species == (ushort)Species.Wurmple)
+            (branch != WurmpleEvolution.None && encounter.Species != (ushort)Species.Wurmple))
             return null;
 
         // Preserve the actual IV criteria (including constrained breeding IVs)
@@ -477,6 +511,8 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ trainerXor ^ (key & 7);
             uint pid = (high << 16) | low;
+            if (branch != WurmpleEvolution.None && WurmpleUtil.GetWurmpleEvoVal(pid) != branch)
+                continue;
             byte gender = EntityGender.GetFromPIDAndRatio(pid, ratio);
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender))
                 continue;
