@@ -479,6 +479,234 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicRestrictedEventEggNativeAndHatchedAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var hatchTrainer = new SimpleTrainerInfo(GameVersion.SW) { OT = "ALMUT" };
+        // All 15 PokePark BACD_R event egg declarations in pinned Core.
+        var gifts = new EncounterGift3[]
+        {
+            new(54, 5, R, true, 5) { Moves = new(346,10,39,300), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(172, 5, R, true, 5) { Moves = new(84,204,266,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(174, 5, R, true, 5) { Moves = new(47,204,111,321), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(222, 5, R, true, 5) { Moves = new(33,300,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(276, 5, R, true, 5) { Moves = new(64,45,116,297), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(283, 5, R, true, 5) { Moves = new(145,300,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(293, 5, R, true, 5) { Moves = new(1,253,298,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(300, 5, R, true, 5) { Moves = new(45,33,39,205), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(311, 5, R, true, 5) { Moves = new(45,86,346,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(312, 5, R, true, 5) { Moves = new(45,86,300,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(325, 5, R, true, 5) { Moves = new(150,253,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(327, 5, R, true, 5) { Moves = new(33,253,47,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(331, 5, R, true, 5) { Moves = new(40,43,71,227), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(341, 5, R, true, 5) { Moves = new(145,346,0,0), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+            new(360, 5, R, true, 5) { Moves = new(150,204,227,321), Method = PIDType.BACD_R, OriginalTrainerName = "ポケパーク", OriginalTrainerGender = GiftGender3.Only0, ID32 = 50318 },
+        };
+        gifts.Length.Should().Be(15);
+        var noNative = new List<ushort>();
+        var noHatch = new List<ushort>();
+        int totalNative = 0, totalHatch = 0, totalSamples = 0, totalHatchLegal = 0, totalEggFlagCleared = 0;
+        int nativeSolved = 0, hatchSolved = 0, ambiguousHatch = 0;
+        foreach (var gift in gifts)
+        {
+            var egg = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+            var hatched = gift.ConvertToPKM(hatchTrainer, EncounterCriteria.Unrestricted);
+            egg.IsEgg.Should().BeTrue();
+            egg.Language.Should().Be((int)LanguageID.Japanese);
+            egg.ID32.Should().Be(50318u);
+            egg.OriginalTrainerGender.Should().Be(0);
+            hatched.IsEgg.Should().BeFalse();
+            hatched.ID32.Should().Be(hatchTrainer.ID32);
+            hatched.OriginalTrainerName.Should().Be(hatchTrainer.OT);
+            hatched.OriginalTrainerGender.Should().Be(hatchTrainer.Gender);
+            int nativeValid = 0, hatchValid = 0, nativeShiny = 0, hatchShiny = 0;
+            int nativeRejected = 0, hatchRejected = 0, hatchLegal = 0, eggFlagCleared = 0;
+            var watch = Stopwatch.StartNew();
+            // Stratified seeds plus the first actually shiny seed for each
+            // trainer identity, when present. The same PID can change shiny state.
+            var samples = new HashSet<uint>();
+            for (int i = 0; i < 32; i++)
+                samples.Add((uint)(i * 65535 / 31));
+            bool foundNativeShiny = false, foundHatchShiny = false;
+            for (uint seed = 0; seed < 65536 && (!foundNativeShiny || !foundHatchShiny); seed++)
+            {
+                uint state = seed;
+                uint pid = CommonEvent3.GetRegular(ref state);
+                if (!foundNativeShiny && ShinyUtil.GetIsShiny3(egg.ID32, pid))
+                {
+                    samples.Add(seed);
+                    foundNativeShiny = true;
+                }
+                if (!foundHatchShiny && ShinyUtil.GetIsShiny3(hatched.ID32, pid))
+                {
+                    samples.Add(seed);
+                    foundHatchShiny = true;
+                }
+            }
+            foreach (uint seed in samples)
+            {
+                uint state = seed;
+                uint pid = CommonEvent3.GetRegular(ref state);
+                uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+                var native = (PK3)egg.Clone();
+                var hatch = (PK3)hatched.Clone();
+                gift.GenerateSeed32(native, seed).Should().BeTrue();
+                gift.GenerateSeed32(hatch, seed).Should().BeTrue();
+                // PK3 IV32 also stores IsEgg at bit 30 and AbilityBit at bit 31.
+                // GenerateSeed32 replaces the full word with 30-bit IV data.
+                if (!native.IsEgg) eggFlagCleared++;
+                native.IsEgg = true;
+                native.IsEgg.Should().BeTrue();
+                native.FlagIsEgg.Should().BeTrue();
+                hatch.IsEgg.Should().BeFalse();
+                foreach (var pk in new[] { native, hatch })
+                {
+                    pk.RefreshAbility((int)(pk.PID & 1));
+                    pk.RefreshChecksum();
+                    pk.PID.Should().Be(pid);
+                    (pk.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                }
+                native.IsEgg.Should().BeTrue();
+                native.FlagIsEgg.Should().BeTrue();
+                native.OriginalTrainerName.Should().Be(egg.OriginalTrainerName);
+                native.ID32.Should().Be(egg.ID32);
+                hatch.IsEgg.Should().BeFalse();
+                hatch.ID32.Should().Be(hatched.ID32);
+                if (native.IsShiny) nativeShiny++;
+                if (hatch.IsShiny) hatchShiny++;
+                var n = new LegalityAnalysis(native);
+                var h = new LegalityAnalysis(hatch);
+                if (h.Valid) hatchLegal++;
+                var nativeRequest = EncounterCriteria.Unrestricted with
+                {
+                    Nature = native.Nature, Shiny = native.IsShiny ? Shiny.Always : Shiny.Never,
+                    IV_HP = (sbyte)native.IV_HP, IV_ATK = (sbyte)native.IV_ATK,
+                    IV_DEF = (sbyte)native.IV_DEF, IV_SPE = (sbyte)native.IV_SPE,
+                    IV_SPA = (sbyte)native.IV_SPA, IV_SPD = (sbyte)native.IV_SPD,
+                };
+                var solved = APILegality.TryGenerateClassicRestrictedEventEgg(gift, sav, nativeRequest, out int searched);
+                solved.Should().NotBeNull($"native species {gift.Species}, seed {seed:X4}");
+                solved!.IsEgg.Should().BeTrue();
+                solved.FlagIsEgg.Should().BeTrue();
+                solved.IsShiny.Should().Be(native.IsShiny);
+                solved.Nature.Should().Be(native.Nature);
+                (solved.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                new LegalityAnalysis(solved).Valid.Should().BeTrue();
+                searched.Should().BeInRange(1, 65536);
+                nativeSolved++;
+                var hatchRequest = nativeRequest with { Shiny = hatch.IsShiny ? Shiny.Always : Shiny.Never };
+                var solvedHatch = APILegality.TryGenerateClassicRestrictedEventEgg(gift, hatchTrainer, hatchRequest, out int hatchSearched);
+                if (gift.Species == (ushort)Species.Skitty)
+                {
+                    solvedHatch.Should().BeNull();
+                    hatchSearched.Should().Be(0);
+                    h.Valid.Should().BeTrue();
+                    h.EncounterOriginal.Should().BeOfType<EncounterGift3>();
+                    var overlapping = (EncounterGift3)h.EncounterOriginal;
+                    overlapping.Method.Should().Be(PIDType.BACD_U);
+                    overlapping.OriginalTrainerName.Should().Be("ＡＺＵＳＡ");
+                    ambiguousHatch++;
+                }
+                else
+                {
+                    solvedHatch.Should().NotBeNull($"hatched species {gift.Species}, seed {seed:X4}");
+                    solvedHatch!.IsEgg.Should().BeFalse();
+                    solvedHatch.ID32.Should().Be(hatched.ID32);
+                    solvedHatch.IsShiny.Should().Be(hatch.IsShiny);
+                    solvedHatch.Nature.Should().Be(hatch.Nature);
+                    (solvedHatch.IV32 & 0x3FFFFFFF).Should().Be(iv32);
+                    new LegalityAnalysis(solvedHatch).Valid.Should().BeTrue();
+                    hatchSearched.Should().BeInRange(1, 65536);
+                    hatchSolved++;
+                }
+                if (n.Valid && n.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) nativeValid++;
+                else
+                {
+                    nativeRejected++;
+                    if (nativeRejected == 1)
+                    {
+                        var match = n.EncounterOriginal;
+                        System.Console.WriteLine($"BACD_R egg native rejected species={gift.Species} seed={seed:X4} enc={match.GetType().Name} version={match.Version} moves={native.Move1},{native.Move2},{native.Move3},{native.Move4} id={native.ID32} OT={native.OriginalTrainerName} lang={native.Language} met={native.MetLocation}/{native.MetLevel}: {n.Report()}");
+                        if (match is EncounterGift3 g)
+                            System.Console.WriteLine($"BACD_R egg native match method={g.Method} id={g.ID32} OT={g.OriginalTrainerName} moves={g.Moves} egg={g.IsEgg}");
+                    }
+                }
+                if (h.Valid && h.EncounterOriginal is EncounterGift3 { Method: PIDType.BACD_R, IsEgg: true }) hatchValid++;
+                else
+                {
+                    hatchRejected++;
+                    if (hatchRejected == 1)
+                    {
+                        var match = h.EncounterOriginal;
+                        System.Console.WriteLine($"BACD_R egg hatched rejected species={gift.Species} seed={seed:X4} enc={match.GetType().Name} version={match.Version} moves={hatch.Move1},{hatch.Move2},{hatch.Move3},{hatch.Move4} id={hatch.ID32} OT={hatch.OriginalTrainerName} lang={hatch.Language} met={hatch.MetLocation}/{hatch.MetLevel}: {h.Report()}");
+                        if (match is EncounterGift3 g)
+                            System.Console.WriteLine($"BACD_R egg hatched match method={g.Method} id={g.ID32} OT={g.OriginalTrainerName} moves={g.Moves} egg={g.IsEgg}");
+                    }
+                }
+            }
+            if (nativeValid == 0) noNative.Add(gift.Species);
+            if (hatchValid == 0) noHatch.Add(gift.Species);
+            totalNative += nativeValid;
+            totalHatch += hatchValid;
+            totalHatchLegal += hatchLegal;
+            totalEggFlagCleared += eggFlagCleared;
+            totalSamples += samples.Count;
+            System.Console.WriteLine($"BACD_R egg species={gift.Species} samples={samples.Count} eggFlagCleared={eggFlagCleared} nativeValid={nativeValid} nativeRejected={nativeRejected} hatchLegal={hatchLegal} hatchValid={hatchValid} hatchRejected={hatchRejected} nativeShiny={nativeShiny} hatchShiny={hatchShiny} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        }
+        System.Console.WriteLine($"BACD_R egg totals templates={gifts.Length} samples={totalSamples} eggFlagCleared={totalEggFlagCleared} nativeValid={totalNative} hatchLegal={totalHatchLegal} hatchValid={totalHatch} noNative={string.Join(",", noNative)} noHatch={string.Join(",", noHatch)}");
+        // Preserve the original acceptance gate, but report all templates before
+        // failing. Do not treat a move-verifier failure as a legal output.
+        totalEggFlagCleared.Should().Be(totalSamples, "Core seed writer overwrites PK3 egg metadata");
+        totalHatchLegal.Should().Be(totalSamples, "all hatched samples must remain legal");
+        noNative.Should().BeEmpty("all native templates must match their exact distribution");
+        noHatch.Should().Equal(new ushort[] { 300 });
+        totalNative.Should().Be(totalSamples);
+        totalHatch.Should().Be(totalSamples - ambiguousHatch);
+        nativeSolved.Should().Be(totalSamples);
+        hatchSolved.Should().Be(totalHatch);
+        System.Console.WriteLine($"BACD_R egg solver native={nativeSolved} hatch={hatchSolved} ambiguous={ambiguousHatch}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static void ClassicRestrictedEventEggPublicDispatch(bool shiny)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        // Restrict the encounter, not just the species: a normal bred Psyduck
+        // cannot prove that the event-egg production dispatch was exercised.
+        var text = "Psyduck\nLevel: 5\nEgg: Yes\nShiny: " + (shiny ? "Yes" : "No") +
+            "\n~=ID32=50318\n~=Method=BACD_R\n- Water Sport\n- Scratch\n- Tail Whip\n- Mud Sport";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        set.Regen.EncounterFilters.Count.Should().Be(2);
+        var result = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), set);
+        result.Status.Should().Be(LegalizationResult.Regenerated);
+        result.Created.Should().BeOfType<PK3>();
+        var egg = (PK3)result.Created;
+        egg.IsEgg.Should().BeTrue();
+        egg.FlagIsEgg.Should().BeTrue();
+        egg.IsShiny.Should().Be(shiny);
+        egg.ID32.Should().Be(50318u);
+        egg.Language.Should().Be((int)LanguageID.Japanese);
+        egg.OriginalTrainerName.Should().Be("ポケパーク");
+        var analysis = new LegalityAnalysis(egg);
+        analysis.Valid.Should().BeTrue(analysis.Report());
+        analysis.EncounterOriginal.Should().BeOfType<EncounterGift3>();
+        var gift = (EncounterGift3)analysis.EncounterOriginal;
+        gift.Method.Should().Be(PIDType.BACD_R);
+        gift.ID32.Should().Be(50318u);
+        System.Console.WriteLine($"BACD_R public egg shiny={shiny} pid={egg.PID:X8} iv={egg.IV32 & 0x3FFFFFFF:X8} legal={analysis.Valid}");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
