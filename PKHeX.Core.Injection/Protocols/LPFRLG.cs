@@ -57,8 +57,9 @@ public sealed class LPFRLG : InjectionBase
     {
         var boxoffbytes = psb.com.ReadBytes(GetB1S1Offset(psb.Version), offsetPointerSize);
         var boxoff = BitConverter.ToUInt32(boxoffbytes);
-        boxoff -= fakeHeap;
-        boxoff += startingOffset;
+        if (boxoff < fakeHeap || boxoff == 0)
+            throw new System.IO.InvalidDataException("Invalid FRLG box pointer.");
+        boxoff = checked(boxoff - fakeHeap + startingOffset);
         return boxoff;
     }
 
@@ -74,7 +75,9 @@ public sealed class LPFRLG : InjectionBase
     {
         var boxoff = GetBoxOffset(psb);
         var slotsize = RamOffsets.GetSlotSize(psb.Version);
-        var slotstart = boxoff + (ulong)(slot * slotsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        if ((uint)slot >= (uint)psb.SlotCount) throw new ArgumentOutOfRangeException(nameof(slot));
+        var slotstart = checked((ulong)boxoff + ((ulong)box * (ulong)psb.SlotCount + (ulong)slot) * (ulong)slotsize);
         return psb.com.ReadBytes(slotstart + slotOffset, slotsize);
     }
 
@@ -82,7 +85,9 @@ public sealed class LPFRLG : InjectionBase
     {
         var boxoff = GetBoxOffset(psb);
         var slotsize = RamOffsets.GetSlotSize(psb.Version);
-        var slotstart = boxoff + (ulong)(slot * slotsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        if ((uint)slot >= (uint)psb.SlotCount) throw new ArgumentOutOfRangeException(nameof(slot));
+        var slotstart = checked((ulong)boxoff + ((ulong)box * (ulong)psb.SlotCount + (ulong)slot) * (ulong)slotsize);
         psb.com.WriteBytes(data, slotstart + slotOffset);
     }
 
@@ -137,9 +142,9 @@ public sealed class LPFRLG : InjectionBase
         var offsetAccessor = offsets.Name == "LargeBlock" ? GetLargeBlockOffset(psb.Version) : GetSmallBlockOffset(psb.Version);
         var blockoffbytes = psb.com.ReadBytes(offsetAccessor, offsetPointerSize);
         var blockoff = BitConverter.ToUInt32(blockoffbytes);
-        blockoff -= fakeHeap;
-        blockoff += startingOffset;
-        blockoff += (uint)offsets.Offset;
+        if (blockoff < fakeHeap || blockoff == 0)
+            throw new System.IO.InvalidDataException("Invalid FRLG block pointer.");
+        blockoff = checked(blockoff - fakeHeap + startingOffset + (uint)offsets.Offset);
         return blockoff;
     }
     public static object ConvertValue(PropertyInfo info, Span<byte> bytes)

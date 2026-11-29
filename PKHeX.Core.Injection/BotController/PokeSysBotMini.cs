@@ -25,7 +25,11 @@ public sealed class PokeSysBotMini(LiveHeXVersion lv, ICommunicator communicator
     /// <param name="box">The box index. / 箱子索引。</param>
     /// <param name="slot">The slot index. / 槽位索引。</param>
     /// <returns>The calculated memory offset. / 计算出的内存偏移量。</returns>
-    public ulong GetSlotOffset(int box, int slot) => GetBoxOffset(box) + (ulong)((SlotSize + GapSize) * slot);
+    public ulong GetSlotOffset(int box, int slot)
+    {
+        ValidateSlotIndex(slot);
+        return checked(GetBoxOffset(box) + (ulong)(SlotSize + GapSize) * (ulong)slot);
+    }
 
     /// <summary>
     /// Calculates the memory offset for a specific box.
@@ -33,7 +37,24 @@ public sealed class PokeSysBotMini(LiveHeXVersion lv, ICommunicator communicator
     /// </summary>
     /// <param name="box">The box index. / 箱子索引。</param>
     /// <returns>The calculated memory offset. / 计算出的内存偏移量。</returns>
-    public ulong GetBoxOffset(int box) => (ulong)BoxStart + (ulong)((SlotSize + GapSize) * SlotCount * box);
+    public ulong GetBoxOffset(int box)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        if (BoxStart <= 0) throw new InvalidOperationException("No valid fixed box offset for this version.");
+        return checked((ulong)BoxStart + (ulong)(SlotSize + GapSize) * (ulong)SlotCount * (ulong)box);
+    }
+
+    private void ValidateSlotIndex(int slot)
+    {
+        if ((uint)slot >= (uint)SlotCount) throw new ArgumentOutOfRangeException(nameof(slot));
+    }
+
+    private void ValidateWrite(int box)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        if (!Connected || Version == LiveHeXVersion.Unknown)
+            throw new InvalidOperationException("No validated connected game session.");
+    }
 
     /// <summary>
     /// Reads data from a specific slot.
@@ -64,10 +85,20 @@ public sealed class PokeSysBotMini(LiveHeXVersion lv, ICommunicator communicator
     /// <param name="data">The data to send. / 要发送的数据。</param>
     /// <param name="box">The box index. / 箱子索引。</param>
     /// <param name="slot">The slot index. / 槽位索引。</param>
-    public void SendSlot(ReadOnlySpan<byte> data, int box, int slot) => Injector.SendSlot(this, data, box, slot);
+    public void SendSlot(ReadOnlySpan<byte> data, int box, int slot)
+    {
+        ValidateWrite(box);
+        ValidateSlotIndex(slot);
+        int expected = GameSlotLayout.GetWritePayloadSize(Version);
+        if (data.Length != expected)
+            throw new System.IO.InvalidDataException($"Slot payload length {data.Length}; expected {expected}.");
+        Injector.SendSlot(this, data, box, slot);
+    }
 
     public void SendBox(Span<byte> boxData, int box)
     {
+        ValidateWrite(box);
+        GameSlotLayout.ValidateBoxPayload(Version, boxData.Length);
         Injector.SendBox(this, boxData, box);
     }
 

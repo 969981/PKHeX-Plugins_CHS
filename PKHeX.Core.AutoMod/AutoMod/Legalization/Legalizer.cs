@@ -88,7 +88,11 @@ public static class Legalizer
     /// </summary>
     public static AutoModErrorCode ImportToExisting(this SaveFile tr, IReadOnlyList<RegenTemplate> sets, IList<PKM> arr, out List<RegenTemplate> invalidAPISets, out List<RegenTemplate> timedoutSets, int start = 0, bool overwrite = true)
     {
-        var emptySlots = overwrite ? [.. Enumerable.Range(start, sets.Count).Where(set => set < arr.Count)] : FindAllEmptySlots(arr, start);
+        ArgumentOutOfRangeException.ThrowIfNegative(start);
+        int limit = Math.Min(arr.Count, tr.SlotCount);
+        var emptySlots = Enumerable.Range(Math.Min(start, limit), Math.Max(0, limit - start))
+            .Where(i => !tr.IsBoxSlotOverwriteProtected(i) && (overwrite || arr[i].Species == 0))
+            .Take(sets.Count).ToList();
         invalidAPISets = [];
         timedoutSets = [];
 
@@ -121,6 +125,8 @@ public static class Legalizer
             }
 
             var index = emptySlots[i];
+            if (tr.IsBoxSlotOverwriteProtected(index))
+                throw new InvalidOperationException($"Slot {index} became overwrite protected during import.");
             tr.SetBoxSlotAtIndex(pk, index);
             generated++;
         }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -138,6 +139,8 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
 
             reader?.Dispose();
             writer?.Dispose();
+            reader = null;
+            writer = null;
             SwDevice = null;
             Connected = false;
         }
@@ -192,16 +195,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The heap base address. / 堆基地址。</returns>
     public ulong GetHeapBase()
     {
-        var cmd = SwitchCommand.GetHeapBase();
-        SendInternal(cmd);
-        var buffer = new byte[(8 * 2) + 1];
-        _ = ReadInternal(buffer);
-        if (buffer.Length < sizeof(ulong))
+        lock (_sync)
         {
-            Debug.WriteLine($"{nameof(GetHeapBase)}: Invalid response length");
-            return 0;
+            SendInternal(SwitchCommand.GetHeapBase(false));
+            return ReadUInt64LittleEndian(ReadBulkUSB(8));
         }
-        return ReadUInt64LittleEndian(buffer);
     }
 
     /// <summary>
@@ -211,14 +209,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The Title ID string. / Title ID 字符串。</returns>
     public string GetTitleID()
     {
-        SendInternal(SwitchCommand.GetTitleID(false));
-        byte[] baseBytes = ReadBulkUSB();
-        if (baseBytes.Length == 0)
+        lock (_sync)
         {
-            Debug.WriteLine($"{nameof(GetTitleID)}: Invalid response");
-            return string.Empty;
+            SendInternal(SwitchCommand.GetTitleID(false));
+            return ReadUInt64LittleEndian(ReadBulkUSB(8)).ToString("X16");
         }
-        return ReadUInt64LittleEndian(baseBytes).ToString("X16").Trim();
     }
 
     /// <summary>
@@ -228,14 +223,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The version string. / 版本字符串。</returns>
     public string GetBotbaseVersion()
     {
-        SendInternal(SwitchCommand.GetBotbaseVersion(false));
-        byte[] baseBytes = ReadBulkUSB();
-        if (baseBytes.Length == 0)
+        lock (_sync)
         {
-            Debug.WriteLine($"{nameof(GetBotbaseVersion)}: Invalid response");
-            return string.Empty;
+            SendInternal(SwitchCommand.GetBotbaseVersion(false));
+            return Encoding.UTF8.GetString(ReadBulkUSB()).Trim('\0');
         }
-        return Encoding.UTF8.GetString(baseBytes).Trim('\0');
     }
 
     /// <summary>
@@ -246,14 +238,11 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>The info value. / 信息值。</returns>
     public string GetGameInfo(string info)
     {
-        SendInternal(SwitchCommand.GetGameInfo(info, false));
-        byte[] baseBytes = ReadBulkUSB();
-        if (baseBytes.Length == 0)
+        lock (_sync)
         {
-            Debug.WriteLine($"{nameof(GetGameInfo)}: Invalid response");
-            return string.Empty;
+            SendInternal(SwitchCommand.GetGameInfo(info, false));
+            return Encoding.UTF8.GetString(ReadBulkUSB()).Trim('\0');
         }
-        return Encoding.UTF8.GetString(baseBytes).Trim('\0');
     }
 
     /// <summary>
@@ -264,73 +253,44 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
     /// <returns>True if running, false otherwise. / 如果正在运行则为 true，否则为 false。</returns>
     public bool IsProgramRunning(ulong pid)
     {
-        SendInternal(SwitchCommand.IsProgramRunning(pid, false));
-        byte[] baseBytes = ReadBulkUSB();
-        if (baseBytes.Length == 0)
+        lock (_sync)
         {
-            Debug.WriteLine($"{nameof(IsProgramRunning)}: Invalid response");
-            return false;
+            SendInternal(SwitchCommand.IsProgramRunning(pid, false));
+            return BitConverter.ToBoolean(ReadBulkUSB(1), 0);
         }
-        return baseBytes.Length == 1 && BitConverter.ToBoolean(baseBytes, 0);
     }
 
     private int ReadInternal(byte[] buffer)
     {
-        try
-        {
-            byte[] sizeOfReturn = new byte[4];
-            if (reader == null)
-                throw new Exception("USB device not found or not connected.");
-
-            var ec = reader.Read(sizeOfReturn, 5000, out int ret);
-            if (ec != ErrorCode.None && ret == 0)
-                throw new Exception(UsbDevice.LastErrorString);
-
-            ec = reader.Read(buffer, 5000, out var lenVal);
-            if (ec != ErrorCode.None)
-                throw new Exception(UsbDevice.LastErrorString);
-
-            return lenVal;
-        }
-        catch (Exception ex)
-        {
-            // Win32Error is returned when the device aborts a transfer, which happens when, for example, readMem() is called with an invalid address.
-            // As such, we ignore it to avoid log spam, log other exceptions, and return 0 to maintain connection.
-            var lastError = UsbDevice.LastErrorNumber;
-            if (lastError is not (int)ErrorCode.Win32Error)
-                Debug.WriteLine($"{nameof(ReadInternal)} failed: {ex.Message}");
-            return 0;
-        }
+        var response = ReadBulkUSB();
+        if (response.Length > buffer.Length)
+            throw new InvalidDataException("USB response exceeds destination capacity.");
+        response.CopyTo(buffer, 0);
+        return response.Length;
     }
 
+    private void MarkTransportFault()
+    {
+        Connected = false;
+        try { Disconnect(); }
+        catch (Exception ex) { Debug.WriteLine($"USB cleanup failed: {ex.Message}"); }
+    }
 
     private int SendInternal(byte[] buffer)
     {
         try
         {
-            if (writer == null)
-                throw new Exception("USB device not found or not connected.");
-
-            uint pack = (uint)buffer.Length + 2;
+            if (!Connected || writer == null) throw new IOException("USB device not connected.");
+            uint pack = checked((uint)buffer.Length + 2);
             var ec = writer.Write(BitConverter.GetBytes(pack), 2000, out int ret);
-            if (ec != ErrorCode.None && ret == 0)
-                throw new Exception(UsbDevice.LastErrorString);
-
-            ec = writer.Write(buffer, 2000, out var l);
-            if (ec != ErrorCode.None)
-                throw new Exception(UsbDevice.LastErrorString);
-
-            return l;
+            if (ec != ErrorCode.None || ret != 4)
+                throw new IOException($"Incomplete USB command header: {ret}/4; {ec}.");
+            ec = writer.Write(buffer, 2000, out int written);
+            if (ec != ErrorCode.None || written != buffer.Length)
+                throw new IOException($"Incomplete USB command: {written}/{buffer.Length}; {ec}.");
+            return written;
         }
-        catch (Exception ex)
-        {
-            // Win32Error is returned when the device aborts a transfer, which happens when, for example, readMem() is called with an invalid address.
-            // As such, we ignore it to avoid log spam, log other exceptions, and return 0 to maintain connection.
-            var lastError = UsbDevice.LastErrorNumber;
-            if (lastError is not (int)ErrorCode.Win32Error)
-                Debug.WriteLine($"{nameof(SendInternal)} failed: {ex.Message}");
-            return 0;
-        }
+        catch { MarkTransportFault(); throw; }
     }
 
     /// <summary>
@@ -368,7 +328,7 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
             };
 
             SendInternal(cmd);
-            return ReadBulkUSB();
+            return ReadBulkUSB(length);
         }
     }
 
@@ -384,53 +344,27 @@ public sealed class UsbBotMini : ICommunicatorNX, IPokeBlocks
         {
             var cmd = SwitchCommand.PeekAbsoluteMulti(offsets, false);
             SendInternal(cmd);
-            return ReadBulkUSB();
+            return ReadBulkUSB(offsets.Values.Sum());
         }
     }
 
-    private byte[] ReadBulkUSB()
+    private byte[] ReadBulkUSB(int? expectedLength = null)
     {
-        // Give it time to push back.
-        Thread.Sleep(1);
-
         lock (_sync)
         {
             try
             {
-                if (reader == null)
-                    throw new Exception("USB device not found or not connected.");
-
-                // Let usb-botbase tell us the response size.
-                byte[] sizeOfReturn = new byte[4];
-                var ec = reader.Read(sizeOfReturn, 5000, out int ret);
-                if (ec != ErrorCode.None && ret == 0)
-                    throw new Exception(UsbDevice.LastErrorString);
-
-                int size = BitConverter.ToInt32(sizeOfReturn, 0);
-                byte[] buffer = new byte[size];
-
-                // Loop until we have read everything.
-                int transfSize = 0;
-                while (transfSize < size)
+                if (!Connected || reader == null) throw new IOException("USB device not connected.");
+                int ReadEndpoint(byte[] buffer, int offset, int length)
                 {
-                    Thread.Sleep(1);
-                    ec = reader.Read(buffer, transfSize, Math.Min(reader.ReadBufferSize, size - transfSize), 5000, out int lenVal);
-                    if (ec != ErrorCode.None)
-                        throw new Exception(UsbDevice.LastErrorString);
-
-                    transfSize += lenVal;
+                    var error = reader.Read(buffer, offset, length, 5000, out int count);
+                    if (error != ErrorCode.None)
+                        throw new IOException($"USB endpoint read failed: {error}.");
+                    return count;
                 }
-                return buffer;
+                return UsbFrameReader.Read(ReadEndpoint, reader.ReadBufferSize, expectedLength);
             }
-            catch (Exception ex)
-            {
-                // Win32Error is returned when the device aborts a transfer, which happens when, for example, readMem() is called with an invalid address.
-                // As such, we ignore it to avoid log spam but still return a zero-buffer to avoid crashing the caller, and to maintain connection.
-                var lastError = UsbDevice.LastErrorNumber;
-                if (lastError is not (int)ErrorCode.Win32Error)
-                    Debug.WriteLine($"{nameof(ReadBulkUSB)} failed: {ex.Message}");
-                return [0];
-            }
+            catch { MarkTransportFault(); throw; }
         }
     }
 

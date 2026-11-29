@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using static PKHeX.Core.Injection.LiveHeXVersion;
 
@@ -388,9 +389,10 @@ public sealed class LPPointer : InjectionBase
             return ArrayUtil.ConcatAll(allpkm.ToArray());
 
         var lv = psb.Version;
-        var b1s1 = sb.GetPointerAddress(GetB1S1Pointer(lv));
+        var b1s1 = RequirePointer(sb.GetPointerAddress(GetB1S1Pointer(lv)));
         var boxsize = RamOffsets.GetSlotCount(lv) * RamOffsets.GetSlotSize(lv);
-        var boxstart = b1s1 + (ulong)(box * boxsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        var boxstart = checked(b1s1 + (ulong)box * (ulong)boxsize);
         return psb.com.ReadBytes(boxstart, boxsize);
     }
 
@@ -409,10 +411,13 @@ public sealed class LPPointer : InjectionBase
 
         var lv = psb.Version;
         var slotsize = RamOffsets.GetSlotSize(lv);
-        var b1s1 = sb.GetPointerAddress(GetB1S1Pointer(lv));
+        var b1s1 = RequirePointer(sb.GetPointerAddress(GetB1S1Pointer(lv)));
         var boxsize = RamOffsets.GetSlotCount(lv) * slotsize;
-        var boxstart = b1s1 + (ulong)(box * boxsize);
-        var slotstart = boxstart + (ulong)(slot * slotsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        var boxstart = checked(b1s1 + (ulong)box * (ulong)boxsize);
+        if ((uint)slot >= (uint)RamOffsets.GetSlotCount(lv))
+            throw new ArgumentOutOfRangeException(nameof(slot));
+        var slotstart = checked(boxstart + (ulong)slot * (ulong)slotsize);
         return psb.com.ReadBytes(slotstart, slotsize);
     }
 
@@ -431,12 +436,21 @@ public sealed class LPPointer : InjectionBase
 
         var lv = psb.Version;
         var slotsize = RamOffsets.GetSlotSize(lv);
-        var b1s1 = sb.GetPointerAddress(GetB1S1Pointer(lv));
+        var b1s1 = RequirePointer(sb.GetPointerAddress(GetB1S1Pointer(lv)));
         var boxsize = RamOffsets.GetSlotCount(lv) * slotsize;
-        var boxstart = b1s1 + (ulong)(box * boxsize);
-        var slotstart = boxstart + (ulong)(slot * slotsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        var boxstart = checked(b1s1 + (ulong)box * (ulong)boxsize);
+        if ((uint)slot >= (uint)RamOffsets.GetSlotCount(lv))
+            throw new ArgumentOutOfRangeException(nameof(slot));
+        var slotstart = checked(boxstart + (ulong)slot * (ulong)slotsize);
+        int expected = GameSlotLayout.GetWritePayloadSize(lv);
+        if (data.Length != expected)
+            throw new InvalidDataException($"Slot payload length {data.Length}; expected {expected}.");
         psb.com.WriteBytes(data, slotstart);
     }
+
+    private static ulong RequirePointer(ulong address) =>
+        address != InjectionUtil.INVALID_PTR ? address : throw new InvalidDataException("Pointer resolution failed; refusing memory access.");
 
     public override void SendBox(PokeSysBotMini psb, Span<byte> boxData, int box)
     {
@@ -444,17 +458,19 @@ public sealed class LPPointer : InjectionBase
             return;
         
         var lv = psb.Version;
-        if (lv >= LiveHeXVersion.ZA_v101 && lv <= LiveHeXVersion.ZA_v202)
+        GameSlotLayout.ValidateBoxPayload(lv, boxData.Length);
+        if (GameSlotLayout.IsZA(lv))
         {
-            for ( var i = 0; i < 30; i++)
+            for (var i = 0; i < RamOffsets.GetSlotCount(lv); i++)
             {
-                var data = boxData.Slice(i * 408, 408);
-                data[344] = (byte)(data[0x08] == 0 ? data[344] : 1);
+                var data = boxData.Slice(i * GameSlotLayout.ZARamStride, GameSlotLayout.ZARamStride);
+                data[GameSlotLayout.ZAPokemonSize] = (byte)(data[0x08] == 0 ? data[GameSlotLayout.ZAPokemonSize] : 1);
             }
         }
-        var b1s1 = sb.GetPointerAddress(GetB1S1Pointer(lv));
+        var b1s1 = RequirePointer(sb.GetPointerAddress(GetB1S1Pointer(lv)));
         var boxsize = RamOffsets.GetSlotCount(lv) * RamOffsets.GetSlotSize(lv);
-        var boxstart = b1s1 + (ulong)(box * boxsize);
+        ArgumentOutOfRangeException.ThrowIfNegative(box);
+        var boxstart = checked(b1s1 + (ulong)box * (ulong)boxsize);
         psb.com.WriteBytes(boxData, boxstart);
     }
 
@@ -491,7 +507,7 @@ public sealed class LPPointer : InjectionBase
                 if (scb.Type == SCTypeCode.None && sub.Type != SCTypeCode.None)
                     ReflectUtil.SetValue(scb, "Type", sub.Type);
 
-                var ram = psb.com.ReadBytes(sb.GetPointerAddress(offset), scb.Data.Length);
+                var ram = psb.com.ReadBytes(RequirePointer(sb.GetPointerAddress(offset)), scb.Data.Length);
                 scb.ChangeData(ram);
                 if (read is null)
                 {
@@ -534,9 +550,9 @@ public sealed class LPPointer : InjectionBase
             var offset = sub.Pointer;
             var scb = scba.GetBlock(scbkey);
             if (sub.Method == RWMethod.Main)
-                sb.WriteBytesMain(scb.Data, sb.GetPointerAddress(offset));
+                sb.WriteBytesMain(scb.Data, RequirePointer(sb.GetPointerAddress(offset)));
             else
-                sb.WriteBytes(scb.Data, sb.GetPointerAddress(offset));
+                sb.WriteBytes(scb.Data, RequirePointer(sb.GetPointerAddress(offset)));
         }
     }
 

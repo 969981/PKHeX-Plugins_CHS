@@ -107,12 +107,17 @@ public sealed class LPBDSP : InjectionBase
         if (addr == InjectionUtil.INVALID_PTR)
             throw new Exception("Invalid Pointer string.");
 
-        var b = psb.com.ReadBytes(addr, count * 8);
-        if (b[0] == 0)
-            return [];
-        var boxptr = ArrayUtil.EnumerateSplit(b.ToArray(), 8).Select(z => ReadUInt64LittleEndian(z)).ToArray()[box] + 0x20; // add 0x20 to remove vtable bytes
+        if ((uint)box >= (uint)count) throw new ArgumentOutOfRangeException(nameof(box));
+        var b = psb.com.ReadBytes(addr, checked(count * 8));
+        if (b.Length != count * 8) throw new System.IO.InvalidDataException("Incomplete box pointer table.");
+        var rawBox = ReadUInt64LittleEndian(b.Slice(box * 8, 8));
+        if (rawBox == 0) throw new System.IO.InvalidDataException("Null box object pointer.");
+        var boxptr = checked(rawBox + 0x20);
         b = sb.ReadBytesAbsolute(boxptr, psb.SlotCount * 8);
+        if (b.Length != psb.SlotCount * 8) throw new System.IO.InvalidDataException("Incomplete slot pointer table.");
         var pkmptrs = ArrayUtil.EnumerateSplit(b.ToArray(), 8).Select(z => ReadUInt64LittleEndian(z)).ToArray();
+        if (pkmptrs.Any(z => z == 0 || z > ulong.MaxValue - 0x20 - (ulong)psb.SlotSize) || pkmptrs.Distinct().Count() != psb.SlotCount)
+            throw new System.IO.InvalidDataException("Invalid or duplicate slot object pointers.");
         return pkmptrs;
     }
 

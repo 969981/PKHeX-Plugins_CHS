@@ -196,7 +196,16 @@ public static class ShowdownSetLoader
         }
 
         Debug.WriteLine($"Commencing Import of {sets.Count} set(s).");
-        var result = sav.ImportToExisting(preparation.Regens, BoxData, out var invalid, out var timeout, start, replace);
+        AutoModErrorCode result;
+        List<RegenTemplate> invalid, timeout;
+        try
+        {
+            result = sav.ImportToExisting(preparation.Regens, BoxData, out invalid, out timeout, start, replace);
+        }
+        finally
+        {
+            SaveFileEditor.ReloadSlots();
+        }
         if (timeout.Count > 0 || invalid.Count > 0)
         {
             var errorstr = Tf("ShowdownSetLoader_Batch_ResultSummary", "{0} set(s) timed out and {1} set(s) are invalid.", timeout.Count, invalid.Count)
@@ -241,8 +250,6 @@ public static class ShowdownSetLoader
 
         // Partial imports may already have written valid slots; refresh before returning the error.
         Debug.WriteLine("Multi Set Genning Complete. Setting data to the save file and reloading view.");
-        SaveFileEditor.ReloadSlots();
-
         // Debug Statements
         timer.Stop();
         var timespan = timer.Elapsed;
