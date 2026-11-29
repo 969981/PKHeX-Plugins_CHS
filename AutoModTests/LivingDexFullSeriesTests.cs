@@ -185,7 +185,7 @@ public static class LivingDexFullSeriesTests
                 ID32 = japanese ? 21121u : 30317u, Shiny = Shiny.Always,
                 OriginalTrainerName = japanese ? (gender == 0 ? "サファイア" : "ルビー") : (gender == 0 ? "SAPHIRE" : "RUBY"),
                 OriginalTrainerGender = gender == 0 ? GiftGender3.RandD3_0 : GiftGender3.RandD3_1,
-                Language = (int)(japanese ? LanguageID.Japanese : LanguageID.English),
+                Language = (byte)(japanese ? LanguageID.Japanese : LanguageID.English),
             };
             var template = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
             var criteria = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always };
