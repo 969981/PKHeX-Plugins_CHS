@@ -469,7 +469,11 @@ public static class APILegality
         for (int i = 0; i < maxCandidates; i++)
         {
             searched++;
-            uint key = (start + (uint)i) & 0x7FFFF;
+            // A contiguous 8192-key window spans only ~1024 low PID halves,
+            // so bit 15 may never change. Split-breed eggs (Nidoran and
+            // Volbeat/Illumise) explicitly constrain that bit. An odd stride
+            // permutes the entire 19-bit shiny candidate space without repeats.
+            uint key = (start + (uint)i * 0x1E377u) & 0x7FFFF;
             uint low = key >> 3;
             uint high = low ^ trainerXor ^ (key & 7);
             uint pid = (high << 16) | low;

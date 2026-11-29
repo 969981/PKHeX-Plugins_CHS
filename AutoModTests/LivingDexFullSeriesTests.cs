@@ -53,6 +53,12 @@ public static class LivingDexFullSeriesTests
     [InlineData(Pt, (ushort)Species.Cranidos)]
     [InlineData(HG, (ushort)Species.NidoranF)]
     [InlineData(HG, (ushort)Species.NidoranM)]
+    [InlineData(E, (ushort)Species.NidoranF)]
+    [InlineData(E, (ushort)Species.NidoranM)]
+    [InlineData(E, (ushort)Species.Volbeat)]
+    [InlineData(E, (ushort)Species.Illumise)]
+    [InlineData(HG, (ushort)Species.Volbeat)]
+    [InlineData(HG, (ushort)Species.Illumise)]
     public static void ClassicShinyEggFastPathDirectlySatisfiesCriteria(GameVersion version, ushort species)
     {
         using var settings = APILegality.EnterSettingsScope();
@@ -71,7 +77,8 @@ public static class LivingDexFullSeriesTests
         };
         int total = 0;
         var watch = Stopwatch.StartNew();
-        for (int i = 0; i < 16; i++)
+        int repeats = Breeding.IsGenderSpeciesDetermination(species) ? 64 : 16;
+        for (int i = 0; i < repeats; i++)
         {
             var pk = APILegality.TryGenerateClassicShinyEgg(enc, sav, criteria, out int searched);
             searched.Should().BeInRange(1, 8192);
@@ -79,6 +86,8 @@ public static class LivingDexFullSeriesTests
             pk!.IsShiny.Should().BeTrue();
             pk.Nature.Should().Be(Nature.Adamant);
             pk.Species.Should().Be(species);
+            if (Breeding.IsGenderSpeciesDetermination(species))
+                Breeding.IsValidSpeciesBit34(pk.PID, pk.Gender).Should().BeTrue();
             pk.IV_HP.Should().Be(31);
             pk.IV_ATK.Should().Be(31);
             pk.IV_DEF.Should().Be(31);
@@ -88,7 +97,7 @@ public static class LivingDexFullSeriesTests
             new LegalityAnalysis(pk).Valid.Should().BeTrue();
             total += searched;
         }
-        System.Console.WriteLine($"Classic egg direct {version} {species}: hits=16/16 candidates={total} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        System.Console.WriteLine($"Classic egg direct {version} {species}: hits={repeats}/{repeats} candidates={total} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
     }
 
     [Theory]
