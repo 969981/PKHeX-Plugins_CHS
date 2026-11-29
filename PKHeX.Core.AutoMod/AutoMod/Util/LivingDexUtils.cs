@@ -37,7 +37,11 @@ public sealed record LivingDexTargetResult(
     public double ElapsedMilliseconds { get; init; }
     public bool? ActualShiny { get; init; }
     public bool ShinyLockPolicyApplied { get; init; }
+    public LivingDexUnownSearch UnownSearch { get; init; }
 }
+
+/// <summary>Per-target RNG search counters; no shared mutable state.</summary>
+public readonly record struct LivingDexUnownSearch(int ReverseSlots, int CandidatePids, int RandomFallbackCalls, bool AcceptedReverse);
 
 public sealed record LivingDexConfigurationDiagnostic
 {

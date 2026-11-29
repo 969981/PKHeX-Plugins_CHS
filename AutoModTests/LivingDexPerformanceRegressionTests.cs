@@ -946,6 +946,13 @@ public static class LivingDexPerformanceRegressionTests
                 var report = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
                 timer.Stop();
                 Console.WriteLine($"USUM shiny Unown {version} run={iteration + 1}: {generated.Count}/28 in {timer.ElapsedMilliseconds}ms");
+                var reverse = report.TargetResults.Count(x => x.UnownSearch.AcceptedReverse);
+                var slots = report.TargetResults.Sum(x => x.UnownSearch.ReverseSlots);
+                var candidates = report.TargetResults.Sum(x => x.UnownSearch.CandidatePids);
+                var fallback = report.TargetResults.Sum(x => x.UnownSearch.RandomFallbackCalls);
+                Console.WriteLine($"USUM Unown search {version} run={iteration + 1}: reverse={reverse}/28, slots={slots}, candidates={candidates}, fallbackCalls={fallback}");
+                reverse.Should().BeGreaterThan(0, "the tested fast path must actually be used");
+                candidates.Should().BeLessThanOrEqualTo(slots * 8192);
                 report.Cancelled.Should().BeFalse();
                 report.FailedTargets.Should().BeEmpty();
                 generated.Select(pk => pk.Form).Should().BeEquivalentTo(Enumerable.Range(0, 28).Select(x => (byte)x));

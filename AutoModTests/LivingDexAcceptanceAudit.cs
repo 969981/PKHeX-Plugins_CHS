@@ -46,7 +46,7 @@ internal static class LivingDexAcceptanceAudit
             ElapsedMilliseconds = elapsed.TotalMilliseconds, report.ProcessedTargets, report.Generated, report.Cancelled,
             FailedTargets = report.FailedTargets,
             SlowestTargets = report.TargetResults.OrderByDescending(x => x.ElapsedMilliseconds).Take(30).ToArray(),
-            TargetResults = report.TargetResults.Select(x => new { x.Target, x.Succeeded, x.FailureReason, x.ElapsedMilliseconds, x.ActualShiny, x.ShinyLockPolicyApplied }).ToArray(),
+            TargetResults = report.TargetResults.Select(x => new { x.Target, x.Succeeded, x.FailureReason, x.ElapsedMilliseconds, x.ActualShiny, x.ShinyLockPolicyApplied, x.UnownSearch }).ToArray(),
             EntriesPerSecond = elapsed.TotalSeconds > 0 ? report.Generated / elapsed.TotalSeconds : 0,
             Legal = rows.Count(x => x.Legal), Illegal = rows.Count(x => !x.Legal),
             Shiny = rows.Count(x => x.IsShiny), Alpha = rows.Count(x => x.Alpha == true),

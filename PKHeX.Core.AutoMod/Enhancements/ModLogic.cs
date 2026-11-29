@@ -416,13 +416,13 @@ public static class ModLogic
             result.ProcessedTargets++;
             var customBuild = FindCustomShowdownBuild(customBuilds, species, form);
             long started = collectDiagnostics ? Stopwatch.GetTimestamp() : 0;
-            var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport);
+            var pk = TryGenerateRequestedPKM(sav, tr, species, form, cfg, customBuild, out var failureReason, out var failureReport, out var rngSearch);
             double elapsed = collectDiagnostics ? Stopwatch.GetElapsedTime(started).TotalMilliseconds : 0;
             if (pk is null)
             {
                 var failure = new LivingDexTarget(species, form, formarg);
                 if (collectDiagnostics)
-                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed });
+                    result.TargetResults.Add(CreateFailedTargetResult(failure, tr.Version, failureReason, failureReport) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch });
                 if (cfg.IncludeForms)
                     result.Failures.Add(failure);
                 else
@@ -432,7 +432,7 @@ public static class ModLogic
 
             var accepted = pk;
             if (collectDiagnostics)
-                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
+                result.TargetResults.Add(CreateSucceededTargetResult(new LivingDexTarget(species, form, formarg), accepted) with { ElapsedMilliseconds = elapsed, UnownSearch = rngSearch, ActualShiny = accepted.IsShiny, ShinyLockPolicyApplied = cfg.SetShiny == true && !accepted.IsShiny && IsLivingDexShinyLocked(sav, species, form) });
             if (species != (ushort)Alcremie && !seen.Add((accepted.Species, accepted.Form)))
                 continue;
 
@@ -629,7 +629,7 @@ public static class ModLogic
                         continue;
                 }
                 var customBuild = FindCustomShowdownBuild(customBuilds, s, form);
-                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _);
+                var pk = TryGenerateRequestedPKM(src, tr, s, form, cfg, customBuild, out _, out _, out _);
                 if (pk is null)
                     continue;
                 var accepted = pk!;
@@ -1283,8 +1283,9 @@ public static class ModLogic
         pk.Species == species &&
         (!requireExactForm || pk.Form == form);
 
-    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
+    private static PKM? TryGenerateRequestedPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport, out LivingDexUnownSearch rngSearch)
     {
+        rngSearch = default;
         string historicalFailure = string.Empty;
         if (sav.Context == EntityContext.Gen7 && cfg.SetShiny == true &&
             customBuild is null && !cfg.UseLivingDexMinimumLevel &&
@@ -1296,7 +1297,7 @@ public static class ModLogic
             return historical;
         }
 
-        var pk = TryGenerateRequestedPKMCore(sav, tr, species, form, cfg, customBuild, out failureReason, out failureReport);
+        var pk = TryGenerateRequestedPKMCore(sav, tr, species, form, cfg, customBuild, out failureReason, out failureReport, out rngSearch);
         // Start with the reported Gen7 workload. A legal non-shiny encounter
         // is not evidence that the entire species/form cannot be shiny.
         if (sav.Context != EntityContext.Gen7 || cfg.SetShiny != true ||
@@ -1314,8 +1315,9 @@ public static class ModLogic
         return null;
     }
 
-    private static PKM? TryGenerateRequestedPKMCore(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport)
+    private static PKM? TryGenerateRequestedPKMCore(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, LivingDexCustomShowdownBuild? customBuild, out LivingDexFailureReason failureReason, out string failureReport, out LivingDexUnownSearch rngSearch)
     {
+        rngSearch = default;
         failureReason = LivingDexFailureReason.None;
         failureReport = string.Empty;
         // Alpha is not a field in PK7. Avoid repeating an identical search
@@ -1395,7 +1397,7 @@ public static class ModLogic
         // species 200 while the 28 Unown forms time out one by one.
         if (ShouldPreferFastGen7UnownTransfer(sav, species, form, customBuild))
         {
-            var transfer = TryGenerateGen7UnownTransferPKM(sav, tr, species, form, cfg, requireShiny);
+            var transfer = TryGenerateGen7UnownTransferPKM(sav, tr, species, form, cfg, requireShiny, out rngSearch);
             if (transfer is not null)
             {
                 transfer = ApplyLivingDexLanguageFallback(transfer, tr);
@@ -1754,8 +1756,9 @@ public static class ModLogic
         return null;
     }
 
-    private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny)
+    private static PKM? TryGenerateGen7UnownTransferPKM(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg, bool requireShiny, out LivingDexUnownSearch rngSearch)
     {
+        rngSearch = default;
         var destinationBlank = GetLivingDexBlank(sav);
         destinationBlank.Species = species;
         destinationBlank.Form = form;
@@ -1788,12 +1791,23 @@ public static class ModLogic
                     continue;
 
                 PKM sourcePKM;
+                bool reversed = false;
                 try
                 {
-                    sourcePKM = requireShiny && encounter is EncounterSlot4 slot
-                        ? TryGenerateShinyUnownFromReversedSeed(slot, source, form, criteria)
-                            ?? convertible.ConvertToPKM(source, criteria)
-                        : convertible.ConvertToPKM(source, criteria);
+                    PK4? fast = null;
+                    if (requireShiny && encounter is EncounterSlot4 slot)
+                    {
+                        fast = TryGenerateShinyUnownFromReversedSeed(slot, source, form, criteria, out int searched);
+                        rngSearch = rngSearch with
+                        {
+                            ReverseSlots = rngSearch.ReverseSlots + (searched > 0 ? 1 : 0),
+                            CandidatePids = rngSearch.CandidatePids + searched,
+                        };
+                    }
+                    reversed = fast is not null;
+                    if (!reversed)
+                        rngSearch = rngSearch with { RandomFallbackCalls = rngSearch.RandomFallbackCalls + 1 };
+                    sourcePKM = fast is not null ? fast : convertible.ConvertToPKM(source, criteria);
                 }
                 catch (ArgumentException)
                 {
@@ -1810,6 +1824,7 @@ public static class ModLogic
                 if (IsAcceptedLivingDexResult(validConverted, species, form, true, requireShiny))
                 {
                     validConverted = ApplyFastGen7UnownTransferBuild(validConverted, cfg, recommended);
+                    rngSearch = rngSearch with { AcceptedReverse = reversed };
                     Debug.WriteLine($"Living Dex direct Gen 4 transfer succeeded for {GameInfo.Strings.Species[species]}:{form} from {source.Version}.");
                     return validConverted;
                 }
@@ -1823,8 +1838,9 @@ public static class ModLogic
     // than walking millions of random wild encounter frames. Limit this path to
     // fixed-level Unown slots; retain the original Core generator on failure.
     private static PK4? TryGenerateShinyUnownFromReversedSeed(
-        EncounterSlot4 slot, ITrainerInfo source, byte form, EncounterCriteria criteria)
+        EncounterSlot4 slot, ITrainerInfo source, byte form, EncounterCriteria criteria, out int searched)
     {
+        searched = 0;
         if (slot.Species != (ushort)Unown || slot.LevelMin != slot.LevelMax ||
             slot.Location is not (RuinsOfAlph4.Location or SolaceonRuins4.Location))
             return null;
@@ -1837,6 +1853,7 @@ public static class ModLogic
         const int maxPids = 8192;
         for (int i = 0; i < maxPids; i++)
         {
+            searched++;
             uint low = (start + (uint)i) & 0xFFFF;
             uint high = low ^ shinyXor ^ (uint)(i & 7);
             uint pid = (high << 16) | low;

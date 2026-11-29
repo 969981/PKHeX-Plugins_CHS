@@ -46,3 +46,8 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 ## Phase 8 — repair dual-Core test compilation
 - CI 46218918323 failed in both Core builds with CS9296 at LivingDexPerformanceRegressionTests.cs:953: GameVersion.Generation extension property cannot be represented in FluentAssertions' expression tree.
 - Project origin generations with LINQ before assertion; preserve shiny, nature, exact-form, origin-generation and legality checks. No changes to the reverse RNG algorithm in this compile fix; actual speed and fast-path coverage still unmeasured. Last accepted full USUM run remains 46218205623 (1035/1035 on both Core modes and games).
+
+## Phase 9 — reverse RNG acceptance and path telemetry
+- CI 46219281529 passed both Core builds and all 11 focused tests per Core. Four full-runtime tests 1035/1035, zero failures and valid shiny policy. Old US 1.663s/UM 1.852s, pinned source US 0.650s/UM 1.286s. Shiny Unown 336/336, old UM 536/21/20ms, old US 20/20/19ms, pinned UM 12/11/8ms and US 8/7/7ms. Observed times vary with warmup and runner; not controlled benchmark.
+- Add per-target reverse slots, searched PID candidates, random fallback calls and accepted reverse result to diagnostic records and JSON. Counters are local to each target, no shared state or RNG modification. Repeat tests now assert actual reverse use and bounded candidate count, and print hit/fallback statistics. Keep fixed-level scope: variable-level support is not needed until measurements prove a gap; do not change level legality semantics without evidence.
+- New telemetry is pending CI; no merge or release.
