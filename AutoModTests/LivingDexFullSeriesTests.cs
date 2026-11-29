@@ -1073,6 +1073,56 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void ClassicNegaiBoshiAntiXExactPublicDispatch()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var sav = BlankSaveFile.Get(R, "ALMUT");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var gift = new EncounterGift3(385, 5, RS)
+        {
+            Moves = new(273,93,156,0), Method = PIDType.BACD_U_AX, ID32 = 30719,
+            OriginalTrainerName = "ネガイボシ", OriginalTrainerGender = GiftGender3.Recipient,
+            Language = (byte)LanguageID.Japanese, Shiny = Shiny.Never,
+        };
+        var expected = (PK3)gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+        gift.GenerateSeed32(expected, 0x9E3779B9u).Should().BeTrue();
+        expected.RefreshAbility((int)(expected.PID & 1));
+        expected.RefreshChecksum();
+        new LegalityAnalysis(expected).Valid.Should().BeTrue();
+        var ivLine = $"IVs: {expected.IV_HP} HP / {expected.IV_ATK} Atk / {expected.IV_DEF} Def / {expected.IV_SPA} SpA / {expected.IV_SPD} SpD / {expected.IV_SPE} Spe";
+        var request = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Never, Nature = expected.Nature,
+            IV_HP = (sbyte)expected.IV_HP, IV_ATK = (sbyte)expected.IV_ATK,
+            IV_DEF = (sbyte)expected.IV_DEF, IV_SPE = (sbyte)expected.IV_SPE,
+            IV_SPA = (sbyte)expected.IV_SPA, IV_SPD = (sbyte)expected.IV_SPD,
+        };
+        string Text(Nature nature) => $"Jirachi\nLevel: 5\nShiny: No\n{nature} Nature\n{ivLine}\n~=Method=BACD_U_AX\n- Wish\n- Confusion\n- Rest";
+        var set = new RegenTemplate(new ShowdownSet(Text(expected.Nature)), sav.Generation);
+        set.Regen.EncounterFilters.Count.Should().Be(1);
+        var result = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), set);
+        result.Status.Should().Be(LegalizationResult.Regenerated);
+        result.Created.Should().BeOfType<PK3>();
+        var actual = (PK3)result.Created;
+        actual.Nature.Should().Be(expected.Nature);
+        (actual.IV32 & 0x3FFFFFFF).Should().Be(expected.IV32 & 0x3FFFFFFF);
+        actual.IsShiny.Should().BeFalse();
+        var la = new LegalityAnalysis(actual);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.BACD_U_AX);
+        // At most six candidate PID natures can match these IVs. Find a
+        // provably unavailable nature and require failure, not timeout or relaxation.
+        var unavailable = Enumerable.Range(0, 25).Select(i => (Nature)i).First(n =>
+            APILegality.TryGenerateClassicNegaiBoshiAntiXExact(gift, sav, request with { Nature = n }, out _) is null);
+        var impossible = new RegenTemplate(new ShowdownSet(Text(unavailable)), sav.Generation);
+        var rejected = sav.GetLegalFromTemplateTimeout(EntityBlank.GetBlank(sav), impossible);
+        rejected.Status.Should().Be(LegalizationResult.Failed);
+        System.Console.WriteLine($"BACD_U_AX public exact={actual.Nature} IV32={actual.IV32 & 0x3FFFFFFF:X8} impossible={unavailable} status={rejected.Status}");
+    }
+
+    [Fact]
     public static void ClassicFifthAnniversaryTsHatchIdentityAudit()
     {
         using var settings = APILegality.EnterSettingsScope();
@@ -1098,6 +1148,14 @@ public static class LivingDexFullSeriesTests
         {
             new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 0, SID16 = 0 },
             new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12344 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12347 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12346 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12349 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12348 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12351 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12350 },
+            new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 12337 },
             new SimpleTrainerInfo(SW) { OT = "ALMUT", TID16 = 12345, SID16 = 0 },
         })
         {
@@ -1112,6 +1170,9 @@ public static class LivingDexFullSeriesTests
             uint xor = (uint)(recipient.TID16 ^ recipient.SID16) ^ (native.PID >> 16) ^ (native.PID & 0xFFFF);
             hatch.IsShiny.Should().Be(xor < 8);
             var la = new LegalityAnalysis(hatch);
+            la.Valid.Should().Be(xor < 8, la.Report());
+            if (la.Valid)
+                la.EncounterOriginal.Should().BeOfType<EncounterGift3>().Which.Method.Should().Be(PIDType.BACD_TS);
             System.Console.WriteLine($"PCJP TS hatch identity TID={recipient.TID16} SID={recipient.SID16} xor={xor} shiny={hatch.IsShiny} legal={la.Valid} match={la.EncounterOriginal}: {la.Report()}");
         }
     }

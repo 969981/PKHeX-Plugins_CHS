@@ -585,7 +585,8 @@ public static class APILegality
             moves: GetRequestedMovesForMatching(set),
             includeFatefulVariants,
             gamelist);
-        var criteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
+        var requestedCriteria = GetRequestedCriteria(set, template.PersonalInfo, mutations);
+        var criteria = requestedCriteria;
         if (regen.EncounterFilters.Any())
             encounters = encounters.Where(enc => BatchEditingUtil.IsFilterMatch(regen.EncounterFilters, enc));
         if (regen.SeedFilters.Any())
@@ -611,6 +612,12 @@ public static class APILegality
             if (!IsEncounterValid(set, enc, abilityreq, destVer))
                 continue;
 
+            // Preserve the unrelaxed request for this exact-only native pilot.
+            // Default criteria revision discards most IV constraints.
+            bool exactAntiX = dest.Generation == 3 && MatchRequestedBuild &&
+                ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.StrictRequestedIVs &&
+                !regen.SeedFilters.Any() && requestedCriteria.IsSpecifiedIVsAll() &&
+                IsClassicNegaiBoshiAntiX(enc);
             criteria = SetSpecialCriteria(criteria, enc, set);
             bool optimizeConstrainedIVs = ShouldOptimizeConstrainedIVs(enc, set);
             int attempts = GetConstrainedIVOptimizationAttempts(enc, set);
@@ -628,7 +635,9 @@ public static class APILegality
                 // A shiny WISHMKR has exactly nine seeds. Exhaust that distribution
                 // without falling back to its incorrect fixed-nature shortcut.
                 // Explicit seed requests retain their existing path.
-                var raw = IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
+                var raw = exactAntiX
+                    ? TryGenerateClassicNegaiBoshiAntiXExact(enc, tr, requestedCriteria, out _)
+                    : IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
                     : !regen.SeedFilters.Any() && IsClassicBerryFix(enc)
                         ? TryGenerateClassicBerryFix(enc, tr, criteria, out _)
@@ -735,6 +744,14 @@ public static class APILegality
                 }
 
                 var la = new LegalityAnalysis(pk);
+                // The native strict route must preserve exact IVs and source
+                // attribution even after the common edit pipeline.
+                if (exactAntiX && (pk is not PK3 exactPk || exactPk.IsShiny ||
+                    !requestedCriteria.IsSatisfiedIVs(exactPk.IV32 & 0x3FFFFFFF) ||
+                    requestedCriteria.IsSpecifiedNature() && !requestedCriteria.IsSatisfiedNature(exactPk.PID) ||
+                    exactPk.OriginalTrainerGender != tr.Gender ||
+                    la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
+                    continue;
                 if (la.Valid && pk.Species == set.Species)
                 {
                     if (!optimizeConstrainedIVs)
