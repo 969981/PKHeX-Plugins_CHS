@@ -1179,7 +1179,7 @@ public static class ModLogic
         tr.Context == EntityContext.Gen7 && species == (ushort)Zygarde && form == 1 ||
         (tr.Context is EntityContext.Gen4 or EntityContext.Gen5) && species == (ushort)Arceus ||
         (tr.Context is EntityContext.Gen5 or EntityContext.Gen6 or EntityContext.Gen7) && species == (ushort)Meloetta ||
-        tr.Context == EntityContext.Gen7 && species == (ushort)Raticate && form == 2 ||
+        FormInfo.IsTotemForm(species, form, tr.Context) ||
         tr.Context == EntityContext.Gen7 && species == (ushort)Zeraora ||
         tr.Context == EntityContext.Gen7b && species == (ushort)Pikachu && form == 8 ||
         tr.Context == EntityContext.Gen7b && species == (ushort)Eevee && form == 1 ||
@@ -1285,10 +1285,27 @@ public static class ModLogic
     {
         failureReason = LivingDexFailureReason.None;
         failureReport = string.Empty;
+        // Alpha is not a field in PK7. Avoid repeating an identical search
+        // through the non-Alpha fallback when the destination cannot store it.
+        if (sav.Context == EntityContext.Gen7 && cfg.SetAlpha)
+            cfg = cfg with { SetAlpha = false };
+
         int generateAttempts = GetLivingDexGenerateAttempts(sav);
         bool requireShiny = cfg.SetShiny == true && !IsLivingDexShinyLocked(tr, species, form);
         if (cfg.SetShiny == true && !requireShiny)
             Debug.WriteLine($"Living Dex shiny request for {GameInfo.Strings.Species[species]}:{form} relaxed because the target is shiny locked.");
+
+        // Totem gifts are exact, shiny-locked Gen7 static encounters. Resolve
+        // their actual version before generic egg/transfer/build search.
+        if (sav.Context == EntityContext.Gen7 && customBuild is null &&
+            !cfg.UseLivingDexMinimumLevel && cfg.LivingDexTargetVersion == GameVersion.Any &&
+            cfg.LivingDexTargetGeneration is 0 or 7 &&
+            FormInfo.IsTotemForm(species, form, sav.Context))
+        {
+            var totem = TryGenerateGen7TotemGift(sav, tr, species, form, cfg);
+            if (totem is not null)
+                return totem;
+        }
 
         // ZA's shiny/Alpha encounters are seed-correlated. Keep the fast legal
         // encounter path for the full-dex workload, but apply and validate every
@@ -1713,6 +1730,76 @@ public static class ModLogic
                 Debug.WriteLine($"Living Dex compatible transfer fallback accepted non-shiny {GameInfo.Strings.Species[species]}:{form} from shiny-locked {source.Version} encounter.");
                 return converted;
             }
+        }
+
+        return null;
+    }
+
+    // Query the Core's own encounter table first. Raticate's exact UM gift
+    // is also an explicit fallback for Core versions whose moveset generator
+    // does not enumerate the requested Totem form. Final legality must pass.
+    private static PKM? TryGenerateGen7TotemGift(ITrainerInfo sav, ITrainerInfo tr, ushort species, byte form, LivingDexConfig cfg)
+    {
+        var blank = GetLivingDexBlank(sav);
+        blank.Species = species;
+        blank.Form = form;
+        blank.Gender = blank.GetSaneGender();
+
+        var versions = sav.Version == GameVersion.UM
+            ? new[] { GameVersion.UM, GameVersion.US }
+            : new[] { GameVersion.US, GameVersion.UM };
+        var candidates = EncounterMovesetGenerator.GenerateEncounters(
+                blank, ReadOnlyMemory<ushort>.Empty, versions)
+            .OfType<EncounterStatic7>()
+            .Where(enc => enc.Species == species && enc.Form == form && enc.Shiny == Shiny.Never)
+            .ToList();
+
+        // PKHeX 26.10.18 Encounters7USUM.StaticUM: Totem Raticate.
+        if (species == (ushort)Raticate && form == 2 && candidates.Count == 0)
+        {
+            candidates.Add(new EncounterStatic7(GameVersion.UM)
+            {
+                Species = species, Form = form, Level = 20, Location = 202,
+                FixedBall = Ball.Poke, Ability = AbilityPermission.OnlyHidden,
+                Shiny = Shiny.Never, FlawlessIVCount = 3,
+            });
+        }
+
+        foreach (var enc in candidates)
+        {
+            var version = enc.Version == GameVersion.USUM
+                ? versions[0] : enc.Version;
+            var source = new SimpleTrainerInfo(version)
+            {
+                OT = tr.OT, TID16 = tr.TID16, SID16 = tr.SID16,
+                Language = tr.Language, Gender = tr.Gender,
+            };
+            var profile = LivingDexRecommendedBuild.GetProfile(blank);
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Shiny = Shiny.Never,
+                Nature = cfg.UseRecommendedBattleBuild && cfg.UseRecommendedBattleNature
+                    ? profile.Nature : Nature.Random,
+            };
+            var pk = enc.ConvertToPKM(source, criteria);
+            if (pk is IHandlerUpdate handler)
+                handler.UpdateHandler(sav);
+            pk.Heal();
+            if (APILegality.SetAllLegalRibbons)
+                pk.SetSuggestedRibbons(new RegenTemplate(pk, pk.Format), enc, true);
+            pk.RefreshChecksum();
+            if (!IsAcceptedLivingDexResult(pk, species, form, true, false) || pk.IsShiny)
+                continue;
+
+            if (cfg.UseRecommendedBattleBuild)
+            {
+                var built = ApplyFastRecommendedBattleBuild(pk, cfg);
+                if (built is not null && IsAcceptedLivingDexResult(built, species, form, true, false) && !built.IsShiny)
+                    return built;
+                // Preserve the legitimate gift when optional battle fields
+                // conflict with fixed encounter attributes.
+            }
+            return pk;
         }
 
         return null;

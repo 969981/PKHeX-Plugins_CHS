@@ -22,7 +22,7 @@ namespace AutoModPlugins;
 /// </summary>
 public class LivingDex : AutoModPlugin
 {
-    private const string BuildMarker = "SC-2026-08-08-R16-LD-USUM-UNOWN-DIRECT";
+    private const string BuildMarker = "CHS-2026-11-29-LD-TOTEM-PERF";
     private const int UiIngestBatchSize = 32;
     private const int UiRefreshBatchSize = 256;
 
@@ -170,6 +170,11 @@ public class LivingDex : AutoModPlugin
         var alertMsg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LivingDex_Alert_Success", "Generation Complete! Generated {0} {1}.");
         alertMsg = string.Format(alertMsg, generated, egg ? "Eggs" : "Pokemon");
 
+        if (summary is { Cancelled: true })
+            alertMsg = $"Generation cancelled. Kept {generated} completed entries.";
+        else if (summary is { FailedTargets.Length: > 0 })
+            alertMsg = $"Generation finished with missing targets. Generated {generated} entries.";
+
         // Include build marker so users can quickly verify which plugin binary is currently loaded.
         alertMsg += $"\n[Build: {BuildMarker}]";
         alertMsg += $"\n[Game: {sav.Version} / Gen {sav.Generation}]";
@@ -236,7 +241,7 @@ public class LivingDex : AutoModPlugin
             }
         }
 
-        if (!egg && generated < sav.MaxSpeciesID * 9 / 10)
+        if (!egg && summary is { Cancelled: false } && generated < sav.MaxSpeciesID * 9 / 10)
         {
             alertMsg += "\n[Diag] Generation count is unusually low. Ensure PKHeX is loading the latest AutoModPlugins.dll.";
             if (summary is not null)

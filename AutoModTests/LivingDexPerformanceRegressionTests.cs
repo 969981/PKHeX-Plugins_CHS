@@ -685,6 +685,49 @@ public static class LivingDexPerformanceRegressionTests
         }
     }
 
+    [Theory]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.UM)]
+    public static void GenerateLivingDex_USUM_TotemRaticateCompleteness(GameVersion version)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        ApplyActualRuntimeSettings();
+        try
+        {
+            var sav = BlankSaveFile.Get(version, "ALMUT");
+            RecentTrainerCache.SetRecentTrainer(sav);
+            var personal = new LimitedPersonalTable(GameData.GetPersonal(version), 20, species => species == 20);
+            var cfg = new LivingDexConfig
+            {
+                IncludeForms = true, SetShiny = true, SetAlpha = true,
+                UseRecommendedBattleBuild = true,
+                UseRecommendedBattleNature = true, UseRecommendedBattleIVs = true,
+                UseRecommendedBattleEVs = true, UseRecommendedBattleMoves = true,
+            };
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var generated = new List<PKM>();
+            var stopwatch = Stopwatch.StartNew();
+            var summary = sav.GenerateLivingDex(personal, cfg, generated.Add, cancellation.Token);
+            Console.WriteLine($"USUM Raticate {version}: {summary.Generated} entries in {stopwatch.ElapsedMilliseconds} ms");
+            summary.Cancelled.Should().BeFalse();
+            summary.FailedTargets.Should().BeEmpty();
+            generated.Select(pk => pk.Form).Should().BeEquivalentTo(new byte[] { 0, 1, 2 });
+            var totem = generated.Single(pk => pk.Form == 2);
+            totem.Version.Should().Be(GameVersion.UM);
+            totem.IsShiny.Should().BeFalse();
+            totem.AbilityNumber.Should().Be(4);
+            totem.MetLocation.Should().Be(202);
+            totem.MetLevel.Should().Be(20);
+            totem.Ball.Should().Be((byte)Ball.Poke);
+            generated.Should().OnlyContain(pk => new LegalityAnalysis(pk).Valid);
+            generated.Where(pk => pk.Form != 2).Should().OnlyContain(pk => pk.IsShiny);
+        }
+        finally
+        {
+            TrainerSettings.Clear();
+        }
+    }
+
     [Fact]
     public static void GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies()
     {
