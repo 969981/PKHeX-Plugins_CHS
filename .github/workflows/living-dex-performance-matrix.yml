@@ -2,9 +2,13 @@ name: Living Dex generation performance matrix
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['perf/develop-livingdex-fastpath']
+  pull_request:
+    branches: [develop]
     paths: ['.github/workflows/living-dex-performance-matrix.yml']
+
+concurrency:
+  group: living-dex-matrix-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
