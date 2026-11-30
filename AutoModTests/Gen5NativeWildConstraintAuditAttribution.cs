@@ -17,6 +17,7 @@ public static class Gen5NativeWildConstraintAuditAttribution
         using var settings = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
         int combinations = 0, total = 0, legal = 0, canonical = 0, alternate = 0, missing = 0;
+        int exactRange = 0, overlapOnly = 0;
         foreach (var version in new[] { GameVersion.B, GameVersion.W, GameVersion.B2, GameVersion.W2 })
         {
             bool sequel = version is GameVersion.B2 or GameVersion.W2;
@@ -74,6 +75,15 @@ public static class Gen5NativeWildConstraintAuditAttribution
                         // just the canonical legal match selected by LegalityAnalysis.
                         var candidates = EncounterGenerator5.Instance.GetEncounters(pk, la.Info).ToArray();
                         int index = Array.FindIndex(candidates, Same);
+                        int exactIndex = Array.FindIndex(candidates, e => Same(e) && e is EncounterSlot5 b &&
+                            b.LevelMin == slot.LevelMin && b.LevelMax == slot.LevelMax);
+                        if (exactIndex >= 0) exactRange++;
+                        else if (index >= 0) overlapOnly++;
+                        var original = la.EncounterOriginal;
+                        string origin = original is EncounterSlot5 native
+                            ? $"{native.Species}:{native.Form}:{native.Location}:{native.Type}:{native.LevelMin}-{native.LevelMax}"
+                            : $"{original.GetType().Name}:{original.Species}";
+                        Console.WriteLine($"GEN5_ORIGIN_ORDER,{version},{species},{slot.Location},{slot.Type},{slot.LevelMin}-{slot.LevelMax},{level},original={origin},directIndex={index},exactRangeIndex={exactIndex},count={candidates.Length}");
                         if (index >= 0) { a++; alternate++; }
                         else { m++; missing++; }
                         Console.WriteLine($"GEN5_ORIGIN_CANDIDATE,{version},{species},{slot.Location},{slot.Type},{level},canonical={la.EncounterOriginal.Species},directIndex={index},count={candidates.Length}");
@@ -86,6 +96,12 @@ public static class Gen5NativeWildConstraintAuditAttribution
         total.Should().BeGreaterThan(0);
         (canonical + alternate + missing).Should().Be(legal);
         Console.WriteLine($"GEN5_ORIGIN_RESULT,combinations={combinations},total={total},legal={legal},canonical={canonical},alternate={alternate},missing={missing},illegal={total-legal}");
+        Console.WriteLine($"GEN5_ORIGIN_RANGE_RESULT,exactRange={exactRange},overlapOnly={overlapOnly}");
+        (exactRange + overlapOnly).Should().Be(alternate);
+        // Both existing Core baselines classify every audited legal sample as a candidate.
+        // Guard against a silent loss of candidate coverage or legality in later changes.
+        missing.Should().Be(0);
+        legal.Should().Be(total);
         // Research classification only. A candidate in the enumeration is
         // not proof of actual provenance, nor permission to change the strict gate.
     }
