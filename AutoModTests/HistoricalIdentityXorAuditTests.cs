@@ -606,6 +606,46 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.NotNull(rebuilt);
         Assert.Equal(result.Data.ToArray(), rebuilt!.Data.ToArray());
 
+        // The same fixed-XOR index must yield the same optimal PID/IV
+        // when a native nonshiny source already owns the target identity.
+        var nativeNonshiny = candidate.Clone();
+        Assert.False(nativeNonshiny.IsShiny);
+        var nativeOriginal = new LegalityAnalysis(nativeNonshiny);
+        Assert.True(nativeOriginal.Valid, nativeOriginal.Report());
+        Assert.Equal(original.EncounterOriginal, nativeOriginal.EncounterOriginal);
+        var nativeBefore = nativeNonshiny.Data.ToArray();
+        var joint = APILegality.TryChangeNativeStaticShinyClosestIV(nativeNonshiny,
+            source.Nature, source.Gender, out int jointKeys, out int jointStates);
+        Assert.NotNull(joint);
+        Assert.Equal(0, jointKeys);
+        Assert.Equal(states, jointStates);
+        Assert.Equal(result.PID, joint!.PID);
+        Assert.Equal(result.IV_HP, joint.IV_HP);
+        Assert.Equal(result.IV_ATK, joint.IV_ATK);
+        Assert.Equal(result.IV_DEF, joint.IV_DEF);
+        Assert.Equal(result.IV_SPE, joint.IV_SPE);
+        Assert.Equal(result.IV_SPA, joint.IV_SPA);
+        Assert.Equal(result.IV_SPD, joint.IV_SPD);
+        Assert.Equal(nativeNonshiny.ID32, joint.ID32);
+        Assert.Equal(nativeNonshiny.OriginalTrainerName, joint.OriginalTrainerName);
+        Assert.True(joint.IsShiny);
+        var jointAnalysis = new LegalityAnalysis(joint);
+        Assert.True(jointAnalysis.Valid, jointAnalysis.Report());
+        Assert.Equal(nativeOriginal.EncounterOriginal, jointAnalysis.EncounterOriginal);
+        var nextNature = (Nature)(((int)source.Nature + 1) % 25);
+        var changedNature = APILegality.TryChangeNativeStaticShinyClosestIV(nativeNonshiny,
+            nextNature, source.Gender, out int natureKeys, out _);
+        Assert.Equal(0, natureKeys);
+        Assert.NotNull(changedNature);
+        Assert.Equal(nextNature, changedNature!.Nature);
+        Assert.Equal(nativeNonshiny.ID32, changedNature.ID32);
+        Assert.True(changedNature.IsShiny);
+        var natureAnalysis = new LegalityAnalysis(changedNature);
+        Assert.True(natureAnalysis.Valid, natureAnalysis.Report());
+        Assert.Equal(nativeOriginal.EncounterOriginal, natureAnalysis.EncounterOriginal);
+        Assert.Equal(nativeBefore, nativeNonshiny.Data.ToArray());
+        output.WriteLine($"CT-015C static fixed identity version={version} cachedKeys={jointKeys} states={jointStates} targetNature={nextNature}");
+
         // Exercise the same mode flag used by the WinForms batch action.
         var save = BlankSaveFile.Get(version, "ALM");
         var targetData = new CustomTools.TrainerData
