@@ -38,7 +38,7 @@ public partial class BoxReportGenerator
         int maxLines = 0;
         foreach (var entry in entries)
             if (entry.GenerationStats is { } stats)
-                maxLines = Math.Max(maxLines, stats.GetDisplayLines(_languageId).Count());
+                maxLines = Math.Max(maxLines, stats.DisplayLineCount);
         return maxLines == 0 ? 0 : checked(maxLines * 28 + 12);
     }
 

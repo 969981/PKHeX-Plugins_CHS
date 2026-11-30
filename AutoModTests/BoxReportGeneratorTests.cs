@@ -646,6 +646,44 @@ public class BoxReportGeneratorTests
     }
 
     [Fact]
+    public void ReportCollectionPlan_DocxDoesNotLoadUnusedHeaderTypeIcons()
+    {
+        var options = new BoxReportOptions
+        {
+            ExportPDF = false, ExportPNG = false, ExportDOCX = true, ExportExcel = false,
+            ExportMarkdown = false, IncludeBasicInfo = true, IncludeMoves = true,
+        };
+        var plan = ReportCollectionPlan.ForOptions(options);
+        plan.TypeIcons.Should().BeFalse();
+        plan.MoveIcons.Should().BeTrue();
+        plan.BallIcons.Should().BeTrue();
+        options.ExportPDF = true;
+        ReportCollectionPlan.ForOptions(options).TypeIcons.Should().BeTrue();
+        options.ExportPDF = false;
+        options.ExportPNG = true;
+        ReportCollectionPlan.ForOptions(options).TypeIcons.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerationStats_DisplayCountMatchesRenderedLinesAndPreservesZero()
+    {
+        var empty = new GenerationSpecificStats { DVs = "", StoredAbility = null };
+        empty.DisplayLineCount.Should().Be(0);
+        var stats = new GenerationSpecificStats
+        {
+            DVs = "0/0/0/0/0", CombatPower = 0, HiddenPowerDamage = 60,
+            ObedienceLevel = 0, PlusMoveCount = 0, CurrentPlusMoves = "Thunderbolt",
+        };
+        stats.DisplayLineCount.Should().Be(6);
+        foreach (int language in new[] { 2, 9, 10 })
+        {
+            stats.GetDisplayLines(language).Should().HaveCount(stats.DisplayLineCount);
+            GenerationSpecificStats.GetColumnLabels(language).Should().HaveCount(GenerationSpecificStats.ColumnCount);
+        }
+        GenerationSpecificStats.GetColumnLabels(2).Should().BeSameAs(GenerationSpecificStats.GetColumnLabels(2));
+    }
+
+    [Fact]
     public void ReportCollectionPlan_CombinedFormatsPreserveRequestedFeatures()
     {
         var options = new BoxReportOptions

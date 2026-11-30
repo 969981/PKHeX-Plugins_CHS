@@ -14,7 +14,7 @@ internal readonly record struct ReportCollectionPlan(
         var basicVisual = options.ExportPNG || ((options.ExportPDF || options.ExportDOCX) && options.IncludeBasicInfo);
         return new(
             options.IncludeSprite && (visual || options.ExportMarkdown || (options.ExportExcel && options.ExcelIncludeImages)),
-            visual,
+            options.ExportPDF || options.ExportPNG,
             basicVisual || (options.ExportMarkdown && options.IncludeBasicInfo),
             basicVisual,
             options.ExportDOCX && options.IncludeGameSpecific,
