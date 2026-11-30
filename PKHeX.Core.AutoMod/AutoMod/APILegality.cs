@@ -1816,7 +1816,40 @@ public static class APILegality
     }
 
     /// <summary>
-    /// Exact-IV shiny toggle for native Gen3 and ordinary Gen4 Method 1 static encounters.
+    /// Exact-IV joint edits for native ordinary Gen4 fixed-level grass encounters.
+    /// Keep the original capture, identity, moves, level, ability and form.
+    /// </summary>
+    public static PKM? TryChangeNativeGen4GrassAttributes(PKM source, bool shiny, Nature nature, int gender, out int searched)
+    {
+        searched = 0;
+        if (Timeout <= 0 || source is not PK4 pk4 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender) ||
+            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
+            source.Species != enc.Species || source.Form != enc.Form || source.MetLevel != enc.LevelMin)
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = nature, Gender = (Gender)gender,
+            Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+            IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK, IV_DEF = (sbyte)source.IV_DEF,
+            IV_SPE = (sbyte)source.IV_SPE, IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+        };
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            return TryGenerateGen4GrassMethodJKExact(enc, trainer, criteria, out searched, pk4);
+        }
+        catch (LegalizationDeadlineException) { return null; }
+    }
+
+    /// <summary>
+    /// Exact-IV shiny toggle for native Gen3 and ordinary Gen4 static/grass encounters.
     /// The original identity and all other attributes are mandatory.
     /// </summary>
     public static PKM? TryToggleNativeStaticShiny(PKM source, bool shiny, out int searched)
@@ -1824,6 +1857,8 @@ public static class APILegality
         searched = 0;
         if (source is PK3)
             return TryChangeNativeGen3Attributes(source, shiny, source.Nature, source.Gender, out searched);
+        if (source is PK4 && new LegalityAnalysis(source).EncounterOriginal is EncounterSlot4)
+            return TryChangeNativeGen4GrassAttributes(source, shiny, source.Nature, source.Gender, out searched);
         if (Timeout <= 0 || source is not (PK3 or PK4) || source.IsShiny == shiny ||
             source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
             MethodFinder.Analyze(source).Type != PIDType.Method_1)
@@ -2234,7 +2269,7 @@ public static class APILegality
     // The PID/IV relationship is Method 1, but the origin must also admit
     // a valid J/K encounter frame. Do not use random fallback on a miss.
     internal static PK4? TryGenerateGen4GrassMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
@@ -2284,13 +2319,16 @@ public static class APILegality
 
             // Only construct an unrestricted metadata template after a
             // correlated frame is found. Never call the random exact-IV path.
-            template ??= enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            template ??= nativeSource ?? enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
             var pk = (PK4)template.Clone();
             pk.PID = pid;
             pk.IV32 = iv32;
             pk.Gender = gender;
             pk.RefreshAbility(ability);
-            pk.MetLevel = pk.CurrentLevel = enc.LevelMin;
+            if (nativeSource is null)
+                pk.MetLevel = pk.CurrentLevel = enc.LevelMin;
+            else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.IV32 != nativeSource.IV32)
+                continue;
             pk.ResetPartyStats();
             pk.RefreshChecksum();
             var la = new LegalityAnalysis(pk);
@@ -2299,7 +2337,8 @@ public static class APILegality
                 matched.Species == enc.Species && matched.Form == enc.Form &&
                 matched.Location == enc.Location && matched.Version == enc.Version &&
                 matched.Type == enc.Type && matched.LevelMin <= pk.MetLevel &&
-                matched.LevelMax >= pk.MetLevel)
+                matched.LevelMax >= pk.MetLevel &&
+                (nativeSource is null || Equals(matched, enc)))
                 return pk;
         }
         return null;
