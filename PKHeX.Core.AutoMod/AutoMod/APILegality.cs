@@ -2113,6 +2113,63 @@ public static class APILegality
         return TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss, null, out patterns, out searched);
     }
 
+    // Narrow research path: dual zeroes plus Fighting Hidden Power force
+    // at least three initially perfect IVs to become even. Search that
+    // domain directly in score order, without repeating impossible tiers.
+    internal static PK4? TryGenerateGen4GrassFightingDualZeroThreeDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+            criteria.Shiny != Shiny.Never || !IsGen4SurfOptimumRequest(criteria) ||
+            criteria.IV_ATK != 0 || criteria.IV_SPE != 0 || criteria.HiddenPowerType != 0 ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
+            return null;
+
+        // Both special stats must be even. Exactly one of HP and Defense
+        // must remain 31 in a three-deficit solution. All deficits are odd.
+        // Increasing their sum visits the globally descending score tiers.
+        const uint target = 31u | (31u << 10) | (31u << 20) | (31u << 25);
+        for (int total = 3; total <= 93; total += 2)
+        {
+            CheckSearchBudget();
+            for (int shift = 0; shift <= 10; shift += 10)
+            {
+                for (int a = 1; a <= 31; a += 2)
+                for (int b = 1; b <= 31; b += 2)
+                {
+                    int d = total - a - b;
+                    if (d < 1 || d > 31)
+                        continue;
+                    uint iv = target - ((uint)a << shift) - ((uint)b << 20) - ((uint)d << 25);
+                    if (!criteria.IsSatisfiedHiddenPower(iv))
+                        continue;
+                    CheckSearchBudget();
+                    var request = criteria with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_DEF = (sbyte)((iv >> 10) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    patterns++;
+                    var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, null, out int count);
+                    searched += count;
+                    if (pk is not null)
+                        return pk;
+                }
+            }
+        }
+        // No three-deficit solution does not exclude four-deficit solutions.
+        return null;
+    }
+
     // Research-only fixed-identity shiny search. Every shiny PID key is
     // visited; native J/K frame and final source legality are mandatory.
     // Native fixed nature and no mutations: pinned Core's predicate is
