@@ -2498,6 +2498,117 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(D, SlotType4.Old_Rod, true)]
+    [InlineData(D, SlotType4.Old_Rod, false)]
+    [InlineData(D, SlotType4.Good_Rod, true)]
+    [InlineData(D, SlotType4.Good_Rod, false)]
+    [InlineData(D, SlotType4.Super_Rod, true)]
+    [InlineData(D, SlotType4.Super_Rod, false)]
+    [InlineData(P, SlotType4.Old_Rod, true)]
+    [InlineData(P, SlotType4.Old_Rod, false)]
+    [InlineData(P, SlotType4.Good_Rod, true)]
+    [InlineData(P, SlotType4.Good_Rod, false)]
+    [InlineData(P, SlotType4.Super_Rod, true)]
+    [InlineData(P, SlotType4.Super_Rod, false)]
+    [InlineData(Pt, SlotType4.Old_Rod, true)]
+    [InlineData(Pt, SlotType4.Old_Rod, false)]
+    [InlineData(Pt, SlotType4.Good_Rod, true)]
+    [InlineData(Pt, SlotType4.Good_Rod, false)]
+    [InlineData(Pt, SlotType4.Super_Rod, true)]
+    [InlineData(Pt, SlotType4.Super_Rod, false)]
+    [InlineData(HG, SlotType4.Old_Rod, true)]
+    [InlineData(HG, SlotType4.Old_Rod, false)]
+    [InlineData(HG, SlotType4.Good_Rod, true)]
+    [InlineData(HG, SlotType4.Good_Rod, false)]
+    [InlineData(HG, SlotType4.Super_Rod, true)]
+    [InlineData(HG, SlotType4.Super_Rod, false)]
+    [InlineData(SS, SlotType4.Old_Rod, true)]
+    [InlineData(SS, SlotType4.Old_Rod, false)]
+    [InlineData(SS, SlotType4.Good_Rod, true)]
+    [InlineData(SS, SlotType4.Good_Rod, false)]
+    [InlineData(SS, SlotType4.Super_Rod, true)]
+    [InlineData(SS, SlotType4.Super_Rod, false)]
+    public static void Gen4FishingMethodJKPublicDispatch(GameVersion version, SlotType4 rod, bool shiny)
+    {
+        System.Console.WriteLine($"Gen4 fishing public begin version={version} shiny={shiny} rod={rod}");
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        // This test is for one native slot, not an all-version optimization.
+        // The prior unscoped request could enumerate unoptimized foreign slots.
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        if (version is D or P)
+            sav.Version.Should().Be(GameVersion.DP);
+        APILegality.IsNativeGen4SurfDestination(version, sav.Version).Should().BeTrue();
+        System.Console.WriteLine($"Gen4 fishing public destination requested={version} actual={sav.Version}");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        ushort species = rod == SlotType4.Super_Rod && version is D or P ? (ushort)120 : (ushort)129;
+        var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>()
+            .First(e => e.Species == species && e.Version == version && e.Type == rod &&
+                APILegality.IsVerifiedGen4FishingSlot(e));
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = species == 120 ? Gender.Genderless : Gender.Male,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = 31, IV_SPE = 31,
+        };
+        System.Console.WriteLine($"Gen4 fishing public reference begin version={version} shiny={shiny} rod={rod} location={enc.Location} slot={enc.SlotNumber}");
+        var reference = shiny
+            ? APILegality.TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
+            : APILegality.TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, sav, target, out _, out _);
+        System.Console.WriteLine($"Gen4 fishing public reference end version={version} shiny={shiny} rod={rod} found={reference is not null}");
+        reference.Should().NotBeNull();
+        string name = species == 120 ? "Staryu" : "Magikarp (M)";
+        string text = $"{name}\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
+        try
+        {
+            System.Console.WriteLine($"Gen4 fishing public dispatch begin version={version} shiny={shiny} rod={rod}");
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            System.Console.WriteLine($"Gen4 fishing public dispatch end version={version} shiny={shiny} rod={rod}");
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().Be(shiny);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(species == 120 ? (byte)2 : (byte)0);
+        Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+        matched.Location.Should().Be(enc.Location);
+        matched.Type.Should().Be(rod);
+        matched.Version.Should().Be(version);
+        pk.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+        audit.Any(line => line.Contains("Gen4 fishing dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
+        System.Console.WriteLine($"Gen4 fishing JK public version={version} shiny={shiny} rod={rod} score={Score(pk)} reference={Score(reference!)}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+    }
+
+    [Theory]
     [InlineData(D, 399, "Bidoof", true, 0)]
     [InlineData(D, 399, "Bidoof", true, 3)]
     [InlineData(D, 399, "Bidoof", false, 0)]

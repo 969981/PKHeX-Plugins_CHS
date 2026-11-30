@@ -39,7 +39,7 @@ jobs:
       - name: Run isolated Gen4 Surf public dispatch audit
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 8
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen4SurfMethodJKPublicDispatch" --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 60s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen4SurfMethodJKPublicDispatch|FullyQualifiedName~Gen4FishingMethodJKPublicDispatch" --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 60s --blame-hang-dump-type none
 
       - name: USUM full runtime acceptance
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -142,7 +142,7 @@ jobs:
       - name: Run isolated Gen4 Surf public dispatch audit
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
         timeout-minutes: 8
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen4SurfMethodJKPublicDispatch" --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 60s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen4SurfMethodJKPublicDispatch|FullyQualifiedName~Gen4FishingMethodJKPublicDispatch" --logger "console;verbosity=detailed" --blame-hang --blame-hang-timeout 60s --blame-hang-dump-type none
 
       - name: USUM full runtime acceptance
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
