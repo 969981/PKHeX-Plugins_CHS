@@ -612,6 +612,56 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-016A native Gen5 version={version} jointCases={count}");
     }
 
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.W)]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    public void NativeGen5AbilitySwitchRetainsShinyAndIVs(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        int count = 0;
+        foreach (ushort sid in new ushort[] { 0, 1, 0x8000, 0x8001 })
+        {
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = sid, Language = 2 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(
+                new PK5 { Species = 504, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot5>()
+                .First(e => e.Species == 504 && !e.IsHiddenGrotto);
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            var before = source.Data.ToArray();
+            for (int ability = 0; ability < 2; ability++)
+            foreach (bool shiny in new[] { false, true })
+            {
+                var target = source.IsShiny == shiny && source.AbilityNumber == 1 << ability
+                    ? source.Clone()
+                    : CustomTools.GetNativeGen5AttributeCandidate(source, shiny, source.Nature, source.Gender, ability);
+                Assert.NotNull(target);
+                int opposite = 1 - ability;
+                var changed = CustomTools.GetAbilityCandidate(target!, opposite);
+                Assert.NotNull(changed);
+                Assert.Equal(1 << opposite, changed!.AbilityNumber);
+                Assert.Equal(source.PersonalInfo.GetAbilityAtIndex(opposite), changed.Ability);
+                Assert.Equal(shiny, changed.IsShiny);
+                Assert.Equal(source.Nature, changed.Nature);
+                Assert.Equal(source.Gender, changed.Gender);
+                Assert.Equal(source.ID32, changed.ID32);
+                Assert.Equal(source.IV32, ((PK5)changed).IV32);
+                Assert.Equal(0u, MonochromeRNG.GetBitXor(changed, changed.PID));
+                var final = new LegalityAnalysis(changed);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                Assert.Null(CustomTools.GetAbilityCandidate(changed, 2));
+                count++;
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        output.WriteLine($"CT-016B native Gen5 version={version} abilityCases={count}");
+    }
+
     private void AssertGen4NearestIV(PKM source)
     {
         var before = source.Data.ToArray();
