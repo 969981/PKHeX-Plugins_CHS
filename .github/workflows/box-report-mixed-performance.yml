@@ -34,7 +34,7 @@ jobs:
         run: |
           $root = Join-Path $PWD 'mixed-report-benchmarks'
           $source = 'AutoLegalityMod/GUI/BoxReport/BoxReportGenerator.DOCX.cs'
-          $baseline = '1a9cff996590fd1e120fb96f0ab1b2d22d1ca35c'
+          $baseline = 'f39853d2201bfadd395a24a8f821971599022cbf' # After #102, immediately before #104
           function Measure-Profile($variant, $repeat) {
             $env:BOX_REPORT_RESULTS = Join-Path $root "$variant-$repeat"
             New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
