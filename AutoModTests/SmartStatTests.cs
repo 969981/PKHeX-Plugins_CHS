@@ -76,6 +76,42 @@ public class SmartStatTests
         var la = new LegalityAnalysis(pk);
         la.Valid.Should().Be(la.Valid, "This test just ensures it doesn't crash and follows the revert-on-illegal rule.");
     }
+    [Theory]
+    [InlineData(CustomTools.Archetype.PhysicalSweeper)]
+    [InlineData(CustomTools.Archetype.SpecialSweeper)]
+    [InlineData(CustomTools.Archetype.TrickRoomPhysical)]
+    [InlineData(CustomTools.Archetype.TrickRoomSpecial)]
+    [InlineData(CustomTools.Archetype.PhysicalTank)]
+    [InlineData(CustomTools.Archetype.SpecialTank)]
+    [InlineData(CustomTools.Archetype.MixedSweeper)]
+    [InlineData(CustomTools.Archetype.Balanced)]
+    public void ExplicitArchetypeUsesSharedProfile(CustomTools.Archetype type)
+    {
+        var profile = type switch
+        {
+            CustomTools.Archetype.PhysicalSweeper => LivingDexRecommendedBuild.Profile.PhysicalSweeper,
+            CustomTools.Archetype.SpecialSweeper => LivingDexRecommendedBuild.Profile.SpecialSweeper,
+            CustomTools.Archetype.TrickRoomPhysical => LivingDexRecommendedBuild.Profile.TrickRoomPhysical,
+            CustomTools.Archetype.TrickRoomSpecial => LivingDexRecommendedBuild.Profile.TrickRoomSpecial,
+            CustomTools.Archetype.PhysicalTank => LivingDexRecommendedBuild.Profile.PhysicalTank,
+            CustomTools.Archetype.SpecialTank => LivingDexRecommendedBuild.Profile.SpecialTank,
+            CustomTools.Archetype.MixedSweeper => LivingDexRecommendedBuild.Profile.MixedSweeper,
+            _ => LivingDexRecommendedBuild.Profile.Balanced,
+        };
+        var pk = GameVersion.SW.GetBlankPKM((ushort)Pikachu);
+        CustomTools.ApplyArchetype(pk, type);
+        Span<int> evs = stackalloc int[6];
+        profile.CopyEVs(evs);
+        Assert.Equal(new[] { profile.HP, profile.Atk, profile.Def, profile.Spe, profile.SpA, profile.SpD }, evs.ToArray());
+        Assert.Equal(evs.ToArray(), new[] { pk.EV_HP, pk.EV_ATK, pk.EV_DEF, pk.EV_SPE, pk.EV_SPA, pk.EV_SPD });
+        Assert.Equal(profile.Nature, pk.StatAlignment);
+        Span<int> ivs = stackalloc int[6];
+        profile.CopyIVs(ivs);
+        Assert.Equal(31, ivs[0]);
+        Assert.Equal(profile.Nature is Nature.Timid or Nature.Quiet ? 0 : 31, ivs[1]);
+        Assert.Equal(profile.Nature is Nature.Brave or Nature.Quiet ? 0 : 31, ivs[3]);
+    }
+
 }
 
 internal static class TestExtensions

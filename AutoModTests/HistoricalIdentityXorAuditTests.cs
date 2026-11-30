@@ -602,6 +602,12 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Null(CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0)));
         Assert.False(CustomTools.TrySetGender(source, (byte)(source.Gender == 0 ? 1 : 0)));
         Assert.Equal(before, source.Data.ToArray());
+        var optimized = CustomTools.GetSmartStatCandidate(source, recommendIVs: true);
+        Assert.NotNull(optimized);
+        Assert.True(new LegalityAnalysis(optimized!).Valid);
+        Assert.Equal(source.IV32, ((PK3)optimized!).IV32);
+        Assert.Equal(source.PID, optimized.PID);
+        Assert.Equal(before, source.Data.ToArray());
         Assert.Null(CustomTools.GetSmartStatCandidate(new PB7 { Species = 25 }));
         Assert.Null(CustomTools.GetSmartStatCandidate(new PA8 { Species = 25 }));
     }
@@ -626,6 +632,19 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(source.PID, stats.PID);
         Assert.Equal(source.EncryptionConstant, stats.EncryptionConstant);
         Assert.Equal(508, stats.EV_HP + stats.EV_ATK + stats.EV_DEF + stats.EV_SPE + stats.EV_SPA + stats.EV_SPD);
+        var profile = LivingDexRecommendedBuild.GetProfile(source);
+        Assert.Equal(new[] { profile.HP, profile.Atk, profile.Def, profile.Spe, profile.SpA, profile.SpD },
+            new[] { stats.EV_HP, stats.EV_ATK, stats.EV_DEF, stats.EV_SPE, stats.EV_SPA, stats.EV_SPD });
+        var optimized = CustomTools.GetSmartStatCandidate(source, recommendIVs: true);
+        Assert.NotNull(optimized);
+        Assert.True(new LegalityAnalysis(optimized!).Valid);
+        Assert.Equal(source.PID, optimized!.PID);
+        Assert.Equal(source.ID32, optimized.ID32);
+        var actual = new[] { optimized.IV_HP, optimized.IV_ATK, optimized.IV_DEF, optimized.IV_SPE, optimized.IV_SPA, optimized.IV_SPD };
+        Span<int> requested = stackalloc int[6];
+        profile.CopyIVs(requested);
+        var defaultIVs = new[] { stats.IV_HP, stats.IV_ATK, stats.IV_DEF, stats.IV_SPE, stats.IV_SPA, stats.IV_SPD };
+        Assert.True(requested.SequenceEqual(actual) || actual.AsSpan().SequenceEqual(defaultIVs));
         var gender = CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0));
         if (gender is not null)
         {

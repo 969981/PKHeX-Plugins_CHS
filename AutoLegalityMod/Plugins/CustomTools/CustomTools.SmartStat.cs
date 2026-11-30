@@ -27,7 +27,15 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? count = RunStagedCandidateBatch(sav, "智能努力值与性格", (source, _) => GetSmartStatCandidate(source));
+        var ivMode = MessageBox.Show(
+            "是否额外尝试全图鉴推荐的六项 IV？\n\n" +
+            "是：尝试推荐 IV（通常31，特攻手0攻击、空间队0速度），只在完整合法且保持来源时接受。\n" +
+            "否：保持原有智能努力值与性格策略（默认）。\n取消：不执行。",
+            "推荐IV选择", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (ivMode == DialogResult.Cancel)
+            return;
+        bool recommendIVs = ivMode == DialogResult.Yes;
+        int? count = RunStagedCandidateBatch(sav, "智能努力值与性格", (source, _) => GetSmartStatCandidate(source, recommendIVs));
         if (count is null)
             return;
 
@@ -45,54 +53,37 @@ public partial class CustomTools
         pk.Heal();
     }
 
-    internal static Archetype GetArchetype(PKM pk)
+    internal static Archetype GetArchetype(PKM pk) => LivingDexRecommendedBuild.GetProfile(pk).Nature switch
     {
-        var pi = pk.PersonalInfo;
-        int hp = pi.HP;
-        int atk = pi.ATK;
-        int def = pi.DEF;
-        int spa = pi.SPA;
-        int spd = pi.SPD;
-        int spe = pi.SPE;
-
-        if (def > 120 && def > spd + 15) return Archetype.PhysicalTank;
-        if (spd > 120 && spd > def + 15) return Archetype.SpecialTank;
-
-        bool isSlow = spe < 60;
-        if (isSlow)
-        {
-            if (atk > spa + 15) return Archetype.TrickRoomPhysical;
-            if (spa > atk + 15) return Archetype.TrickRoomSpecial;
-        }
-
-        if (atk > 90 && spa > 90 && Math.Abs(atk - spa) <= 10) return Archetype.MixedSweeper;
-
-        if (atk > spa + 15 && (spe >= 70 || atk > 100)) return Archetype.PhysicalSweeper;
-        if (spa > atk + 15 && (spe >= 70 || spa > 100)) return Archetype.SpecialSweeper;
-
-        if (hp > 80 || def > 80 || spd > 80)
-        {
-            if (def > spd + 15) return Archetype.PhysicalTank;
-            if (spd > def + 15) return Archetype.SpecialTank;
-            return Archetype.Balanced;
-        }
-
-        return Archetype.Balanced;
-    }
+        Nature.Jolly => Archetype.PhysicalSweeper,
+        Nature.Timid => Archetype.SpecialSweeper,
+        Nature.Brave => Archetype.TrickRoomPhysical,
+        Nature.Quiet => Archetype.TrickRoomSpecial,
+        Nature.Impish => Archetype.PhysicalTank,
+        Nature.Careful => Archetype.SpecialTank,
+        Nature.Hasty => Archetype.MixedSweeper,
+        _ => Archetype.Balanced
+    };
 
     // Traditional EV formats only. GB stat experience, Let's Go AVs and
     // Legends effort-level formats have different rules.
     private static bool SupportsTraditionalEVs(PKM pk) =>
         pk is PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9;
 
-    internal static PKM? GetSmartStatCandidate(PKM source)
+    internal static PKM? GetSmartStatCandidate(PKM source, bool recommendIVs = false)
     {
-        if (!SupportsTraditionalEVs(source) || source.IsEgg || !new LegalityAnalysis(source).Valid)
+        if (!SupportsTraditionalEVs(source) || source.IsEgg)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid)
             return null;
 
         var candidate = source.Clone();
         Span<int> evs = stackalloc int[6];
-        var (nature, trickRoom) = GetArchetypeBuild(GetArchetype(source), evs);
+        var profile = LivingDexRecommendedBuild.GetProfile(source);
+        profile.CopyEVs(evs);
+        var nature = profile.Nature;
+        bool trickRoom = nature is Nature.Brave or Nature.Quiet;
         candidate.SetEVs(evs);
         candidate.RefreshChecksum();
         if (!new LegalityAnalysis(candidate).Valid)
@@ -125,11 +116,33 @@ public partial class CustomTools
                 candidate.Nature = previous;
         }
         candidate.RefreshChecksum();
+        if (recommendIVs && source.Generation == source.Format && !source.FatefulEncounter &&
+            original.EncounterOriginal is not IFixedTrainer { IsFixedTrainer: true })
+        {
+            var ivCandidate = candidate.Clone();
+            Span<int> ivs = stackalloc int[6];
+            profile.CopyIVs(ivs);
+            ivCandidate.SetIVs(ivs);
+            ivCandidate.RefreshChecksum();
+            var ivAnalysis = new LegalityAnalysis(ivCandidate);
+            if (ivAnalysis.Valid && Equals(ivAnalysis.EncounterOriginal, original.EncounterOriginal) &&
+                ivCandidate.PID == source.PID && ivCandidate.EncryptionConstant == source.EncryptionConstant &&
+                ivCandidate.IsShiny == source.IsShiny && ivCandidate.ID32 == source.ID32 &&
+                ivCandidate.IV_HP == ivs[0] && ivCandidate.IV_ATK == ivs[1] &&
+                ivCandidate.IV_DEF == ivs[2] && ivCandidate.IV_SPE == ivs[3] &&
+                ivCandidate.IV_SPA == ivs[4] && ivCandidate.IV_SPD == ivs[5])
+                candidate = ivCandidate;
+        }
         if (candidate.Data.SequenceEqual(source.Data))
             return null;
         candidate.ResetPartyStats();
         candidate.RefreshChecksum();
-        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+        var final = new LegalityAnalysis(candidate);
+        return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) &&
+            candidate.PID == source.PID && candidate.EncryptionConstant == source.EncryptionConstant &&
+            candidate.ID32 == source.ID32 && candidate.IsShiny == source.IsShiny &&
+            candidate.Form == source.Form && candidate.Gender == source.Gender &&
+            candidate.Ability == source.Ability ? candidate : null;
     }
 
     internal static void ApplyArchetype(PKM pk, Archetype type)
@@ -162,50 +175,19 @@ public partial class CustomTools
 
     private static (Nature Nature, bool TrickRoom) GetArchetypeBuild(Archetype type, Span<int> evs)
     {
-        evs.Clear();
-        Nature targetNature = Nature.Serious;
-        bool isTrickRoom = false;
-
-        switch (type)
+        var profile = type switch
         {
-            case Archetype.PhysicalSweeper:
-                evs[1] = 252; evs[3] = 252; evs[5] = 4;
-                targetNature = Nature.Jolly;
-                break;
-            case Archetype.SpecialSweeper:
-                evs[4] = 252; evs[3] = 252; evs[5] = 4;
-                targetNature = Nature.Timid;
-                break;
-            case Archetype.TrickRoomPhysical:
-                evs[0] = 252; evs[1] = 252; evs[2] = 4;
-                targetNature = Nature.Brave;
-                isTrickRoom = true;
-                break;
-            case Archetype.TrickRoomSpecial:
-                evs[0] = 252; evs[4] = 252; evs[5] = 4;
-                targetNature = Nature.Quiet;
-                isTrickRoom = true;
-                break;
-            case Archetype.PhysicalTank:
-                evs[0] = 252; evs[2] = 252; evs[5] = 4;
-                targetNature = Nature.Impish;
-                break;
-            case Archetype.SpecialTank:
-                evs[0] = 252; evs[5] = 252; evs[2] = 4;
-                targetNature = Nature.Careful;
-                break;
-            case Archetype.MixedSweeper:
-                evs[1] = 128; evs[4] = 128; evs[3] = 252;
-                targetNature = Nature.Hasty;
-                break;
-            case Archetype.Balanced:
-            default:
-                evs[0] = 252; evs[2] = 128; evs[5] = 128;
-                targetNature = Nature.Serious;
-                break;
-        }
-
-        return (targetNature, isTrickRoom);
+            Archetype.PhysicalSweeper => LivingDexRecommendedBuild.Profile.PhysicalSweeper,
+            Archetype.SpecialSweeper => LivingDexRecommendedBuild.Profile.SpecialSweeper,
+            Archetype.TrickRoomPhysical => LivingDexRecommendedBuild.Profile.TrickRoomPhysical,
+            Archetype.TrickRoomSpecial => LivingDexRecommendedBuild.Profile.TrickRoomSpecial,
+            Archetype.PhysicalTank => LivingDexRecommendedBuild.Profile.PhysicalTank,
+            Archetype.SpecialTank => LivingDexRecommendedBuild.Profile.SpecialTank,
+            Archetype.MixedSweeper => LivingDexRecommendedBuild.Profile.MixedSweeper,
+            _ => LivingDexRecommendedBuild.Profile.Balanced,
+        };
+        profile.CopyEVs(evs);
+        return (profile.Nature, profile.Nature is Nature.Brave or Nature.Quiet);
     }
 
     public enum Archetype

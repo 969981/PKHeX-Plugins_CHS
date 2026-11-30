@@ -1,6 +1,6 @@
 namespace PKHeX.Core.AutoMod;
 
-internal static class LivingDexRecommendedBuild
+public static class LivingDexRecommendedBuild
 {
     public static Profile GetProfile(PKM pk)
     {
@@ -44,7 +44,7 @@ internal static class LivingDexRecommendedBuild
         return Profile.Balanced;
     }
 
-    internal readonly record struct Profile(Nature Nature, int HP, int Atk, int Def, int SpA, int SpD, int Spe)
+    public readonly record struct Profile(Nature Nature, int HP, int Atk, int Def, int SpA, int SpD, int Spe)
     {
         public static readonly Profile PhysicalSweeper = new(Nature.Jolly, 0, 252, 0, 0, 4, 252);
         public static readonly Profile SpecialSweeper = new(Nature.Timid, 0, 0, 0, 252, 4, 252);
@@ -54,6 +54,27 @@ internal static class LivingDexRecommendedBuild
         public static readonly Profile SpecialTank = new(Nature.Careful, 252, 0, 4, 0, 252, 0);
         public static readonly Profile MixedSweeper = new(Nature.Hasty, 0, 128, 0, 252, 0, 128);
         public static readonly Profile Balanced = new(Nature.Serious, 252, 0, 128, 0, 0, 128);
+
+        // Core PKM stat order: HP, Atk, Def, Spe, SpA, SpD.
+        public void CopyEVs(System.Span<int> destination)
+        {
+            destination[0] = HP;
+            destination[1] = Atk;
+            destination[2] = Def;
+            destination[3] = Spe;
+            destination[4] = SpA;
+            destination[5] = SpD;
+        }
+
+        public void CopyIVs(System.Span<int> destination)
+        {
+            destination[0] = 31;
+            destination[1] = Nature is Nature.Timid or Nature.Quiet ? 0 : 31;
+            destination[2] = 31;
+            destination[3] = Nature is Nature.Brave or Nature.Quiet ? 0 : 31;
+            destination[4] = 31;
+            destination[5] = 31;
+        }
 
         public string GetEVLine()
         {
