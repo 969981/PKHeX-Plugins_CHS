@@ -85,8 +85,8 @@ public partial class CustomTools
             if (set.Species != source.Species || set.Form != source.Form || set.InvalidLines.Count != 0 ||
                 (set.Ability >= 0 && set.Ability != source.Ability))
                 continue;
-            var candidate = TryBuild(set.EVs, set.Nature, includeMoves ? set.Moves : null);
-            if (candidate is not null)
+            var candidate = TryBuild(set.EVs, set.Nature, includeMoves ? set.Moves : null, out bool accepted);
+            if (accepted)
                 return candidate;
         }
         // Offline fallback intentionally does not use the legacy smart-stat
@@ -94,10 +94,11 @@ public partial class CustomTools
         var profile = LivingDexRecommendedBuild.GetProfile(source);
         Span<int> evs = stackalloc int[6];
         profile.CopyEVs(evs);
-        return TryBuild(evs, profile.Nature, null);
+        return TryBuild(evs, source.Format < 5 ? source.Nature : profile.Nature, null, out _);
 
-        PKM? TryBuild(ReadOnlySpan<int> requestedEVs, Nature nature, ushort[]? moves)
+        PKM? TryBuild(ReadOnlySpan<int> requestedEVs, Nature nature, ushort[]? moves, out bool accepted)
         {
+            accepted = false;
             if (requestedEVs.Length != 6 || (uint)nature >= 25)
                 return null;
             int total = 0;
@@ -130,10 +131,11 @@ public partial class CustomTools
                 candidate.Form != source.Form || candidate.Gender != source.Gender ||
                 candidate.Ability != source.Ability || candidate.HeldItem != source.HeldItem ||
                 candidate.CurrentLevel != source.CurrentLevel || candidate.MetLevel != source.MetLevel ||
-                !HasSameIVs(source, candidate) || candidate.Data.SequenceEqual(source.Data))
+                !HasSameIVs(source, candidate))
                 return null;
             var final = new LegalityAnalysis(candidate);
-            return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? candidate : null;
+            accepted = final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal);
+            return accepted && !candidate.Data.SequenceEqual(source.Data) ? candidate : null;
         }
     }
 
