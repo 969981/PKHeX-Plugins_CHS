@@ -5,6 +5,7 @@ on:
     branches: [develop]
     paths:
       - '.github/workflows/box-report-mixed-performance.yml'
+      - 'AutoLegalityMod/GUI/BoxReport/BoxReportGenerator.Image.cs'
   workflow_dispatch:
 
 permissions:

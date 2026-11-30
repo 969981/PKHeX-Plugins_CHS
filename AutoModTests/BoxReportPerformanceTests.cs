@@ -105,6 +105,16 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             else
                 Render(generator, format, [entries[0]], warmup, layout);
 
+            double imageDrawMs = 0, imageEncodeMs = 0;
+            int measuredImagePages = 0;
+            if (pagedPng)
+                generator.ImagePageMeasured = (draw, encode) =>
+                {
+                    imageDrawMs += draw.TotalMilliseconds;
+                    imageEncodeMs += encode.TotalMilliseconds;
+                    measuredImagePages++;
+                };
+
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
@@ -168,6 +178,9 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 }
                 int capacity = generator.GetImagePageCapacity(options.IncludeSummary, generationHeight);
                 paths.Should().HaveCount((count + capacity - 1) / capacity);
+                measuredImagePages.Should().Be(paths.Count);
+                imageDrawMs.Should().BePositive();
+                imageEncodeMs.Should().BePositive();
                 for (int i = 0; i < paths.Count; i++)
                 {
                     if (paths.Count > 1)
@@ -215,10 +228,10 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
             if (extended)
             {
-                csv += FormattableString.Invariant($",{paths.Count},{placements},{uniqueMedia},{maxWidth},{maxHeight},{maxRawBitmap}");
+                csv += FormattableString.Invariant($",{paths.Count},{placements},{uniqueMedia},{maxWidth},{maxHeight},{maxRawBitmap},{imageDrawMs:F3},{imageEncodeMs:F3}");
                 output.WriteLine("IMAGE_REPORT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
-                    csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes\n" + csv + "\n");
+                    csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes,image_draw_ms,image_encode_ms\n" + csv + "\n");
             }
             else if (layoutText is not null)
             {
