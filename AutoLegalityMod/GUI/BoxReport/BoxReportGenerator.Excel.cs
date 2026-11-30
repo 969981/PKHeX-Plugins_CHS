@@ -417,12 +417,29 @@ public partial class BoxReportGenerator
     private string ExcelLabel(string simplifiedChinese, string english) =>
         _languageId is 9 or 10 ? simplifiedChinese : english;
 
-    private static string GetColRef(int index)
+    // Current reports use fewer than 128 columns. Cache the common references once.
+    private static readonly string[] ExcelColumnReferences = Enumerable.Range(0, 128)
+        .Select(BuildExcelColumnReference).ToArray();
+
+    internal static string GetColRef(int index)
     {
-        // A..Z, AA..AZ, etc.
-        if (index < 26)
-            return ((char)('A' + index)).ToString();
-        return ((char)('A' + index / 26 - 1)).ToString() + ((char)('A' + index % 26));
+        if ((uint)index >= 16384)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return index < ExcelColumnReferences.Length ? ExcelColumnReferences[index] : BuildExcelColumnReference(index);
+    }
+
+    private static string BuildExcelColumnReference(int index)
+    {
+        Span<char> chars = stackalloc char[3];
+        int start = chars.Length;
+        int value = index + 1;
+        do
+        {
+            value--;
+            chars[--start] = (char)('A' + value % 26);
+            value /= 26;
+        } while (value != 0);
+        return new string(chars[start..]);
     }
 
     private static string GetExcelContentTypes(bool hasSummary, bool hasImages)
