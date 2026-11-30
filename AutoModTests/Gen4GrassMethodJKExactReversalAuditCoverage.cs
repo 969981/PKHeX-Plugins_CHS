@@ -328,6 +328,102 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
     // Research-only: native level-aware frame verification for ordinary
     // variable-level encounters with no separate encounter activation roll.
     // Do not dispatch from production until the observed domains are known.
+    [Fact]
+    public static void FishingThreeRodsExactForwardReverseAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int total = 0, maxStates = 0, slotCount = 0;
+        var watch = Stopwatch.StartNew();
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var rod in new[] { SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+            {
+                EncounterSlot4? selected = null;
+                foreach (ushort species in new ushort[] { 129, 118, 72, 60, 54, 339, 223, 120, 90, 116, 170, 211, 130, 119, 318, 366 })
+                {
+                    if (PersonalTable.HGSS[species].FormCount > 1)
+                        continue;
+                    var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                    selected = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                        .OfType<EncounterSlot4>().FirstOrDefault(e => e.Species == species && e.Version == version &&
+                            e.Type == rod && e.Form == 0 && e.FixedBall == Ball.None &&
+                            !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
+                            e.LevelMin >= 2 && (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)));
+                    if (selected is not null)
+                        break;
+                }
+                selected.Should().NotBeNull($"{version}/{rod}");
+                var enc = selected!;
+                var pi = PersonalTable.HGSS[enc.Species];
+                int slotCases = 0;
+                for (uint i = 0; i < 4; i++)
+                {
+                    var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                    uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                    if (hgss)
+                        enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                    else
+                        enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                    uint iv = source.IV32 & 0x3FFFFFFF;
+                    foreach (bool shiny in new[] { false, true })
+                    {
+                        ushort tid = (ushort)(12345 + i);
+                        ushort sid = (ushort)(tid ^ (source.PID >> 16) ^ (source.PID & 0xFFFF) ^ (shiny ? 0u : 8u));
+                        var identity = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = sid };
+                        byte level = source.MetLevel;
+                        var request = EncounterCriteria.Unrestricted with
+                        {
+                            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = source.Nature,
+                            Gender = (Gender)source.Gender,
+                            Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                            HiddenPowerType = (sbyte)HiddenPower.GetType(iv), Mutations = 0,
+                            LevelMin = level, LevelMax = level,
+                            IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                            IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                            IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                        };
+                        var result = APILegality.TryGenerateGen4FishingMethodJKExact(enc, identity, request, level, out int states);
+                        result.Should().NotBeNull($"{version}/{rod} species={enc.Species} level={level} seed={seed:X8} shiny={shiny}");
+                        var pk = result!;
+                        pk.ID32.Should().Be(identity.ID32);
+                        pk.IsShiny.Should().Be(shiny);
+                        pk.Nature.Should().Be(source.Nature);
+                        pk.Gender.Should().Be(source.Gender);
+                        (pk.PID & 1).Should().Be(source.PID & 1);
+                        (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                        pk.MetLevel.Should().Be(level);
+                        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                        var la = new LegalityAnalysis(pk);
+                        la.Valid.Should().BeTrue(la.Report());
+                        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                        matched.Version.Should().Be(version);
+                        matched.Species.Should().Be(enc.Species);
+                        matched.Location.Should().Be(enc.Location);
+                        matched.Type.Should().Be(rod);
+                        states.Should().BeInRange(1, 6);
+                        maxStates = Math.Max(maxStates, states);
+                        APILegality.TryGenerateGen4FishingMethodJKExact(enc, identity, request,
+                            (byte)(enc.LevelMax + 1), out int rejected).Should().BeNull();
+                        rejected.Should().Be(0);
+                        slotCases++;
+                    }
+                }
+                total += slotCases;
+                slotCount++;
+                Console.WriteLine($"Gen4 fishing exact version={version} rod={rod} species={enc.Species} location={enc.Location} levelMin={enc.LevelMin} levelMax={enc.LevelMax} cases={slotCases}");
+            }
+        }
+        slotCount.Should().Be(15);
+        total.Should().Be(120);
+        Console.WriteLine($"Gen4 fishing exact total={total} slots={slotCount} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
     private readonly record struct ExactCaptureLevel(byte LevelMin, byte LevelMax) : ILevelRange;
 
     [Fact]
