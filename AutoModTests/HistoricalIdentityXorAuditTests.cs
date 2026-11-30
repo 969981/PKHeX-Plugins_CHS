@@ -1770,6 +1770,77 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K12 evolved version={version} caught={caught} current={current} caughtGender={caughtGender} currentGender={pk.Gender} exact={exactCount} nearest={nearCount}");
     }
 
+    // CT-015K10/K16: inventory candidate native wild evolution relationships
+    // from the encounter generator, not numeric species adjacency. This is
+    // a base-form discovery audit, not proof that every pair is legal.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4EvolutionAbilitySlotCoverageAudit(GameVersion version)
+    {
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var pairs = new HashSet<(int Caught, int Form, int Current, bool Ordinary)>();
+        var slots = new (int First, int Second, int FirstNumber, int SecondNumber)[494];
+        for (ushort species = 1; species <= 493; species++)
+        {
+            var probe = new PK4 { Species = species, Version = version, PID = 0 };
+            probe.RefreshAbility(0);
+            int first = probe.Ability, firstNumber = probe.AbilityNumber;
+            probe.PID = 1;
+            probe.RefreshAbility(1);
+            slots[species] = (first, probe.Ability, firstNumber, probe.AbilityNumber);
+            var target = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(
+                target, trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+            {
+                if (enc.Version != version || enc.Species == species)
+                    continue;
+                bool ordinary = enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
+                    !enc.Parent.IsCoronetFeebasArea &&
+                    (enc.Type == SlotType4.Grass && enc.LevelMin == enc.LevelMax &&
+                        !(hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
+                     APILegality.IsOrdinaryGen4WaterAttributeSlot(enc));
+                pairs.Add((enc.Species, enc.Form, species, ordinary));
+            }
+        }
+
+        Assert.NotEmpty(pairs);
+        int singleToDual = 0, dualToSingle = 0, changedSlots = 0, differentRatio = 0, formDependent = 0;
+        var grouped = pairs.GroupBy(p => (p.Caught, p.Form, p.Current))
+            .OrderBy(g => g.Key.Caught).ThenBy(g => g.Key.Form).ThenBy(g => g.Key.Current);
+        int pairCount = 0, ordinaryCount = 0;
+        foreach (var group in grouped)
+        {
+            var (caught, form, current) = group.Key;
+            Assert.InRange(caught, 1, 493);
+            bool ordinary = group.Any(p => p.Ordinary);
+            pairCount++;
+            if (ordinary)
+                ordinaryCount++;
+            var before = slots[caught];
+            var after = slots[current];
+            var caughtInfo = PersonalTable.HGSS[caught];
+            var currentInfo = PersonalTable.HGSS[current];
+            bool formRisk = form != 0 || caughtInfo.FormCount != 1 || currentInfo.FormCount != 1;
+            if (formRisk)
+                formDependent++;
+            else
+            {
+                if (before.First == before.Second && after.First != after.Second) singleToDual++;
+                if (before.First != before.Second && after.First == after.Second) dualToSingle++;
+                if (before.First != after.First || before.Second != after.Second) changedSlots++;
+            }
+            if (caughtInfo.Gender != currentInfo.Gender) differentRatio++;
+            output.WriteLine($"CT-015K16 candidate version={version} caught={caught}:{form} current={current}:0 ordinary={ordinary} formRisk={formRisk} ability={before.First}/{before.Second}->{after.First}/{after.Second} abilityNumber={before.FirstNumber}/{before.SecondNumber}->{after.FirstNumber}/{after.SecondNumber} genderRatio={caughtInfo.Gender}->{currentInfo.Gender}");
+        }
+        Assert.InRange(ordinaryCount, 1, pairCount);
+        output.WriteLine($"CT-015K10 coverage version={version} currentBaseSpecies=493 candidatePairs={pairCount} ordinaryPairs={ordinaryCount} singleToDual={singleToDual} dualToSingle={dualToSingle} changedSlots={changedSlots} differentRatio={differentRatio} formDependent={formDependent}");
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
