@@ -2097,11 +2097,19 @@ public static class APILegality
         return score;
     }
 
-    private static Gen4GrassShinyIndex BuildGen4GrassShinyIndex(uint xor)
+    private static Gen4GrassShinyIndex BuildGen4GrassShinyIndex(uint xor) =>
+        new(xor, BuildGen4GrassShinyIndexRows(xor));
+
+    // Pack descending score and ascending IV into a 41-bit sortable key.
+    // Numeric in-place sort and adjacent dedup eliminate the old HashSet
+    // and LINQ sort buffers. Every vector remains present; no top-K cutoff.
+    internal static uint[][] BuildGen4GrassShinyIndexRows(uint xor)
     {
-        var buckets = new HashSet<uint>[25];
+        const uint ivMask = 0x3FFFFFFF;
+        const int maxScore = 6 * 287;
+        var buckets = new List<ulong>[25];
         for (int n = 0; n < buckets.Length; n++)
-            buckets[n] = new HashSet<uint>();
+            buckets[n] = new List<ulong>(22000);
         Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
         for (uint key = 0; key < (1u << 19); key++)
         {
@@ -2116,17 +2124,40 @@ public static class APILegality
                 uint state = seeds[i];
                 if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
                     continue;
-                buckets[(int)(pid % 25)].Add(ClassicEraRNG.GetSequentialIVs(ref state));
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                ulong packed = ((ulong)(maxScore - ScoreGen4RawIV(iv)) << 30) | iv;
+                buckets[(int)(pid % 25)].Add(packed);
             }
         }
         var rows = new uint[25][];
         for (int n = 0; n < rows.Length; n++)
         {
             CheckSearchBudget();
-            rows[n] = buckets[n].OrderByDescending(ScoreGen4RawIV).ThenBy(iv => iv).ToArray();
+            var bucket = buckets[n];
+            bucket.Sort();
+            int distinct = 0;
+            ulong previous = ulong.MaxValue;
+            foreach (ulong packed in bucket)
+            {
+                if (packed == previous)
+                    continue;
+                distinct++;
+                previous = packed;
+            }
+            var row = new uint[distinct];
+            int index = 0;
+            previous = ulong.MaxValue;
+            foreach (ulong packed in bucket)
+            {
+                if (packed == previous)
+                    continue;
+                row[index++] = (uint)packed & ivMask;
+                previous = packed;
+            }
+            rows[n] = row;
         }
         CheckSearchBudget();
-        return new Gen4GrassShinyIndex(xor, rows);
+        return rows;
     }
 
     internal static PK4? TryGenerateGen4GrassMethodJKBestShinyIndexed(IEncounterable encounter,
