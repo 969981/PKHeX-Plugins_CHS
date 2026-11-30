@@ -2290,67 +2290,127 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
-    [InlineData(D, SlotType4.Grass, 0, 0)]
-    [InlineData(D, SlotType4.Grass, 1, 0)]
-    [InlineData(D, SlotType4.Grass, 2, 3)]
-    [InlineData(D, SlotType4.Grass, 3, 0)]
-    [InlineData(D, SlotType4.Grass, 3, 1)]
-    [InlineData(D, SlotType4.Surf, 0, 0)]
-    [InlineData(D, SlotType4.Surf, 1, 0)]
-    [InlineData(D, SlotType4.Surf, 2, 3)]
-    [InlineData(D, SlotType4.Surf, 3, 0)]
-    [InlineData(D, SlotType4.Surf, 3, 1)]
-    [InlineData(P, SlotType4.Grass, 0, 0)]
-    [InlineData(P, SlotType4.Grass, 1, 0)]
-    [InlineData(P, SlotType4.Grass, 2, 3)]
-    [InlineData(P, SlotType4.Grass, 3, 0)]
-    [InlineData(P, SlotType4.Grass, 3, 1)]
-    [InlineData(P, SlotType4.Surf, 0, 0)]
-    [InlineData(P, SlotType4.Surf, 1, 0)]
-    [InlineData(P, SlotType4.Surf, 2, 3)]
-    [InlineData(P, SlotType4.Surf, 3, 0)]
-    [InlineData(P, SlotType4.Surf, 3, 1)]
-    [InlineData(Pt, SlotType4.Grass, 0, 0)]
-    [InlineData(Pt, SlotType4.Grass, 1, 0)]
-    [InlineData(Pt, SlotType4.Grass, 2, 3)]
-    [InlineData(Pt, SlotType4.Grass, 3, 0)]
-    [InlineData(Pt, SlotType4.Grass, 3, 1)]
-    [InlineData(Pt, SlotType4.Surf, 0, 0)]
-    [InlineData(Pt, SlotType4.Surf, 1, 0)]
-    [InlineData(Pt, SlotType4.Surf, 2, 3)]
-    [InlineData(Pt, SlotType4.Surf, 3, 0)]
-    [InlineData(Pt, SlotType4.Surf, 3, 1)]
-    [InlineData(HG, SlotType4.Grass, 0, 0)]
-    [InlineData(HG, SlotType4.Grass, 1, 0)]
-    [InlineData(HG, SlotType4.Grass, 2, 3)]
-    [InlineData(HG, SlotType4.Grass, 3, 0)]
-    [InlineData(HG, SlotType4.Grass, 3, 1)]
-    [InlineData(HG, SlotType4.Surf, 0, 0)]
-    [InlineData(HG, SlotType4.Surf, 1, 0)]
-    [InlineData(HG, SlotType4.Surf, 2, 3)]
-    [InlineData(HG, SlotType4.Surf, 3, 0)]
-    [InlineData(HG, SlotType4.Surf, 3, 1)]
-    [InlineData(SS, SlotType4.Grass, 0, 0)]
-    [InlineData(SS, SlotType4.Grass, 1, 0)]
-    [InlineData(SS, SlotType4.Grass, 2, 3)]
-    [InlineData(SS, SlotType4.Grass, 3, 0)]
-    [InlineData(SS, SlotType4.Grass, 3, 1)]
-    [InlineData(SS, SlotType4.Surf, 0, 0)]
-    [InlineData(SS, SlotType4.Surf, 1, 0)]
-    [InlineData(SS, SlotType4.Surf, 2, 3)]
-    [InlineData(SS, SlotType4.Surf, 3, 0)]
-    [InlineData(SS, SlotType4.Surf, 3, 1)]
-    [InlineData(D, SlotType4.Super_Rod, 0, 0)]
-    [InlineData(D, SlotType4.Super_Rod, 1, 0)]
-    [InlineData(D, SlotType4.Super_Rod, 2, 3)]
-    [InlineData(D, SlotType4.Super_Rod, 3, 0)]
-    [InlineData(D, SlotType4.Super_Rod, 3, 1)]
-    [InlineData(P, SlotType4.Super_Rod, 0, 0)]
-    [InlineData(P, SlotType4.Super_Rod, 1, 0)]
-    [InlineData(P, SlotType4.Super_Rod, 2, 3)]
-    [InlineData(P, SlotType4.Super_Rod, 3, 0)]
-    [InlineData(P, SlotType4.Super_Rod, 3, 1)]
-    public static void Gen4WildHiddenPowerPublicDispatch(GameVersion version, SlotType4 kind, int mask, int hp)
+    [InlineData(D, SlotType4.Grass, 0, 0, false)]
+    [InlineData(D, SlotType4.Grass, 0, 0, true)]
+    [InlineData(D, SlotType4.Grass, 1, 0, false)]
+    [InlineData(D, SlotType4.Grass, 1, 0, true)]
+    [InlineData(D, SlotType4.Grass, 2, 3, false)]
+    [InlineData(D, SlotType4.Grass, 2, 3, true)]
+    [InlineData(D, SlotType4.Grass, 3, 0, false)]
+    [InlineData(D, SlotType4.Grass, 3, 0, true)]
+    [InlineData(D, SlotType4.Grass, 3, 1, false)]
+    [InlineData(D, SlotType4.Grass, 3, 1, true)]
+    [InlineData(D, SlotType4.Surf, 0, 0, false)]
+    [InlineData(D, SlotType4.Surf, 0, 0, true)]
+    [InlineData(D, SlotType4.Surf, 1, 0, false)]
+    [InlineData(D, SlotType4.Surf, 1, 0, true)]
+    [InlineData(D, SlotType4.Surf, 2, 3, false)]
+    [InlineData(D, SlotType4.Surf, 2, 3, true)]
+    [InlineData(D, SlotType4.Surf, 3, 0, false)]
+    [InlineData(D, SlotType4.Surf, 3, 0, true)]
+    [InlineData(D, SlotType4.Surf, 3, 1, false)]
+    [InlineData(D, SlotType4.Surf, 3, 1, true)]
+    [InlineData(P, SlotType4.Grass, 0, 0, false)]
+    [InlineData(P, SlotType4.Grass, 0, 0, true)]
+    [InlineData(P, SlotType4.Grass, 1, 0, false)]
+    [InlineData(P, SlotType4.Grass, 1, 0, true)]
+    [InlineData(P, SlotType4.Grass, 2, 3, false)]
+    [InlineData(P, SlotType4.Grass, 2, 3, true)]
+    [InlineData(P, SlotType4.Grass, 3, 0, false)]
+    [InlineData(P, SlotType4.Grass, 3, 0, true)]
+    [InlineData(P, SlotType4.Grass, 3, 1, false)]
+    [InlineData(P, SlotType4.Grass, 3, 1, true)]
+    [InlineData(P, SlotType4.Surf, 0, 0, false)]
+    [InlineData(P, SlotType4.Surf, 0, 0, true)]
+    [InlineData(P, SlotType4.Surf, 1, 0, false)]
+    [InlineData(P, SlotType4.Surf, 1, 0, true)]
+    [InlineData(P, SlotType4.Surf, 2, 3, false)]
+    [InlineData(P, SlotType4.Surf, 2, 3, true)]
+    [InlineData(P, SlotType4.Surf, 3, 0, false)]
+    [InlineData(P, SlotType4.Surf, 3, 0, true)]
+    [InlineData(P, SlotType4.Surf, 3, 1, false)]
+    [InlineData(P, SlotType4.Surf, 3, 1, true)]
+    [InlineData(Pt, SlotType4.Grass, 0, 0, false)]
+    [InlineData(Pt, SlotType4.Grass, 0, 0, true)]
+    [InlineData(Pt, SlotType4.Grass, 1, 0, false)]
+    [InlineData(Pt, SlotType4.Grass, 1, 0, true)]
+    [InlineData(Pt, SlotType4.Grass, 2, 3, false)]
+    [InlineData(Pt, SlotType4.Grass, 2, 3, true)]
+    [InlineData(Pt, SlotType4.Grass, 3, 0, false)]
+    [InlineData(Pt, SlotType4.Grass, 3, 0, true)]
+    [InlineData(Pt, SlotType4.Grass, 3, 1, false)]
+    [InlineData(Pt, SlotType4.Grass, 3, 1, true)]
+    [InlineData(Pt, SlotType4.Surf, 0, 0, false)]
+    [InlineData(Pt, SlotType4.Surf, 0, 0, true)]
+    [InlineData(Pt, SlotType4.Surf, 1, 0, false)]
+    [InlineData(Pt, SlotType4.Surf, 1, 0, true)]
+    [InlineData(Pt, SlotType4.Surf, 2, 3, false)]
+    [InlineData(Pt, SlotType4.Surf, 2, 3, true)]
+    [InlineData(Pt, SlotType4.Surf, 3, 0, false)]
+    [InlineData(Pt, SlotType4.Surf, 3, 0, true)]
+    [InlineData(Pt, SlotType4.Surf, 3, 1, false)]
+    [InlineData(Pt, SlotType4.Surf, 3, 1, true)]
+    [InlineData(HG, SlotType4.Grass, 0, 0, false)]
+    [InlineData(HG, SlotType4.Grass, 0, 0, true)]
+    [InlineData(HG, SlotType4.Grass, 1, 0, false)]
+    [InlineData(HG, SlotType4.Grass, 1, 0, true)]
+    [InlineData(HG, SlotType4.Grass, 2, 3, false)]
+    [InlineData(HG, SlotType4.Grass, 2, 3, true)]
+    [InlineData(HG, SlotType4.Grass, 3, 0, false)]
+    [InlineData(HG, SlotType4.Grass, 3, 0, true)]
+    [InlineData(HG, SlotType4.Grass, 3, 1, false)]
+    [InlineData(HG, SlotType4.Grass, 3, 1, true)]
+    [InlineData(HG, SlotType4.Surf, 0, 0, false)]
+    [InlineData(HG, SlotType4.Surf, 0, 0, true)]
+    [InlineData(HG, SlotType4.Surf, 1, 0, false)]
+    [InlineData(HG, SlotType4.Surf, 1, 0, true)]
+    [InlineData(HG, SlotType4.Surf, 2, 3, false)]
+    [InlineData(HG, SlotType4.Surf, 2, 3, true)]
+    [InlineData(HG, SlotType4.Surf, 3, 0, false)]
+    [InlineData(HG, SlotType4.Surf, 3, 0, true)]
+    [InlineData(HG, SlotType4.Surf, 3, 1, false)]
+    [InlineData(HG, SlotType4.Surf, 3, 1, true)]
+    [InlineData(SS, SlotType4.Grass, 0, 0, false)]
+    [InlineData(SS, SlotType4.Grass, 0, 0, true)]
+    [InlineData(SS, SlotType4.Grass, 1, 0, false)]
+    [InlineData(SS, SlotType4.Grass, 1, 0, true)]
+    [InlineData(SS, SlotType4.Grass, 2, 3, false)]
+    [InlineData(SS, SlotType4.Grass, 2, 3, true)]
+    [InlineData(SS, SlotType4.Grass, 3, 0, false)]
+    [InlineData(SS, SlotType4.Grass, 3, 0, true)]
+    [InlineData(SS, SlotType4.Grass, 3, 1, false)]
+    [InlineData(SS, SlotType4.Grass, 3, 1, true)]
+    [InlineData(SS, SlotType4.Surf, 0, 0, false)]
+    [InlineData(SS, SlotType4.Surf, 0, 0, true)]
+    [InlineData(SS, SlotType4.Surf, 1, 0, false)]
+    [InlineData(SS, SlotType4.Surf, 1, 0, true)]
+    [InlineData(SS, SlotType4.Surf, 2, 3, false)]
+    [InlineData(SS, SlotType4.Surf, 2, 3, true)]
+    [InlineData(SS, SlotType4.Surf, 3, 0, false)]
+    [InlineData(SS, SlotType4.Surf, 3, 0, true)]
+    [InlineData(SS, SlotType4.Surf, 3, 1, false)]
+    [InlineData(SS, SlotType4.Surf, 3, 1, true)]
+    [InlineData(D, SlotType4.Super_Rod, 0, 0, false)]
+    [InlineData(D, SlotType4.Super_Rod, 0, 0, true)]
+    [InlineData(D, SlotType4.Super_Rod, 1, 0, false)]
+    [InlineData(D, SlotType4.Super_Rod, 1, 0, true)]
+    [InlineData(D, SlotType4.Super_Rod, 2, 3, false)]
+    [InlineData(D, SlotType4.Super_Rod, 2, 3, true)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 0, false)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 0, true)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 1, false)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 1, true)]
+    [InlineData(P, SlotType4.Super_Rod, 0, 0, false)]
+    [InlineData(P, SlotType4.Super_Rod, 0, 0, true)]
+    [InlineData(P, SlotType4.Super_Rod, 1, 0, false)]
+    [InlineData(P, SlotType4.Super_Rod, 1, 0, true)]
+    [InlineData(P, SlotType4.Super_Rod, 2, 3, false)]
+    [InlineData(P, SlotType4.Super_Rod, 2, 3, true)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 0, false)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 0, true)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 1, false)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 1, true)]
+    public static void Gen4WildHiddenPowerPublicDispatch(GameVersion version, SlotType4 kind, int mask, int hp, bool shiny)
     {
         using var settings = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
@@ -2376,17 +2436,37 @@ public static class LivingDexFullSeriesTests
                         : APILegality.IsVerifiedGen4FishingSlot(e)));
         var target = EncounterCriteria.Unrestricted with
         {
-            Shiny = Shiny.Never, Nature = Nature.Modest, Gender = species == 120 ? Gender.Genderless : Gender.Male,
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = species == 120 ? Gender.Genderless : Gender.Male,
             IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
             IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31), IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
             HiddenPowerType = (sbyte)hp, Mutations = 0,
         };
-        var reference = APILegality.TryGenerateGen4WildBestNonshinyFourDeficit(enc, sav, target, out _, out _);
-        reference.Should().NotBeNull();
+        PK4? reference = null;
+        // A fixed trainer can have no shiny frame for a particular native
+        // slot. Choose a deterministic identity with a proven solution for
+        // this positive dispatch test; full-domain audits cover misses.
+        int identityAttempts = 0;
+        foreach (ushort sid in new ushort[] { 54321, 0, 12345, 65535, 52006, 11111, 22222, 33333 })
+        {
+            sav.SID16 = sid;
+            identityAttempts++;
+            reference = !shiny
+                ? APILegality.TryGenerateGen4WildBestNonshinyFourDeficit(enc, sav, target, out _, out _)
+                : kind switch
+                {
+                    SlotType4.Grass => APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _),
+                    SlotType4.Surf => APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _),
+                    _ => APILegality.TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _),
+                };
+            if (reference is not null || !shiny)
+                break;
+        }
+        reference.Should().NotBeNull("positive dispatch requires a native frame for at least one fixed identity");
+        RecentTrainerCache.SetRecentTrainer(sav);
         string name = species == 16 ? "Pidgey (M)" : species == 399 ? "Bidoof (M)" :
             species == 72 ? "Tentacool (M)" : "Staryu";
         string hpName = hp == 0 ? "Fighting" : hp == 1 ? "Flying" : "Ground";
-        string text = $"{name}\nLevel: 100\nShiny: No\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n- Hidden Power [{hpName}]\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
+        string text = $"{name}\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n- Hidden Power [{hpName}]\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
         var showdown = new ShowdownSet(text);
         showdown.HiddenPowerType.Should().Be((sbyte)hp, "Showdown must retain the explicit Hidden Power type");
         var set = new RegenTemplate(showdown, sav.Generation);
@@ -2420,7 +2500,7 @@ public static class LivingDexFullSeriesTests
         result.Should().BeOfType<PK4>();
         var pk = (PK4)result;
         pk.ID32.Should().Be(sav.ID32);
-        pk.IsShiny.Should().BeFalse();
+        pk.IsShiny.Should().Be(shiny);
         pk.Nature.Should().Be(Nature.Modest);
         pk.Gender.Should().Be(species == 120 ? (byte)2 : (byte)0);
         if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
@@ -2437,7 +2517,7 @@ public static class LivingDexFullSeriesTests
         pk.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
         string domain = kind == SlotType4.Grass ? "grass" : kind == SlotType4.Surf ? "surf" : "fishing";
         audit.Any(line => line.Contains($"Gen4 {domain} dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
-        System.Console.WriteLine($"Gen4 HP public version={version} type={kind} mask={mask} hp={hp} score={Score(pk)} reference={Score(reference!)}");
+        System.Console.WriteLine($"Gen4 HP public version={version} type={kind} mask={mask} hp={hp} shiny={shiny} sid={sav.SID16} identityAttempts={identityAttempts} score={Score(pk)} reference={Score(reference!)}");
 
         static int Score(PK4 pk)
         {
