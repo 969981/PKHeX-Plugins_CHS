@@ -1,0 +1,99 @@
+name: Gen5 public dispatch diagnostics
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/gen5-public-dispatch-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fallback, source]
+        encounter: [Wild, Static]
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build focused test project
+        working-directory: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Run one Gen5 dispatch family with bounded hang detection
+        timeout-minutes: 12
+        working-directory: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+        shell: pwsh
+        run: |
+          $name = 'Gen5Ordinary${{ matrix.encounter }}PublicDispatch'
+          New-Item -ItemType Directory -Force gen5-dispatch-results | Out-Null
+          $env:GEN5_DISPATCH_TRACE = Join-Path $PWD 'gen5-dispatch-results/checkpoints.txt'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~$name" --logger "console;verbosity=detailed" --logger "trx;LogFileName=gen5-dispatch.trx" --results-directory gen5-dispatch-results --blame-hang --blame-hang-timeout 45s
+          $testExit = $LASTEXITCODE
+          if (Test-Path $env:GEN5_DISPATCH_TRACE) { Get-Content $env:GEN5_DISPATCH_TRACE }
+          if ($testExit -ne 0) { exit $testExit }
+          [xml]$trx = Get-Content 'gen5-dispatch-results/gen5-dispatch.trx'
+          $c = $trx.TestRun.ResultSummary.Counters
+          $expected = if ('${{ matrix.encounter }}' -eq 'Wild') { 64 } else { 96 }
+          if ([int]$c.total -ne $expected -or [int]$c.passed -ne $expected) { throw "Unexpected test counts: total=$($c.total) passed=$($c.passed) expected=$expected" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gen5-dispatch-${{ matrix.core }}-${{ matrix.encounter }}
+          path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS/gen5-dispatch-results
+          if-no-files-found: warn
+
+  analyze-previous-hang:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        encounter: [Wild, Static]
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install managed dump analyzer
+        run: dotnet tool install --global dotnet-dump
+      - uses: actions/download-artifact@v4
+        with:
+          name: gen5-dispatch-fallback-${{ matrix.encounter }}
+          run-id: 46361632215
+          github-token: ${{ github.token }}
+          path: previous-dump
+      - name: Inspect all managed thread stacks and test sequence
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force analysis | Out-Null
+          Get-ChildItem previous-dump -Recurse -Filter 'Sequence_*.xml' | ForEach-Object {
+            Get-Content $_.FullName | Tee-Object -FilePath analysis/sequence.txt
+          }
+          $dump = Get-ChildItem previous-dump -Recurse -Filter '*.dmp' | Select-Object -First 1
+          if (!$dump) { throw 'No prior hang dump found' }
+          dotnet-dump analyze $dump.FullName -c "clrthreads" -c "clrstack -all" -c "syncblk" -c "exit" 2>&1 | Tee-Object -FilePath analysis/managed-stacks.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gen5-hang-analysis-${{ matrix.encounter }}
+          path: analysis
+          if-no-files-found: warn
