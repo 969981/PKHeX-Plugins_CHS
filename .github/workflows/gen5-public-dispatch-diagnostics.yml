@@ -44,8 +44,12 @@ jobs:
         shell: pwsh
         run: |
           $name = 'Gen5Ordinary${{ matrix.encounter }}PublicDispatch'
+          New-Item -ItemType Directory -Force gen5-dispatch-results | Out-Null
+          $env:GEN5_DISPATCH_TRACE = Join-Path $PWD 'gen5-dispatch-results/checkpoints.txt'
           dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~$name" --logger "console;verbosity=detailed" --logger "trx;LogFileName=gen5-dispatch.trx" --results-directory gen5-dispatch-results --blame-hang --blame-hang-timeout 45s
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testExit = $LASTEXITCODE
+          if (Test-Path $env:GEN5_DISPATCH_TRACE) { Get-Content $env:GEN5_DISPATCH_TRACE }
+          if ($testExit -ne 0) { exit $testExit }
           [xml]$trx = Get-Content 'gen5-dispatch-results/gen5-dispatch.trx'
           $c = $trx.TestRun.ResultSummary.Counters
           $expected = if ('${{ matrix.encounter }}' -eq 'Wild') { 64 } else { 96 }
