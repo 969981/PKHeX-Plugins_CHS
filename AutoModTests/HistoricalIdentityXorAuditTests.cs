@@ -1866,6 +1866,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     [InlineData(GameVersion.D, 361, 478)]
     [InlineData(GameVersion.P, 361, 478)]
     [InlineData(GameVersion.Pt, 361, 478)]
+    [InlineData(GameVersion.Pt, 111, 464)]
+    [InlineData(GameVersion.Pt, 322, 323)]
     public void Gen4EvolutionAbilityNativeWitnessAudit(GameVersion version, int caught, int current)
     {
         using var scope = APILegality.EnterSettingsScope();
@@ -1928,13 +1930,26 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 Assert.Equal(source.MetLevel, evolved.MetLevel);
                 Assert.Equal(source.ID32, evolved.ID32);
                 Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(evolved).Type);
+                Assert.True(APILegality.IsNativeGen4HistoricalAbilityPreserved(evolved, evolved));
+                var oppositeSlot = (PK4)evolved.Clone();
+                oppositeSlot.PID ^= 1u;
+                oppositeSlot.RefreshAbility(parity ^ 1);
+                Assert.False(APILegality.IsNativeGen4HistoricalAbilityPreserved(evolved, oppositeSlot));
+                var wrongAbility = (PK4)evolved.Clone();
+                wrongAbility.Ability = evolved.Ability == 1 ? 2 : 1;
+                Assert.False(APILegality.IsNativeGen4HistoricalAbilityPreserved(evolved, wrongAbility));
+                // A same-slot PID change must pass this guard; the remaining
+                // RNG and encounter checks are the caller's responsibility.
+                var sameSlot = (PK4)evolved.Clone();
+                sameSlot.PID ^= 2u;
+                Assert.True(APILegality.IsNativeGen4HistoricalAbilityPreserved(evolved, sameSlot));
                 witnesses.Add(parity);
                 output.WriteLine($"CT-015K16B witness version={version} caught={caught} current={current} parity={parity} ability={source.Ability}->{evolved.Ability} abilityNumber={source.AbilityNumber}->{evolved.AbilityNumber} pid={source.PID:X8}");
             }
             if (witnesses.Count == 2)
                 break;
         }
-        Assert.NotEmpty(witnesses);
+        Assert.Equal(2, witnesses.Count);
         output.WriteLine($"CT-015K16B coverage version={version} caught={caught} current={current} witnessedParities={string.Join(",", witnesses.OrderBy(x => x))} missingParities={2 - witnesses.Count} attempts={attempts}");
     }
 
