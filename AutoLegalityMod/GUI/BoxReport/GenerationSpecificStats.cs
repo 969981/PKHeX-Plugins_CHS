@@ -7,7 +7,7 @@ namespace AutoModPlugins.GUI;
 /// <summary>Values in their native generation semantics, independent of modern IV/EV columns.</summary>
 public sealed record GenerationSpecificStats
 {
-    public const int ColumnCount = 10;
+    public const int ColumnCount = 13;
     public string? DVs { get; init; }
     public string? StatExperience { get; init; }
     public string? Awakening { get; init; }
@@ -19,10 +19,26 @@ public sealed record GenerationSpecificStats
     public int? HiddenPowerDamage { get; init; }
     public string? HyperTraining { get; init; }
     public string? EffectiveIVs { get; init; }
+    public int? ObedienceLevel { get; init; }
+    public int? PlusMoveCount { get; init; }
+    public string? StoredAbility { get; init; }
 
     internal static GenerationSpecificStats? FromPokemon(PKM pk, string[]? typeNames = null)
     {
         var stats = CollectNative(pk);
+        if (pk is PA9 za)
+        {
+            var permit = (IPermitPlus)za.PersonalInfo;
+            int count = 0;
+            for (int i = 0; i < permit.PlusCountUsed; i++)
+                if (za.GetMovePlusFlag(i)) count++;
+            stats = (stats ?? new()) with
+            {
+                ObedienceLevel = za.ObedienceLevel,
+                PlusMoveCount = count,
+                StoredAbility = $"{za.Ability} / {za.AbilityNumber}",
+            };
+        }
         // Classic IV/DV-derived Hidden Power, not the different PLA move mechanic.
         if (pk.Format is >= 2 and <= 7 && pk is not PB7 &&
             HiddenPower.TryGetTypeIndex(pk.HPType, out byte type))
@@ -34,7 +50,7 @@ public sealed record GenerationSpecificStats
             };
         }
         // Only report active hyper-training mechanics; do not relabel the raw IVs.
-        if (pk is (PK7 or PB7 or PK8 or PB8 or PK9) && pk is IHyperTrain ht && ht.HyperTrainFlags != 0)
+        if (pk is (PK7 or PB7 or PK8 or PB8 or PK9 or PA9) && pk is IHyperTrain ht && ht.HyperTrainFlags != 0)
         {
             List<string> trained = [];
             if (ht.HT_HP) trained.Add("HP");
@@ -81,15 +97,17 @@ public sealed record GenerationSpecificStats
 
     internal static string[] GetColumnLabels(int language) => language switch
     {
-        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV"],
-        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV"],
-        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs"],
+        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV", "听话等级（存储值）", "招式 Plus 记录数", "存储特性（ID / 槽位）"],
+        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV", "聽話等級（儲存值）", "招式 Plus 紀錄數", "儲存特性（ID / 欄位）"],
+        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs", "Obedience level (stored)", "Plus move records", "Stored ability (ID / slot)"],
     };
 
     internal string[] GetColumnValues() => [DVs ?? "", StatExperience ?? "", Awakening ?? "",
         CombatPower?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", GanbaruRaw ?? "", EffortLevels ?? "",
         HiddenPowerType ?? "", HiddenPowerDamage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
-        HyperTraining ?? "", EffectiveIVs ?? ""];
+        HyperTraining ?? "", EffectiveIVs ?? "",
+        ObedienceLevel?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+        PlusMoveCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", StoredAbility ?? ""];
 
     internal IEnumerable<string> GetDisplayLines(int language)
     {

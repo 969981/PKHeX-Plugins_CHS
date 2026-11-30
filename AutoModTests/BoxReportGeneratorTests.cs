@@ -26,6 +26,83 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void Collector_PA9_SeparatesNativeAndStoredAttributes()
+    {
+        var pk = new PA9
+        {
+            Species = 25, Version = GameVersion.ZA, Ability = 9, AbilityNumber = 1,
+            IV_HP = 0, HT_HP = true, IsAlpha = true, Scale = 255,
+            HeightScalar = 22, WeightScalar = 33, ObedienceLevel = 50,
+            Tracker = 12345678901234567890UL,
+        };
+        pk.CurrentLevel = 50;
+        pk.SetMovePlusFlag(0);
+        pk.SetMovePlusFlag(339);
+        pk.SetMovePlusFlag(340); // outside the original used range, not counted
+        var entry = new ReportDataCollector(2).CollectPokemonData(pk, CreateBlankSave());
+        entry.FieldCapabilities.Ability.Should().BeFalse();
+        entry.FieldCapabilities.ModernEV.Should().BeTrue();
+        entry.IsAlpha.Should().BeTrue();
+        entry.HasScale.Should().BeTrue();
+        entry.Scale.Should().Be(255);
+        entry.HeightScalar.Should().Be(22);
+        entry.WeightScalar.Should().Be(33);
+        entry.HomeTracker.Should().Be(12345678901234567890UL);
+        var stats = entry.GenerationStats!;
+        stats.StoredAbility.Should().Be("9 / 1");
+        stats.ObedienceLevel.Should().Be(50);
+        stats.PlusMoveCount.Should().Be(2);
+        stats.HyperTraining.Should().Be("HP");
+        stats.EffectiveIVs.Should().StartWith("31/");
+        stats.HiddenPowerType.Should().BeNull();
+        entry.IV_HP.Should().Be(0);
+    }
+
+    [Fact]
+    public void GenerateReport_PA9_ExportsNativeFieldsAcrossFormats()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var pk = new PA9 { Species = 25, Version = GameVersion.ZA,
+                Ability = 9, AbilityNumber = 1, ObedienceLevel = 50, IsAlpha = true,
+                IV_HP = 0, HT_HP = true, Scale = 255, Tracker = 12345678901234567890UL };
+            pk.CurrentLevel = 50;
+            pk.Move1 = (int)Move.Thunderbolt;
+            pk.Language = 2;
+            pk.OriginalTrainerName = "Cindy";
+            pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
+            pk.SetMovePlusFlag(0);
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, ExportPDF = true, ExportDOCX = true, ExportExcel = true,
+                ExportMarkdown = true, ExportPNG = true, IncludeSprite = false,
+                IncludeGameSpecific = true, IncludeBasicInfo = true, IncludeSummary = false,
+                AdvancedFields = ReportAdvancedFields.Identity,
+            };
+            var report = new BoxReportGenerator(options, directory.FullName).GenerateReport([pk], CreateBlankSave());
+            report.Failures.Should().BeEmpty();
+            report.ProcessedCount.Should().Be(1);
+            report.GeneratedFiles.Should().HaveCount(5);
+            string md = File.ReadAllText(report.GeneratedFiles.Single(p => p.EndsWith(".md")));
+            md.Should().Contain("Stored ability (ID / slot): 9 / 1").And.Contain("Plus move records: 1").And.Contain("Obedience level (stored): 50").And.Contain("12345678901234567890");
+            md.Should().NotContain("**Ability**");
+            using var docx = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".docx")));
+            using var document = docx.GetEntry("word/document.xml")!.Open();
+            XDocument.Load(document).Root!.Value.Should().Contain("Plus move records: 1").And.Contain("12345678901234567890");
+            using var xlsx = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".xlsx")));
+            using var strings = xlsx.GetEntry("xl/sharedStrings.xml")!.Open();
+            XDocument.Load(strings).Root!.Value.Should().Contain("Plus move records").And.Contain("9 / 1").And.Contain("12345678901234567890");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(report.GeneratedFiles.Single(p => p.EndsWith(".pdf")));
+            string pdfText = string.Join(" ", pdf.GetPages().Select(page => UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page)));
+            pdfText.Should().Contain("Plus move records: 1").And.Contain("12345678901234567890");
+            using var image = Image.FromFile(report.GeneratedFiles.Single(p => p.EndsWith(".png")));
+            image.Height.Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxDimension);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public void GenerationStats_HiddenPowerAndHyperTrainingKeepRawValues()
     {
         var gb = new PK2 { Species = 25, DV16 = 0xABCD };
