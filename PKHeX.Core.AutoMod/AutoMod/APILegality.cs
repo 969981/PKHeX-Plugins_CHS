@@ -1883,17 +1883,23 @@ public static class APILegality
     /// Exact-IV joint edits for native ordinary Gen4 fixed-level grass encounters.
     /// Keep the original capture, identity, moves, level, ability and form.
     /// </summary>
-    public static PKM? TryChangeNativeGen4GrassAttributes(PKM source, bool shiny, Nature nature, int gender, out int searched)
+    public static PKM? TryChangeNativeGen4GrassAttributes(PKM source, bool shiny, Nature nature, int gender, out int searched) =>
+        TryChangeNativeGen4WildAttributesClosest(source, shiny, nature, gender, 0, out _, out searched);
+
+    public static PKM? TryChangeNativeGen4WildAttributesClosest(PKM source, bool shiny, Nature nature, int gender,
+        int maxDistance, out int patterns, out int searched)
     {
-        searched = 0;
+        patterns = searched = 0;
         if (Timeout <= 0 || source is not PK4 pk4 || source.Generation != source.Format ||
-            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 || (uint)maxDistance > 31 ||
             (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender) ||
             MethodFinder.Analyze(source).Type != PIDType.Method_1)
             return null;
         var original = new LegalityAnalysis(source);
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
-            source.Species != enc.Species || source.Form != enc.Form || source.MetLevel != enc.LevelMin)
+            source.Species != enc.Species || source.Form != enc.Form ||
+            source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
+            enc.Type is not (SlotType4.Grass or SlotType4.Surf))
             return null;
         var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
             TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
@@ -1907,9 +1913,47 @@ public static class APILegality
         using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
         try
         {
-            return TryGenerateGen4GrassMethodJKExact(enc, trainer, criteria, out searched, pk4);
+            patterns++;
+            var result = Solve(criteria, out int count);
+            searched += count;
+            if (result is not null)
+                return InvocationExpired() ? null : result;
+            uint iv = pk4.IV32;
+            for (int distance = 1; distance <= maxDistance; distance++)
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int current = (int)((iv >> (stat * 5)) & 31);
+                if (current == 0)
+                    continue;
+                for (int sign = 1; sign >= -1; sign -= 2)
+                {
+                    int value = current + sign * distance;
+                    if ((uint)value > 31)
+                        continue;
+                    CheckSearchBudget();
+                    var request = stat switch
+                    {
+                        0 => criteria with { IV_HP = (sbyte)value },
+                        1 => criteria with { IV_ATK = (sbyte)value },
+                        2 => criteria with { IV_DEF = (sbyte)value },
+                        3 => criteria with { IV_SPE = (sbyte)value },
+                        4 => criteria with { IV_SPA = (sbyte)value },
+                        _ => criteria with { IV_SPD = (sbyte)value },
+                    };
+                    patterns++;
+                    result = Solve(request, out count);
+                    searched += count;
+                    if (result is not null)
+                        return InvocationExpired() ? null : result;
+                }
+            }
+            return null;
         }
         catch (LegalizationDeadlineException) { return null; }
+
+        PK4? Solve(EncounterCriteria request, out int count) => enc.Type == SlotType4.Surf
+            ? TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4)
+            : TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4);
     }
 
     /// <summary>
@@ -2486,7 +2530,7 @@ public static class APILegality
     // Research entry point for the audited ordinary variable-level Surf
     // domain. The caller supplies an exact original capture level.
     internal static PK4? TryGenerateGen4SurfMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Surf ||
@@ -2504,7 +2548,7 @@ public static class APILegality
         if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
             : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
             return null;
-        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched);
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
@@ -2577,7 +2621,7 @@ public static class APILegality
                 pk.RefreshAbility(ability);
                 if (nativeSource is null)
                     pk.MetLevel = pk.CurrentLevel = level;
-                else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.IV32 != nativeSource.IV32 || pk.MetLevel != level)
+                else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.MetLevel != level)
                     continue;
                 pk.ResetPartyStats();
                 pk.RefreshChecksum();
