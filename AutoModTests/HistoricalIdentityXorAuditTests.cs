@@ -1663,6 +1663,9 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     [InlineData(GameVersion.D, 298, 183)]
     [InlineData(GameVersion.P, 298, 183)]
     [InlineData(GameVersion.Pt, 298, 183)]
+    [InlineData(GameVersion.D, 298, 184)]
+    [InlineData(GameVersion.P, 298, 184)]
+    [InlineData(GameVersion.Pt, 298, 184)]
     [InlineData(GameVersion.D, 361, 478)]
     [InlineData(GameVersion.P, 361, 478)]
     [InlineData(GameVersion.Pt, 361, 478)]
@@ -1868,6 +1871,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         // without equating bounded witness/solver misses with impossibility.
         Assert.Equal(ordinaryCount, ordinarySlots.Count);
         int formExcluded = 0, noWitness = 0, domainExcluded = 0, noEdit = 0, solved = 0;
+        int solvedAtOne = 0, solvedBeyondOne = 0;
         foreach (var item in ordinarySlots.OrderBy(p => p.Key.Caught).ThenBy(p => p.Key.Form).ThenBy(p => p.Key.Current))
         {
             var (caught, form, current) = item.Key;
@@ -1902,6 +1906,9 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                         var nature = (Nature)(((int)witness.Nature + 1) % 25);
                         var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, nature, witness.Gender, 0, out _, out _);
                         var nearest = APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, nature, witness.Gender, 1, out _, out _);
+                        bool withinOne = nearest is not null;
+                        if (!withinOne)
+                            nearest = APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, nature, witness.Gender, 31, out _, out _);
                         Assert.Equal(before, witness.Data.ToArray());
                         if (exact is not null)
                         {
@@ -1927,17 +1934,20 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             var final = new LegalityAnalysis(edited);
                             Assert.True(final.Valid, final.Report());
                             Assert.Equal(enc, final.EncounterOriginal);
-                            int distance = 0;
+                            int distance = 0, changedStats = 0;
                             for (int stat = 0; stat < 6; stat++)
                             {
                                 int originalIV = (int)((witness.IV32 >> (stat * 5)) & 31);
                                 int editedIV = (int)((edited.IV32 >> (stat * 5)) & 31);
                                 if (originalIV == 0) Assert.Equal(0, editedIV);
                                 distance += Math.Abs(originalIV - editedIV);
+                                if (originalIV != editedIV) changedStats++;
                             }
-                            Assert.InRange(distance, 0, 1);
+                            Assert.InRange(changedStats, 0, 1);
+                            Assert.InRange(distance, withinOne ? 0 : 2, withinOne ? 1 : 31);
                             solved++;
-                            status = exact is null ? "nearest-one-iv" : "exact";
+                            if (withinOne) solvedAtOne++; else solvedBeyondOne++;
+                            status = exact is not null ? "exact" : withinOne ? "nearest-one-iv" : $"nearest-one-stat-distance-{distance}";
                         }
                     }
                 }
@@ -1946,6 +1956,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         Assert.Equal(ordinaryCount, formExcluded + noWitness + domainExcluded + noEdit + solved);
         Assert.True(solved > 0, $"No legal edits in {version}");
+        Assert.Equal(solved, solvedAtOne + solvedBeyondOne);
+        output.WriteLine($"CT-015K16G coverage version={version} solvedAtOne={solvedAtOne} solvedBeyondOne={solvedBeyondOne} exhaustedOneStat={noEdit}");
         output.WriteLine($"CT-015K16F coverage version={version} ordinary={ordinaryCount} formExcluded={formExcluded} noWitness={noWitness} domainExcluded={domainExcluded} noEdit={noEdit} solved={solved}");
     }
 
@@ -2127,7 +2139,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 // Independently constrain the low byte to the original
                 // capture gender for the audited ratio-changing pairs.
                 if (source is PK4 && original.EncounterOriginal is EncounterSlot4 caughtSlot &&
-                    (caughtSlot.Species, source.Species) is ((298, 183) or (361, 478) or (280, 475) or (281, 475)))
+                    (caughtSlot.Species, source.Species) is ((298, 183) or (298, 184) or (361, 478) or (280, 475) or (281, 475)))
                 {
                     byte ratio = PersonalTable.HGSS[caughtSlot.Species].Gender;
                     byte oldGender = EntityGender.GetFromPIDAndRatio(source.PID, ratio);
