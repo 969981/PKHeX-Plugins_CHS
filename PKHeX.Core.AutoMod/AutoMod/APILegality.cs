@@ -2504,11 +2504,11 @@ public static class APILegality
         if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
             : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
             return null;
-        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, level, out searched);
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched);
     }
 
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
-        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, byte? captureLevel, out int searched, PK4? nativeSource = null)
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? captureLevels, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         CheckSearchBudget();
@@ -2537,49 +2537,60 @@ public static class APILegality
             if (!criteria.IsSatisfiedIVs(iv32) ||
                 criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
                 continue;
-            LeadSeed lead;
-            if (captureLevel is byte level)
+            // Reverse each IV vector once, then check every allowed level for
+            // the recovered origin. The IV ranking is independent of level.
+            int first = captureLevels?.LevelMin ?? enc.LevelMin;
+            int last = captureLevels?.LevelMax ?? enc.LevelMin;
+            for (int candidate = first; candidate <= last; candidate++)
             {
-                var exact = new Gen4CaptureLevel(level, level);
-                lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
-                if (!lead.IsValid)
+                CheckSearchBudget();
+                byte level = (byte)candidate;
+                if (criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(level))
                     continue;
-                uint actual = hgss
-                    ? MethodK.GetRandomLevel(enc, MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead) >> 16, lead.Lead)
-                    : MethodJ.GetRandomLevel(enc, MethodJ.SkipToLevelRand(enc, lead.Seed) >> 16, lead.Lead);
-                if (actual != level)
-                    continue;
-            }
-            else
-            {
-                lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
-                if (!lead.IsValid)
-                    continue;
-            }
+                LeadSeed lead;
+                if (captureLevels.HasValue)
+                {
+                    var exact = new Gen4CaptureLevel(level, level);
+                    lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
+                    if (!lead.IsValid)
+                        continue;
+                    uint actual = hgss
+                        ? MethodK.GetRandomLevel(enc, MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead) >> 16, lead.Lead)
+                        : MethodJ.GetRandomLevel(enc, MethodJ.SkipToLevelRand(enc, lead.Seed) >> 16, lead.Lead);
+                    if (actual != level)
+                        continue;
+                }
+                else
+                {
+                    lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+                    if (!lead.IsValid)
+                        continue;
+                }
 
-            // Only construct an unrestricted metadata template after a
-            // correlated frame is found. Never call the random exact-IV path.
-            template ??= nativeSource ?? enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
-            var pk = (PK4)template.Clone();
-            pk.PID = pid;
-            pk.IV32 = nativeSource is null ? iv32 : (nativeSource.IV32 & 0xC0000000u) | iv32;
-            pk.Gender = gender;
-            pk.RefreshAbility(ability);
-            if (nativeSource is null)
-                pk.MetLevel = pk.CurrentLevel = captureLevel ?? enc.LevelMin;
-            else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.IV32 != nativeSource.IV32)
-                continue;
-            pk.ResetPartyStats();
-            pk.RefreshChecksum();
-            var la = new LegalityAnalysis(pk);
-            if (la.Valid && MethodFinder.Analyze(pk).Type == PIDType.Method_1 &&
-                la.EncounterOriginal is EncounterSlot4 matched &&
-                matched.Species == enc.Species && matched.Form == enc.Form &&
-                matched.Location == enc.Location && matched.Version == enc.Version &&
-                matched.Type == enc.Type && matched.LevelMin <= pk.MetLevel &&
-                matched.LevelMax >= pk.MetLevel &&
-                (nativeSource is null || Equals(matched, enc)))
-                return pk;
+                // Only construct an unrestricted metadata template after a
+                // correlated frame is found. Never call the random exact-IV path.
+                template ??= nativeSource ?? enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                var pk = (PK4)template.Clone();
+                pk.PID = pid;
+                pk.IV32 = nativeSource is null ? iv32 : (nativeSource.IV32 & 0xC0000000u) | iv32;
+                pk.Gender = gender;
+                pk.RefreshAbility(ability);
+                if (nativeSource is null)
+                    pk.MetLevel = pk.CurrentLevel = level;
+                else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.IV32 != nativeSource.IV32 || pk.MetLevel != level)
+                    continue;
+                pk.ResetPartyStats();
+                pk.RefreshChecksum();
+                var la = new LegalityAnalysis(pk);
+                if (la.Valid && MethodFinder.Analyze(pk).Type == PIDType.Method_1 &&
+                    la.EncounterOriginal is EncounterSlot4 matched &&
+                    matched.Species == enc.Species && matched.Form == enc.Form &&
+                    matched.Location == enc.Location && matched.Version == enc.Version &&
+                    matched.Type == enc.Type && matched.LevelMin <= pk.MetLevel &&
+                    matched.LevelMax >= pk.MetLevel &&
+                    (nativeSource is null || Equals(matched, enc)))
+                    return pk;
+            }
         }
         return null;
     }
@@ -2859,6 +2870,185 @@ public static class APILegality
             var pk = TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out _);
             if (pk is not null)
                 return pk;
+        }
+        return null;
+    }
+
+    // Research-only: ordinary Surf with native random capture levels.
+    // No production dispatch, no activation-roll encounters, no mutation
+    // approximation. Preserve the complete raw shiny IV domain.
+    private static bool IsGen4SurfRangeEligible(EncounterSlot4 enc, ITrainerInfo trainer,
+        EncounterCriteria criteria, out bool hgss)
+    {
+        hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if ((!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
+            enc.Type != SlotType4.Surf || enc.LevelMin >= enc.LevelMax || enc.FixedBall != Ball.None ||
+            enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) || !criteria.IsSpecifiedIVsAll())
+            return false;
+        if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return false;
+        for (int level = enc.LevelMin; level <= enc.LevelMax; level++)
+            if (!criteria.IsSpecifiedLevelRange() || criteria.IsSatisfiedLevelRange((byte)level))
+                return true;
+        return false;
+    }
+
+    internal static PK4? TryGenerateGen4SurfMethodJKExactRange(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out searched);
+    }
+
+    private static bool IsGen4SurfOptimumRequest(EncounterCriteria criteria) =>
+        criteria.IsSpecifiedNature() && (uint)criteria.Nature < 25 && criteria.Mutations == 0 &&
+        criteria.IV_HP == 31 && criteria.IV_DEF == 31 && criteria.IV_SPA == 31 && criteria.IV_SPD == 31 &&
+        criteria.IV_ATK is 0 or 31 && criteria.IV_SPE is 0 or 31;
+
+    internal static PK4? TryGenerateGen4SurfMethodJKBestShinyIndexed(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out bool cacheHit, out int pidKeys, out int vectors)
+    {
+        cacheHit = false;
+        pidKeys = vectors = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Always ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        CheckSearchBudget();
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        var index = Volatile.Read(ref gen4GrassShinyIndex);
+        cacheHit = index is not null && index.IdentityXor == xor;
+        if (!cacheHit)
+        {
+            index = BuildGen4GrassShinyIndex(xor);
+            pidKeys = 1 << 19;
+            Interlocked.Exchange(ref gen4GrassShinyIndex, index);
+        }
+
+        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        foreach (uint iv in index!.ByNature[(int)criteria.Nature])
+        {
+            if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
+                criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
+                criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                continue;
+            CheckSearchBudget();
+            vectors++;
+            var request = criteria with
+            {
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out _);
+            if (pk is not null)
+                return pk;
+        }
+        return null;
+    }
+
+    // Exact and single-deficit domain only. A hit proves maximal score
+    // for this request; a miss is not proof of global impossibility.
+    internal static PK4? TryGenerateGen4SurfMethodJKBestNonshiny(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        patterns++;
+        var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
+        searched += count;
+        if (exact is not null)
+            return exact;
+        for (int deficit = 1; deficit <= 31; deficit++)
+        {
+            sbyte iv = (sbyte)(31 - deficit);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                    continue;
+                CheckSearchBudget();
+                var request = stat switch
+                {
+                    0 => criteria with { IV_HP = iv },
+                    1 => criteria with { IV_ATK = iv },
+                    2 => criteria with { IV_DEF = iv },
+                    3 => criteria with { IV_SPE = iv },
+                    4 => criteria with { IV_SPA = iv },
+                    _ => criteria with { IV_SPD = iv },
+                };
+                patterns++;
+                var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out count);
+                searched += count;
+                if (pk is not null)
+                    return pk;
+            }
+        }
+        return null;
+    }
+
+    // Research-only: exact, one-deficit and two-deficit optimum.
+    // A hit is globally optimal under perfect-count then IV sum; a miss
+    // does not rule out three or more lowered nonzero target stats.
+    internal static PK4? TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        var best = TryGenerateGen4SurfMethodJKBestNonshiny(enc, trainer, criteria, out patterns, out searched);
+        if (best is not null)
+            return best;
+
+        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        uint target = (uint)criteria.IV_HP | ((uint)criteria.IV_ATK << 5) |
+            ((uint)criteria.IV_DEF << 10) | ((uint)criteria.IV_SPE << 15) |
+            ((uint)criteria.IV_SPA << 20) | ((uint)criteria.IV_SPD << 25);
+        // Every pair has the same perfect-count penalty. Increasing total
+        // deficit therefore gives a globally nonincreasing score order.
+        for (int total = 2; total <= 62; total++)
+        {
+            CheckSearchBudget();
+            for (int i = 0; i < 6; i++)
+            {
+                int shiftI = i * 5;
+                if (((target >> shiftI) & 31) != 31)
+                    continue;
+                for (int j = i + 1; j < 6; j++)
+                {
+                    int shiftJ = j * 5;
+                    if (((target >> shiftJ) & 31) != 31)
+                        continue;
+                    for (int d = Math.Max(1, total - 31); d <= Math.Min(31, total - 1); d++)
+                    {
+                        CheckSearchBudget();
+                        uint iv = target - ((uint)d << shiftI) - ((uint)(total - d) << shiftJ);
+                        // Preserve hard Hidden Power and zero-IV constraints.
+                        // No need to reverse a vector with the wrong parity.
+                        if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                            continue;
+                        var request = criteria with
+                        {
+                            IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                            IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                            IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                        };
+                        patterns++;
+                        var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out int count);
+                        searched += count;
+                        if (pk is not null)
+                            return pk;
+                    }
+                }
+            }
         }
         return null;
     }

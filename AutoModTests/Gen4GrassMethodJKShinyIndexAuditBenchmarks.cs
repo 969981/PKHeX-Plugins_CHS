@@ -279,6 +279,336 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         Console.WriteLine($"Classic PID nature audit comparisons={checks}");
     }
 
+    [Fact]
+    public static void SurfIndexedRangeAgainstFullShinyScan()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var slots = new List<EncounterSlot4>();
+            foreach (ushort species in new ushort[] { 72, 54, 60, 118, 194, 79 })
+            {
+                if (PersonalTable.HGSS[species].FormCount > 1)
+                    continue;
+                var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                slots.AddRange(EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                    .OfType<EncounterSlot4>().Where(e => e.Species == species && e.Version == version &&
+                        e.Type == SlotType4.Surf && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
+                        !e.IsRerollMinimum31 && e.Form == 0 &&
+                        (hgss ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type)
+                            : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type))));
+            }
+            var selected = slots.GroupBy(e => (e.Species, e.Location)).Select(g => g.First()).Take(2).ToArray();
+            selected.Should().NotBeEmpty($"ordinary Surf in {version}");
+            foreach (var enc in selected)
+            {
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Always, Nature = Nature.Modest, Mutations = 0,
+                    IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPE = 31, IV_SPA = 31, IV_SPD = 31,
+                };
+                var clock = Stopwatch.StartNew();
+                var indexed = APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, trainer, request,
+                    out bool hit, out int keys, out int vectors);
+                double indexedMs = clock.Elapsed.TotalMilliseconds;
+                clock.Restart();
+                int expected = FullSurfScore(enc, trainer, request);
+                double fullMs = clock.Elapsed.TotalMilliseconds;
+                indexed.Should().NotBeNull();
+                Verify(indexed!, enc, trainer, request);
+                indexed!.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+                Score(indexed).Should().Be(expected);
+                // A concrete IV vector from the optimum must be reversible
+                // over the entire legal capture-level range in <= 6 states.
+                var exact = request with
+                {
+                    IV_HP = (sbyte)indexed.IV_HP, IV_ATK = (sbyte)indexed.IV_ATK,
+                    IV_DEF = (sbyte)indexed.IV_DEF, IV_SPE = (sbyte)indexed.IV_SPE,
+                    IV_SPA = (sbyte)indexed.IV_SPA, IV_SPD = (sbyte)indexed.IV_SPD,
+                };
+                var ranged = APILegality.TryGenerateGen4SurfMethodJKExactRange(enc, trainer, exact, out int states);
+                ranged.Should().NotBeNull();
+                states.Should().BeInRange(1, 6);
+                Score(ranged!).Should().Be(expected);
+                var nonRequest = request with { Shiny = Shiny.Never };
+                var non = APILegality.TryGenerateGen4SurfMethodJKBestNonshiny(enc, trainer, nonRequest,
+                    out int patterns, out int nonStates);
+                patterns.Should().BeInRange(1, 187);
+                nonStates.Should().BeLessThanOrEqualTo(patterns * 6);
+                if (non is not null)
+                {
+                    non.IsShiny.Should().BeFalse();
+                    non.ID32.Should().Be(trainer.ID32);
+                    non.Nature.Should().Be(nonRequest.Nature);
+                    non.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+                    new LegalityAnalysis(non).Valid.Should().BeTrue();
+                }
+                Console.WriteLine($"Gen4 Surf range version={version} species={enc.Species} location={enc.Location} cacheHit={hit} keys={keys} vectors={vectors} score={expected} level={indexed.MetLevel} indexedMs={indexedMs:F3} fullMs={fullMs:F3} exactStates={states} nonHit={non is not null} nonPatterns={patterns} nonStates={nonStates}");
+                cases++;
+            }
+        }
+        cases.Should().BeGreaterThanOrEqualTo(5);
+    }
+
+    // Independent full PID enumeration, no raw IV index. For each
+    // improving vector, use the existing explicit-level exact entry.
+    private static int FullSurfScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria)
+    {
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int best = -1;
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (pid % 25 != (uint)criteria.Nature)
+                continue;
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int i = 0; i < count; i++)
+            {
+                uint state = seeds[i];
+                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                    continue;
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
+                    criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
+                    criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                    continue;
+                int score = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int v = (int)((iv >> (stat * 5)) & 31);
+                    score += v + (v == 31 ? 256 : 0);
+                }
+                if (score <= best)
+                    continue;
+                var request = criteria with
+                {
+                    IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                    IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                    IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                };
+                for (int level = enc.LevelMin; level <= enc.LevelMax; level++)
+                {
+                    if (APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, request, (byte)level, out _) is null)
+                        continue;
+                    best = score;
+                    break;
+                }
+            }
+        }
+        return best;
+    }
+
+    [Fact]
+    public static void SurfMultiIdentityAndConstraintAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0, shinyHits = 0, nonHits = 0;
+        foreach (var version in new[] { GameVersion.Pt, GameVersion.HG })
+        {
+            bool hgss = version == GameVersion.HG;
+            var finder = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var slots = new List<EncounterSlot4>();
+            foreach (ushort species in new ushort[] { 72, 54, 60, 118, 194, 79, 41, 129 })
+            {
+                if (PersonalTable.HGSS[species].FormCount > 1)
+                    continue;
+                var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                var slot = EncounterMovesetGenerator.GenerateEncounters(search, finder, ReadOnlyMemory<ushort>.Empty, version)
+                    .OfType<EncounterSlot4>().FirstOrDefault(e => e.Species == species && e.Version == version &&
+                        e.Type == SlotType4.Surf && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
+                        !e.IsRerollMinimum31 && e.Form == 0 &&
+                        (hgss ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type)
+                            : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
+                if (slot is not null)
+                    slots.Add(slot);
+                if (slots.Count == 2)
+                    break;
+            }
+            slots.Count.Should().Be(2);
+            foreach (uint xor in new uint[] { 0, 65535, 12345 ^ 54321 })
+            {
+                int index = 0;
+                foreach (var enc in slots)
+                for (int mask = 0; mask < 4; mask++)
+                {
+                    // Same XOR, different full ID: cached vectors must never
+                    // carry over the identity of an earlier generated PKM.
+                    ushort tid = (ushort)(10000 + index * 71);
+                    var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ xor) };
+                    byte level = mask % 2 == 0 ? enc.LevelMin : enc.LevelMax;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Always, Nature = mask % 2 == 0 ? Nature.Modest : Nature.Timid, Mutations = 0,
+                        IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                        IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                        IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                        LevelMin = level, LevelMax = level,
+                        Ability = (mask & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    };
+                    // Exercise Hidden Power on half the cases, including
+                    // possible no-solution requests; compare misses too.
+                    if ((mask & 2) != 0)
+                    {
+                        uint raw = 31u | ((uint)request.IV_ATK << 5) | (31u << 10) |
+                            ((uint)request.IV_SPE << 15) | (31u << 20) | (31u << 25);
+                        request = request with { HiddenPowerType = (sbyte)HiddenPower.GetType(raw) };
+                    }
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    var watch = Stopwatch.StartNew();
+                    var pk = APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, trainer, request,
+                        out bool hit, out int keys, out int vectors);
+                    double indexedMs = watch.Elapsed.TotalMilliseconds;
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    if (index != 0)
+                    {
+                        hit.Should().BeTrue();
+                        keys.Should().Be(0);
+                    }
+                    else
+                        keys.Should().Be(hit ? 0 : 524288);
+                    int expected = FullSurfScore(enc, trainer, request);
+                    (pk is null ? -1 : Score(pk)).Should().Be(expected);
+                    if (pk is not null)
+                    {
+                        Verify(pk, enc, trainer, request);
+                        pk.MetLevel.Should().Be(level);
+                        request.IsSatisfiedAbility((int)(pk.PID & 1)).Should().BeTrue();
+                        if (request.IsSpecifiedHiddenPower())
+                            request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                        shinyHits++;
+                    }
+                    var nonRequest = request with { Shiny = Shiny.Never };
+                    var non = APILegality.TryGenerateGen4SurfMethodJKBestNonshiny(enc, trainer, nonRequest,
+                        out int patterns, out int states);
+                    // Independent ordering oracle: enumerate all one-deficit
+                    // vectors with the explicit-level API and take the maximum.
+                    int nonExpected = FullSingleDeficitScore(enc, trainer, nonRequest, level);
+                    (non is null ? -1 : Score(non)).Should().Be(nonExpected);
+                    states.Should().BeLessThanOrEqualTo(patterns * 6);
+                    var expanded = APILegality.TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, trainer, nonRequest,
+                        out int expandedPatterns, out int expandedStates);
+                    int expandedExpected = nonExpected >= 0 ? nonExpected : FullTwoDeficitScore(enc, trainer, nonRequest, level);
+                    (expanded is null ? -1 : Score(expanded)).Should().Be(expandedExpected);
+                    expandedStates.Should().BeLessThanOrEqualTo(expandedPatterns * 6);
+                    if (expanded is not null)
+                    {
+                        expanded.ID32.Should().Be(trainer.ID32);
+                        expanded.IsShiny.Should().BeFalse();
+                        expanded.Nature.Should().Be(nonRequest.Nature);
+                        expanded.MetLevel.Should().Be(level);
+                        if (nonRequest.IV_ATK == 0) expanded.IV_ATK.Should().Be(0);
+                        if (nonRequest.IV_SPE == 0) expanded.IV_SPE.Should().Be(0);
+                        nonRequest.IsSatisfiedAbility((int)(expanded.PID & 1)).Should().BeTrue();
+                        if (nonRequest.IsSpecifiedHiddenPower())
+                            nonRequest.IsSatisfiedHiddenPower(expanded.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                        new LegalityAnalysis(expanded).Valid.Should().BeTrue();
+                    }
+                    Console.WriteLine($"Gen4 Surf two deficit version={version} species={enc.Species} xor={xor} mask={mask} singleScore={nonExpected} expandedScore={expandedExpected} patterns={expandedPatterns} states={expandedStates}");
+                    if (non is not null)
+                    {
+                        non.ID32.Should().Be(trainer.ID32);
+                        non.IsShiny.Should().BeFalse();
+                        non.Nature.Should().Be(nonRequest.Nature);
+                        non.MetLevel.Should().Be(level);
+                        new LegalityAnalysis(non).Valid.Should().BeTrue();
+                        nonHits++;
+                    }
+                    // Real specified IVs ensure these guards are exercised.
+                    var outside = request with { LevelMin = (byte)(enc.LevelMax + 1), LevelMax = (byte)(enc.LevelMax + 1) };
+                    APILegality.TryGenerateGen4SurfMethodJKExactRange(enc, trainer, outside, out int rejected).Should().BeNull();
+                    rejected.Should().Be(0);
+                    APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, trainer, outside,
+                        out bool rejectedHit, out int rejectedKeys, out int rejectedVectors).Should().BeNull();
+                    rejectedHit.Should().BeFalse();
+                    rejectedKeys.Should().Be(0);
+                    rejectedVectors.Should().Be(0);
+                    Console.WriteLine($"Gen4 Surf constraint version={version} species={enc.Species} location={enc.Location} xor={xor} mask={mask} level={level} cacheHit={hit} keys={keys} vectors={vectors} score={expected} nonScore={nonExpected} indexedMs={indexedMs:F3} allocatedBytes={bytes}");
+                    index++;
+                    cases++;
+                }
+            }
+        }
+        cases.Should().Be(48);
+        Console.WriteLine($"Gen4 Surf constraints total={cases} shinyHits={shinyHits} nonHits={nonHits}");
+    }
+
+    private static int FullSingleDeficitScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria, byte level)
+    {
+        var exact = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, criteria, level, out _);
+        if (exact is not null)
+            return Score(exact);
+        int best = -1;
+        for (int stat = 0; stat < 6; stat++)
+        {
+            if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                continue;
+            for (sbyte value = 0; value < 31; value++)
+            {
+                var q = stat switch
+                {
+                    0 => criteria with { IV_HP = value },
+                    1 => criteria with { IV_ATK = value },
+                    2 => criteria with { IV_DEF = value },
+                    3 => criteria with { IV_SPE = value },
+                    4 => criteria with { IV_SPA = value },
+                    _ => criteria with { IV_SPD = value },
+                };
+                var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
+                if (pk is not null)
+                    best = Math.Max(best, Score(pk));
+            }
+        }
+        return best;
+    }
+
+    // Independently enumerate every pair of lowered target stats without
+    // using the optimized total-deficit ordering or parity prefilter.
+    private static int FullTwoDeficitScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria, byte level)
+    {
+        int[] target = [criteria.IV_HP, criteria.IV_ATK, criteria.IV_DEF, criteria.IV_SPE, criteria.IV_SPA, criteria.IV_SPD];
+        int best = -1;
+        for (int i = 0; i < 6; i++)
+        {
+            if (target[i] != 31)
+                continue;
+            for (int j = i + 1; j < 6; j++)
+            {
+                if (target[j] != 31)
+                    continue;
+                var iv = (int[])target.Clone();
+                for (int x = 0; x < 31; x++)
+                for (int y = 0; y < 31; y++)
+                {
+                    iv[i] = x;
+                    iv[j] = y;
+                    var q = criteria with
+                    {
+                        IV_HP = (sbyte)iv[0], IV_ATK = (sbyte)iv[1], IV_DEF = (sbyte)iv[2],
+                        IV_SPE = (sbyte)iv[3], IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                    };
+                    var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
+                    if (pk is not null)
+                        best = Math.Max(best, Score(pk));
+                }
+            }
+        }
+        return best;
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
