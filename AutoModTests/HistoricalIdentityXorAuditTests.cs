@@ -561,6 +561,100 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void NativeFishingAttributesPreserveOriginalCapture(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        int exactCount = 0, nearestCount = 0, total = 0;
+        foreach (var rod in new[] { SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            var enc = new ushort[] { 129, 120 }
+                .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                    new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+                .First(e => e.Version == version && e.Type == rod && APILegality.IsVerifiedGen4FishingSlot(e));
+            var pi = PersonalTable.HGSS[enc.Species];
+            int tested = 0;
+            for (uint i = 0; i < 32 && tested < 4; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                if (hgss)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var original = new LegalityAnalysis(source);
+                if (!original.Valid || !Equals(original.EncounterOriginal, enc))
+                    continue;
+                tested++;
+                var before = source.Data.ToArray();
+                for (int n = 0; n < 25; n++)
+                {
+                    var nature = (Nature)n;
+                    if (nature == source.Nature)
+                        continue;
+                    var exact = CustomTools.GetHistoricalAttributeCandidate(source, source.IsShiny, nature,
+                        source.Gender, CustomTools.HistoricalAttributeMode.Exact);
+                    var near = APILegality.TryChangeNativeGen4WildAttributesClosest(source,
+                        source.IsShiny, nature, source.Gender, 1, out int patterns, out int states);
+                    total++;
+                    Assert.InRange(patterns, 1, 13);
+                    Assert.InRange(states, 0, patterns * 6);
+                    if (exact is not null)
+                    {
+                        exactCount++;
+                        Assert.NotNull(near);
+                        Assert.Equal(exact.Data.ToArray(), near!.Data.ToArray());
+                    }
+                    if (near is not PK4 pk)
+                        continue;
+                    nearestCount++;
+                    var menu = CustomTools.GetHistoricalAttributeCandidate(source, source.IsShiny, nature,
+                        source.Gender, CustomTools.HistoricalAttributeMode.NearestSingleIV);
+                    Assert.NotNull(menu);
+                    Assert.Equal(pk.Data.ToArray(), menu!.Data.ToArray());
+                    Assert.Equal(source.MetLevel, pk.MetLevel);
+                    Assert.Equal(source.CurrentLevel, pk.CurrentLevel);
+                    Assert.Equal(source.ID32, pk.ID32);
+                    Assert.Equal(source.OriginalTrainerName, pk.OriginalTrainerName);
+                    Assert.Equal(source.Gender, pk.Gender);
+                    Assert.Equal(source.Ability, pk.Ability);
+                    Assert.Equal(source.IsShiny, pk.IsShiny);
+                    Assert.Equal(nature, pk.Nature);
+                    int distance = 0;
+                    for (int stat = 0; stat < 6; stat++)
+                    {
+                        int a = (int)((source.IV32 >> (stat * 5)) & 31);
+                        int b = (int)((pk.IV32 >> (stat * 5)) & 31);
+                        if (a == 0)
+                            Assert.Equal(0, b);
+                        distance += Math.Abs(a - b);
+                    }
+                    Assert.Equal(exact is null ? 1 : 0, distance);
+                    var final = new LegalityAnalysis(pk);
+                    Assert.True(final.Valid, final.Report());
+                    Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                }
+                Assert.Equal(before, source.Data.ToArray());
+            }
+            Assert.Equal(4, tested);
+        }
+        Assert.Equal(288, total);
+        Assert.True(nearestCount > 0);
+        output.WriteLine($"CT-015G fishing version={version} exact={exactCount} nearest={nearestCount} total={total}");
+    }
+
+    [Theory]
     [InlineData(GameVersion.B)]
     [InlineData(GameVersion.W)]
     [InlineData(GameVersion.B2)]
