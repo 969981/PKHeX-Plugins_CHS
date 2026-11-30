@@ -43,7 +43,11 @@ public partial class BoxReportGenerator
 
     // Internal comparison seam; explicit layout bypasses user strategy.
     internal void GenerateQuestPdfWithLayout(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
-        QuestPdfLayoutMode mode)
+        QuestPdfLayoutMode mode) =>
+        GenerateQuestPdfWithLayoutCore(entries, path, summary, mode, null);
+
+    private void GenerateQuestPdfWithLayoutCore(List<PokemonReportEntry> entries, string path,
+        ReportSummary? summary, QuestPdfLayoutMode mode, string? volumeLabel)
     {
         if (!QuestPdfHelper.IsAvailable)
             throw new InvalidOperationException(QuestPdfHelper.UnavailableReason ?? "QuestPDF unavailable");
@@ -64,7 +68,7 @@ public partial class BoxReportGenerator
                 page.MarginVertical(30);
                 page.DefaultTextStyle(x => x.FontSize(10).FontFamily(fontFamilies));
 
-                page.Header().Text(text.Title)
+                page.Header().Text(volumeLabel == null ? text.Title : $"{text.Title} · {volumeLabel}")
                     .FontSize(18).Bold().FontColor(Colors.Black);
 
                 page.Content().Column(col =>
