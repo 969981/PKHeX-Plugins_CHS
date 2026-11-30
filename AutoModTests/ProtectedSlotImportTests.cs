@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using Xunit;
@@ -79,6 +81,63 @@ public static class ProtectedSlotImportTests
         Assert.Equal(0, result.successCount);
         Assert.Equal(1, result.protectedCount);
         Assert.Equal(before, FirstSlotBytes(save));
+    }
+
+    [Fact]
+    public static void CustomToolsTrainerFilesPreferExactVersionAndSkipCorruptNewest()
+    {
+        var save = BlankSaveFile.Get(GameVersion.SL, "Fallback");
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            void Write(string name, GameVersion version, string ot, int age)
+            {
+                var pk = save.BlankPKM;
+                pk.Species = (ushort)Species.Pikachu;
+                pk.Version = version;
+                pk.Language = save.Language;
+                pk.OriginalTrainerName = ot;
+                pk.RefreshChecksum();
+                var data = new byte[pk.SIZE_STORED];
+                pk.WriteDecryptedDataStored(data);
+                var path = Path.Combine(dir, name);
+                File.WriteAllBytes(path, data);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-age));
+            }
+            Write("exact.pk9", GameVersion.SL, "Exact", 30);
+            Write("pair.pk9", GameVersion.VL, "Pair", 10);
+            Write("other.pk9", GameVersion.SW, "Other", 5);
+            File.WriteAllBytes(Path.Combine(dir, "corrupt.pk9"), [1, 2, 3]);
+            var result = AutoModPlugins.CustomTools.GetTrainerDataFromFolder(save, dir);
+            Assert.Equal("Exact", result.Data?.OT);
+            Assert.Equal(Path.Combine(dir, "exact.pk9"), result.SourceFile);
+            File.Delete(Path.Combine(dir, "exact.pk9"));
+            result = AutoModPlugins.CustomTools.GetTrainerDataFromFolder(save, dir);
+            Assert.Equal("Pair", result.Data?.OT);
+            File.Delete(Path.Combine(dir, "pair.pk9"));
+            result = AutoModPlugins.CustomTools.GetTrainerDataFromFolder(save, dir);
+            Assert.Equal(save.OT, result.Data?.OT);
+            Assert.Null(result.SourceFile);
+            Assert.NotNull(result.Warning);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.X)]
+    public static void CustomToolsNativeOTEncodingRoundTrips(GameVersion version)
+    {
+        var save = BlankSaveFile.Get(version, "ALM");
+        var pk = save.BlankPKM;
+        pk.Language = 2;
+        AutoModPlugins.CustomTools.ClearOTTrash(pk, "Alice");
+        Assert.Equal("Alice", pk.OriginalTrainerName);
     }
 
     private static byte[] FirstSlotBytes(SaveFile save)

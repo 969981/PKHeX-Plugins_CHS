@@ -329,23 +329,10 @@ public partial class CustomTools
             return;
         }
 
+        // The format-specific setter handles GB, Gen4/5 glyph tables and
+        // terminators; a hand-written UTF-16 loop cannot encode these formats.
         trash.Clear();
-
-        int maxLength = trash.Length / 2;
-        int actualLength = Math.Min(otName.Length, maxLength);
-
-        for (int i = 0; i < actualLength; i++)
-        {
-            char value = otName[i];
-            trash[i * 2] = (byte)value;
-            trash[(i * 2) + 1] = (byte)(value >> 8);
-        }
-
-        if (actualLength < maxLength)
-        {
-            trash[actualLength * 2] = 0x00;
-            trash[(actualLength * 2) + 1] = 0x00;
-        }
+        pk.OriginalTrainerName = otName;
     }
 
     /// <summary>
@@ -410,6 +397,7 @@ public partial class CustomTools
     {
         public TrainerData? Data { get; set; }
         public string SourceVersion { get; set; } = string.Empty;
+        public string? SourceFile { get; set; }
         public string? Warning { get; set; }
     }
 }
