@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
+using System.Buffers.Binary;
+using System.Xml.Linq;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -32,6 +35,11 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         TestUtil.InitializePKHeXEnvironment();
         var format = Environment.GetEnvironmentVariable("BOX_REPORT_FORMAT") ?? "pdf";
         var mode = Environment.GetEnvironmentVariable("BOX_REPORT_MODE") ?? "pipeline";
+        bool imageExcel = format == "xlsx-images";
+        bool pagedPng = format is "png-grid" or "png-single";
+        bool extended = imageExcel || pagedPng;
+        if (extended && mode != "pipeline")
+            throw new ArgumentException("Extended image profiles require full pipeline mode");
         var layoutText = Environment.GetEnvironmentVariable("BOX_REPORT_PDF_LAYOUT");
         var layout = layoutText is null ? QuestPdfLayoutMode.Automatic : Enum.Parse<QuestPdfLayoutMode>(layoutText, true);
         var repeat = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1", CultureInfo.InvariantCulture);
@@ -55,13 +63,14 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             var options = new BoxReportOptions
             {
                 LanguageId = 2, ExportPDF = format == "pdf", ExportDOCX = format == "docx",
-                ExportExcel = format == "xlsx", ExportMarkdown = false, ExportPNG = false,
-                IncludeSprite = true, ExcelIncludeImages = false, IncludeSummary = true,
+                ExportExcel = format == "xlsx" || imageExcel, ExportMarkdown = false, ExportPNG = pagedPng,
+                ImageLayout = format == "png-single" ? ImageReportLayout.SingleColumn : ImageReportLayout.Grid,
+                IncludeSprite = true, ExcelIncludeImages = imageExcel, IncludeSummary = true,
                 IncludeBasicInfo = true, IncludeMoves = true, IncludeGameSpecific = true,
                 IncludeRibbons = true, IncludeLegalityReport = true, VerboseLegalityReport = false,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
-            if (format is not ("pdf" or "docx" or "xlsx"))
+            if (!extended && format is not ("pdf" or "docx" or "xlsx"))
                 throw new ArgumentException("Unknown report format");
 
             var generator = new BoxReportGenerator(options, directory.FullName) { PdfLayoutOverride = layout };
@@ -106,7 +115,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             sampler.Start();
             long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
             var timer = Stopwatch.StartNew();
-            string path;
+            List<string> paths;
             try
             {
                 if (mode == "pipeline")
@@ -114,12 +123,13 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                     var report = generator.GenerateReport(input, sav);
                     report.ProcessedCount.Should().Be(count);
                     report.FailedCount.Should().Be(0);
-                    path = report.GeneratedFiles.Single();
+                    paths = report.GeneratedFiles.ToList();
                 }
                 else
                 {
-                    path = Path.Combine(directory.FullName, $"report.{format}");
+                    var path = Path.Combine(directory.FullName, $"report.{format}");
                     Render(generator, format, entries, path, layout);
+                    paths = [path];
                 }
             }
             finally
@@ -131,20 +141,68 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
             process.Refresh();
             sampledPeak = Math.Max(sampledPeak, process.WorkingSet64);
-            long size = new FileInfo(path).Length;
+            paths.Should().NotBeEmpty();
+            long size = paths.Sum(p => new FileInfo(p).Length);
             size.Should().BeGreaterThan(0);
-            using (var file = File.OpenRead(path))
+            int placements = 0, uniqueMedia = 0, maxWidth = 0, maxHeight = 0;
+            long maxRawBitmap = 0;
+            if (pagedPng)
             {
+                int capacity = generator.GetImagePageCapacity(options.IncludeSummary);
+                paths.Should().HaveCount((count + capacity - 1) / capacity);
+                for (int i = 0; i < paths.Count; i++)
+                {
+                    if (paths.Count > 1)
+                        paths[i].Should().EndWith($"_part{i + 1:D3}.png");
+                    using var file = File.OpenRead(paths[i]);
+                    var png = new byte[24];
+                    file.ReadExactly(png);
+                    png.Take(8).Should().Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+                    int width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4));
+                    int height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4));
+                    width.Should().BeInRange(1, BoxReportGenerator.ImageMaxDimension);
+                    height.Should().BeInRange(1, BoxReportGenerator.ImageMaxDimension);
+                    long raw = (long)width * height * 4;
+                    raw.Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxBitmapBytes);
+                    maxWidth = Math.Max(maxWidth, width);
+                    maxHeight = Math.Max(maxHeight, height);
+                    maxRawBitmap = Math.Max(maxRawBitmap, raw);
+                }
+            }
+            else
+            {
+                var path = paths.Single();
+                using var file = File.OpenRead(path);
                 var header = new byte[4];
                 file.ReadExactly(header);
                 if (format == "pdf")
                     System.Text.Encoding.ASCII.GetString(header).Should().Be("%PDF");
                 else
                     header.Take(2).Should().Equal((byte)'P', (byte)'K');
+                if (imageExcel)
+                {
+                    file.Position = 0;
+                    using var archive = new ZipArchive(file, ZipArchiveMode.Read);
+                    uniqueMedia = archive.Entries.Count(e => e.FullName.StartsWith("xl/media/") && e.Length > 0);
+                    uniqueMedia.Should().BePositive();
+                    using var drawing = archive.GetEntry("xl/drawings/drawing1.xml")!.Open();
+                    var xml = XDocument.Load(drawing);
+                    XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+                    placements = xml.Descendants(xdr + "pic").Count();
+                    placements.Should().Be(count);
+                    uniqueMedia.Should().BeLessThanOrEqualTo(placements);
+                }
             }
             var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{process.PeakWorkingSet64},{size}");
             const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
-            if (layoutText is not null)
+            if (extended)
+            {
+                csv += FormattableString.Invariant($",{paths.Count},{placements},{uniqueMedia},{maxWidth},{maxHeight},{maxRawBitmap}");
+                output.WriteLine("IMAGE_REPORT_BENCHMARK " + csv);
+                File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
+                    csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes\n" + csv + "\n");
+            }
+            else if (layoutText is not null)
             {
                 csv += FormattableString.Invariant($",{layout},{repeat}");
                 output.WriteLine("PDF_LAYOUT_BENCHMARK " + csv);
