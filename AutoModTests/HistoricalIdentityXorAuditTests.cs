@@ -1568,10 +1568,15 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         APILegality.Timeout = 30;
         bool hgss = version is GameVersion.HG or GameVersion.SS;
         var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        // CT-015K4 established that the D/P Gengar native slot converts
+        // to a valid PK4 whose actual legality match is Haunter. Reproduce
+        // that audited fixture rather than synthesizing a trade evolution
+        // from a Haunter template (whose encounter metadata may differ).
+        ushort fixtureSpecies = (ushort)(caughtSpecies == 93 ? currentSpecies : caughtSpecies);
         var slots = EncounterMovesetGenerator.GenerateEncounters(
-                new PK4 { Species = (ushort)caughtSpecies, Version = version, CurrentLevel = 100 },
+                new PK4 { Species = fixtureSpecies, Version = version, CurrentLevel = 100 },
                 trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
-            .Where(e => e.Version == version && e.Species == caughtSpecies && e.Form == 0 &&
+            .Where(e => e.Version == version && e.Species == fixtureSpecies && e.Form == 0 &&
                 (caughtSpecies == 93 ? e.Type == SlotType4.Grass && e.Location == 70 :
                     e.Type == SlotType4.Old_Rod && APILegality.IsVerifiedGen4FishingSlot(e)))
             .ToArray();
@@ -1588,17 +1593,24 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                     enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
                 else
                     enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
-                source.Species = (ushort)currentSpecies;
-                source.CurrentLevel = 50;
-                source.RefreshAbility((int)(source.PID & 1));
-                source.Nickname = "ALMUT";
-                source.IsNicknamed = true;
+                if (caughtSpecies != 93)
+                {
+                    source.Species = (ushort)currentSpecies;
+                    source.CurrentLevel = 50;
+                    source.RefreshAbility((int)(source.PID & 1));
+                    source.Nickname = "ALMUT";
+                    source.IsNicknamed = true;
+                }
                 source.ResetPartyStats();
                 source.RefreshChecksum();
                 var original = new LegalityAnalysis(source);
                 if (original.Valid && original.EncounterOriginal is EncounterSlot4 matched &&
                     matched.Species == caughtSpecies && matched.Type == enc.Type &&
-                    Equals(matched, enc) && !source.IsShiny && MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                    (caughtSpecies == 93
+                        ? matched.Location == enc.Location && matched.SlotNumber == enc.SlotNumber &&
+                          matched.LevelMin == enc.LevelMin && matched.LevelMax == enc.LevelMax
+                        : Equals(matched, enc)) &&
+                    !source.IsShiny && MethodFinder.Analyze(source).Type == PIDType.Method_1)
                     fixture = source;
             }
             if (fixture is not null)
