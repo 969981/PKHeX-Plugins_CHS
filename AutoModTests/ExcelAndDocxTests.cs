@@ -73,6 +73,59 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DocxRelationships_OnlyReferenceRenderedImagesAndPreserveSparseRibbons()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        using var red = new System.Drawing.Bitmap(8, 8);
+        using var blue = new System.Drawing.Bitmap(8, 8);
+        using var unused = new System.Drawing.Bitmap(8, 8);
+        using (var g = System.Drawing.Graphics.FromImage(red)) g.Clear(System.Drawing.Color.Red);
+        using (var g = System.Drawing.Graphics.FromImage(blue)) g.Clear(System.Drawing.Color.Blue);
+        using (var g = System.Drawing.Graphics.FromImage(unused)) g.Clear(System.Drawing.Color.Green);
+        try
+        {
+            var entries = CreateTestEntries().Take(1).ToList();
+            var entry = entries[0];
+            entry.SpriteImage = red;
+            entry.Type1Icon = unused;
+            entry.BallIcon = unused;
+            entry.HeldItemIcon = unused;
+            entry.TeraTypeOriginalIcon = unused;
+            entry.TeraTypeCurrentIcon = unused;
+            entry.RibbonInfos = [new() { Name = "First", Icon = red }, new() { Name = "Missing" }, new() { Name = "Third", Icon = blue }];
+            entry.Ribbons = ["First", "Missing", "Third"];
+            entry.RibbonCount = 3;
+            var options = new BoxReportOptions
+            {
+                IncludeSprite = true, IncludeSummary = false, IncludeBasicInfo = false,
+                IncludeMoves = false, IncludeGameSpecific = false, IncludeRibbons = true,
+            };
+            var generator = new BoxReportGenerator(options, dir.FullName);
+            var path = Path.Combine(dir.FullName, "sparse.docx");
+            typeof(BoxReportGenerator).GetMethod("GenerateDOCX",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(generator, [entries, path, null]);
+            using var zip = ZipFile.OpenRead(path);
+            using var rels = zip.GetEntry("word/_rels/document.xml.rels")!.Open();
+            using var doc = zip.GetEntry("word/document.xml")!.Open();
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            XNamespace wp = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+            var targets = XDocument.Load(rels).Root!.Elements()
+                .Where(x => ((string?)x.Attribute("Type"))?.EndsWith("/image") == true)
+                .ToDictionary(x => (string)x.Attribute("Id")!, x => (string)x.Attribute("Target")!);
+            var xml = XDocument.Load(doc);
+            var embedded = xml.Descendants(a + "blip").Select(x => (string)x.Attribute(r + "embed")!).ToArray();
+            embedded.Should().HaveCount(3).And.OnlyHaveUniqueItems();
+            targets.Keys.Should().BeEquivalentTo(embedded);
+            embedded.Select(id => targets[id]).Should().Equal("media/image1.png", "media/image1.png", "media/image2.png");
+            xml.Descendants(wp + "docPr").Select(x => (string)x.Attribute("id")!).Should().OnlyHaveUniqueItems();
+            zip.Entries.Count(x => x.FullName.StartsWith("word/media/")).Should().Be(2);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void ExcelDrawing_StreamedSparseRowsPreserveImageRelationships()
     {
         var dir = Directory.CreateTempSubdirectory();
