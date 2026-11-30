@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Collections.Generic;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -274,6 +275,99 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(before, source.Data.ToArray());
         output.WriteLine($"CT-012 wild attributes={name} method={method} accepted={attributeAccepted}/{targets.Count}");
         output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.Pt, 399)]
+    [InlineData(GameVersion.HG, 16)]
+    public void NativeGen4GrassJointAttributesMatchIndependentOracle(GameVersion version, int species)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        bool hgss = version == GameVersion.HG;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var search = new PK4 { Species = (ushort)species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>().First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass &&
+                e.LevelMin == e.LevelMax && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                e.Form == 0 && (hgss ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+        var pi = PersonalTable.HGSS[species];
+        int accepted = 0, cases = 0;
+        for (uint i = 0; i < 8; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + (uint)species);
+            if (hgss)
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+            else
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+            source.ResetPartyStats();
+            source.RefreshChecksum();
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            Assert.IsType<EncounterSlot4>(original.EncounterOriginal);
+            var before = source.Data.ToArray();
+            var targets = new HashSet<(bool Shiny, Nature Nature, int Gender)>
+            {
+                (!source.IsShiny, source.Nature, source.Gender),
+                (source.IsShiny, (Nature)(((int)source.Nature + 1) % 25), source.Gender),
+                (source.IsShiny, source.Nature, source.Gender == 0 ? 1 : 0),
+            };
+            var valid = new Dictionary<uint, (bool Shiny, Nature Nature, int Gender)>();
+            uint first = source.IV32 & 0x7FFF, second = (source.IV32 >> 15) & 0x7FFF;
+            for (uint highBit = 0; highBit <= 1; highBit++)
+            for (uint low = 0; low < 0x10000; low++)
+            {
+                uint firstState = ((first | (highBit << 15)) << 16) | low;
+                if (((LCRNG.Next(firstState) >> 16) & 0x7FFF) != second)
+                    continue;
+                uint origin = LCRNG.Prev3(firstState);
+                uint state = origin;
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                if ((pid & 1) != (source.PID & 1))
+                    continue;
+                var probe = (PK4)source.Clone();
+                probe.PID = pid;
+                probe.Gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+                probe.RefreshAbility((int)(pid & 1));
+                probe.ResetPartyStats();
+                probe.RefreshChecksum();
+                if (probe.Ability != source.Ability || probe.Form != source.Form ||
+                    MethodFinder.Analyze(probe).Type != PIDType.Method_1)
+                    continue;
+                var check = new LegalityAnalysis(probe);
+                if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                    continue;
+                var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+                valid[pid] = target;
+                targets.Add(target);
+            }
+            Assert.Contains(source.PID, valid.Keys);
+            targets.Remove((source.IsShiny, source.Nature, source.Gender));
+            foreach (var target in targets)
+            {
+                var expected = valid.Where(e => e.Value == target).Select(e => e.Key).ToHashSet();
+                var result = APILegality.TryChangeNativeGen4GrassAttributes(source,
+                    target.Shiny, target.Nature, target.Gender, out int searched);
+                Assert.InRange(searched, 1, 6);
+                Assert.Equal(expected.Count != 0, result is not null);
+                cases++;
+                if (result is null)
+                    continue;
+                accepted++;
+                Assert.Contains(result.PID, expected);
+                Assert.Equal(source.IV32, ((PK4)result).IV32);
+                Assert.Equal(source.ID32, result.ID32);
+                Assert.Equal(source.MetLevel, result.MetLevel);
+                Assert.Equal(source.CurrentLevel, result.CurrentLevel);
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
     }
 
     // Independent exhaustive 16-bit lower-half oracle. It does not call the
