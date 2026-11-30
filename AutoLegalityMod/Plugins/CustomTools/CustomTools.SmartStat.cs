@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows.Forms;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -43,6 +44,96 @@ public partial class CustomTools
         {
             SaveFileEditor.ReloadSlots();
             WinFormsUtil.Alert($"智能分配完成！已处理 {count} 只宝可梦。");
+        }
+    }
+
+    private void RunCachedSmogonBuildBatch()
+    {
+        var choice = MessageBox.Show(
+            "优先使用本地 Smogon 推荐配置；未缓存或无合法配置时，使用本地种族值推荐。不会发起网络请求。\n\n" +
+            "是：同时尝试推荐招式（必须完整合法）。\n" +
+            "否（默认）：只调整努力值与能力性格。\n取消：停止操作。\n原始 IV、PID、训练家、特性、道具及捕获来源保持不变。",
+            "本地 Smogon 推荐配置", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (choice == DialogResult.Cancel)
+            return;
+        bool moves = choice == DialogResult.Yes;
+        var profiles = new Dictionary<(Type Format, ushort Species, byte Form), ShowdownSet[]>();
+        RunAttributeBatch("本地 Smogon 推荐配置", source =>
+        {
+            if (!SupportsTraditionalEVs(source) || source.IsEgg)
+                return null;
+            var key = (source.GetType(), source.Species, source.Form);
+            if (!profiles.TryGetValue(key, out var sets))
+            {
+                var info = new SmogonSetGenerator(source, cacheOnly: true);
+                sets = info.Sets.ToArray();
+                profiles.Add(key, sets);
+            }
+            return GetCachedSmogonBuildCandidate(source, sets, moves);
+        });
+    }
+
+    internal static PKM? GetCachedSmogonBuildCandidate(PKM source, IEnumerable<ShowdownSet> sets, bool includeMoves)
+    {
+        if (!SupportsTraditionalEVs(source) || source.IsEgg)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid)
+            return null;
+        foreach (var set in sets)
+        {
+            if (set.Species != source.Species || set.Form != source.Form || set.InvalidLines.Count != 0 ||
+                (set.Ability >= 0 && set.Ability != source.Ability))
+                continue;
+            var candidate = TryBuild(set.EVs, set.Nature, includeMoves ? set.Moves : null);
+            if (candidate is not null)
+                return candidate;
+        }
+        // Offline fallback intentionally does not use the legacy smart-stat
+        // routine, which can also adjust IVs. This mode promises to keep IVs.
+        var profile = LivingDexRecommendedBuild.GetProfile(source);
+        Span<int> evs = stackalloc int[6];
+        profile.CopyEVs(evs);
+        return TryBuild(evs, profile.Nature, null);
+
+        PKM? TryBuild(ReadOnlySpan<int> requestedEVs, Nature nature, ushort[]? moves)
+        {
+            if (requestedEVs.Length != 6 || (uint)nature >= 25)
+                return null;
+            int total = 0;
+            foreach (int ev in requestedEVs)
+            {
+                if ((uint)ev > (source.Format < 6 ? 255u : 252u))
+                    return null;
+                total += ev;
+            }
+            if (total > 510)
+                return null;
+            var candidate = source.Clone();
+            candidate.SetEVs(requestedEVs);
+            if (candidate.Format >= 8)
+                candidate.StatAlignment = nature;
+            else if (candidate.Format >= 5)
+                candidate.Nature = nature;
+            else if (candidate.Nature != nature)
+                return null;
+            if (moves is not null)
+            {
+                if (moves.Length != 4 || moves[0] == 0)
+                    return null;
+                candidate.SetMoves(moves, false);
+            }
+            candidate.ResetPartyStats();
+            candidate.RefreshChecksum();
+            if (candidate.PID != source.PID || candidate.EncryptionConstant != source.EncryptionConstant ||
+                candidate.ID32 != source.ID32 || candidate.IsShiny != source.IsShiny ||
+                candidate.Form != source.Form || candidate.Gender != source.Gender ||
+                candidate.Ability != source.Ability || candidate.HeldItem != source.HeldItem ||
+                candidate.CurrentLevel != source.CurrentLevel || candidate.MetLevel != source.MetLevel ||
+                !HasSameIVs(source, candidate) || candidate.Data.SequenceEqual(source.Data))
+                return null;
+            var final = new LegalityAnalysis(candidate);
+            return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? candidate : null;
         }
     }
 
