@@ -2426,6 +2426,10 @@ public static class LivingDexFullSeriesTests
         var sav = BlankSaveFile.Get(version, "ALMUT");
         sav.TID16 = 12345;
         sav.SID16 = 54321;
+        if (version is D or P)
+            sav.Version.Should().Be(GameVersion.DP);
+        APILegality.IsNativeGen4SurfDestination(version, sav.Version).Should().BeTrue();
+        System.Console.WriteLine($"Gen4 surf public destination requested={version} actual={sav.Version}");
         RecentTrainerCache.SetRecentTrainer(sav);
         ushort species = 72;
         var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };

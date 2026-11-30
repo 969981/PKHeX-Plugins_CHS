@@ -668,7 +668,7 @@ public static class APILegality
             bool bestGen4Surf = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() &&
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
-                enc is EncounterSlot4 surf && surf.Version == dest.Version &&
+                enc is EncounterSlot4 surf && IsNativeGen4SurfDestination(surf.Version, dest.Version) &&
                 surf.Species == set.Species && surf.Form == set.Form &&
                 IsVerifiedGen4SurfSlot(surf) &&
                 IsGen4SurfOptimumRequest(requestedCriteria) &&
@@ -2418,6 +2418,14 @@ public static class APILegality
 
     // Public pilot allowlist for audited ordinary random-level Surf slots.
     // No activation-roll encounters or mutation approximation.
+    // SAV4DP exposes the shared DP save format, not an individual ROM.
+    // The encounter still carries the exact origin version and is checked
+    // again after the common edit pipeline. Do not broaden to other families.
+    internal static bool IsNativeGen4SurfDestination(GameVersion origin, GameVersion destination) =>
+        origin == destination ||
+        destination == GameVersion.DP && origin is (GameVersion.D or GameVersion.P) ||
+        destination == GameVersion.HGSS && origin is (GameVersion.HG or GameVersion.SS);
+
     private static bool IsVerifiedGen4SurfSlot(EncounterSlot4 enc) =>
         enc.Type == SlotType4.Surf && enc.Form == 0 && enc.Species == 72 &&
         enc.SlotNumber == 0 && enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
