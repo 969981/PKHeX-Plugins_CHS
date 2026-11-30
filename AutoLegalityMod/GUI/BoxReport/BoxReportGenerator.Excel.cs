@@ -112,21 +112,54 @@ public partial class BoxReportGenerator
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, false));
         WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
-        WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null));
         WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
         var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
-        using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
-            WriteExcelDataSheetCore(writer, entries, sharedStrings, false, false);
+
+        int capacity = Math.Min(ExcelWorksheetRowLimit, ExcelMaximumWorksheetRows) - 1;
+        if (capacity < 1)
+            throw new InvalidOperationException("Excel worksheet row limit must allow a header and at least one data row.");
+
+        using var enumerator = entries.GetEnumerator();
+        bool hasNext = enumerator.MoveNext();
+        int dataSheets = 0;
+        int sequence = 1;
+        // Reserve sheet2 for the existing summary layout, even if summary is disabled.
+        // Keep only one pending entry while advancing across sheet boundaries.
+        IEnumerable<PokemonReportEntry> ReadSheet()
+        {
+            for (int i = 0; i < capacity && hasNext; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return enumerator.Current;
+                hasNext = enumerator.MoveNext();
+            }
+        }
+
+        do
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            dataSheets++;
+            int sheetId = ExcelDataSheetId(dataSheets);
+            using (var writer = new StreamWriter(archive.CreateEntry($"xl/worksheets/sheet{sheetId}.xml").Open(), Encoding.UTF8))
+                WriteExcelDataSheetCore(writer, ReadSheet(), sharedStrings, false, false, sequence);
+            if (hasNext)
+                sequence = checked(sequence + capacity);
+        } while (hasNext);
+
         collectionCompleted();
         cancellationToken.ThrowIfCancellationRequested();
         if (summary != null)
             WriteEntry(archive, "xl/worksheets/sheet2.xml", GenerateExcelSummarySheet(summary, sharedStrings));
         using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
             sharedStrings.WriteXml(writer);
-        WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
+        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, false, dataSheets));
+        WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null, dataSheets));
+        WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText, dataSheets));
     }
+
+    private static int ExcelDataSheetId(int dataSheet) => dataSheet == 1 ? 1 : checked(dataSheet + 1);
+    private static int ExcelDataSheetRelationship(int dataSheet) => dataSheet == 1 ? 1 : checked(dataSheet + 11);
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
     {
@@ -142,7 +175,7 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelDataSheetCore(TextWriter writer, IEnumerable<PokemonReportEntry> entries,
-        SharedStringTable sst, bool hasImages, bool generationColumns)
+        SharedStringTable sst, bool hasImages, bool generationColumns, int sequenceStart = 1)
     {
         var text = ReportText;
         var sb = new StringBuilder();
@@ -206,7 +239,7 @@ public partial class BoxReportGenerator
 
         // Data rows
         int row = 2;
-        int seq = 1;
+        int seq = sequenceStart;
         foreach (var e in entries)
         {
             ValidateExcelWorksheetRow(row, ExcelWorksheetRowLimit);
@@ -494,7 +527,7 @@ public partial class BoxReportGenerator
         return new string(chars[start..]);
     }
 
-    private static string GetExcelContentTypes(bool hasSummary, bool hasImages)
+    private static string GetExcelContentTypes(bool hasSummary, bool hasImages, int dataSheets = 1)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -507,6 +540,8 @@ public partial class BoxReportGenerator
         sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         if (hasSummary)
             sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+            sb.AppendLine($"""  <Override PartName="/xl/worksheets/sheet{ExcelDataSheetId(i)}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>""");
         if (hasImages)
@@ -525,7 +560,7 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GetExcelWorkbookRels(bool hasSummary)
+    private static string GetExcelWorkbookRels(bool hasSummary, int dataSheets = 1)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -533,13 +568,15 @@ public partial class BoxReportGenerator
         sb.AppendLine("""  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>""");
         if (hasSummary)
             sb.AppendLine("""  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+            sb.AppendLine($"""  <Relationship Id="rId{ExcelDataSheetRelationship(i)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{ExcelDataSheetId(i)}.xml"/>""");
         sb.AppendLine("""  <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
         sb.AppendLine("""  <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>""");
         sb.AppendLine("""</Relationships>""");
         return sb.ToString();
     }
 
-    private static string GetExcelWorkbook(bool hasSummary, BoxReportText text)
+    private static string GetExcelWorkbook(bool hasSummary, BoxReportText text, int dataSheets = 1)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -548,6 +585,13 @@ public partial class BoxReportGenerator
         var dataSheetName = System.Security.SecurityElement.Escape(text.Title);
         var summarySheetName = System.Security.SecurityElement.Escape(text.SaveSummary);
         sb.AppendLine($"""    <sheet name="{dataSheetName}" sheetId="1" r:id="rId1"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+        {
+            string suffix = $" ({i})";
+            string title = text.Title[..Math.Min(text.Title.Length, 31 - suffix.Length)] + suffix;
+            string name = System.Security.SecurityElement.Escape(title)!;
+            sb.AppendLine($"""    <sheet name="{name}" sheetId="{ExcelDataSheetId(i)}" r:id="rId{ExcelDataSheetRelationship(i)}"/>""");
+        }
         if (hasSummary)
             sb.AppendLine($"""    <sheet name="{summarySheetName}" sheetId="2" r:id="rId2"/>""");
         sb.AppendLine("""  </sheets>""");
