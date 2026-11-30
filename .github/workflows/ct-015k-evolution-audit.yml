@@ -34,7 +34,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run native evolution coverage and attribute regressions
         working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~Gen4EvolutionAbilitySlotCoverageAudit|FullyQualifiedName~Gen4DifferentRatioEvolvedHistoricalAttributesAudit|FullyQualifiedName~Gen4EvolvedNativeHistoricalAttributesPreserveOriginalEncounter" --logger "console;verbosity=detailed" --logger "trx;LogFileName=historical-evolution.trx" --results-directory "${{ github.workspace }}/historical-evolution-results"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~Gen4EvolutionAbilitySlotCoverageAudit|FullyQualifiedName~Gen4EvolutionAbilityNativeWitnessAudit|FullyQualifiedName~Gen4DifferentRatioEvolvedHistoricalAttributesAudit|FullyQualifiedName~Gen4EvolvedNativeHistoricalAttributesPreserveOriginalEncounter" --logger "console;verbosity=detailed" --logger "trx;LogFileName=historical-evolution.trx" --results-directory "${{ github.workspace }}/historical-evolution-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
