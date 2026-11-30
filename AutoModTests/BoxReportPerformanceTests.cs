@@ -82,7 +82,12 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             if (!extended && format is not ("pdf" or "docx" or "xlsx"))
                 throw new ArgumentException("Unknown report format");
 
-            var generator = new BoxReportGenerator(options, directory.FullName) { PdfLayoutOverride = layout };
+            bool rgb24 = pagedPng && Environment.GetEnvironmentVariable("BOX_REPORT_PNG_BITS") != "32";
+            var generator = new BoxReportGenerator(options, directory.FullName)
+            {
+                PdfLayoutOverride = layout,
+                UseRgb24PngForBenchmark = rgb24,
+            };
             var sav = new SAV9SV();
             List<PKM> input = [];
             List<PokemonReportEntry> entries = [];
@@ -171,7 +176,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             long size = paths.Sum(p => new FileInfo(p).Length);
             size.Should().BeGreaterThan(0);
             int placements = 0, uniqueMedia = 0, maxWidth = 0, maxHeight = 0;
-            long maxRawBitmap = 0;
+            long maxRawBitmap = 0, actualMaxRawBitmap = 0;
             int pdfPages = 0, pdfEntries = 0;
             string pdfContentHash = "";
             if (pagedPng)
@@ -205,6 +210,8 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                     maxWidth = Math.Max(maxWidth, width);
                     maxHeight = Math.Max(maxHeight, height);
                     maxRawBitmap = Math.Max(maxRawBitmap, raw);
+                    long stride = ((long)width * (rgb24 ? 3 : 4) + 3) & ~3L;
+                    actualMaxRawBitmap = Math.Max(actualMaxRawBitmap, stride * height);
                 }
             }
             else
@@ -252,10 +259,10 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
             if (extended)
             {
-                csv += FormattableString.Invariant($",{paths.Count},{placements},{uniqueMedia},{maxWidth},{maxHeight},{maxRawBitmap},{imageDrawMs:F3},{imageEncodeMs:F3}");
+                csv += FormattableString.Invariant($",{paths.Count},{placements},{uniqueMedia},{maxWidth},{maxHeight},{maxRawBitmap},{imageDrawMs:F3},{imageEncodeMs:F3},{(pagedPng ? (rgb24 ? 24 : 32) : 0)},{actualMaxRawBitmap}");
                 output.WriteLine("IMAGE_REPORT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
-                    csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes,image_draw_ms,image_encode_ms\n" + csv + "\n");
+                    csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes,image_draw_ms,image_encode_ms,bitmap_bits,actual_bitmap_bytes\n" + csv + "\n");
             }
             else if (strategyText is not null)
             {
@@ -276,6 +283,71 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 output.WriteLine("REPORT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"), csvHeader + "\n" + csv + "\n");
             }
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [ReportBenchmarkFact]
+    public void ComparePngPixelFormats()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        using var sprite = new Bitmap(68, 56);
+        using (var g = Graphics.FromImage(sprite))
+        {
+            g.Clear(Color.Transparent);
+            g.FillEllipse(Brushes.Gold, 5, 5, 48, 40);
+            using var translucent = new SolidBrush(Color.FromArgb(100, Color.Blue));
+            g.FillEllipse(translucent, 20, 10, 40, 40);
+        }
+        var entries = new List<PokemonReportEntry> { CreateEntry(0, sprite), CreateEntry(1, sprite), CreateEntry(2, sprite) };
+        entries[0].IsShiny = true;
+        entries[1].IsLegal = false;
+        entries[2].SpeciesName = "皮卡丘 ピカチュウ Pikachu";
+        entries[2].GenerationStats = new GenerationSpecificStats { DVs = "0/15/15/15/15", CombatPower = 0 };
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions { ExportPDF = false, ExportPNG = true, IncludeSummary = false,
+                LanguageId = 2, IncludeSprite = true, IncludeBasicInfo = true, IncludeMoves = true,
+                IncludeGameSpecific = true, IncludeLegalityReport = true };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var method = typeof(BoxReportGenerator).GetMethod("GenerateImage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            int extra = generator.GetGenerationImageHeight(entries);
+            var path32 = Path.Combine(directory.FullName, "argb.png");
+            generator.UseRgb24PngForBenchmark = false;
+            var path24 = Path.Combine(directory.FullName, "rgb.png");
+            method.Invoke(generator, [entries, path32, null, 0, entries.Count, false, extra, CancellationToken.None]);
+            generator.UseRgb24PngForBenchmark = null; // Exercise the production PNG default.
+            method.Invoke(generator, [entries, path24, null, 0, entries.Count, false, extra, CancellationToken.None]);
+            // PNG IHDR color type 2 is truecolor without alpha (RGB).
+            File.ReadAllBytes(path24)[25].Should().Be(2);
+            using var a = new Bitmap(path32);
+            using var b = new Bitmap(path24);
+            a.Size.Should().Be(b.Size);
+            long differences = 0, nonOpaque = 0, compared = 0;
+            int maxDelta = 0;
+            // Skip timestamp/header, compare all card pixels including transparency compositing.
+            for (int y = 86; y < a.Height; y++)
+                for (int x = 0; x < a.Width; x++)
+                {
+                    var p = a.GetPixel(x, y);
+                    var q = b.GetPixel(x, y);
+                    compared++;
+                    if (p.A != 255 || q.A != 255) nonOpaque++;
+                    if (p.ToArgb() != q.ToArgb()) differences++;
+                    maxDelta = Math.Max(maxDelta, Math.Max(Math.Abs(p.R - q.R),
+                        Math.Max(Math.Abs(p.G - q.G), Math.Abs(p.B - q.B))));
+                }
+            nonOpaque.Should().Be(0);
+            compared.Should().BePositive();
+            output.WriteLine($"PNG_PIXEL_PARITY compared={compared} differing={differences} max_rgb_delta={maxDelta} nonopaque={nonOpaque}");
+            // Persist diagnostics before enforcing production pixel parity.
+            var resultDir = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
+            Directory.CreateDirectory(resultDir);
+            File.WriteAllText(Path.Combine(resultDir, "pixel-parity.csv"),
+                $"compared,differing,max_rgb_delta,nonopaque\n{compared},{differences},{maxDelta},{nonOpaque}\n");
+            differences.Should().Be(0);
+            maxDelta.Should().Be(0);
         }
         finally { directory.Delete(true); }
     }
