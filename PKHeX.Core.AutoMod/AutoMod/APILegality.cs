@@ -1941,7 +1941,31 @@ public static class APILegality
             return false;
         var current = PersonalTable.HGSS[source.Species];
         var caught = PersonalTable.HGSS[enc.Species];
-        return current.FormCount == 1 && caught.FormCount == 1 && current.Gender == caught.Gender;
+        if (current.FormCount != 1 || caught.FormCount != 1)
+            return false;
+        return current.Gender == caught.Gender || (enc.Species, source.Species) is
+            (298, 183) or (361, 478) or (280, 475) or (281, 475);
+    }
+
+    // Keep the captured gender for the audited different-ratio evolutions.
+    // A fixed current gender alone cannot prove a gender-locked evolution.
+    private static bool TryGetNativeGen4HistoricalGender(PK4 source, EncounterSlot4 enc, uint pid, out byte gender)
+    {
+        var caughtRatio = PersonalTable.HGSS[enc.Species].Gender;
+        var currentRatio = PersonalTable.HGSS[source.Species].Gender;
+        byte caught = EntityGender.GetFromPIDAndRatio(pid, caughtRatio);
+        gender = EntityGender.GetFromPIDAndRatio(pid, currentRatio);
+        if (caughtRatio == currentRatio)
+            return true;
+        if (caught != EntityGender.GetFromPIDAndRatio(source.PID, caughtRatio))
+            return false;
+        return (enc.Species, source.Species) switch
+        {
+            (298, 183) => true,
+            (361, 478) => caught == 1,
+            (280, 475) or (281, 475) => caught == 0,
+            _ => false,
+        };
     }
 
     public static PKM? TryChangeNativeGen4WildAttributesClosest(PKM source, bool shiny, Nature nature, int gender,
@@ -2241,7 +2265,13 @@ public static class APILegality
                 if ((inspected++ & 1023) == 0)
                     CheckSearchBudget();
                 uint pid = frame.PID;
-                if (EntityGender.GetFromPID(source.Species, pid) != gender)
+                if (wild && source is PK4 native && original.EncounterOriginal is EncounterSlot4 nativeSlot)
+                {
+                    if (!TryGetNativeGen4HistoricalGender(native, nativeSlot, pid, out byte actualGender) ||
+                        actualGender != gender)
+                        continue;
+                }
+                else if (EntityGender.GetFromPID(source.Species, pid) != gender)
                     continue;
                 correlatedStates++;
                 uint iv = frame.IV;
@@ -2688,6 +2718,8 @@ public static class APILegality
                 criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             byte gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+            if (nativeSource is not null && !TryGetNativeGen4HistoricalGender(nativeSource, enc, pid, out gender))
+                continue;
             int ability = (int)(pid & 1);
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))

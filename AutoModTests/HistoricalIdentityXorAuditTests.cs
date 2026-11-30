@@ -1659,6 +1659,117 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K8 evolved version={version} caught={caughtSpecies} current={currentSpecies} requests=24 exact={exactCount} nearest={nearCount}");
     }
 
+    [Theory]
+    [InlineData(GameVersion.D, 298, 183)]
+    [InlineData(GameVersion.P, 298, 183)]
+    [InlineData(GameVersion.Pt, 298, 183)]
+    [InlineData(GameVersion.D, 361, 478)]
+    [InlineData(GameVersion.P, 361, 478)]
+    [InlineData(GameVersion.Pt, 361, 478)]
+    [InlineData(GameVersion.D, 280, 475)]
+    [InlineData(GameVersion.P, 280, 475)]
+    [InlineData(GameVersion.Pt, 280, 475)]
+    [InlineData(GameVersion.HG, 280, 475)]
+    [InlineData(GameVersion.SS, 280, 475)]
+    [InlineData(GameVersion.D, 281, 475)]
+    [InlineData(GameVersion.P, 281, 475)]
+    [InlineData(GameVersion.Pt, 281, 475)]
+    public void Gen4DifferentRatioEvolvedHistoricalAttributesAudit(GameVersion version, int caught, int current)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var caughtInfo = PersonalTable.HGSS[caught];
+        var currentInfo = PersonalTable.HGSS[current];
+        var slots = EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = (ushort)caught, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+            .Where(e => e.Version == version && e.Species == caught && e.Form == 0 &&
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
+                (e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax &&
+                    !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) ||
+                 APILegality.IsOrdinaryGen4WaterAttributeSlot(e)))
+            .OrderBy(e => e.Location).ThenBy(e => e.SlotNumber).ToArray();
+        Assert.NotEmpty(slots);
+        PK4? fixture = null;
+        foreach (var enc in slots.Take(8))
+        {
+            for (uint i = 0; i < 64 && fixture is null; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + (uint)caught);
+                if (hgss)
+                    enc.SetRandomK(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var original = new LegalityAnalysis(source);
+                if (!original.Valid || !Equals(original.EncounterOriginal, enc) || source.IsShiny ||
+                    MethodFinder.Analyze(source).Type != PIDType.Method_1 ||
+                    current == 478 && source.Gender != 1 || current == 475 && source.Gender != 0)
+                    continue;
+                var evolved = (PK4)source.Clone();
+                evolved.Species = (ushort)current;
+                evolved.CurrentLevel = 100;
+                evolved.Gender = EntityGender.GetFromPIDAndRatio(source.PID, currentInfo.Gender);
+                evolved.RefreshAbility((int)(source.PID & 1));
+                evolved.Nickname = "ALMUT";
+                evolved.IsNicknamed = true;
+                evolved.ResetPartyStats();
+                evolved.RefreshChecksum();
+                var final = new LegalityAnalysis(evolved);
+                if (final.Valid && Equals(final.EncounterOriginal, enc))
+                    fixture = evolved;
+            }
+            if (fixture is not null)
+                break;
+        }
+        Assert.NotNull(fixture);
+        var pk = fixture!;
+        var before = pk.Data.ToArray();
+        var encounter = Assert.IsType<EncounterSlot4>(new LegalityAnalysis(pk).EncounterOriginal);
+        Assert.True(APILegality.IsNativeGen4HistoricalSpeciesCompatible(pk, encounter));
+        byte caughtGender = EntityGender.GetFromPIDAndRatio(pk.PID, caughtInfo.Gender);
+        int exactCount = 0, nearCount = 0;
+        for (int n = 0; n < 25; n++)
+        {
+            if (n == (int)pk.Nature)
+                continue;
+            var nature = (Nature)n;
+            var exact = CustomTools.GetHistoricalAttributeCandidate(pk, false, nature, pk.Gender);
+            var near = CustomTools.GetHistoricalAttributeCandidate(pk, false, nature, pk.Gender, CustomTools.HistoricalAttributeMode.NearestSingleIV);
+            if (exact is not null)
+            {
+                exactCount++;
+                Assert.NotNull(near);
+                Assert.Equal(pk.IV32, Assert.IsType<PK4>(exact).IV32);
+                Assert.Equal(exact.Data.ToArray(), near!.Data.ToArray());
+            }
+            if (near is not PK4 result)
+                continue;
+            nearCount++;
+            Assert.Equal(caughtGender, EntityGender.GetFromPIDAndRatio(result.PID, caughtInfo.Gender));
+            Assert.Equal(pk.Gender, result.Gender);
+            Assert.Equal(pk.Species, result.Species);
+            Assert.Equal(pk.Ability, result.Ability);
+            Assert.Equal(pk.AbilityNumber, result.AbilityNumber);
+            Assert.Equal(pk.ID32, result.ID32);
+            Assert.Equal(pk.MetLevel, result.MetLevel);
+            Assert.Equal(pk.CurrentLevel, result.CurrentLevel);
+            Assert.Equal(nature, result.Nature);
+            Assert.False(result.IsShiny);
+            var la = new LegalityAnalysis(result);
+            Assert.True(la.Valid, la.Report());
+            Assert.Equal(encounter, la.EncounterOriginal);
+        }
+        AssertWildShinyOptimum(pk, PIDType.Method_1, $"CT-015K12 {version}/{caught}->{current}");
+        Assert.Equal(before, pk.Data.ToArray());
+        output.WriteLine($"CT-015K12 evolved version={version} caught={caught} current={current} caughtGender={caughtGender} currentGender={pk.Gender} exact={exactCount} nearest={nearCount}");
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
@@ -1696,6 +1807,18 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 uint pid = (high << 16) | low;
                 if (pid % 25 != (uint)nature || EntityGender.GetFromPID(source.Species, pid) != gender)
                     continue;
+                // Independently constrain the low byte to the original
+                // capture gender for the audited ratio-changing pairs.
+                if (source is PK4 && original.EncounterOriginal is EncounterSlot4 caughtSlot &&
+                    (caughtSlot.Species, source.Species) is ((298, 183) or (361, 478) or (280, 475) or (281, 475)))
+                {
+                    byte ratio = PersonalTable.HGSS[caughtSlot.Species].Gender;
+                    byte oldGender = EntityGender.GetFromPIDAndRatio(source.PID, ratio);
+                    byte newGender = EntityGender.GetFromPIDAndRatio(pid, ratio);
+                    if (oldGender != newGender || source.Species == 478 && newGender != 1 ||
+                        source.Species == 475 && newGender != 0)
+                        continue;
+                }
                 int count = method == PIDType.Method_3
                     ? LCRNGReversalSkip.GetSeeds(seeds, low << 16, high << 16)
                     : LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
