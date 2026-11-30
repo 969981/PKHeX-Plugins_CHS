@@ -40,9 +40,22 @@ public class PdfEngineTests
     }
 
     [Theory]
-    [InlineData(299)]
-    [InlineData(300)]
-    public void QuestPDF_BoxReport_SharedImagesAndLazyBoundaryGeneratePdf(int count)
+    [InlineData(299, "Normal")]
+    [InlineData(300, "LazyWithCache")]
+    [InlineData(6000, "LazyWithCache")]
+    [InlineData(6001, "Lazy")]
+    public void QuestPDF_AutomaticLayout_UsesMeasuredRange(int count, string expected)
+    {
+        BoxReportGenerator.SelectQuestPdfLayout(count).ToString().Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(299, "Automatic")]
+    [InlineData(300, "Automatic")]
+    [InlineData(300, "Normal")]
+    [InlineData(300, "Lazy")]
+    [InlineData(300, "LazyWithCache")]
+    public void QuestPDF_BoxReport_SharedImagesAndLazyBoundaryGeneratePdf(int count, string layout)
     {
         var directory = Directory.CreateTempSubdirectory();
         using var sprite = new System.Drawing.Bitmap(16, 16);
@@ -66,9 +79,7 @@ public class PdfEngineTests
             };
             var generator = new BoxReportGenerator(options, directory.FullName);
             var path = Path.Combine(directory.FullName, "large.pdf");
-            typeof(BoxReportGenerator).GetMethod("GenerateQuestPDF",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .Invoke(generator, [entries, path, null]);
+            generator.GenerateQuestPdfWithLayout(entries, path, null, Enum.Parse<QuestPdfLayoutMode>(layout));
             using var stream = File.OpenRead(path);
             var header = new byte[4];
             stream.ReadExactly(header);

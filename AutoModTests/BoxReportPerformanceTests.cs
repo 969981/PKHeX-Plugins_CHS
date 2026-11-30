@@ -35,8 +35,9 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         var layoutText = Environment.GetEnvironmentVariable("BOX_REPORT_PDF_LAYOUT");
         var layout = layoutText is null ? QuestPdfLayoutMode.Automatic : Enum.Parse<QuestPdfLayoutMode>(layoutText, true);
         var repeat = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1", CultureInfo.InvariantCulture);
-        if (layoutText is not null && (format != "pdf" || mode != "renderer" || layout == QuestPdfLayoutMode.Automatic))
-            throw new ArgumentException("Explicit layouts are supported in the PDF renderer benchmark only");
+        if (layoutText is not null && (format != "pdf" || layout == QuestPdfLayoutMode.Automatic))
+            throw new ArgumentException("Explicit layouts require PDF and a concrete strategy");
+        var diverse = Environment.GetEnvironmentVariable("BOX_REPORT_FIXTURE") == "diverse";
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "30", CultureInfo.InvariantCulture);
         if (count <= 0 || mode is not ("pipeline" or "renderer"))
             throw new ArgumentException("Invalid benchmark parameters");
@@ -63,14 +64,14 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             if (format is not ("pdf" or "docx" or "xlsx"))
                 throw new ArgumentException("Unknown report format");
 
-            var generator = new BoxReportGenerator(options, directory.FullName);
+            var generator = new BoxReportGenerator(options, directory.FullName) { PdfLayoutOverride = layout };
             var sav = new SAV9SV();
             List<PKM> input = [];
             List<PokemonReportEntry> entries = [];
             if (mode == "pipeline")
             {
                 for (var i = 0; i < count; i++)
-                    input.Add(CreatePokemon(i));
+                    input.Add(CreatePokemon(i, diverse));
             }
             else
             {
@@ -172,7 +173,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         method.Invoke(generator, [entries, path, null]);
     }
 
-    private static PKM CreatePokemon(int index)
+    private static PKM CreatePokemon(int index, bool diverse)
     {
         var pk = new PK9
         {
@@ -183,6 +184,22 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             OriginalTrainerName = "Ash", TID16 = 12345, SID16 = 54321,
             Nature = Nature.Timid, Ability = (int)Ability.Static, Gender = 0,
         };
+        if (diverse)
+        {
+            // Synthetic SV-compatible species/form mix; not a legality certification.
+            var fixtures = new (ushort Species, byte Form)[]
+            {
+                (25, 0), (133, 0), (6, 0), (1, 0), (4, 0), (7, 0),
+                (94, 0), (149, 0), (479, 0), (479, 1), (479, 2), (479, 3),
+                (479, 4), (479, 5), (741, 0), (741, 1), (741, 2), (741, 3),
+                (585, 0), (585, 1), (585, 2), (585, 3), (700, 0), (908, 0),
+            };
+            var fixture = fixtures[index % fixtures.Length];
+            pk.Species = fixture.Species;
+            pk.Form = fixture.Form;
+            pk.Gender = (byte)(index % 2);
+            pk.HeldItem = index % 3 == 0 ? 234 : 0;
+        }
         pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
         pk.HealPP();
         return pk;
