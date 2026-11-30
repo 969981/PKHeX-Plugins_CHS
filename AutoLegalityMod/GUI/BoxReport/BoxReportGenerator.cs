@@ -51,8 +51,8 @@ public partial class BoxReportGenerator
     /// </summary>
     public BoxReportResult GenerateReport(List<PKM> pkList, SaveFile sav, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
     {
-        var pkListWithLocation = pkList.ConvertAll(pk => (pk, -1, -1));
-        return GenerateReport(pkListWithLocation, sav, cancellationToken, progress);
+        ArgumentNullException.ThrowIfNull(pkList);
+        return GenerateReportCore(pkList.Select(pk => (pk, -1, -1)), pkList.Count, sav, cancellationToken, progress);
     }
 
     /// <summary>
@@ -68,6 +68,34 @@ public partial class BoxReportGenerator
         CancellationToken cancellationToken = default,
         IProgress<int>? progress = null)
     {
+        ArgumentNullException.ThrowIfNull(pkListWithLocation);
+        return GenerateReportCore(pkListWithLocation, pkListWithLocation.Count, sav, cancellationToken, progress);
+    }
+
+    /// <summary>
+    /// Enumerates the input exactly once. Streaming export profiles do not materialize
+    /// the input sequence or the report-entry list. Other profiles retain report entries.
+    /// totalCount is an optional progress hint, not an enumeration or a limit.
+    /// </summary>
+    public BoxReportResult GenerateReportFromSequence(IEnumerable<PKM> source, SaveFile sav,
+        int? totalCount = null, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return GenerateReportCore(source.Select(pk => (pk, -1, -1)), totalCount, sav, cancellationToken, progress);
+    }
+
+    /// <summary>Single-pass input with optional box and slot coordinates.</summary>
+    public BoxReportResult GenerateReportFromLocatedSequence(IEnumerable<(PKM pk, int boxIndex, int slotIndex)> source,
+        SaveFile sav, int? totalCount = null, CancellationToken cancellationToken = default, IProgress<int>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return GenerateReportCore(source, totalCount, sav, cancellationToken, progress);
+    }
+
+    private BoxReportResult GenerateReportCore(IEnumerable<(PKM pk, int boxIndex, int slotIndex)> pkListWithLocation,
+        int? totalCount, SaveFile sav, CancellationToken cancellationToken, IProgress<int>? progress)
+    {
+        if (totalCount < 0) throw new ArgumentOutOfRangeException(nameof(totalCount));
         cancellationToken.ThrowIfCancellationRequested();
         _warnings.Clear();
         _assetsFolder = null;
@@ -102,20 +130,37 @@ public partial class BoxReportGenerator
             var collectionPlan = ReportCollectionPlan.ForOptions(_options);
 
             // Generate summary if enabled
-            ReportSummary? summary = null;
-            if (_options.IncludeSummary)
-            {
-                var pkList = pkListWithLocation.ConvertAll(x => x.pk);
-                summary = collector.GenerateSummary(pkList, sav, countLegality: false);
-            }
+            ReportSummary? summary = _options.IncludeSummary
+                ? collector.GenerateSummary(Array.Empty<PKM>(), sav, countLegality: false)
+                : null;
+            var originCounts = new Dictionary<GameVersion, int>();
 
             // A single collector is used in both paths. Only successful entries receive output indexes.
             IEnumerable<PokemonReportEntry> CollectEntries()
             {
-                for (var index = 0; index < pkListWithLocation.Count; index++)
+                int index = 0;
+                int lastProgress = -1;
+                using var input = pkListWithLocation.GetEnumerator();
+                while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
+                    if (!input.MoveNext()) break;
+                    var (pk, boxIndex, slotIndex) = input.Current;
+                    if (summary != null)
+                    {
+                        // Match the original summary semantics: all input entries, including
+                        // entries whose detailed collection subsequently fails.
+                        summary.TotalCount++;
+                        switch (pk.Gender)
+                        {
+                            case 0: summary.MaleCount++; break;
+                            case 1: summary.FemaleCount++; break;
+                            case 2: summary.GenderlessCount++; break;
+                        }
+                        if (pk.IsShiny) summary.ShinyCount++;
+                        originCounts.TryGetValue(pk.Version, out int origins);
+                        originCounts[pk.Version] = checked(origins + 1);
+                    }
                     PokemonReportEntry? entry = null;
                     try
                     {
@@ -139,8 +184,20 @@ public partial class BoxReportGenerator
                         yield return entry;
                     }
 
-                    progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
+                    index++;
+                    if (progress != null && totalCount is > 0)
+                    {
+                        int percent = (int)Math.Min(79L, (long)index * 80 / totalCount.Value);
+                        if (percent != lastProgress)
+                        {
+                            progress.Report(percent);
+                            lastProgress = percent;
+                        }
+                    }
                 }
+                if (summary != null)
+                    summary.OriginGameCounts = originCounts.ToDictionary(
+                        pair => GameInfo.GetVersionName(pair.Key), pair => pair.Value);
             }
 
             // A Markdown-only report does not need to retain every fully collected entry.
@@ -173,7 +230,7 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
+            var entries = new List<PokemonReportEntry>();
             foreach (var entry in CollectEntries())
                 entries.Add(entry);
             progress?.Report(80);
