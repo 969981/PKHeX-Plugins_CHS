@@ -250,4 +250,100 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         return pids;
     }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.FR)]
+    [InlineData(GameVersion.HG)]
+    public void NativeStaticClosestIVIsExplicitAndPreservesIdentityConstraints(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        uint state = 0x12345678;
+        uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+        const ushort tid = 12345;
+        ushort xor = (ushort)((pid >> 16) ^ (pid & 0xFFFF));
+        var oldTrainer = new SimpleTrainerInfo(version)
+        {
+            OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ xor), Language = 2
+        };
+        PKM source;
+        if (version == GameVersion.HG)
+        {
+            var enc = new EncounterStatic4(GameVersion.HGSS)
+            {
+                Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave
+            };
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Nature = (Nature)(pid % 25), Shiny = Shiny.Always,
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            source = APILegality.TryGenerateGen4StaticMethod1Exact(enc, oldTrainer, criteria, out _)!;
+            Assert.NotNull(source);
+        }
+        else
+        {
+            var enc = version == GameVersion.E
+                ? new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 }
+                : new EncounterStatic3(150, 70, GameVersion.FRLG) { Location = 141 };
+            var native = enc.ConvertToPKM(oldTrainer, EncounterCriteria.Unrestricted);
+            native.PID = pid;
+            native.IV32 = iv;
+            native.RefreshAbility((int)(pid & 1));
+            native.ResetPartyStats();
+            native.RefreshChecksum();
+            source = native;
+        }
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var target = new SimpleTrainerInfo(version)
+        {
+            OT = "Alice", TID16 = 13579, SID16 = (ushort)(13579 ^ xor ^ 8),
+            Gender = source.OriginalTrainerGender, Language = source.Language
+        };
+        var candidate = source.Clone();
+        candidate.OriginalTrainerName = target.OT;
+        candidate.TID16 = target.TID16;
+        candidate.SID16 = target.SID16;
+        candidate.RefreshChecksum();
+
+        Assert.Null(APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out _));
+        var watch = Stopwatch.StartNew();
+        var result = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int pidKeys, out int states);
+        Assert.NotNull(result);
+        Assert.Equal(1 << 19, pidKeys);
+        Assert.True(states > 0);
+        var final = new LegalityAnalysis(result!);
+        Assert.True(final.Valid, final.Report());
+        Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        Assert.Equal(target.ID32, result!.ID32);
+        Assert.Equal(target.OT, result.OriginalTrainerName);
+        Assert.True(result.IsShiny);
+        Assert.Equal(source.Nature, result.Nature);
+        Assert.Equal(source.Gender, result.Gender);
+        Assert.Equal(source.Ability, result.Ability);
+        Assert.Equal(source.Moves, result.Moves);
+        Assert.Equal(source.Version, result.Version);
+        Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(result).Type);
+        Assert.Equal(before, source.Data.ToArray());
+        int[] originalIVs = [source.IV_HP, source.IV_ATK, source.IV_DEF, source.IV_SPE, source.IV_SPA, source.IV_SPD];
+        int[] newIVs = [result.IV_HP, result.IV_ATK, result.IV_DEF, result.IV_SPE, result.IV_SPA, result.IV_SPD];
+        int distance = 0;
+        for (int i = 0; i < 6; i++)
+        {
+            if (originalIVs[i] == 0)
+                Assert.Equal(0, newIVs[i]);
+            distance += Math.Abs(originalIVs[i] - newIVs[i]);
+        }
+        output.WriteLine($"CT-006 closest-IV version={version} before={string.Join(",", originalIVs)} after={string.Join(",", newIVs)} distance={distance} keys={pidKeys} states={states} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        APILegality.Timeout = 0;
+        Assert.Null(APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target, out _, out _));
+    }
 }

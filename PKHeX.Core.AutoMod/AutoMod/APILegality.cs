@@ -1783,6 +1783,106 @@ public static class APILegality
         return null;
     }
 
+    /// <summary>
+    /// Explicit IV-relaxation research path for native shiny Method 1 static
+    /// encounters. Preserve zero IVs, nature, gender, ability and encounter.
+    /// Minimize total absolute IV distance, then maximize IV sum. Return no
+    /// result on deadline rather than claiming a partially searched optimum.
+    /// </summary>
+    public static PKM? TryRepairNativeHistoricalOTClosestIV(PKM source, PKM identityCandidate,
+        ITrainerInfo trainer, out int pidKeys, out int correlatedStates)
+    {
+        pidKeys = correlatedStates = 0;
+        if (Timeout <= 0 || source is not (PK3 or PK4) || !source.IsShiny ||
+            source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
+            source.GetType() != identityCandidate.GetType() || trainer.Generation != source.Format ||
+            source.Version != trainer.Version || source.Version != identityCandidate.Version ||
+            source.Species != identityCandidate.Species || source.Form != identityCandidate.Form ||
+            identityCandidate.ID32 != trainer.ID32 || identityCandidate.OriginalTrainerName != trainer.OT ||
+            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            return null;
+
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
+            return null;
+        if (source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false } ||
+            source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false })
+            return null;
+
+        uint originalIV = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32) & 0x3FFFFFFF;
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        int bestScore = int.MaxValue;
+        PKM? best = null;
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            for (uint key = 0; key < (1u << 19); key++)
+            {
+                if ((key & 1023) == 0)
+                    CheckSearchBudget();
+                pidKeys++;
+                uint low = key >> 3;
+                uint high = low ^ xor ^ (key & 7);
+                uint pid = (high << 16) | low;
+                if (pid % 25 != (uint)source.Nature || (pid & 1) != (source.PID & 1) ||
+                    EntityGender.GetFromPID(source.Species, pid) != source.Gender)
+                    continue;
+                int count = LCRNGReversal.GetSeeds(states, low << 16, high << 16);
+                foreach (uint seed in states[..count])
+                {
+                    correlatedStates++;
+                    uint state = seed;
+                    if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                        continue;
+                    uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                    int distance = 0, sum = 0;
+                    bool valid = true;
+                    for (int stat = 0; stat < 6; stat++)
+                    {
+                        int before = (int)((originalIV >> (stat * 5)) & 31);
+                        int after = (int)((iv >> (stat * 5)) & 31);
+                        if (before == 0 && after != 0)
+                        {
+                            valid = false;
+                            break;
+                        }
+                        distance += Math.Abs(before - after);
+                        sum += after;
+                    }
+                    if (!valid)
+                        continue;
+                    int score = distance * 256 + 186 - sum;
+                    if (score >= bestScore)
+                        continue;
+
+                    var candidate = identityCandidate.Clone();
+                    candidate.PID = pid;
+                    if (candidate is PK3 pk3)
+                        pk3.IV32 = (pk3.IV32 & 0xC0000000) | iv;
+                    else if (candidate is PK4 pk4)
+                        pk4.IV32 = (pk4.IV32 & 0xC0000000) | iv;
+                    candidate.ResetPartyStats();
+                    candidate.RefreshChecksum();
+                    if (!candidate.IsShiny || candidate.Nature != source.Nature ||
+                        candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+                        candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
+                        continue;
+                    var final = new LegalityAnalysis(candidate);
+                    if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
+                        continue;
+                    best = candidate;
+                    bestScore = score;
+                }
+            }
+            return InvocationExpired() ? null : best;
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+    }
+
     // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.
     // Maximize count of perfect IVs, then sum, with optional immutable zeroes.
     // Never change the recipient identity or silently return a nonshiny result.
