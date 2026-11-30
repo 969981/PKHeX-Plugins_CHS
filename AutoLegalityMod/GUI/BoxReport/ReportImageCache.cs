@@ -14,7 +14,7 @@ internal sealed class ReportImageEncodingCache
     private readonly Dictionary<ReportImageHash, int> _byContent = [];
     private readonly List<byte[]> _media = [];
     // Managed-only scratch stream, scoped to this export cache. Retain at most the largest encoding buffer.
-    private readonly MemoryStream _encodingBuffer = new();
+    private readonly ReportPngEncoder _encoder = new();
     internal IReadOnlyList<byte[]> Media => _media;
     internal int EncodingCount { get; private set; }
 
@@ -23,16 +23,8 @@ internal sealed class ReportImageEncodingCache
         if (_byReference.TryGetValue(image, out var id))
             return id;
 
-        _encodingBuffer.SetLength(0);
-        _encodingBuffer.Position = 0;
-        image.Save(_encodingBuffer, ImageFormat.Png);
+        var encoded = _encoder.Encode(image, out var hash);
         EncodingCount++;
-
-        // Hash only the written bytes, never the unused capacity of the reusable buffer.
-        var encoded = _encodingBuffer.GetBuffer().AsSpan(0, checked((int)_encodingBuffer.Length));
-        Span<byte> digest = stackalloc byte[32];
-        SHA256.HashData(encoded, digest);
-        var hash = ReportImageHash.FromDigest(digest);
         if (!_byContent.TryGetValue(hash, out id))
         {
             // Unique media must own an immutable copy; duplicates allocate no PNG byte array.
@@ -71,5 +63,24 @@ internal sealed class ReportImageCache
         localId = _media.Count;
         _localIds.Add(sharedId, localId);
         return localId;
+    }
+}
+
+/// <summary>Reusable managed scratch buffer; returned spans are valid until the next encode.</summary>
+internal sealed class ReportPngEncoder
+{
+    private readonly MemoryStream _buffer = new();
+    internal int Capacity => _buffer.Capacity;
+
+    internal ReadOnlySpan<byte> Encode(Image image, out ReportImageHash hash)
+    {
+        _buffer.SetLength(0);
+        _buffer.Position = 0;
+        image.Save(_buffer, ImageFormat.Png);
+        var encoded = _buffer.GetBuffer().AsSpan(0, checked((int)_buffer.Length));
+        Span<byte> digest = stackalloc byte[32];
+        SHA256.HashData(encoded, digest);
+        hash = ReportImageHash.FromDigest(digest);
+        return encoded;
     }
 }

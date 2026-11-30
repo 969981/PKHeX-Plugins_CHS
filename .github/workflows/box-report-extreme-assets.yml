@@ -1,0 +1,48 @@
+name: Box report extreme asset stress
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportGeneratorTests.ExtremeAssets.cs'
+      - '.github/workflows/box-report-extreme-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [10000, 25000, 50000]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: ${{ matrix.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Stress unique asset writes and verify every PNG
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_ExtremeAssets' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $csv = Join-Path $env:BOX_REPORT_RESULTS "extreme-assets-$env:BOX_REPORT_COUNT.csv"
+          if (!(Test-Path $csv)) { throw 'Missing result' }
+          $rows = @(Import-Csv $csv)
+          if ($rows.Count -ne 2) { throw 'Incomplete result' }
+          Get-Content $csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extreme-assets-${{ matrix.count }}
+          path: report-benchmarks
+          if-no-files-found: warn
