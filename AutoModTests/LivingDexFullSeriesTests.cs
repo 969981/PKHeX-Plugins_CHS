@@ -2301,6 +2301,10 @@ public static class LivingDexFullSeriesTests
         TestUtil.ResetMutableSettings();
         ConfigureGeneration();
         APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        // This test is for one native slot, not an all-version optimization.
+        // The prior unscoped request could enumerate unoptimized foreign slots.
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
         var sav = BlankSaveFile.Get(version, "ALMUT");
         sav.TID16 = 12345;
         sav.SID16 = 54321;
@@ -2314,7 +2318,7 @@ public static class LivingDexFullSeriesTests
                 (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
         var target = EncounterCriteria.Unrestricted with
         {
-            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest,
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = Gender.Male,
             IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
             IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
             IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
@@ -2324,7 +2328,7 @@ public static class LivingDexFullSeriesTests
             : APILegality.TryGenerateGen4GrassMethodJKBestNonshiny(enc, sav, target, out _, out _);
         reference.Should().NotBeNull();
         string name = version == Pt ? "Bidoof" : "Pidgey";
-        string text = $"{name}\nLevel: 2\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin=2\n~=LevelMax=2";
+        string text = $"{name} (M)\nLevel: 2\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin=2\n~=LevelMax=2";
         var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
         PKM result;
         LegalizationResult status;
@@ -2346,6 +2350,7 @@ public static class LivingDexFullSeriesTests
         pk.ID32.Should().Be(sav.ID32);
         pk.IsShiny.Should().Be(shiny);
         pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(0);
         if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
         if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
         Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));

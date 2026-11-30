@@ -660,8 +660,8 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
-            if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4)
-                audit($"Gen4 dispatch eligibility={bestGen4Static} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+            if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
+                audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
