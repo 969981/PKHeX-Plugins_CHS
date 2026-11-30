@@ -73,6 +73,41 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExcelDrawing_StreamedSparseRowsPreserveImageRelationships()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        using var sprite = new System.Drawing.Bitmap(8, 8);
+        try
+        {
+            var entries = CreateTestEntries();
+            entries[0].SpriteImage = sprite;
+            entries[1].SpriteImage = null;
+            entries[2].SpriteImage = sprite;
+            var options = new BoxReportOptions { IncludeSprite = true, ExcelIncludeImages = true, IncludeSummary = false };
+            var generator = new BoxReportGenerator(options, dir.FullName);
+            var path = Path.Combine(dir.FullName, "sparse.xlsx");
+            typeof(BoxReportGenerator).GetMethod("GenerateExcel",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(generator, [entries, path, null]);
+            using var zip = ZipFile.OpenRead(path);
+            using var drawing = zip.GetEntry("xl/drawings/drawing1.xml")!.Open();
+            using var rels = zip.GetEntry("xl/drawings/_rels/drawing1.xml.rels")!.Open();
+            XNamespace xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+            XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            var anchors = XDocument.Load(drawing).Descendants(xdr + "twoCellAnchor").ToArray();
+            anchors.Select(x => (int)x.Element(xdr + "from")!.Element(xdr + "row")!).Should().Equal(1, 3);
+            var targets = XDocument.Load(rels).Root!.Elements().ToDictionary(
+                x => (string)x.Attribute("Id")!, x => (string)x.Attribute("Target")!);
+            var embedded = anchors.Select(x => (string)x.Descendants(a + "blip").Single().Attribute(r + "embed")!).ToArray();
+            embedded.Should().OnlyHaveUniqueItems();
+            embedded.Select(id => targets[id]).Distinct().Should().ContainSingle();
+            zip.Entries.Count(e => e.FullName.StartsWith("xl/media/")).Should().Be(1);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void ReportImageCache_ReusesSameInstanceAndIdenticalPngContent()
     {
         using var first = new System.Drawing.Bitmap(4, 4);
