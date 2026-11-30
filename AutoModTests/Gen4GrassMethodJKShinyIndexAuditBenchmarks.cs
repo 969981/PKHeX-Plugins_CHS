@@ -121,6 +121,73 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
     }
 
     [Fact]
+    public static void CompactRawIndexMatchesOriginalDomain()
+    {
+        // Reference is the original HashSet + LINQ implementation. Compare
+        // every sorted vector, not just successful public optimum samples.
+        // Timings and current-thread allocation are observational only.
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var watch = new Stopwatch();
+        foreach (uint xor in new uint[] { 12345 ^ 54321, 0, 65535 })
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            watch.Restart();
+            var expected = OriginalRows(xor);
+            watch.Stop();
+            double originalMs = watch.Elapsed.TotalMilliseconds;
+            long originalBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            before = GC.GetAllocatedBytesForCurrentThread();
+            watch.Restart();
+            var actual = APILegality.BuildGen4GrassShinyIndexRows(xor);
+            watch.Stop();
+            double compactMs = watch.Elapsed.TotalMilliseconds;
+            long compactBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            actual.Length.Should().Be(25);
+            int vectors = 0;
+            for (int nature = 0; nature < 25; nature++)
+            {
+                actual[nature].Length.Should().Be(expected[nature].Length);
+                actual[nature].AsSpan().SequenceEqual(expected[nature]).Should().BeTrue($"xor {xor}, nature {nature}");
+                vectors += actual[nature].Length;
+            }
+            Console.WriteLine($"Gen4 grass compact index xor={xor} rows=25 vectors={vectors} payloadBytes={vectors * 4L} originalMs={originalMs:F3} compactMs={compactMs:F3} originalAllocatedBytes={originalBytes} compactAllocatedBytes={compactBytes}");
+        }
+
+        static uint[][] OriginalRows(uint xor)
+        {
+            var buckets = Enumerable.Range(0, 25).Select(_ => new HashSet<uint>()).ToArray();
+            Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
+            for (uint key = 0; key < (1u << 19); key++)
+            {
+                uint low = key >> 3;
+                uint high = low ^ xor ^ (key & 7);
+                uint pid = (high << 16) | low;
+                int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+                for (int i = 0; i < count; i++)
+                {
+                    uint state = seeds[i];
+                    if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                        continue;
+                    buckets[(int)(pid % 25)].Add(ClassicEraRNG.GetSequentialIVs(ref state));
+                }
+            }
+            return buckets.Select(b => b.OrderByDescending(ScoreRaw).ThenBy(v => v).ToArray()).ToArray();
+        }
+
+        static int ScoreRaw(uint iv)
+        {
+            int score = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int value = (int)((iv >> (stat * 5)) & 31);
+                score += value + (value == 31 ? 256 : 0);
+            }
+            return score;
+        }
+    }
+
+    [Fact]
     public static void NativeNatureHotLoopAllocationAudit()
     {
         // Exhaust the same shiny PID domain with each predicate, measure
