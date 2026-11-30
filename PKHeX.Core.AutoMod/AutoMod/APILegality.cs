@@ -1730,7 +1730,7 @@ public static class APILegality
     // Preserve the original Method 1/2/4 correlation, including the native
     // wild slot and encounter lead constraints checked by Core.
     private static PKM? TryRepairGen3NativeCorrelation(PK3 source, PKM identityCandidate,
-        uint targetID32, LegalityAnalysis original, bool shiny, Nature nature, int gender, out int searched)
+        uint targetID32, LegalityAnalysis original, bool shiny, Nature nature, int gender, out int searched, uint? requestedIV32 = null)
     {
         searched = 0;
         if (Timeout <= 0 ||
@@ -1751,15 +1751,16 @@ public static class APILegality
         };
         if (baseMethod is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
             return null;
-        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        using var budget = ActiveBudget.Value is null ? EnterSearchBudget(Timeout, CancellationToken.None) : null;
+        uint targetIV = requestedIV32 ?? source.IV32;
         // Skip reversal can have a different maximum than adjacent reversal;
         // reserve a conservative bounded buffer for both.
         Span<uint> states = stackalloc uint[32];
         int count = baseMethod == PIDType.Method_4
-            ? LCRNGReversalSkip.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
-                (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE)
-            : LCRNGReversal.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
-                (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE);
+            ? LCRNGReversalSkip.GetSeedsIVs(states, targetIV & 31, (targetIV >> 5) & 31,
+                (targetIV >> 10) & 31, (targetIV >> 20) & 31, (targetIV >> 25) & 31, (targetIV >> 15) & 31)
+            : LCRNGReversal.GetSeedsIVs(states, targetIV & 31, (targetIV >> 5) & 31,
+                (targetIV >> 10) & 31, (targetIV >> 20) & 31, (targetIV >> 25) & 31, (targetIV >> 15) & 31);
         try
         {
             foreach (uint ivOrigin in states[..count])
@@ -1780,10 +1781,15 @@ public static class APILegality
                     continue;
                 var result = identityCandidate.Clone();
                 result.PID = pid;
+                if (requestedIV32 is uint requested)
+                {
+                    ((PK3)result).IV32 = requested;
+                    result.ResetPartyStats();
+                }
                 result.RefreshChecksum();
                 if (result.Nature != nature || result.Gender != gender ||
                     result.Form != source.Form || result.Ability != source.Ability || result.IsShiny != shiny ||
-                    ((PK3)result).IV32 != source.IV32 || MethodFinder.Analyze(result).Type != method)
+                    ((PK3)result).IV32 != targetIV || MethodFinder.Analyze(result).Type != method)
                     continue;
                 var final = new LegalityAnalysis(result);
                 if (final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal))
@@ -1813,6 +1819,65 @@ public static class APILegality
             original.EncounterOriginal is not (EncounterStatic3 or EncounterSlot3))
             return null;
         return TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original, shiny, nature, gender, out searched);
+    }
+
+    /// <summary>
+    /// Opt-in native Gen3 joint attributes with exact-IV first and a bounded
+    /// nearest single-stat adjustment. Zero IVs are locked (e.g. Trick Room).
+    /// Distance is absolute change, not maximum IV sum. No multi-stat claim.
+    /// </summary>
+    public static PKM? TryChangeNativeGen3AttributesClosest(PKM source, bool shiny, Nature nature,
+        int gender, int maxDistance, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (Timeout <= 0 || source is not PK3 pk3 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            (uint)maxDistance > 31 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            original.EncounterOriginal is not (EncounterStatic3 or EncounterSlot3) ||
+            original.EncounterOriginal is EncounterStatic3 { IsRoaming: true })
+            return null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        uint iv = pk3.IV32;
+        try
+        {
+            patterns++;
+            var exact = TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original,
+                shiny, nature, gender, out int count);
+            searched += count;
+            if (exact is not null)
+                return InvocationExpired() ? null : exact;
+            for (int distance = 1; distance <= maxDistance; distance++)
+            {
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int shift = stat * 5;
+                    int current = (int)((iv >> shift) & 31);
+                    if (current == 0)
+                        continue;
+                    // Prefer an increase when two equally distant IVs are available.
+                    for (int sign = 1; sign >= -1; sign -= 2)
+                    {
+                        int value = current + sign * distance;
+                        if ((uint)value > 31)
+                            continue;
+                        CheckSearchBudget();
+                        uint request = (iv & ~(31u << shift)) | ((uint)value << shift);
+                        patterns++;
+                        var candidate = TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original,
+                            shiny, nature, gender, out count, request);
+                        searched += count;
+                        if (candidate is not null)
+                            return InvocationExpired() ? null : candidate;
+                    }
+                }
+            }
+        }
+        catch (LegalizationDeadlineException) { return null; }
+        return null;
     }
 
     /// <summary>
