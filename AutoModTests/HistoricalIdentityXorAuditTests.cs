@@ -1872,6 +1872,9 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(ordinaryCount, ordinarySlots.Count);
         int formExcluded = 0, noWitness = 0, domainExcluded = 0, noEdit = 0, solved = 0;
         int solvedAtOne = 0, solvedBeyondOne = 0;
+        int natureRequests = 0, natureExact = 0, natureNearest = 0, natureMiss = 0, fullyCovered = 0;
+        var perNatureRequests = new int[25];
+        var perNatureSolved = new int[25];
         foreach (var item in ordinarySlots.OrderBy(p => p.Key.Caught).ThenBy(p => p.Key.Form).ThenBy(p => p.Key.Current))
         {
             var (caught, form, current) = item.Key;
@@ -1949,6 +1952,56 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             if (withinOne) solvedAtOne++; else solvedBeyondOne++;
                             status = exact is not null ? "exact" : withinOne ? "nearest-one-iv" : $"nearest-one-stat-distance-{distance}";
                         }
+
+                        // CT-015K16H: all alternative natures on the same immutable witness.
+                        // Reuse the K16G result for its original request; no change to the UI default.
+                        int pairExact = 0, pairNearest = 0, pairMiss = 0;
+                        for (int n = 0; n < 25; n++)
+                        {
+                            var requested = (Nature)n;
+                            if (requested == witness.Nature) continue;
+                            natureRequests++;
+                            perNatureRequests[n]++;
+                            var result = requested == nature ? nearest :
+                                APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, requested, witness.Gender, 31, out _, out _);
+                            Assert.Equal(before, witness.Data.ToArray());
+                            if (result is null)
+                            {
+                                pairMiss++;
+                                continue;
+                            }
+                            var edited = Assert.IsType<PK4>(result);
+                            Assert.True(APILegality.IsNativeGen4HistoricalAbilityPreserved(witness, edited));
+                            Assert.Equal(witness.ID32, edited.ID32);
+                            Assert.Equal(witness.Gender, edited.Gender);
+                            Assert.Equal(witness.IsShiny, edited.IsShiny);
+                            Assert.Equal(witness.MetLevel, edited.MetLevel);
+                            Assert.Equal(witness.CurrentLevel, edited.CurrentLevel);
+                            Assert.Equal(requested, edited.Nature);
+                            Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(edited).Type);
+                            var final = new LegalityAnalysis(edited);
+                            Assert.True(final.Valid, final.Report());
+                            Assert.Equal(enc, final.EncounterOriginal);
+                            int changed = 0, distance = 0;
+                            for (int stat = 0; stat < 6; stat++)
+                            {
+                                int a = (int)((witness.IV32 >> (stat * 5)) & 31);
+                                int b = (int)((edited.IV32 >> (stat * 5)) & 31);
+                                if (a == 0) Assert.Equal(0, b);
+                                if (a != b) changed++;
+                                distance += Math.Abs(a - b);
+                            }
+                            Assert.InRange(changed, 0, 1);
+                            Assert.InRange(distance, 0, 31);
+                            if (distance == 0) pairExact++; else pairNearest++;
+                            perNatureSolved[n]++;
+                        }
+                        Assert.Equal(24, pairExact + pairNearest + pairMiss);
+                        natureExact += pairExact;
+                        natureNearest += pairNearest;
+                        natureMiss += pairMiss;
+                        if (pairMiss == 0) fullyCovered++;
+                        output.WriteLine($"CT-015K16H pair version={version} caught={caught}:{form} current={current}:0 exact={pairExact} nearest={pairNearest} miss={pairMiss}");
                     }
                 }
             }
@@ -1957,6 +2010,13 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(ordinaryCount, formExcluded + noWitness + domainExcluded + noEdit + solved);
         Assert.True(solved > 0, $"No legal edits in {version}");
         Assert.Equal(solved, solvedAtOne + solvedBeyondOne);
+        Assert.Equal(24 * (ordinaryCount - formExcluded - noWitness - domainExcluded), natureRequests);
+        Assert.Equal(natureRequests, natureExact + natureNearest + natureMiss);
+        Assert.Equal(natureRequests, perNatureRequests.Sum());
+        Assert.Equal(natureExact + natureNearest, perNatureSolved.Sum());
+        for (int n = 0; n < 25; n++)
+            output.WriteLine($"CT-015K16H nature version={version} nature={(Nature)n} requests={perNatureRequests[n]} solved={perNatureSolved[n]}");
+        output.WriteLine($"CT-015K16H coverage version={version} requests={natureRequests} exact={natureExact} nearest={natureNearest} miss={natureMiss} fullyCoveredPairs={fullyCovered}");
         output.WriteLine($"CT-015K16G coverage version={version} solvedAtOne={solvedAtOne} solvedBeyondOne={solvedBeyondOne} exhaustedOneStat={noEdit}");
         output.WriteLine($"CT-015K16F coverage version={version} ordinary={ordinaryCount} formExcluded={formExcluded} noWitness={noWitness} domainExcluded={domainExcluded} noEdit={noEdit} solved={solved}");
     }
