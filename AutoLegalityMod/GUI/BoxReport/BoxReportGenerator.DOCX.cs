@@ -16,8 +16,8 @@ public partial class BoxReportGenerator
     private void GenerateDOCX(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         var text = ReportText;
-        // Collect images for embedding - sprites, type icons, ball icons, item icons, ribbon icons, move type icons
-        var images = new Dictionary<string, int>();
+        // Collect only images actually referenced by document.xml.
+        var images = new Dictionary<string, DocxImagePlacement>();
         var imageCache = new ReportImageCache();
 
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
@@ -27,18 +27,12 @@ public partial class BoxReportGenerator
             if (_options.IncludeSprite && entry.SpriteImage != null)
                 AddDocxImage(images, imageCache, $"sprite_{entryIndex}", entry.SpriteImage, text.Title);
 
-            // Type icons
-            if (entry.Type1Icon != null)
-                AddDocxImage(images, imageCache, $"type1_{entryIndex}", entry.Type1Icon, text.Type);
-            if (entry.Type2Icon != null)
-                AddDocxImage(images, imageCache, $"type2_{entryIndex}", entry.Type2Icon, text.Type);
-
             // Ball icon
-            if (entry.BallIcon != null)
+            if (_options.IncludeBasicInfo && entry.BallIcon != null)
                 AddDocxImage(images, imageCache, $"ball_{entryIndex}", entry.BallIcon, text.Ball);
 
             // Held item icon
-            if (entry.HeldItemIcon != null)
+            if (_options.IncludeBasicInfo && !string.IsNullOrEmpty(entry.HeldItem) && entry.HeldItemIcon != null)
                 AddDocxImage(images, imageCache, $"item_{entryIndex}", entry.HeldItemIcon, text.HeldItem);
 
             // Move type icons
@@ -59,17 +53,15 @@ public partial class BoxReportGenerator
                 foreach (var ribbon in entry.RibbonInfos)
                 {
                     if (ribbon.Icon != null)
-                    {
                         AddDocxImage(images, imageCache, $"ribbon_{entryIndex}_{ribbonIdx}", ribbon.Icon, text.Ribbons);
-                        ribbonIdx++;
-                    }
+                    ribbonIdx++;
                 }
             }
 
             // Tera type icons (SV)
-            if (_options.IncludeGameSpecific)
+            if (_options.IncludeGameSpecific && !string.IsNullOrEmpty(entry.TeraTypeCurrentName))
             {
-                if (entry.TeraTypeOriginalIcon != null)
+                if (entry.HasTeraTypeOverride && entry.TeraTypeOriginalIcon != null)
                     AddDocxImage(images, imageCache, $"tera_orig_{entryIndex}", entry.TeraTypeOriginalIcon, text.TeraType);
                 if (entry.TeraTypeCurrentIcon != null)
                     AddDocxImage(images, imageCache, $"tera_curr_{entryIndex}", entry.TeraTypeCurrentIcon, text.TeraType);
@@ -99,7 +91,7 @@ public partial class BoxReportGenerator
             var docRelsEntry = archive.CreateEntry("word/_rels/document.xml.rels");
             using (var writer = new StreamWriter(docRelsEntry.Open()))
             {
-                writer.Write(GetDocxDocumentRels(images));
+                WriteDocxDocumentRels(writer, images);
             }
 
             // Add images to word/media/
@@ -126,8 +118,10 @@ public partial class BoxReportGenerator
         }
     }
 
+    private readonly record struct DocxImagePlacement(int MediaId, int RelationshipId);
+
     private void AddDocxImage(
-        Dictionary<string, int> images,
+        Dictionary<string, DocxImagePlacement> images,
         ReportImageCache imageCache,
         string key,
         Image image,
@@ -135,7 +129,8 @@ public partial class BoxReportGenerator
     {
         try
         {
-            images[key] = imageCache.GetOrAdd(image);
+            int mediaId = imageCache.GetOrAdd(image);
+            images.Add(key, new DocxImagePlacement(mediaId, checked(images.Count + 11)));
         }
         catch (Exception ex)
         {
@@ -168,23 +163,16 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GetDocxDocumentRels(Dictionary<string, int> images)
+    private static void WriteDocxDocumentRels(TextWriter writer, Dictionary<string, DocxImagePlacement> images)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-        sb.AppendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
-        sb.AppendLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
+        writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        writer.WriteLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
 
-        int imgIndex = 1;
-        // Use same insertion order as GenerateDocxContent and image file writing
-        foreach (var kvp in images)
-        {
-            sb.AppendLine($"""    <Relationship Id="rId{imgIndex + 10}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{kvp.Value}.png"/>""");
-            imgIndex++;
-        }
+        foreach (var placement in images.Values)
+            writer.WriteLine($"""    <Relationship Id="rId{placement.RelationshipId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{placement.MediaId}.png"/>""");
 
-        sb.AppendLine("""</Relationships>""");
-        return sb.ToString();
+        writer.WriteLine("""</Relationships>""");
     }
 
     private static string GetDocxStyles()
@@ -225,18 +213,9 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private void WriteDocxContent(TextWriter writer, List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, int> images)
+    private void WriteDocxContent(TextWriter writer, List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, DocxImagePlacement> images)
     {
         var text = ReportText;
-        // Build image ID mapping
-        var imageIds = new Dictionary<string, int>();
-        int imgIndex = 1;
-        foreach (var kvp in images)
-        {
-            imageIds[kvp.Key] = imgIndex + 10; // rId11, rId12, etc.
-            imgIndex++;
-        }
-
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">""");
@@ -260,7 +239,7 @@ public partial class BoxReportGenerator
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
         {
             var entry = entries[entryIndex];
-            GenerateDocxEntry(sb, entry, entryIndex, imageIds, text);
+            GenerateDocxEntry(sb, entry, entryIndex, images, text);
             writer.Write(sb);
             sb.Clear();
         }
@@ -271,7 +250,7 @@ public partial class BoxReportGenerator
         writer.Write(sb);
     }
 
-    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, int entryIndex, Dictionary<string, int> imageIds, BoxReportText text)
+    private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, int entryIndex, Dictionary<string, DocxImagePlacement> imageIds, BoxReportText text)
     {
         var shinyMark = entry.IsShiny ? " ★" : "";
         var alphaMark = entry.IsAlpha ? " α" : "";
@@ -305,7 +284,7 @@ public partial class BoxReportGenerator
                 var itemKey = $"item_{entryIndex}";
                 if (imageIds.TryGetValue(itemKey, out var itemRId))
                 {
-                    sb.Append(CreateDocxInlineImage(itemRId, 20, 20));
+                    sb.Append(CreateDocxInlineImage(itemRId.RelationshipId, 20, 20));
                 }
                 sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.HeldItem}</w:t></w:r></w:p>");
             }
@@ -315,7 +294,7 @@ public partial class BoxReportGenerator
             var ballKey = $"ball_{entryIndex}";
             if (imageIds.TryGetValue(ballKey, out var ballRId))
             {
-                sb.Append(CreateDocxInlineImage(ballRId, 20, 20));
+                sb.Append(CreateDocxInlineImage(ballRId.RelationshipId, 20, 20));
             }
             sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Ball}</w:t></w:r></w:p>");
 
@@ -352,7 +331,7 @@ public partial class BoxReportGenerator
                     var moveTypeKey = $"movetype_{entryIndex}_{i}";
                     if (imageIds.TryGetValue(moveTypeKey, out var moveTypeRId))
                     {
-                        sb.Append(CreateDocxInlineImage(moveTypeRId, 18, 12));
+                        sb.Append(CreateDocxInlineImage(moveTypeRId.RelationshipId, 18, 12));
                     }
                     sb.Append($"<w:r><w:t xml:space=\"preserve\"> {move.Name} [{move.TypeName}] - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}</w:t></w:r></w:p>");
                 }
@@ -395,11 +374,11 @@ public partial class BoxReportGenerator
                     if (entry.HasTeraTypeOverride)
                     {
                         if (imageIds.TryGetValue(teraOrigKey, out var teraOrigId))
-                            sb.Append(CreateDocxInlineImage(teraOrigId, 32, 14));
+                            sb.Append(CreateDocxInlineImage(teraOrigId.RelationshipId, 32, 14));
                         sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeOriginalName} → </w:t></w:r>");
                     }
                     if (imageIds.TryGetValue(teraCurrKey, out var teraCurrId))
-                        sb.Append(CreateDocxInlineImage(teraCurrId, 32, 14));
+                        sb.Append(CreateDocxInlineImage(teraCurrId.RelationshipId, 32, 14));
                     sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeCurrentName}</w:t></w:r></w:p>");
                 }
 
@@ -439,7 +418,7 @@ public partial class BoxReportGenerator
                 var ribbonKey = $"ribbon_{entryIndex}_{ribbonIdx}";
                 if (imageIds.TryGetValue(ribbonKey, out var ribbonRId))
                 {
-                    sb.Append(CreateDocxInlineImage(ribbonRId, 18, 18));
+                    sb.Append(CreateDocxInlineImage(ribbonRId.RelationshipId, 18, 18));
                 }
                 ribbonIdx++;
             }
@@ -548,7 +527,7 @@ public partial class BoxReportGenerator
         }
     }
 
-    private static string CreateDocxEntryHeader(PokemonReportEntry entry, int entryIndex, Dictionary<string, int> imageIds, string shinyMark, string alphaMark, string formDisplay, BoxReportText text)
+    private static string CreateDocxEntryHeader(PokemonReportEntry entry, int entryIndex, Dictionary<string, DocxImagePlacement> imageIds, string shinyMark, string alphaMark, string formDisplay, BoxReportText text)
     {
         var title = $"#{entry.Species:D4} {entry.SpeciesName}{formDisplay}{shinyMark}{alphaMark}　Lv.{entry.Level}";
         var subtitle = !string.IsNullOrEmpty(entry.Nickname) && entry.Nickname != entry.SpeciesName ? $"{text.Nickname}: {entry.Nickname}" : "";
@@ -567,7 +546,7 @@ public partial class BoxReportGenerator
                 spriteH = Math.Min(72, entry.SpriteImage.Height);
                 spriteW = Math.Max(40, entry.SpriteImage.Width * spriteH / entry.SpriteImage.Height);
             }
-            sprite = CreateDocxImageParagraph(spriteRId, spriteW, spriteH);
+            sprite = CreateDocxImageParagraph(spriteRId.RelationshipId, spriteW, spriteH);
         }
         else
         {
