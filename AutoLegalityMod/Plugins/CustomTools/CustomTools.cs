@@ -103,6 +103,9 @@ public partial class CustomTools : AutoModPlugin
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
         legalizationMenu.DropDownItems.Add(smartStatMenu);
+        var cachedBuildMenu = new ToolStripMenuItem("本地 Smogon 推荐配置") { Name = "Menu_CachedSmogonBuildBoxes" };
+        cachedBuildMenu.Click += (_, _) => RunCachedSmogonBuildBatch();
+        legalizationMenu.DropDownItems.Add(cachedBuildMenu);
         var hyperTrainingMenu = new ToolStripMenuItem("一键合法极限训练") { Name = "Menu_LegalHyperTrainingBoxes" };
         hyperTrainingMenu.Click += (_, _) => RunHyperTrainingBatch();
         legalizationMenu.DropDownItems.Add(hyperTrainingMenu);
