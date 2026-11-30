@@ -102,6 +102,27 @@ public sealed class SmogonSetGenerator
         }
     }
 
+    // Exact format tokens are matched before optional prefix groups;
+    // never include banned formats even if the caller asks for them.
+    public static bool MatchesFormat(string format, string? preference)
+    {
+        if (string.IsNullOrWhiteSpace(format) || IsIllegalFormat(format))
+            return false;
+        if (string.IsNullOrWhiteSpace(preference))
+            return true;
+        if (format.Equals(preference, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return format.StartsWith(preference + " ", StringComparison.OrdinalIgnoreCase) ||
+            format.StartsWith(preference + "-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public IEnumerable<ShowdownSet> SelectSets(string? preference)
+    {
+        for (int i = 0; i < Sets.Count; i++)
+            if (MatchesFormat(SetFormat[i], preference))
+                yield return Sets[i];
+    }
+
     private static string GetShowdownName(string species, ReadOnlySpan<char> form)
     {
         return form.Length == 0 || IsInvalidForm(form) ? species : $"{species}-{form}";
