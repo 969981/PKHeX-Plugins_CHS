@@ -1,0 +1,53 @@
+name: Box report allocation and ZIP comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoLegalityMod/GUI/BoxReport/ReportImageCache.cs'
+      - 'AutoLegalityMod/GUI/BoxReport/ReportImageHash.cs'
+      - 'AutoModTests/BoxReportGeneratorTests.HashAndZip.cs'
+      - '.github/workflows/box-report-allocation-zip.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [1000, 6000]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: ${{ matrix.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run allocation and ZIP benchmarks
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_HashAndZip' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = Join-Path $env:BOX_REPORT_RESULTS "office-zip-$env:BOX_REPORT_COUNT.csv"
+          $hash = Join-Path $env:BOX_REPORT_RESULTS 'hash-key.csv'
+          if (!(Test-Path $zip) -or !(Test-Path $hash)) { throw 'Missing benchmark output' }
+          $rows = @(Import-Csv $zip)
+          if ($rows.Count -ne 24 -or @($rows | Where-Object content_parity -ne 'true').Count -ne 0) { throw 'Incomplete ZIP matrix or parity failure' }
+          if (@(Import-Csv $hash).Count -ne 6) { throw 'Incomplete hash benchmark' }
+          Get-Content $zip
+          Get-Content $hash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-allocation-zip-${{ matrix.count }}
+          path: report-benchmarks
+          if-no-files-found: warn
