@@ -1947,6 +1947,15 @@ public static class APILegality
             (298, 183) or (361, 478) or (280, 475) or (281, 475);
     }
 
+    // PK4 derives the historical ability slot from PID parity even when
+    // both slots contain the same ability ID. Preserve the current ability
+    // and the slot independently; never compare current ID to caught ID.
+    internal static bool IsNativeGen4HistoricalAbilityPreserved(PK4 source, PK4 candidate) =>
+        source.Species == candidate.Species && source.Form == candidate.Form &&
+        ((source.PID ^ candidate.PID) & 1u) == 0 &&
+        source.Ability == candidate.Ability &&
+        source.AbilityNumber == candidate.AbilityNumber;
+
     // Keep the captured gender for the audited different-ratio evolutions.
     // A fixed current gender alone cannot prove a gender-locked evolution.
     private static bool TryGetNativeGen4HistoricalGender(PK4 source, EncounterSlot4 enc, uint pid, out byte gender)
@@ -2313,6 +2322,9 @@ public static class APILegality
                 if (!candidate.IsShiny || candidate.Nature != nature ||
                     candidate.Gender != gender || candidate.Ability != source.Ability ||
                     candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != method)
+                    continue;
+                if (wild && source is PK4 originalNative && candidate is PK4 editedNative &&
+                    !IsNativeGen4HistoricalAbilityPreserved(originalNative, editedNative))
                     continue;
                 var final = new LegalityAnalysis(candidate);
                 if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
@@ -2768,8 +2780,7 @@ public static class APILegality
                 pk.RefreshAbility(ability);
                 if (nativeSource is null)
                     pk.MetLevel = pk.CurrentLevel = level;
-                else if (pk.Species != nativeSource.Species || pk.Ability != nativeSource.Ability ||
-                    pk.AbilityNumber != nativeSource.AbilityNumber || pk.Form != nativeSource.Form || pk.MetLevel != level)
+                else if (!IsNativeGen4HistoricalAbilityPreserved(nativeSource, pk) || pk.MetLevel != level)
                     continue;
                 pk.ResetPartyStats();
                 pk.RefreshChecksum();
