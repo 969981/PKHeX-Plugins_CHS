@@ -77,7 +77,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             if (!extended && format is not ("pdf" or "docx" or "xlsx"))
                 throw new ArgumentException("Unknown report format");
 
-            bool rgb24 = pagedPng && Environment.GetEnvironmentVariable("BOX_REPORT_PNG_BITS") == "24";
+            bool rgb24 = pagedPng && Environment.GetEnvironmentVariable("BOX_REPORT_PNG_BITS") != "32";
             var generator = new BoxReportGenerator(options, directory.FullName)
             {
                 PdfLayoutOverride = layout,
@@ -283,10 +283,13 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             var method = typeof(BoxReportGenerator).GetMethod("GenerateImage", BindingFlags.Instance | BindingFlags.NonPublic)!;
             int extra = generator.GetGenerationImageHeight(entries);
             var path32 = Path.Combine(directory.FullName, "argb.png");
+            generator.UseRgb24PngForBenchmark = false;
             var path24 = Path.Combine(directory.FullName, "rgb.png");
             method.Invoke(generator, [entries, path32, null, 0, entries.Count, false, extra, CancellationToken.None]);
-            generator.UseRgb24PngForBenchmark = true;
+            generator.UseRgb24PngForBenchmark = null; // Exercise the production PNG default.
             method.Invoke(generator, [entries, path24, null, 0, entries.Count, false, extra, CancellationToken.None]);
+            // PNG IHDR color type 2 is truecolor without alpha (RGB).
+            File.ReadAllBytes(path24)[25].Should().Be(2);
             using var a = new Bitmap(path32);
             using var b = new Bitmap(path24);
             a.Size.Should().Be(b.Size);
@@ -307,11 +310,13 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             nonOpaque.Should().Be(0);
             compared.Should().BePositive();
             output.WriteLine($"PNG_PIXEL_PARITY compared={compared} differing={differences} max_rgb_delta={maxDelta} nonopaque={nonOpaque}");
-            // Experimental comparison: discrepancies are evidence against a default switch, not ignored.
+            // Persist diagnostics before enforcing production pixel parity.
             var resultDir = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
             Directory.CreateDirectory(resultDir);
             File.WriteAllText(Path.Combine(resultDir, "pixel-parity.csv"),
                 $"compared,differing,max_rgb_delta,nonopaque\n{compared},{differences},{maxDelta},{nonOpaque}\n");
+            differences.Should().Be(0);
+            maxDelta.Should().Be(0);
         }
         finally { directory.Delete(true); }
     }
