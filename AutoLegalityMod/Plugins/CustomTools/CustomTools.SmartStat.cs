@@ -47,8 +47,36 @@ public partial class CustomTools
         }
     }
 
+    private static readonly string[] SmogonFormatPreferences = ["全部可用格式", "OU", "UU", "RU", "NU", "PU", "Ubers", "VGC", "Doubles OU", "LC"];
+
+    private static bool TrySelectSmogonFormat(out string? preference)
+    {
+        preference = null;
+        using var dialog = new Form
+        {
+            Text = "选择对战格式", Width = 380, Height = 180,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false
+        };
+        var label = new Label { Left = 16, Top = 16, Width = 330, Text = "优先使用指定格式；无合法配置时回退本地推荐。" };
+        var formats = new ComboBox { Left = 16, Top = 42, Width = 330, DropDownStyle = ComboBoxStyle.DropDownList };
+        formats.Items.AddRange(SmogonFormatPreferences);
+        formats.SelectedIndex = 0;
+        var ok = new Button { Left = 174, Top = 82, Width = 80, Text = "确定", DialogResult = DialogResult.OK };
+        var cancel = new Button { Left = 266, Top = 82, Width = 80, Text = "取消", DialogResult = DialogResult.Cancel };
+        dialog.Controls.AddRange([label, formats, ok, cancel]);
+        dialog.AcceptButton = ok;
+        dialog.CancelButton = cancel;
+        if (dialog.ShowDialog() != DialogResult.OK)
+            return false;
+        preference = formats.SelectedIndex <= 0 ? null : SmogonFormatPreferences[formats.SelectedIndex];
+        return true;
+    }
+
     private void RunCachedSmogonBuildBatch()
     {
+        if (!TrySelectSmogonFormat(out var preference))
+            return;
         var choice = MessageBox.Show(
             "优先使用本地 Smogon 推荐配置；未缓存或无合法配置时，使用本地种族值推荐。不会发起网络请求。\n\n" +
             "是：同时尝试推荐招式（必须完整合法）。\n" +
@@ -66,7 +94,7 @@ public partial class CustomTools
             if (!profiles.TryGetValue(key, out var sets))
             {
                 var info = new SmogonSetGenerator(source, cacheOnly: true);
-                sets = info.Sets.ToArray();
+                sets = info.SelectSets(preference).ToArray();
                 profiles.Add(key, sets);
             }
             return GetCachedSmogonBuildCandidate(source, sets, moves);
