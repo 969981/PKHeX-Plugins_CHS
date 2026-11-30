@@ -9,6 +9,8 @@ using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 using Xunit;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+using ReadablePdf = UglyToad.PdfPig.PdfDocument;
 
 namespace AutoModTests;
 
@@ -72,6 +74,16 @@ public class PdfEngineTests
             stream.ReadExactly(header);
             System.Text.Encoding.ASCII.GetString(header).Should().Be("%PDF");
             stream.Length.Should().BeGreaterThan(1000);
+
+            // Validate the content layer, not merely the file signature.
+            using var pdf = ReadablePdf.Open(path);
+            pdf.NumberOfPages.Should().BeGreaterThan(1);
+            var extracted = string.Join("\n", pdf.GetPages().Select(page => ContentOrderTextExtractor.GetText(page)));
+            var normalized = System.Text.RegularExpressions.Regex.Replace(extracted, @"\s+", "");
+            var ids = System.Text.RegularExpressions.Regex.Matches(normalized, @"Pikachu([0-9]{4})")
+                .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+                .ToArray();
+            ids.Should().Equal(Enumerable.Range(0, count), "every entry must appear exactly once and in order across pages");
         }
         finally { directory.Delete(true); }
     }
@@ -95,6 +107,12 @@ public class PdfEngineTests
             page.Content().Text("Pokémon / 宝可梦 / 寶可夢 / ポケモン / 포켓몬 / ♂ ♀ ★ ✓");
         })).GeneratePdf();
         pdf.Should().NotBeEmpty();
+        using var parsed = ReadablePdf.Open(pdf);
+        parsed.NumberOfPages.Should().Be(1);
+        var extracted = ContentOrderTextExtractor.GetText(parsed.GetPage(1));
+        var normalized = System.Text.RegularExpressions.Regex.Replace(extracted, @"\s+", "");
+        normalized.Should().Be("Pokémon/宝可梦/寶可夢/ポケモン/포켓몬/♂♀★✓",
+            "the embedded Unicode mapping must round-trip without OCR or replacement characters");
     }
 
     #region BoxReportOptions Tests
