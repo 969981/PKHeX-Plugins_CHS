@@ -1,0 +1,76 @@
+name: Cleanup verified merged develop branches
+on:
+  push:
+    branches: ['ci/merged-branch-cleanup']
+    paths: ['.github/workflows/merged-branch-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: merged-develop-branch-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Verify ancestry and delete only merged PR head branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git init --quiet
+          git remote add origin "https://github.com/$REPO.git"
+          git fetch --quiet --filter=blob:none --no-tags origin refs/heads/develop
+          develop=$(git rev-parse FETCH_HEAD)
+          default=$(gh api "repos/$REPO" --jq .default_branch)
+          gh api --paginate "repos/$REPO/pulls?state=closed&base=develop&per_page=100" | jq -s 'add // []' > closed.json
+          gh api --paginate "repos/$REPO/branches?protected=true&per_page=100" | jq -s 'add // []' > protected.json
+          jq -r --arg repo "$REPO" '[.[] | select(.merged_at != null and .head.repo.full_name == $repo and .base.ref == "develop")] | group_by(.head.ref) | map(max_by(.merged_at)) | .[] | [.number,.head.ref,.head.sha] | @tsv' closed.json > candidates.tsv
+          printf 'Develop snapshot: %s\n' "$develop"
+          deleted=0
+          skipped=0
+          failed=0
+          while IFS=$'\t' read -r pr branch expected; do
+            [[ -n "$branch" ]] || continue
+            if [[ "$branch" == "$default" || "$branch" == develop || "$branch" == master || "$branch" == main || "$branch" == SantaALM || "$branch" == cherrytree || "$branch" == standalone || "$branch" == ci/merged-branch-cleanup ]] ||
+               [[ ! "$branch" =~ ^(research|perf|fix|feat|refactor|ci)/ ]] ||
+               ! git check-ref-format "refs/heads/$branch" ||
+               jq -e --arg b "$branch" 'any(.[]; .name == $b)' protected.json >/dev/null; then
+              echo "SKIP protected/special #$pr $branch"
+              skipped=$((skipped+1))
+              continue
+            fi
+            current=$(git ls-remote --heads origin "refs/heads/$branch" | awk '{print $1}')
+            if [[ -z "$current" ]]; then
+              echo "SKIP already absent #$pr $branch"
+              skipped=$((skipped+1))
+              continue
+            fi
+            if [[ "$current" != "$expected" ]] || ! git merge-base --is-ancestor "$current" "$develop"; then
+              echo "SKIP changed or not ancestor #$pr $branch ($current)"
+              skipped=$((skipped+1))
+              continue
+            fi
+            # Recheck live open PR dependencies immediately before deletion.
+            gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -s 'add // []' > open.json
+            if jq -e --arg b "$branch" --arg repo "$REPO" 'any(.[]; (.head.repo.full_name == $repo and .head.ref == $b) or (.base.repo.full_name == $repo and .base.ref == $b))' open.json >/dev/null; then
+              echo "SKIP open PR dependency #$pr $branch"
+              skipped=$((skipped+1))
+              continue
+            fi
+            if git push --force-with-lease="refs/heads/$branch:$current" origin ":refs/heads/$branch"; then
+              echo "DELETED #$pr $branch ($current)"
+              deleted=$((deleted+1))
+            else
+              echo "FAILED #$pr $branch"
+              failed=$((failed+1))
+            fi
+          done < candidates.tsv
+          printf 'Deleted=%s Skipped=%s Failed=%s\n' "$deleted" "$skipped" "$failed"
+          printf '### Verified develop branch cleanup\n\n- Deleted: %s\n- Skipped: %s\n- Failed: %s\n' "$deleted" "$skipped" "$failed" >> "$GITHUB_STEP_SUMMARY"
+          test "$failed" -eq 0
