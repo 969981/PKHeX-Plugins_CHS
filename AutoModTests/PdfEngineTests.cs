@@ -37,6 +37,19 @@ public class PdfEngineTests
         cache.GetOrAdd(different).Should().NotBeSameAs(image);
         cache.SharedImageCount.Should().Be(2);
         cache.EncodingCount.Should().Be(3);
+        cache.RetainedPngPayloadBytes.Should().Be(0);
+
+        var encoding = new ReportImageEncodingCache();
+        var office = new ReportImageCache(encoding);
+        office.GetOrAdd(first).Should().Be(1);
+        var joint = new QuestPdfImageCache(encoding);
+        var shared = joint.GetOrAdd(first);
+        joint.GetOrAdd(copy).Should().BeSameAs(shared);
+        joint.GetOrAdd(different).Should().NotBeSameAs(shared);
+        joint.SharedImageCount.Should().Be(2);
+        joint.EncodingCount.Should().Be(3);
+        joint.RetainedPngPayloadBytes.Should().BeGreaterThan(0);
+        encoding.Media.Count.Should().Be(2);
     }
 
     [Theory]
