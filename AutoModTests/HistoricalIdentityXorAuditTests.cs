@@ -1334,6 +1334,70 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-011 modern shinyToggle={shiny is not null} hiddenAbility={hidden.AbilityNumber}");
     }
 
+    [Theory]
+    [InlineData(GameVersion.SL, 50)]
+    [InlineData(GameVersion.US, 100)]
+    [InlineData(GameVersion.SW, 100)]
+    [InlineData(GameVersion.BD, 100)]
+    public void LegalHyperTrainingPreservesNativeIVsAndLevel(GameVersion version, int level)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(version, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet($"Pikachu\nAbility: Static\nLevel: {level}\nIVs: 20 HP / 0 Atk / 20 Def / 20 SpA / 20 SpD / 0 Spe"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        var ht = Assert.IsAssignableFrom<IHyperTrain>(source);
+        ht.HyperTrainFlags = 0;
+        source.RefreshChecksum();
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        Assert.Equal(level, (int)source.CurrentLevel);
+        Assert.Equal(0, source.IV_ATK);
+        Assert.Equal(0, source.IV_SPE);
+        Assert.True(source.IsHyperTrainingAvailable(original.Info.EvoChainsAllGens));
+        var before = source.Data.ToArray();
+        foreach (bool protect in new[] { true, false })
+        {
+            var result = CustomTools.GetHyperTrainingCandidate(source, protect);
+            Assert.NotNull(result);
+            var flags = Assert.IsAssignableFrom<IHyperTrain>(result);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                Assert.Equal(source.GetIV(stat), result!.GetIV(stat));
+                bool expected = source.GetIV(stat) != 31 && !(protect && stat is 1 or 3 && source.GetIV(stat) <= 2);
+                Assert.Equal(expected, flags.IsHyperTrained(stat));
+            }
+            Assert.Equal(source.CurrentLevel, result!.CurrentLevel);
+            Assert.Equal(source.MetLevel, result.MetLevel);
+            Assert.Equal(source.PID, result.PID);
+            Assert.Equal(source.EncryptionConstant, result.EncryptionConstant);
+            Assert.Equal(source.ID32, result.ID32);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            Assert.Null(CustomTools.GetHyperTrainingCandidate(result, protect));
+        }
+        var below = source.Clone();
+        if (below.MetLevel < level)
+        {
+            below.CurrentLevel = (byte)(level - 1);
+            below.ResetPartyStats();
+            below.RefreshChecksum();
+            var belowAnalysis = new LegalityAnalysis(below);
+            Assert.True(belowAnalysis.Valid, belowAnalysis.Report());
+            if (!below.IsHyperTrainingAvailable(belowAnalysis.Info.EvoChainsAllGens))
+                Assert.Null(CustomTools.GetHyperTrainingCandidate(below));
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetHyperTrainingCandidate(new PK5 { Species = 25 }));
+        output.WriteLine($"CT-018 legal HT version={version} level={level} protected=True full=True");
+    }
+
     [Fact]
     public void HistoricalStaticShinyTogglePreservesExactIVsOrRejects()
     {
