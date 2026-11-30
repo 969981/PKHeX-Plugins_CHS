@@ -1875,6 +1875,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         int natureRequests = 0, natureExact = 0, natureNearest = 0, natureMiss = 0, fullyCovered = 0;
         int twoRequests = 0, twoSolved = 0, twoMiss = 0, twoFullyCovered = 0;
         var twoDistanceHistogram = new int[63];
+        long twoPatterns = 0, twoStates = 0, twoElapsedTicks = 0;
+        int twoMaxPatterns = 0, independentChecks = 0;
         var perNatureRequests = new int[25];
         var perNatureSolved = new int[25];
         foreach (var item in ordinarySlots.OrderBy(p => p.Key.Caught).ThenBy(p => p.Key.Form).ThenBy(p => p.Key.Current))
@@ -1971,8 +1973,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             {
                                 pairMiss++;
                                 twoRequests++;
+                                var watch = System.Diagnostics.Stopwatch.StartNew();
                                 var recovered = APILegality.TryChangeNativeGen4WildAttributesTwoIV(
-                                    witness, witness.IsShiny, requested, witness.Gender, 62, out _, out _);
+                                    witness, witness.IsShiny, requested, witness.Gender, 62, out int patterns, out int states);
+                                watch.Stop();
+                                twoElapsedTicks += watch.ElapsedTicks;
+                                twoPatterns += patterns;
+                                twoStates += states;
+                                twoMaxPatterns = Math.Max(twoMaxPatterns, patterns);
                                 Assert.Equal(before, witness.Data.ToArray());
                                 if (recovered is null)
                                 {
@@ -2006,6 +2014,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                                 Assert.Null(APILegality.TryChangeNativeGen4WildAttributesTwoIV(
                                     witness, witness.IsShiny, requested, witness.Gender, twoDistance - 1, out _, out _));
                                 Assert.Equal(before, witness.Data.ToArray());
+                                // Independently enumerate all value pairs below the winning distance.
+                                // Limit to one witness per encounter class per version.
+                                int classBit = enc.Type == SlotType4.Grass ? 1 : enc.Type == SlotType4.Surf ? 2 : 4;
+                                if ((independentChecks & classBit) == 0)
+                                {
+                                    AssertNoCloserGen4TwoIVCandidate(witness, enc, trainer, requested, twoDistance);
+                                    independentChecks |= classBit;
+                                }
                                 twoDistanceHistogram[twoDistance]++;
                                 pairTwo++;
                                 twoSolved++;
@@ -2061,6 +2077,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.InRange(twoFullyCovered, fullyCovered, ordinaryCount - formExcluded - noWitness - domainExcluded);
         output.WriteLine($"CT-015K16J coverage version={version} requested={twoRequests} recovered={twoSolved} remaining={twoMiss} fullyCoveredPairs={twoFullyCovered}");
         output.WriteLine($"CT-015K16J distances version={version} histogram={string.Join(",", twoDistanceHistogram)}");
+        output.WriteLine($"CT-015K16K telemetry version={version} requests={twoRequests} patterns={twoPatterns} states={twoStates} maxPatterns={twoMaxPatterns} elapsedTicks={twoElapsedTicks} frequency={System.Diagnostics.Stopwatch.Frequency} oracleClassMask={independentChecks}");
         Assert.Equal(natureRequests, perNatureRequests.Sum());
         Assert.Equal(natureExact + natureNearest, perNatureSolved.Sum());
         for (int n = 0; n < 25; n++)
@@ -2068,6 +2085,47 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K16H coverage version={version} requests={natureRequests} exact={natureExact} nearest={natureNearest} miss={natureMiss} fullyCoveredPairs={fullyCovered}");
         output.WriteLine($"CT-015K16G coverage version={version} solvedAtOne={solvedAtOne} solvedBeyondOne={solvedBeyondOne} exhaustedOneStat={noEdit}");
         output.WriteLine($"CT-015K16F coverage version={version} ordinary={ordinaryCount} formExcluded={formExcluded} noWitness={noWitness} domainExcluded={domainExcluded} noEdit={noEdit} solved={solved}");
+    }
+
+    // Independent Cartesian product over replacement values, not the
+    // production distance/signed-delta traversal. The exact RNG backend is
+    // shared; this checks neighborhood enumeration rather than RNG itself.
+    private static void AssertNoCloserGen4TwoIVCandidate(PK4 witness, EncounterSlot4 enc,
+        ITrainerInfo trainer, Nature nature, int winnerDistance)
+    {
+        var values = new[] { witness.IV_HP, witness.IV_ATK, witness.IV_DEF, witness.IV_SPE, witness.IV_SPA, witness.IV_SPD };
+        for (int i = 0; i < values.Length; i++)
+        for (int j = i + 1; j < values.Length; j++)
+        {
+            if (values[i] == 0 || values[j] == 0) continue;
+            for (int a = 0; a <= 31; a++)
+            for (int b = 0; b <= 31; b++)
+            {
+                if (a == values[i] || b == values[j] ||
+                    Math.Abs(a - values[i]) + Math.Abs(b - values[j]) >= winnerDistance)
+                    continue;
+                var candidate = (int[])values.Clone();
+                candidate[i] = a;
+                candidate[j] = b;
+                var criteria = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = witness.IsShiny ? Shiny.Always : Shiny.Never,
+                    Nature = nature,
+                    Gender = (Gender)witness.Gender,
+                    Ability = (witness.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    IV_HP = (sbyte)candidate[0], IV_ATK = (sbyte)candidate[1],
+                    IV_DEF = (sbyte)candidate[2], IV_SPE = (sbyte)candidate[3],
+                    IV_SPA = (sbyte)candidate[4], IV_SPD = (sbyte)candidate[5],
+                };
+                var result = enc.Type switch
+                {
+                    SlotType4.Grass => APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, criteria, out _, witness),
+                    SlotType4.Surf => APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, criteria, witness.MetLevel, out _, witness),
+                    _ => APILegality.TryGenerateGen4FishingMethodJKExact(enc, trainer, criteria, witness.MetLevel, out _, witness),
+                };
+                Assert.Null(result);
+            }
+        }
     }
 
     private static PK4? FindGen4EvolutionCoverageWitness(IEnumerable<EncounterSlot4> slots, ITrainerInfo trainer,
