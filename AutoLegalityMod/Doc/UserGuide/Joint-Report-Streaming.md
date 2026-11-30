@@ -11,3 +11,7 @@ Regression tests verify rich record replay including image identity, Unicode, da
 ## UTF-8 framed spool
 
 The optimized spool stores a little-endian record length followed by JSON UTF-8 bytes in the same gzip stream. A reusable writer buffer and one pooled replay buffer remove intermediate UTF-16 strings, while preserving all JSON fields and bitmap references. The text-line mode is retained only as an internal benchmark baseline. Each record is bounded by the largest serialized record in that export; there is no fixed whole-process memory limit. Tests cover long Unicode values, early iterator disposal, cancellation and replay, plus three-way package parity and repeated performance comparisons.
+
+## Compression comparison
+
+An internal benchmark seam selects GZIP Fastest (production default), Brotli Fastest, or uncompressed framed UTF-8 records. All three share the same serialization and borrowed bitmap references. Production behavior is unchanged until comparison evidence supports a change. The CI matrix compares four strategies at 25k entries and materialized versus GZIP at 100k entries, with two runs per strategy and normalized package hashes. Disk size and end-to-end time must be considered alongside peak working set and managed allocations. Uncompressed spools may be substantially larger.
