@@ -1399,7 +1399,9 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                     all.Add(enc);
         }
         var water = all.Where(e => e.Type is SlotType4.Surf or SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod).ToArray();
-        var eligible = water.Where(APILegality.IsOrdinaryGen4WaterAttributeSlot).ToArray();
+        // Retain the original CT-015K5 cohort; fixed-level Surf is tested separately.
+        var eligible = water.Where(e => APILegality.IsOrdinaryGen4WaterAttributeSlot(e) &&
+            (e.Type != SlotType4.Surf || e.LevelMin < e.LevelMax)).ToArray();
         Assert.All(eligible, e =>
         {
             Assert.Equal(Ball.None, e.FixedBall);
@@ -1457,6 +1459,98 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             output.WriteLine($"CT-015K5 coverage version={version} type={type} eligibleSlots={eligible.Count(e => e.Type == type)} groups={groups.Length} tested={tested} newlyEligible={newlyEligible}");
         }
         output.WriteLine($"CT-015K5 inventory version={version} allWater={water.Length} eligible={eligible.Length} excluded={water.Length - eligible.Length}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4FixedLevelSurfNativeAttributeAudit(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = new HashSet<EncounterSlot4>();
+        for (ushort species = 1; species <= 493; species++)
+        {
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                         .OfType<EncounterSlot4>())
+                if (enc.Version == version && enc.Species == species && enc.Type == SlotType4.Surf &&
+                    enc.Form == 0 && enc.LevelMin == enc.LevelMax && enc.FixedBall == Ball.None &&
+                    !enc.IsRerollMinimum31 && PersonalTable.HGSS[species].FormCount == 1 &&
+                    !enc.Parent.IsCoronetFeebasArea && MethodK.IsLevelRand(enc) &&
+                    !MethodK.IsEncounterCheckApplicable(enc.Type))
+                    slots.Add(enc);
+        }
+        Assert.NotEmpty(slots);
+        int verified = 0, noFixture = 0, fullGroups = 0, maxStates = 0;
+        foreach (var group in slots.GroupBy(e => e.Species).OrderBy(g => g.Key))
+        {
+            PK4? groupFixture = null;
+            foreach (var enc in group.OrderBy(e => e.Location).ThenBy(e => e.SlotNumber))
+            {
+                Assert.True(APILegality.IsOrdinaryGen4WaterAttributeSlot(enc));
+                var pi = PersonalTable.HGSS[enc.Species];
+                PK4? fixture = null;
+                for (uint i = 0; i < 32 && fixture is null; i++)
+                {
+                    var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                    uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                    source.ResetPartyStats();
+                    source.RefreshChecksum();
+                    var original = new LegalityAnalysis(source);
+                    if (original.Valid && Equals(original.EncounterOriginal, enc) && !source.IsShiny &&
+                        MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                        fixture = source;
+                }
+                if (fixture is null)
+                {
+                    noFixture++;
+                    output.WriteLine($"CT-015K7 missingFixture version={version} species={enc.Species} location={enc.Location} slot={enc.SlotNumber} level={enc.LevelMin}");
+                    continue;
+                }
+                byte level = fixture.MetLevel;
+                Assert.Equal(enc.LevelMin, level);
+                var before = fixture.Data.ToArray();
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Never, Nature = fixture.Nature, Gender = (Gender)fixture.Gender,
+                    Ability = (fixture.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    LevelMin = level, LevelMax = level, Mutations = 0,
+                    IV_HP = (sbyte)fixture.IV_HP, IV_ATK = (sbyte)fixture.IV_ATK, IV_DEF = (sbyte)fixture.IV_DEF,
+                    IV_SPE = (sbyte)fixture.IV_SPE, IV_SPA = (sbyte)fixture.IV_SPA, IV_SPD = (sbyte)fixture.IV_SPD,
+                };
+                var result = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, request, level, out int states, fixture);
+                Assert.NotNull(result);
+                Assert.InRange(states, 1, 6);
+                maxStates = Math.Max(maxStates, states);
+                Assert.Equal(fixture.IV32, result!.IV32);
+                Assert.Equal(fixture.ID32, result.ID32);
+                Assert.Equal(fixture.MetLevel, result.MetLevel);
+                Assert.Equal(fixture.CurrentLevel, result.CurrentLevel);
+                Assert.Equal(fixture.Nature, result.Nature);
+                Assert.Equal(fixture.Gender, result.Gender);
+                Assert.Equal(fixture.Ability, result.Ability);
+                Assert.Equal(fixture.IsShiny, result.IsShiny);
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(enc, final.EncounterOriginal);
+                Assert.Null(APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, request,
+                    (byte)(level + 1), out int rejected, fixture));
+                Assert.Equal(0, rejected);
+                Assert.Equal(before, fixture.Data.ToArray());
+                groupFixture ??= fixture;
+                verified++;
+            }
+            Assert.NotNull(groupFixture);
+            AssertWildShinyOptimum(groupFixture!, PIDType.Method_1, $"CT-015K7 {version}/Surf/{group.Key}");
+            fullGroups++;
+        }
+        Assert.Equal(slots.Count, verified + noFixture);
+        Assert.Equal(slots.Select(e => e.Species).Distinct().Count(), fullGroups);
+        output.WriteLine($"CT-015K7 coverage version={version} slots={slots.Count} verified={verified} noFixture={noFixture} fullGroups={fullGroups} maxStates={maxStates}");
     }
 
     // Reference full PID-domain scan without the production cache or
