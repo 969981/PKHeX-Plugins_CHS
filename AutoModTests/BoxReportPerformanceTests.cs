@@ -45,7 +45,11 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         var repeat = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1", CultureInfo.InvariantCulture);
         if (layoutText is not null && (format != "pdf" || layout == QuestPdfLayoutMode.Automatic))
             throw new ArgumentException("Explicit layouts require PDF and a concrete strategy");
-        var diverse = Environment.GetEnvironmentVariable("BOX_REPORT_FIXTURE") == "diverse";
+        var fixture = Environment.GetEnvironmentVariable("BOX_REPORT_FIXTURE");
+        bool diverse = fixture == "diverse";
+        bool mixed = fixture == "mixed";
+        if (mixed && mode != "pipeline")
+            throw new ArgumentException("Mixed generations require full pipeline mode");
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "30", CultureInfo.InvariantCulture);
         if (count <= 0 || mode is not ("pipeline" or "renderer"))
             throw new ArgumentException("Invalid benchmark parameters");
@@ -80,7 +84,13 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             if (mode == "pipeline")
             {
                 for (var i = 0; i < count; i++)
-                    input.Add(CreatePokemon(i, diverse));
+                    input.Add(mixed ? CreateMixedPokemon(i) : CreatePokemon(i, diverse));
+                if (mixed)
+                {
+                    var groups = input.GroupBy(pk => pk.GetType().Name).OrderBy(g => g.Key).ToArray();
+                    groups.Length.Should().Be(Math.Min(13, count));
+                    output.WriteLine("MIXED_FIXTURE " + string.Join(" ", groups.Select(g => $"{g.Key}={g.Count()}")));
+                }
             }
             else
             {
@@ -141,6 +151,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
             process.Refresh();
             sampledPeak = Math.Max(sampledPeak, process.WorkingSet64);
+            long lifetimePeak = process.PeakWorkingSet64;
             paths.Should().NotBeEmpty();
             long size = paths.Sum(p => new FileInfo(p).Length);
             size.Should().BeGreaterThan(0);
@@ -148,7 +159,14 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             long maxRawBitmap = 0;
             if (pagedPng)
             {
-                int capacity = generator.GetImagePageCapacity(options.IncludeSummary);
+                int generationHeight = 0;
+                if (mixed)
+                {
+                    var collector = new ReportDataCollector(2);
+                    var examples = input.Take(13).Select(pk => collector.CollectPokemonData(pk, sav)).ToList();
+                    generationHeight = generator.GetGenerationImageHeight(examples);
+                }
+                int capacity = generator.GetImagePageCapacity(options.IncludeSummary, generationHeight);
                 paths.Should().HaveCount((count + capacity - 1) / capacity);
                 for (int i = 0; i < paths.Count; i++)
                 {
@@ -193,7 +211,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                     uniqueMedia.Should().BeLessThanOrEqualTo(placements);
                 }
             }
-            var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{process.PeakWorkingSet64},{size}");
+            var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{lifetimePeak},{size}");
             const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
             if (extended)
             {
@@ -229,6 +247,33 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         var name = format switch { "pdf" => "GeneratePDF", "docx" => "GenerateDOCX", _ => "GenerateExcel" };
         var method = typeof(BoxReportGenerator).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
         method.Invoke(generator, [entries, path, null]);
+    }
+
+    private static readonly ushort[] MixedSpecies = [25, 26, 65, 94, 130, 133];
+
+    private static PKM CreateMixedPokemon(int index)
+    {
+        PKM pk = (index % 13) switch
+        {
+            0 => new PK1(), 1 => new PK2(), 2 => new PK3(), 3 => new PK4(),
+            4 => new PK5(), 5 => new PK6(), 6 => new PK7(), 7 => new PB7(),
+            8 => new PK8(), 9 => new PB8(), 10 => new PA8(), 11 => new PK9(),
+            _ => new PA9 { Version = GameVersion.ZA },
+        };
+        pk.Species = MixedSpecies[(index / 13) % MixedSpecies.Length];
+        pk.CurrentLevel = 50;
+        pk.PID = (uint)(1000 + index);
+        pk.OriginalTrainerName = "Ash";
+        pk.TID16 = 12345;
+        pk.Move1 = (int)Move.Thunderbolt;
+        pk.Move2 = (int)Move.QuickAttack;
+        pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
+        pk.HealPP();
+        if (pk is IAwakened av) av.AV_HP = 200;
+        if (pk is IGanbaru gv) gv.GV_HP = 7;
+        if (pk is IHyperTrain ht && pk is not PA8) ht.HT_HP = true;
+        if (pk is PA9 za) za.SetMovePlusFlag(0);
+        return pk;
     }
 
     private static PKM CreatePokemon(int index, bool diverse)
