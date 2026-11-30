@@ -1848,7 +1848,7 @@ public static class LivingDexFullSeriesTests
             ushort species = version == Pt ? (ushort)399 : (ushort)16;
             var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
             var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
-            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
                 .OfType<EncounterSlot4>()
                 .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
                     !e.IsRerollMinimum31 && e.Form == 0 &&
