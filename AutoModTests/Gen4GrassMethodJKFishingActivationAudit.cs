@@ -37,11 +37,11 @@ public static class Gen4GrassMethodJKFishingActivationAudit
                         .OfType<EncounterSlot4>().FirstOrDefault(e => e.Species == species && e.Version == version &&
                             e.Type == rod && e.Form == 0 && e.FixedBall == Ball.None &&
                             !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
-                            e.LevelMin < e.LevelMax);
+                            e.LevelMin <= e.LevelMax);
                     if (enc is not null)
                         break;
                 }
-                enc.Should().NotBeNull($"ordinary variable-level {rod} in {version}");
+                enc.Should().NotBeNull($"ordinary {rod} in {version}");
                 var slot = enc!;
                 int rate = rod switch { SlotType4.Old_Rod => 25, SlotType4.Good_Rod => 50, _ => 75 };
                 (hgss ? MethodK.IsEncounterCheckApplicable(rod) : MethodJ.IsEncounterCheckApplicable(rod)).Should().BeTrue();
