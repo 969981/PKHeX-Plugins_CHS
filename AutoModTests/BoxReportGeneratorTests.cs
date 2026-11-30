@@ -25,6 +25,87 @@ public class BoxReportGeneratorTests
 {
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
+    private sealed class InlineReportProgress(Action<int> callback) : IProgress<int>
+    {
+        public void Report(int value) => callback(value);
+    }
+
+    [Fact]
+    public void MarkdownCancellationBeforePublication_RemovesUnreferencedAssets()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportMarkdown = true, IncludeSprite = true,
+                IncludeSummary = false,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var progress = new InlineReportProgress(value =>
+            {
+                if (value >= 40)
+                    cancellation.Cancel();
+            });
+            Action export = () => generator.GenerateReport(
+                [CreateTestPikachu(), CreateTestPikachu()], CreateBlankSave(),
+                cancellation.Token, progress);
+            export.Should().Throw<OperationCanceledException>();
+            Directory.GetFileSystemEntries(directory.FullName).Should().BeEmpty();
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void MarkdownPublishedBeforeNextFormatCancellation_RetainsReportAndAssets()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportMarkdown = true, ExportExcel = true,
+                IncludeSprite = true, IncludeSummary = false,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var progress = new InlineReportProgress(value =>
+            {
+                if (value >= 90)
+                    cancellation.Cancel();
+            });
+            Action export = () => generator.GenerateReport(
+                [CreateTestPikachu()], CreateBlankSave(), cancellation.Token, progress);
+            export.Should().Throw<OperationCanceledException>();
+            Directory.GetFiles(directory.FullName, "*.md").Should().ContainSingle();
+            Directory.GetFiles(directory.FullName, "*.xlsx").Should().BeEmpty();
+            var assets = Directory.GetDirectories(directory.FullName).Should().ContainSingle().Which;
+            Directory.GetFiles(assets, "*.png").Should().NotBeEmpty();
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void MarkdownProgressFailureBeforePublication_RemovesUnreferencedAssets()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportMarkdown = true, IncludeSprite = true,
+                IncludeSummary = false,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var progress = new InlineReportProgress(_ => throw new InvalidOperationException("progress failure"));
+            Action export = () => generator.GenerateReport([CreateTestPikachu()], CreateBlankSave(), progress: progress);
+            export.Should().Throw<InvalidOperationException>().WithMessage("progress failure");
+            Directory.GetFileSystemEntries(directory.FullName).Should().BeEmpty();
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact]
     public void ReportResourceCache_SeparatesSpriteAndIconKeysAndReusesNullResults()
     {
