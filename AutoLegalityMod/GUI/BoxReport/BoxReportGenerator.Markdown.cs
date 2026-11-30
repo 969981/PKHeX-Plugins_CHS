@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using PKHeX.Core;
 
 namespace AutoModPlugins.GUI;
@@ -15,9 +16,17 @@ public partial class BoxReportGenerator
     /// </summary>
     private void GenerateMarkdown(List<PokemonReportEntry> entries, string path, string timestamp, ReportSummary? summary)
     {
+        using var writer = new StreamWriter(path, append: false, Encoding.UTF8);
+        WriteMarkdownHeader(writer, entries.Count, summary, (w, text) => AppendMarkdownContents(w, entries, text));
+        for (var i = 0; i < entries.Count; i++)
+            GenerateMarkdownEntry(writer, entries[i], i);
+    }
+
+    private void WriteMarkdownHeader(TextWriter writer, int count, ReportSummary? summary,
+        Action<TextWriter, BoxReportText> writeContents)
+    {
         var text = ReportText;
         var generatedAt = summary?.GeneratedAt ?? DateTime.Now;
-        using var writer = new StreamWriter(path, append: false, Encoding.UTF8);
         writer.WriteLine($"# {text.Title}");
         writer.WriteLine();
         writer.WriteLine($"> {text.GeneratedAt}: {generatedAt:yyyy-MM-dd HH:mm:ss}");
@@ -61,7 +70,7 @@ public partial class BoxReportGenerator
                 writer.WriteLine();
             }
 
-            AppendMarkdownContents(writer, entries, text);
+            writeContents(writer, text);
 
             writer.WriteLine("---");
             writer.WriteLine();
@@ -69,16 +78,70 @@ public partial class BoxReportGenerator
         else
         {
             writer.WriteLine($"{text.GeneratedAt}: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            writer.WriteLine($"{text.TotalPokemon}: {entries.Count}");
+            writer.WriteLine($"{text.TotalPokemon}: {count}");
             writer.WriteLine();
-            AppendMarkdownContents(writer, entries, text);
+            writeContents(writer, text);
             writer.WriteLine("---");
             writer.WriteLine();
         }
 
-        // Individual entries
-        for (var i = 0; i < entries.Count; i++)
-            GenerateMarkdownEntry(writer, entries[i], i);
+    }
+
+    private void GenerateStreamingMarkdown(IEnumerable<PokemonReportEntry> entries, string path,
+        ReportSummary? summary, Action collectionCompleted, CancellationToken cancellationToken)
+    {
+        // Scratch files are private, delete on close, and never become visible report outputs.
+        using var contents = OpenMarkdownScratch();
+        using var body = OpenMarkdownScratch();
+        var utf8 = new UTF8Encoding(false);
+        int count = 0;
+        using (var tocWriter = new StreamWriter(contents, utf8, 4096, leaveOpen: true))
+        using (var bodyWriter = new StreamWriter(body, utf8, 4096, leaveOpen: true))
+        {
+            var text = ReportText;
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                AppendMarkdownContentsRow(tocWriter, entry, count, text);
+                GenerateMarkdownEntry(bodyWriter, entry, count);
+                count++;
+            }
+        }
+        collectionCompleted();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        WriteReportFile(path, tempPath =>
+        {
+            using var writer = new StreamWriter(tempPath, append: false, Encoding.UTF8);
+            WriteMarkdownHeader(writer, count, summary, (w, text) =>
+            {
+                if (count == 0) return;
+                WriteMarkdownContentsHeading(w, text);
+                CopyMarkdownScratch(contents, w, cancellationToken);
+                w.WriteLine();
+            });
+            CopyMarkdownScratch(body, writer, cancellationToken);
+        }, cancellationToken);
+    }
+
+    private static FileStream OpenMarkdownScratch()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"box-report-markdown-{Guid.NewGuid():N}.tmp");
+        return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.None, 4096, FileOptions.DeleteOnClose);
+    }
+
+    private static void CopyMarkdownScratch(Stream source, TextWriter destination, CancellationToken cancellationToken)
+    {
+        source.Position = 0;
+        using var reader = new StreamReader(source, Encoding.UTF8, false, 4096, leaveOpen: true);
+        var buffer = new char[8192];
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            destination.Write(buffer, 0, read);
+        }
     }
 
     /// <summary>
@@ -354,20 +417,27 @@ public partial class BoxReportGenerator
         if (entries.Count == 0)
             return;
 
+        WriteMarkdownContentsHeading(writer, text);
+        for (int i = 0; i < entries.Count; i++)
+            AppendMarkdownContentsRow(writer, entries[i], i, text);
+        writer.WriteLine();
+    }
+
+    private static void WriteMarkdownContentsHeading(TextWriter writer, BoxReportText text)
+    {
         writer.WriteLine($"### {text.Contents}");
         writer.WriteLine();
         writer.WriteLine($"| # | {text.Title} | {text.Type} | {text.Legality} |");
         writer.WriteLine("|---:|---|---|---|");
-        for (int i = 0; i < entries.Count; i++)
-        {
-            var entry = entries[i];
-            var anchor = GetMarkdownAnchor(entry, i);
-            var form = string.IsNullOrEmpty(entry.FormName) ? "" : $" ({entry.FormName})";
-            var shiny = entry.IsShiny ? " ★" : "";
-            var status = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
-            writer.WriteLine($"| {i + 1} | [{EscapeMarkdownTable(entry.SpeciesName + form + shiny)}](#{anchor}) | Lv.{entry.Level} | {status} |");
-        }
-        writer.WriteLine();
+    }
+
+    private static void AppendMarkdownContentsRow(TextWriter writer, PokemonReportEntry entry, int index, BoxReportText text)
+    {
+        var anchor = GetMarkdownAnchor(entry, index);
+        var form = string.IsNullOrEmpty(entry.FormName) ? "" : $" ({entry.FormName})";
+        var shiny = entry.IsShiny ? " ★" : "";
+        var status = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
+        writer.WriteLine($"| {index + 1} | [{EscapeMarkdownTable(entry.SpeciesName + form + shiny)}](#{anchor}) | Lv.{entry.Level} | {status} |");
     }
 
     private static string GetMarkdownAnchor(PokemonReportEntry entry, int index) =>
