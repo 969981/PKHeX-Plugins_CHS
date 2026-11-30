@@ -1404,6 +1404,59 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void CachedSmogonBuildKeepsIdentityAndRejectsIncompatibleProfiles()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu\nAbility: Static"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        source.EV_HP = source.EV_ATK = source.EV_DEF = source.EV_SPE = source.EV_SPA = source.EV_SPD = 0;
+        source.RefreshChecksum();
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var good = new ShowdownSet("Pikachu\nAbility: Static\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\n- Thunderbolt");
+        var wrongSpecies = new ShowdownSet("Raichu\nEVs: 252 Atk / 252 Spe\nJolly Nature");
+        var wrongAbility = new ShowdownSet("Pikachu\nAbility: Lightning Rod\nEVs: 252 Atk / 252 Spe\nJolly Nature");
+        foreach (bool moves in new[] { false, true })
+        {
+            var result = CustomTools.GetCachedSmogonBuildCandidate(source, [wrongSpecies, wrongAbility, good], moves);
+            Assert.NotNull(result);
+            Assert.Equal(252, result!.EV_HP);
+            Assert.Equal(252, result.EV_DEF);
+            Assert.Equal(4, result.EV_SPD);
+            Assert.Equal(Nature.Bold, result.StatAlignment);
+            Assert.Equal(source.IVs, result.IVs);
+            Assert.Equal(source.PID, result.PID);
+            Assert.Equal(source.EncryptionConstant, result.EncryptionConstant);
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.Ability, result.Ability);
+            Assert.Equal(source.HeldItem, result.HeldItem);
+            if (moves)
+                Assert.Equal(good.Moves, result.Moves);
+            else
+                Assert.Equal(source.Moves, result.Moves);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            Assert.Null(CustomTools.GetCachedSmogonBuildCandidate(result, [good], moves));
+        }
+        var fallback = CustomTools.GetCachedSmogonBuildCandidate(source, [], false);
+        var rejected = CustomTools.GetCachedSmogonBuildCandidate(source, [wrongSpecies, wrongAbility], false);
+        Assert.Equal(fallback is null, rejected is null);
+        if (fallback is not null)
+            Assert.Equal(fallback.Data.ToArray(), rejected!.Data.ToArray());
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine("CT-019C cached Smogon profile stats moves identity fallback idempotence");
+    }
+
+    [Fact]
     public void HistoricalStaticShinyTogglePreservesExactIVsOrRejects()
     {
         using var scope = APILegality.EnterSettingsScope();
