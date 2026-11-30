@@ -106,6 +106,9 @@ public partial class CustomTools : AutoModPlugin
         var cachedBuildMenu = new ToolStripMenuItem("本地 Smogon 推荐配置") { Name = "Menu_CachedSmogonBuildBoxes" };
         cachedBuildMenu.Click += (_, _) => RunCachedSmogonBuildBatch();
         legalizationMenu.DropDownItems.Add(cachedBuildMenu);
+        var prefetchSmogonMenu = new ToolStripMenuItem("Smogon 配置预下载") { Name = "Menu_SmogonCachePrefetch" };
+        prefetchSmogonMenu.Click += (_, _) => RunSmogonCachePrefetch();
+        legalizationMenu.DropDownItems.Add(prefetchSmogonMenu);
         var hyperTrainingMenu = new ToolStripMenuItem("一键合法极限训练") { Name = "Menu_LegalHyperTrainingBoxes" };
         hyperTrainingMenu.Click += (_, _) => RunHyperTrainingBatch();
         legalizationMenu.DropDownItems.Add(hyperTrainingMenu);
