@@ -2372,6 +2372,132 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(D, true, 0)]
+    [InlineData(D, true, 1)]
+    [InlineData(D, true, 2)]
+    [InlineData(D, true, 3)]
+    [InlineData(D, false, 0)]
+    [InlineData(D, false, 1)]
+    [InlineData(D, false, 2)]
+    [InlineData(D, false, 3)]
+    [InlineData(P, true, 0)]
+    [InlineData(P, true, 1)]
+    [InlineData(P, true, 2)]
+    [InlineData(P, true, 3)]
+    [InlineData(P, false, 0)]
+    [InlineData(P, false, 1)]
+    [InlineData(P, false, 2)]
+    [InlineData(P, false, 3)]
+    [InlineData(Pt, true, 0)]
+    [InlineData(Pt, true, 1)]
+    [InlineData(Pt, true, 2)]
+    [InlineData(Pt, true, 3)]
+    [InlineData(Pt, false, 0)]
+    [InlineData(Pt, false, 1)]
+    [InlineData(Pt, false, 2)]
+    [InlineData(Pt, false, 3)]
+    [InlineData(HG, true, 0)]
+    [InlineData(HG, true, 1)]
+    [InlineData(HG, true, 2)]
+    [InlineData(HG, true, 3)]
+    [InlineData(HG, false, 0)]
+    [InlineData(HG, false, 1)]
+    [InlineData(HG, false, 2)]
+    [InlineData(HG, false, 3)]
+    [InlineData(SS, true, 0)]
+    [InlineData(SS, true, 1)]
+    [InlineData(SS, true, 2)]
+    [InlineData(SS, true, 3)]
+    [InlineData(SS, false, 0)]
+    [InlineData(SS, false, 1)]
+    [InlineData(SS, false, 2)]
+    [InlineData(SS, false, 3)]
+    public static void Gen4SurfMethodJKPublicDispatch(GameVersion version, bool shiny, int mask)
+    {
+        System.Console.WriteLine($"Gen4 surf public begin version={version} shiny={shiny} mask={mask}");
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        // This test is for one native slot, not an all-version optimization.
+        // The prior unscoped request could enumerate unoptimized foreign slots.
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        if (version is D or P)
+            sav.Version.Should().Be(GameVersion.DP);
+        APILegality.IsNativeGen4SurfDestination(version, sav.Version).Should().BeTrue();
+        System.Console.WriteLine($"Gen4 surf public destination requested={version} actual={sav.Version}");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        ushort species = 72;
+        var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>()
+            .First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Surf && e.SlotNumber == 0 &&
+                e.Location == (version is D or P or Pt ? 7 : 126) && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
+                !e.IsRerollMinimum31 && e.Form == 0 &&
+                (version is HG or SS ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = Gender.Male,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+            IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+        };
+        System.Console.WriteLine($"Gen4 surf public reference begin version={version} shiny={shiny} mask={mask} location={enc.Location} slot={enc.SlotNumber}");
+        var reference = shiny
+            ? APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
+            : APILegality.TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, sav, target, out _, out _);
+        System.Console.WriteLine($"Gen4 surf public reference end version={version} shiny={shiny} mask={mask} found={reference is not null}");
+        reference.Should().NotBeNull();
+        string name = "Tentacool";
+        string text = $"{name} (M)\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
+        try
+        {
+            System.Console.WriteLine($"Gen4 surf public dispatch begin version={version} shiny={shiny} mask={mask}");
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            System.Console.WriteLine($"Gen4 surf public dispatch end version={version} shiny={shiny} mask={mask}");
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().Be(shiny);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(0);
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+        matched.Location.Should().Be(enc.Location);
+        matched.Type.Should().Be(SlotType4.Surf);
+        matched.Version.Should().Be(version);
+        pk.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+        audit.Any(line => line.Contains("Gen4 surf dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
+        System.Console.WriteLine($"Gen4 surf JK public version={version} shiny={shiny} mask={mask} score={Score(pk)} reference={Score(reference!)}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+    }
+
+    [Theory]
     [InlineData(D, 399, "Bidoof", true, 0)]
     [InlineData(D, 399, "Bidoof", true, 3)]
     [InlineData(D, 399, "Bidoof", false, 0)]
