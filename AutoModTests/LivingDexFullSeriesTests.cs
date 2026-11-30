@@ -2165,6 +2165,128 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4GrassMethodJKShinyIndexAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var watch = Stopwatch.StartNew();
+        int total = 0, hits = 0, scanned = 0, maxVectors = 0;
+        int[][] expected =
+        [
+            [936,621,621,337,936,629,643,332],
+            [936,617,617,337,936,629,643,332],
+        ];
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Modest,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31,
+        };
+        int game = 0;
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            var other = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 };
+            if (game == 0)
+            {
+                // Force a different key before measuring the cold scan.
+                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out _, out _, out _);
+                watch.Restart();
+            }
+            int row = 0;
+            foreach (var nature in new[] { Nature.Modest, Nature.Timid })
+            for (int mask = 0; mask < 4; mask++)
+            {
+                var request = target with
+                {
+                    Nature = nature,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var pk = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request,
+                    out bool hit, out int keys, out int vectors);
+                pk.Should().NotBeNull();
+                hit.Should().Be(total != 0);
+                keys.Should().Be(total == 0 ? 524288 : 0);
+                Score(pk).Should().Be(expected[game][row++]);
+                Verify(pk!, trainer, enc, request);
+                vectors.Should().BeGreaterThan(0);
+                if (hit) hits++;
+                scanned += keys;
+                maxVectors = System.Math.Max(maxVectors, vectors);
+                total++;
+            }
+            var sameXor = new SimpleTrainerInfo(version)
+            {
+                OT = "ALMUT2", TID16 = 22222, SID16 = (ushort)(22222 ^ 12345 ^ 54321),
+            };
+            var reused = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, sameXor, target,
+                out bool reusedHit, out int reusedKeys, out _);
+            reused.Should().NotBeNull();
+            reusedHit.Should().BeTrue();
+            reusedKeys.Should().Be(0);
+            Score(reused).Should().Be(expected[game][0]);
+            Verify(reused!, sameXor, enc, target);
+            // Explicit constraints must be checked afresh, not inferred
+            // from a raw cache entry. Compare to the full scan reference.
+            var constrained = target with { Gender = Gender.Female, Ability = AbilityPermission.OnlySecond, HiddenPowerType = 8 };
+            var filtered = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, constrained,
+                out bool filteredHit, out int filteredKeys, out _);
+            filteredHit.Should().BeTrue();
+            filteredKeys.Should().Be(0);
+            var reference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, constrained, out _, out _);
+            Score(filtered).Should().Be(Score(reference));
+            if (filtered is not null)
+                Verify(filtered, trainer, enc, constrained);
+            if (game == 1)
+            {
+                var changed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target,
+                    out bool changedHit, out int changedKeys, out _);
+                changedHit.Should().BeFalse();
+                changedKeys.Should().Be(524288);
+                var changedReference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, other, target, out _, out _);
+                Score(changed).Should().Be(Score(changedReference));
+                if (changed is not null)
+                    Verify(changed, other, enc, target);
+            }
+            game++;
+        }
+        total.Should().Be(16);
+        hits.Should().Be(15);
+        scanned.Should().Be(524288);
+        System.Console.WriteLine($"Gen4 grass JK shiny index total={total} hits={hits} keys={scanned} maxVectors={maxVectors} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+
+        static int Score(PK4? pk)
+        {
+            if (pk is null) return -1;
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+        static void Verify(PK4 pk, ITrainerInfo trainer, EncounterSlot4 enc, EncounterCriteria criteria)
+        {
+            pk.ID32.Should().Be(trainer.ID32);
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(criteria.Nature);
+            if (criteria.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+            if (criteria.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+            if (criteria.IsSpecifiedGender()) criteria.IsSatisfiedGender(pk.Gender).Should().BeTrue();
+            if (criteria.IsSpecifiedAbility()) criteria.IsSatisfiedAbility((int)(pk.PID & 1)).Should().BeTrue();
+            if (criteria.IsSpecifiedHiddenPower()) criteria.IsSatisfiedHiddenPower(pk.IV32).Should().BeTrue();
+            MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+            var la = new LegalityAnalysis(pk);
+            la.Valid.Should().BeTrue(la.Report());
+            la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
