@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -7,19 +8,35 @@ using System.Security.Cryptography;
 
 namespace AutoModPlugins.GUI;
 
-/// <summary>Per-export PNG encoding storage. Does not own or mutate input images.</summary>
-internal sealed class ReportImageEncodingCache
+/// <summary>Per-export PNG store with stable IDs and optional bounded resident payload bytes.</summary>
+internal sealed class ReportImageEncodingCache : IDisposable
 {
     private readonly Dictionary<Image, int> _byReference = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ReportImageHash, int> _byContent = [];
-    private readonly List<byte[]> _media = [];
-    // Managed-only scratch stream, scoped to this export cache. Retain at most the largest encoding buffer.
+    private readonly List<MediaRecord> _records = [];
     private readonly ReportPngEncoder _encoder = new();
-    internal IReadOnlyList<byte[]> Media => _media;
+    private readonly long _budget;
+    private FileStream? _spool;
+    private bool _disposed;
+
+    private readonly record struct MediaRecord(byte[]? Bytes, long Offset, int Length);
+
+    internal ReportImageEncodingCache(long budget = long.MaxValue)
+    {
+        if (budget < 0) throw new ArgumentOutOfRangeException(nameof(budget));
+        _budget = budget;
+        Media = new ReportMediaView(() => _records.Count, ReadMedia);
+    }
+
+    internal IReadOnlyList<byte[]> Media { get; }
     internal int EncodingCount { get; private set; }
+    internal long ResidentPayloadBytes { get; private set; }
+    internal long SpilledPayloadBytes { get; private set; }
+    internal string? SpillPath { get; private set; }
 
     internal int GetOrAdd(Image image)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_byReference.TryGetValue(image, out var id))
             return id;
 
@@ -27,29 +44,122 @@ internal sealed class ReportImageEncodingCache
         EncodingCount++;
         if (!_byContent.TryGetValue(hash, out id))
         {
-            // Unique media must own an immutable copy; duplicates allocate no PNG byte array.
-            _media.Add(encoded.ToArray());
-            id = _media.Count;
+            if (encoded.Length <= _budget - ResidentPayloadBytes)
+            {
+                _records.Add(new MediaRecord(encoded.ToArray(), 0, encoded.Length));
+                ResidentPayloadBytes += encoded.Length;
+            }
+            else
+            {
+                var spool = GetSpool();
+                long offset = spool.Length;
+                spool.Position = offset;
+                try { spool.Write(encoded); }
+                catch
+                {
+                    try { spool.SetLength(offset); }
+                    catch (IOException) { }
+                    throw;
+                }
+                _records.Add(new MediaRecord(null, offset, encoded.Length));
+                SpilledPayloadBytes += encoded.Length;
+            }
+
+            id = _records.Count;
             _byContent.Add(hash, id);
         }
         _byReference.Add(image, id);
         return id;
     }
-}
 
-/// <summary>Document-local media IDs backed by an optionally shared PNG encoding store.</summary>
-internal sealed class ReportImageCache
-{
-    private readonly ReportImageEncodingCache _encoding;
-    private readonly Dictionary<int, int> _localIds = [];
-    private readonly List<byte[]> _media = [];
-
-    internal ReportImageCache(ReportImageEncodingCache? encoding = null)
+    private FileStream GetSpool()
     {
-        _encoding = encoding ?? new ReportImageEncodingCache();
+        if (_spool is not null) return _spool;
+        var path = Path.Combine(Path.GetTempPath(), $"box-report-media-{Guid.NewGuid():N}.tmp");
+        _spool = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
+            FileShare.None, 4096, FileOptions.DeleteOnClose);
+        SpillPath = path;
+        return _spool;
     }
 
-    internal IReadOnlyList<byte[]> Media => _media;
+    internal byte[] ReadMedia(int index)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var record = _records[index];
+        if (record.Bytes is not null) return record.Bytes;
+        var bytes = new byte[record.Length];
+        _spool!.Position = record.Offset;
+        _spool.ReadExactly(bytes);
+        return bytes;
+    }
+
+    internal void CopyMediaTo(int index, Stream destination)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var record = _records[index];
+        if (record.Bytes is not null)
+        {
+            destination.Write(record.Bytes);
+            return;
+        }
+
+        _spool!.Position = record.Offset;
+        Span<byte> buffer = stackalloc byte[8192];
+        int remaining = record.Length;
+        while (remaining > 0)
+        {
+            int size = Math.Min(remaining, buffer.Length);
+            _spool.ReadExactly(buffer[..size]);
+            destination.Write(buffer[..size]);
+            remaining -= size;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _spool?.Dispose(); }
+        finally
+        {
+            _spool = null;
+            _records.Clear();
+            _byReference.Clear();
+            _byContent.Clear();
+            ResidentPayloadBytes = 0;
+            SpilledPayloadBytes = 0;
+        }
+    }
+}
+
+// Indexed views do not retain spilled byte arrays. Indexing reads one payload at a time.
+internal sealed class ReportMediaView(Func<int> count, Func<int, byte[]> read) : IReadOnlyList<byte[]>
+{
+    public int Count => count();
+    public byte[] this[int index] => read(index);
+    public IEnumerator<byte[]> GetEnumerator()
+    {
+        for (int i = 0; i < Count; i++) yield return this[i];
+    }
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+/// <summary>Document-local media IDs backed by an optionally shared PNG store.</summary>
+internal sealed class ReportImageCache : IDisposable
+{
+    private readonly ReportImageEncodingCache _encoding;
+    private readonly bool _ownsEncoding;
+    private readonly Dictionary<int, int> _localIds = [];
+    private readonly List<int> _mediaIds = [];
+
+    internal ReportImageCache(ReportImageEncodingCache? encoding = null, long budget = long.MaxValue)
+    {
+        _ownsEncoding = encoding is null;
+        _encoding = encoding ?? new ReportImageEncodingCache(budget);
+        Media = new ReportMediaView(() => _mediaIds.Count, index => _encoding.ReadMedia(_mediaIds[index] - 1));
+    }
+
+    internal IReadOnlyList<byte[]> Media { get; }
     internal int EncodingCount => _encoding.EncodingCount;
 
     internal int GetOrAdd(Image image)
@@ -58,11 +168,18 @@ internal sealed class ReportImageCache
         if (_localIds.TryGetValue(sharedId, out int localId))
             return localId;
 
-        // The encoded array is immutable by convention; only the reference is shared.
-        _media.Add(_encoding.Media[sharedId - 1]);
-        localId = _media.Count;
+        _mediaIds.Add(sharedId);
+        localId = _mediaIds.Count;
         _localIds.Add(sharedId, localId);
         return localId;
+    }
+
+    internal void CopyMediaTo(int index, Stream destination) =>
+        _encoding.CopyMediaTo(_mediaIds[index] - 1, destination);
+
+    public void Dispose()
+    {
+        if (_ownsEncoding) _encoding.Dispose();
     }
 }
 

@@ -28,7 +28,7 @@ public partial class BoxReportGenerator
     {
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
         var images = new Dictionary<int, int>(); // row index -> unique media ID
-        var imageCache = new ReportImageCache(_sharedReportImages);
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
 
         if (includeImages)
         {
@@ -76,7 +76,7 @@ public partial class BoxReportGenerator
                 {
                     var imgEntry = archive.CreateEntry($"xl/media/image{i + 1}.png", CompressionLevel.NoCompression);
                     using var imgStream = imgEntry.Open();
-                    imgStream.Write(imageCache.Media[i]);
+                    imageCache.CopyMediaTo(i, imgStream);
                 }
 
                 using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))

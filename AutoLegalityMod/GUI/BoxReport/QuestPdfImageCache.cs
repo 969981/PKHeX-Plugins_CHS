@@ -23,17 +23,7 @@ internal sealed class QuestPdfImageCache
     internal int SharedImageCount => _shared is null ? _byContent.Count : _sharedImages.Count;
 
     // Counts only the separate managed PNG store, not QuestPDF's own native/managed resources.
-    internal long RetainedPngPayloadBytes
-    {
-        get
-        {
-            long total = 0;
-            if (_shared is not null)
-                foreach (var bytes in _shared.Media)
-                    total += bytes.Length;
-            return total;
-        }
-    }
+    internal long RetainedPngPayloadBytes => _shared?.ResidentPayloadBytes ?? 0;
 
     internal PdfImage GetOrAdd(DrawingImage image)
     {
