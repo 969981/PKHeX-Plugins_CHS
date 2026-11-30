@@ -37,6 +37,14 @@ public enum ImageReportFormat
     Gif,
 }
 
+/// <summary>PDF layout performance preference; does not change report content.</summary>
+public enum PdfPerformanceStrategy
+{
+    Automatic,
+    Fast,
+    LowMemory,
+}
+
 /// <summary>
 /// Options for box report generation.
 /// 盒子报告生成选项。
@@ -89,6 +97,9 @@ public class BoxReportOptions
 
     /// <summary>Export as PDF document / 导出为 PDF 文档</summary>
     public bool ExportPDF { get; set; } = true;
+
+    /// <summary>PDF layout preference / PDF 性能策略</summary>
+    public PdfPerformanceStrategy PdfStrategy { get; set; } = PdfPerformanceStrategy.Automatic;
 
 
 
