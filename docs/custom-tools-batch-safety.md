@@ -52,3 +52,10 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Extend exact native Gen3 reversal to Method 3 (skip between PID halves) and the four reversed-half Unown methods. Validate final form, source method and encounter. No IV relaxation.
 - Add four unchanged upstream native PK3 legality fixtures (Houndoom and Quagsire Method 2, Masquerain Method 4, Spinda Method 3), from pinned PKHeX bfe89c74 Tests/PKHeX.Core.Tests/Legality/Legal/Generation 3. Independent LCRNG frame inspection identified the methods; dedicated Core fixture checks pending.
 - Unown runtime form coverage and optional best-IV search remain pending; exact-IV behavior stays default.
+
+## Phase 9: merge develop and diagnose native Method 4 mismatch
+- 7d1bb87 both Core jobs failed only the Masquerain Method 4 fixture in the identity audit; Houndoom, Quagsire and Spinda each passed 8/8. Do not claim Method 4 acceptance.
+- Merge develop 20d51f9f (8d66889) without dropping its new Gen4 grass Method J/K solvers or CI coverage.
+- Independent arithmetic on the original Masquerain PK3 yielded IV32=1B54ED80, PID=324DA947 and four Method 4 PID candidates; the original PID is one of them.
+- Use the same species-gender ratio API as native G3PKM.Gender. Introduce an independent exhaustive two-half IV reversal oracle in the fixture tests, comparing strict legal candidate sets (same encounter, PID method, exact IVs, attributes) rather than assuming every target identity must succeed. Emit direct legality, encounter equality, oracle candidate count and native gender diagnostics per case. An implementation miss when the oracle has a solution must still fail CI.
+- Connect the existing develop Gen4 grass exact solver as a strict PK4 wild candidate path; no automatic IV changes. Dedicated end-to-end grass and relaxed-IV tests still outstanding.

@@ -1687,9 +1687,11 @@ public static class APILegality
         {
             solved = source is PK4 && original.EncounterOriginal is EncounterStatic4
                 ? TryGenerateGen4StaticMethod1Exact(original.EncounterOriginal, trainer, criteria, out searched)
-                : source.IsShiny && original.EncounterOriginal is (EncounterEgg3 or EncounterEgg4)
-                    ? TryGenerateClassicShinyEgg(original.EncounterOriginal, trainer, criteria, out searched)
-                    : null;
+                : source is PK4 && original.EncounterOriginal is EncounterSlot4
+                    ? TryGenerateGen4GrassMethodJKExact(original.EncounterOriginal, trainer, criteria, out searched)
+                    : source.IsShiny && original.EncounterOriginal is (EncounterEgg3 or EncounterEgg4)
+                        ? TryGenerateClassicShinyEgg(original.EncounterOriginal, trainer, criteria, out searched)
+                        : null;
             if (solved is null || InvocationExpired())
                 return null;
         }
@@ -1759,7 +1761,7 @@ public static class APILegality
                 uint pid = unown ? (first << 16) | second : (second << 16) | first;
                 if (pid % 25 != (uint)source.Nature ||
                     ShinyUtil.GetIsShiny3(trainer.ID32, pid) != source.IsShiny ||
-                    EntityGender.GetFromPIDAndRatio(pid, source.PersonalInfo.Gender) != source.Gender ||
+                    EntityGender.GetFromPID(source.Species, pid) != source.Gender ||
                     (pid & 1) != (source.PID & 1))
                     continue;
                 var result = identityCandidate.Clone();

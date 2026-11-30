@@ -161,9 +161,12 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.IsType<EncounterSlot3>(original.EncounterOriginal);
         Assert.Equal(method, MethodFinder.Analyze(source).Type);
         var before = source.Data.ToArray();
-        int accepted = 0, maxStates = 0;
+        int accepted = 0, rejected = 0, directEligible = 0, maxStates = 0;
         var watch = Stopwatch.StartNew();
+        var pids = IndependentGen3IVPidOracle(source, method);
+        Assert.Contains(source.PID, pids);
         uint pidXor = (source.PID >> 16) ^ (source.PID & 0xFFFF);
+        output.WriteLine($"CT-006 fixture={name} pid={source.PID:X8} iv={source.IV32:X8} version={source.Version} nature={source.Nature} gender={source.Gender} personalRatio={source.PersonalInfo.Gender} nativeRatio={EntityGender.GetGenderRatio(source.Species)} fateful={source.FatefulEncounter} oraclePids={string.Join(",", pids)}");
         for (int i = 0; i < 8; i++)
         {
             ushort xor = (ushort)(pidXor ^ (uint)(source.IsShiny ? i : 8 + i));
@@ -177,10 +180,36 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             candidate.TID16 = trainer.TID16;
             candidate.SID16 = trainer.SID16;
             candidate.RefreshChecksum();
+            var direct = new LegalityAnalysis(candidate);
+            if (direct.Valid && Equals(original.EncounterOriginal, direct.EncounterOriginal) && candidate.IsShiny == source.IsShiny)
+                directEligible++;
+
+            var expected = new HashSet<uint>();
+            foreach (uint pid in pids)
+            {
+                var probe = candidate.Clone();
+                probe.PID = pid;
+                if (probe.Nature != source.Nature || probe.Gender != source.Gender ||
+                    probe.Form != source.Form || probe.Ability != source.Ability ||
+                    probe.IsShiny != source.IsShiny || (pid & 1) != (source.PID & 1) ||
+                    MethodFinder.Analyze(probe).Type != method)
+                    continue;
+                probe.RefreshChecksum();
+                var check = new LegalityAnalysis(probe);
+                if (check.Valid && Equals(check.EncounterOriginal, original.EncounterOriginal))
+                    expected.Add(pid);
+            }
+
             var result = APILegality.TryRepairNativeHistoricalOT(source, candidate, trainer, out int searched);
             maxStates = Math.Max(maxStates, searched);
-            Assert.NotNull(result);
-            Assert.Equal(source.PID, result!.PID);
+            output.WriteLine($"CT-006 wild case={name}/{i} xor={xor:X4} direct={direct.Valid} sameEncounter={Equals(original.EncounterOriginal, direct.EncounterOriginal)} oracle={expected.Count} searched={searched} accepted={result is not null} report={direct.Report()}");
+            Assert.Equal(expected.Count != 0, result is not null);
+            if (result is null)
+            {
+                rejected++;
+                continue;
+            }
+            Assert.Contains(result.PID, expected);
             Assert.Equal(source.IV32, ((PK3)result).IV32);
             Assert.Equal(trainer.ID32, result.ID32);
             Assert.Equal(method, MethodFinder.Analyze(result).Type);
@@ -191,6 +220,34 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             accepted++;
         }
         Assert.Equal(before, source.Data.ToArray());
-        output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        Assert.Equal(8, accepted + rejected);
+        output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
+    // Independent exhaustive 16-bit lower-half oracle. It does not call the
+    // lattice reversal APIs used by the production solver.
+    private static HashSet<uint> IndependentGen3IVPidOracle(PK3 source, PIDType method)
+    {
+        uint first = source.IV32 & 0x7FFF;
+        uint second = (source.IV32 >> 15) & 0x7FFF;
+        var pids = new HashSet<uint>();
+        for (uint highBit = 0; highBit <= 1; highBit++)
+        {
+            for (uint low = 0; low < 0x10000; low++)
+            {
+                uint firstState = ((first | (highBit << 15)) << 16) | low;
+                uint secondState = method == PIDType.Method_4 ? LCRNG.Next2(firstState) : LCRNG.Next(firstState);
+                if (((secondState >> 16) & 0x7FFF) != second)
+                    continue;
+                uint state = LCRNG.Prev(firstState);
+                state = method is PIDType.Method_2 or PIDType.Method_3 ? LCRNG.Prev3(state) : LCRNG.Prev2(state);
+                uint a = LCRNG.Next16(ref state);
+                if (method == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint b = LCRNG.Next16(ref state);
+                pids.Add((b << 16) | a);
+            }
+        }
+        return pids;
     }
 }
