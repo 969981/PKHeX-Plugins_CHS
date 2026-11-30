@@ -106,7 +106,7 @@ public partial class BoxReportGenerator
                     legality = ReportDataCollector.AnalyzeLegality(pk);
                     ReportDataCollector.CountLegality(summary, legality.Value);
                 }
-                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources);
+                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources, index);
                 entries.Add(entry);
             }
             catch (Exception ex)
@@ -223,7 +223,7 @@ public partial class BoxReportGenerator
     /// 为单只宝可梦构建报告条目。
     /// </summary>
     private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex, int slotIndex,
-        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan, ReportResourceCache resources)
+        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan, ReportResourceCache resources, int inputIndex)
     {
         // Use collector for comprehensive data collection
         var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality, collectionPlan);
@@ -240,10 +240,18 @@ public partial class BoxReportGenerator
 
                     if (_assetsFolder != null)
                     {
-                        var spritePath = Path.Combine(_assetsFolder, $"{pk.Species}_{pk.PID:X8}.png");
+                        var fileName = $"{pk.Species}_{pk.PID:X8}.png";
+                        var spritePath = Path.Combine(_assetsFolder, fileName);
+                        // PID is not a unique slot identifier. Preserve the original name
+                        // when possible, but never overwrite a previous entry's sprite.
+                        if (File.Exists(spritePath))
+                        {
+                            fileName = $"{pk.Species}_{pk.PID:X8}_{inputIndex + 1}.png";
+                            spritePath = Path.Combine(_assetsFolder, fileName);
+                        }
                         sprite.Save(spritePath, ImageFormat.Png);
                         entry.SpritePath = spritePath;
-                        entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), $"{pk.Species}_{pk.PID:X8}.png");
+                        entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), fileName);
                     }
                 }
             }
