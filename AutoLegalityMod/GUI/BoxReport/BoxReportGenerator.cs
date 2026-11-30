@@ -266,9 +266,27 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            var entries = new List<PokemonReportEntry>();
+            int requestedFormats = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
+                (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) + (_options.ExportExcel ? 1 : 0);
+            bool useSpool = _options.StreamJointReports && requestedFormats > 1 &&
+                (!_options.ExportPDF || _options.PdfVolumeEntryLimit > 0) &&
+                (!_options.ExportPNG || _options.StreamImagePages);
+            if (_options.StreamJointReports && requestedFormats > 1 && !useSpool)
+                AddWarning("Joint streaming requires PDF volumes and streaming image pages for the selected formats; using materialized output.");
+
+            using var spool = useSpool ? new ReportEntrySpool() : null;
+            var entries = useSpool ? null : new List<PokemonReportEntry>();
             foreach (var entry in CollectEntries())
-                entries.Add(entry);
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (spool != null) spool.Append(entry);
+                else entries!.Add(entry);
+            }
+            spool?.Seal();
+            result.JointSpoolBytes = spool?.CompressedBytes;
+            result.JointSpoolBitmapCount = spool?.BitmapCount;
+            IEnumerable<PokemonReportEntry> ReadEntries() =>
+                spool != null ? spool.Replay(cancellationToken) : entries!;
             progress?.Report(80);
 
             var formatCount = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
@@ -286,7 +304,10 @@ public partial class BoxReportGenerator
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
-                WriteReportFile(mdPath, tempPath => GenerateMarkdown(entries, tempPath, reportStem, summary), cancellationToken);
+                if (spool != null)
+                    GenerateStreamingMarkdown(ReadEntries(), mdPath, summary, () => { }, cancellationToken);
+                else
+                    WriteReportFile(mdPath, tempPath => GenerateMarkdown(entries!, tempPath, reportStem, summary), cancellationToken);
                 markdownPublished = true;
                 result.GeneratedFiles.Add(mdPath);
                 ReportFormatProgress();
@@ -304,9 +325,9 @@ public partial class BoxReportGenerator
                 };
                 var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
                 if (_options.StreamImagePages)
-                    GenerateStreamingImagePages(entries, reportStem, summary, () => { }, result.GeneratedFiles, cancellationToken);
+                    GenerateStreamingImagePages(ReadEntries(), reportStem, summary, () => { }, result.GeneratedFiles, cancellationToken);
                 else
-                    GenerateImagePages(entries, imagePath, summary, result.GeneratedFiles, cancellationToken);
+                    GenerateImagePages(entries!, imagePath, summary, result.GeneratedFiles, cancellationToken);
                 ReportFormatProgress();
             }
 
@@ -314,12 +335,12 @@ public partial class BoxReportGenerator
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_options.PdfVolumeEntryLimit > 0)
-                    GenerateStreamingPdfVolumes(entries, reportStem, summary, () => { },
+                    GenerateStreamingPdfVolumes(ReadEntries(), reportStem, summary, () => { },
                         result.GeneratedFiles, cancellationToken);
                 else
                 {
                     var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
-                    WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
+                    WriteReportFile(pdfPath, tempPath => GeneratePDF(entries!, tempPath, summary), cancellationToken);
                     result.GeneratedFiles.Add(pdfPath);
                 }
                 ReportFormatProgress();
@@ -329,7 +350,11 @@ public partial class BoxReportGenerator
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
-                WriteReportFile(docxPath, tempPath => GenerateDOCX(entries, tempPath, summary), cancellationToken);
+                WriteReportFile(docxPath, tempPath =>
+                {
+                    if (spool != null) GenerateStreamingDocx(ReadEntries(), tempPath, summary, () => { }, cancellationToken);
+                    else GenerateDOCX(entries!, tempPath, summary);
+                }, cancellationToken);
                 result.GeneratedFiles.Add(docxPath);
                 ReportFormatProgress();
             }
@@ -338,7 +363,11 @@ public partial class BoxReportGenerator
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
-                WriteReportFile(xlsxPath, tempPath => GenerateExcel(entries, tempPath, summary), cancellationToken);
+                WriteReportFile(xlsxPath, tempPath =>
+                {
+                    if (spool != null) GenerateStreamingExcel(ReadEntries(), tempPath, summary, () => { }, cancellationToken);
+                    else GenerateExcel(entries!, tempPath, summary);
+                }, cancellationToken);
                 result.GeneratedFiles.Add(xlsxPath);
                 ReportFormatProgress();
             }

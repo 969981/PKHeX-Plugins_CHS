@@ -124,6 +124,9 @@ public class BoxReportOptions
     /// <summary>Stream image pages using page-local geometry and a separate global summary. Off preserves the historical layout.</summary>
     public bool StreamImagePages { get; set; }
 
+    /// <summary>Spool collected entries for sequential multi-format streaming. Off preserves the historical materialized path.</summary>
+    public bool StreamJointReports { get; set; }
+
     /// <summary>Optional advanced report fields / 可选高级报告字段</summary>
     public ReportAdvancedFields AdvancedFields { get; set; }
 
