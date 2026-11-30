@@ -400,4 +400,114 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         APILegality.Timeout = 0;
         Assert.Null(APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target, out _, out _));
     }
+
+    // Synthetic repeated workload, not a full Pokédex completeness test.
+    // Use different native PID/IV seeds and two ordinary static encounters.
+    [Fact]
+    public void HistoricalIdentityBatchThroughputMatrix()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var version = GameVersion.HG;
+        var save = BlankSaveFile.Get(version, "ALM");
+        var target = new CustomTools.TrainerData
+        {
+            OT = "Alice", TID16 = 13579, SID16 = 24680, Gender = 0, Language = 2
+        };
+        var encounters = new[]
+        {
+            new EncounterStatic4(GameVersion.HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave },
+            new EncounterStatic4(GameVersion.HG) { Species = 250, Level = 45, Location = 205, GroundTile = GroundTileAllowed.Building }
+        };
+        var pool = new List<PKM>();
+        for (uint i = 0; i < 64; i++)
+        {
+            uint state = unchecked(0x12345678u + 0x9E3779B9u * i);
+            uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+            uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+            ushort xor = (ushort)((pid >> 16) ^ (pid & 0xFFFF));
+            var oldTrainer = new SimpleTrainerInfo(version)
+            {
+                OT = "ALMUT", TID16 = 12345, SID16 = (ushort)(12345 ^ xor), Gender = 0, Language = 2
+            };
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Nature = (Nature)(pid % 25), Shiny = Shiny.Always,
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            var source = APILegality.TryGenerateGen4StaticMethod1Exact(encounters[(int)(i % 2)], oldTrainer, criteria, out _);
+            Assert.NotNull(source);
+            Assert.True(new LegalityAnalysis(source!).Valid);
+            pool.Add(source!);
+        }
+        var baseline = new List<PKM?>();
+        APILegality.ResetHistoricalIVIndex();
+        foreach (var source in pool)
+            baseline.Add(CustomTools.TryReplaceOT(source, target, save, allowClosestIV: true));
+        Assert.Contains(baseline, x => x is not null);
+        foreach (int count in new[] { 30, 386, 493, 960 })
+        {
+            APILegality.ResetHistoricalIVIndex();
+            var input = new PKM[count];
+            var result = new PKM?[count];
+            for (int i = 0; i < count; i++)
+                input[i] = pool[i % pool.Count].Clone();
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < count; i++)
+                result[i] = CustomTools.TryReplaceOT(input[i], target, save, allowClosestIV: true);
+            watch.Stop();
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            int success = 0, adjusted = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var expected = baseline[i % pool.Count];
+                Assert.Equal(expected is not null, result[i] is not null);
+                Assert.Equal(pool[i % pool.Count].Data.ToArray(), input[i].Data.ToArray());
+                if (result[i] is not { } candidate)
+                    continue;
+                Assert.Equal(expected!.Data.ToArray(), candidate.Data.ToArray());
+                Assert.True(new LegalityAnalysis(candidate).Valid);
+                Assert.True(candidate.IsShiny);
+                Assert.Equal(target.TID16, candidate.TID16);
+                Assert.Equal(target.SID16, candidate.SID16);
+                success++;
+                if (((PK4)candidate).IV32 != ((PK4)input[i]).IV32)
+                    adjusted++;
+            }
+            output.WriteLine($"CT-016 historical logical count={count} pool={pool.Count} success={success} adjusted={adjusted} rejected={count-success} elapsedMs={elapsed:F3} perEntityMs={elapsed/count:F4}");
+        }
+        // Actual save path uses chunks limited by the native game's box capacity.
+        int capacity = save.BoxCount * save.BoxSlotCount;
+        int remaining = 960, total = 0, written = 0, ivChanges = 0;
+        double batchMs = 0;
+        APILegality.ResetHistoricalIVIndex();
+        while (remaining > 0)
+        {
+            var page = BlankSaveFile.Get(version, "ALM");
+            int count = Math.Min(remaining, capacity);
+            for (int i = 0; i < count; i++)
+                page.SetBoxSlotAtIndex(pool[(total+i) % pool.Count].Clone(), i);
+            var watch = Stopwatch.StartNew();
+            var report = CustomTools.ReplaceAllPokemonOT(page, target, true, out int changed);
+            watch.Stop();
+            batchMs += watch.Elapsed.TotalMilliseconds;
+            Assert.Equal(count, report.totalCount);
+            for (int i = 0; i < count; i++)
+            {
+                var expected = baseline[(total+i) % pool.Count];
+                var actual = page.GetBoxSlotAtIndex(i);
+                Assert.True(new LegalityAnalysis(actual).Valid);
+                Assert.Equal(expected?.ID32 ?? pool[(total+i) % pool.Count].ID32, actual.ID32);
+                Assert.Equal(expected?.PID ?? pool[(total+i) % pool.Count].PID, actual.PID);
+            }
+            total += count;
+            remaining -= count;
+            written += report.successCount;
+            ivChanges += changed;
+        }
+        output.WriteLine($"CT-016 historical actual-save count={total} nativeCapacity={capacity} written={written} adjusted={ivChanges} elapsedMs={batchMs:F3}");
+    }
 }

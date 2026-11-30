@@ -76,3 +76,9 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Preserve original candidate order within each bucket and scoring tie behavior. Publish only a completely built index after checking the cooperative deadline; retain at most one index in the static cache. Concurrent builds can transiently hold extra arrays, so this is a retention bound, not a strict process memory bound.
 - pidKeys now measures actual newly enumerated keys (0 on hit); correlatedStates counts inspected gender-compatible frames. Tests compare cold/warm and rebuild bytes, assert changed XOR misses and report timing. A cold full-index build can cost more than the previous one-nature scan; measure both before claiming a speedup.
 - Full independent closest-IV optimality oracle, large box workload benchmark and actual WinForms interaction remain open.
+
+## Phase 13: bulk throughput matrix
+- e36ab29 fallback tests measured cold/warm queries: FR 21.596/0.850 ms, HG 6.773/0.457 ms, E 6.389/0.929 ms. All cold/warm/rebuild bytes match; cold/warm comparison is not end-to-end speedup.
+- Add deterministic pool of 64 native shiny HG static sources, alternating Mewtwo/Ho-Oh and varied PID/IV seeds. Execute logical batches of 30/386/493/960 through real TryReplaceOT with fixed target XOR and cold start; report successes, adjusted IVs, rejections and time, validate against per-source baseline and original source bytes.
+- Separate 960-slot save-write/readback audit across native-capacity chunks, with cache reuse and actual batch counts. These are repeated fixture workloads, not 960 unique species or a full Pokédex generation benchmark. Timing excludes fixture preparation and separate readback assertions; batch timer includes actual writes. No absolute wall-clock gate.
+- Async/cancel UI work deferred pending matrix; no background mutation introduced.
