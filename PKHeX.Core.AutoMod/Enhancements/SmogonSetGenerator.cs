@@ -16,6 +16,7 @@ public sealed class SmogonSetGenerator
     public readonly string Form;
     public readonly string ShowdownSpeciesName;
     public readonly string Page;
+    public readonly SmogonPageSource PageSource;
     public readonly bool LetsGo;
     public readonly bool BDSP;
     public readonly List<string> SetFormat = [];
@@ -62,14 +63,18 @@ public sealed class SmogonSetGenerator
         var psform = ConvertFormToShowdown(set.FormName, set.Species);
 
         URL = GetURL(Species, Form, baseURL);
-        Page = InternalNetUtil.GetPageText(URL);
-
         LetsGo = pk is PB7;
         BDSP = pk is PB8;
         Valid = true;
         ShowdownSpeciesName = GetShowdownName(Species, psform);
 
-        LoadSetsFromPage();
+        // A shared URL may have different supported sets for different game formats.
+        var loaded = SmogonPageCache.Shared.GetOrFetch($"{pk.GetType().Name}|{URL}",
+            () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
+        Page = loaded.Page;
+        PageSource = loaded.Source;
+        if (PageSource == SmogonPageSource.Unavailable)
+            ClearSets();
     }
 
     private static string GetShowdownName(string species, ReadOnlySpan<char> form)
@@ -77,9 +82,36 @@ public sealed class SmogonSetGenerator
         return form.Length == 0 || IsInvalidForm(form) ? species : $"{species}-{form}";
     }
 
-    private void LoadSetsFromPage()
+    private void ClearSets()
     {
-        var split1 = Page.Split("\",\"abilities\":");
+        SetFormat.Clear();
+        SetName.Clear();
+        SetConfig.Clear();
+        SetText.Clear();
+        Sets.Clear();
+    }
+
+    private bool TryLoadSetsFromPage(string page)
+    {
+        ClearSets();
+        try
+        {
+            LoadSetsFromPage(page);
+            if (Sets.Count > 0 && Sets.Count == SetText.Count && Sets.Count == SetName.Count &&
+                Sets.Count == SetFormat.Count && Sets.Count == SetConfig.Count)
+                return true;
+        }
+        catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or ArgumentException)
+        {
+            // A changed or malformed upstream schema must not poison the cache.
+        }
+        ClearSets();
+        return false;
+    }
+
+    private void LoadSetsFromPage(string page)
+    {
+        var split1 = page.Split("\",\"abilities\":");
         var format = "";
         for (int i = 1; i < split1.Length; i++)
         {
