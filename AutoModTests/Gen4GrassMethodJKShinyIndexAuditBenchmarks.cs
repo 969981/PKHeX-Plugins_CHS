@@ -1304,6 +1304,10 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                     int score = Score(pk);
                     int expected = ExactWildScorePrefixOracle(enc, trainer, request, level, target, score, out int vectors);
                     score.Should().Be(expected);
+                    // Only HP-compatible vectors may enter the native reversal,
+                    // and a first hit cannot exceed the complete score prefix.
+                    patterns.Should().BeInRange(1, vectors);
+                    states.Should().BeLessThanOrEqualTo(patterns * 6);
                     pk.ID32.Should().Be(trainer.ID32);
                     pk.IsShiny.Should().BeFalse();
                     pk.Nature.Should().Be(request.Nature);
