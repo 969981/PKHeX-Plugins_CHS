@@ -48,7 +48,9 @@ public sealed class SmogonSetGenerator
 
     public string Summary => AlertText(ShowdownSpeciesName, SetText.Count, GetTitles());
 
-    public SmogonSetGenerator(PKM pk)
+    public SmogonSetGenerator(PKM pk) : this(pk, false) { }
+
+    public SmogonSetGenerator(PKM pk, bool cacheOnly)
     {
         var baseURL = GetBaseURL(pk.GetType().Name);
         if (string.IsNullOrWhiteSpace(baseURL))
@@ -69,8 +71,10 @@ public sealed class SmogonSetGenerator
         ShowdownSpeciesName = GetShowdownName(Species, psform);
 
         // A shared URL may have different supported sets for different game formats.
-        var loaded = SmogonPageCache.Shared.GetOrFetch($"{pk.GetType().Name}|{URL}",
-            () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
+        string key = $"{pk.GetType().Name}|{URL}";
+        var loaded = cacheOnly
+            ? SmogonPageCache.Shared.GetCached(key, TryLoadSetsFromPage)
+            : SmogonPageCache.Shared.GetOrFetch(key, () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
         Page = loaded.Page;
         PageSource = loaded.Source;
         if (PageSource == SmogonPageSource.Unavailable)
