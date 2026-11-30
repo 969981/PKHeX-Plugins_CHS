@@ -2094,8 +2094,8 @@ public static class APILegality
         }
         else if (source is PK3)
         {
-            if (original.EncounterOriginal is not EncounterSlot3 slot || source.Species != slot.Species ||
-                source.Form != slot.Form || source.Species == (ushort)Species.Unown ||
+            if (original.EncounterOriginal is not EncounterSlot3 slot ||
+                slot.Species == (ushort)Species.Unown || source.Species == (ushort)Species.Unown ||
                 method is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
                 return null;
         }
