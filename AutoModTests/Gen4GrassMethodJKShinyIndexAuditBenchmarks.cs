@@ -1134,6 +1134,106 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         Console.WriteLine($"Gen4 wild three deficit total={cases} hits={hits} rejected={rejected}");
     }
 
+    [Fact]
+    public static void WildFourDeficitForcedParityAndNativeEncounterAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod })
+            {
+                ushort species = type == SlotType4.Grass ? (hgss ? (ushort)16 : (ushort)399) :
+                    type == SlotType4.Surf ? (ushort)72 : (ushort)129;
+                var enc = EncounterMovesetGenerator.GenerateEncounters(new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                    .First(e => e.Species == species && e.Version == version && e.Type == type &&
+                        e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        !e.Parent.IsCoronetFeebasArea && (type == SlotType4.Grass
+                            ? e.LevelMin == e.LevelMax && !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e))
+                            : (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                              (type != SlotType4.Surf || e.LevelMin < e.LevelMax)));
+                foreach (var (atk, spe, hp) in new (sbyte, sbyte, sbyte)[] { (31, 31, 0), (0, 31, 0), (31, 0, 3) })
+                {
+                    byte level = enc.LevelMin;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Never, Nature = Nature.Timid, Ability = AbilityPermission.OnlySecond,
+                        IV_HP = 31, IV_ATK = atk, IV_DEF = 31, IV_SPE = spe, IV_SPA = 31, IV_SPD = 31,
+                        HiddenPowerType = hp, LevelMin = level, LevelMax = level, Mutations = 0,
+                    };
+                    APILegality.GetGen4WildHiddenPowerMinimumDeficits(request).Should().Be(4);
+                    APILegality.TryGenerateGen4WildBestNonshinyThreeDeficit(enc, trainer, request, out int p3, out int s3).Should().BeNull();
+                    p3.Should().Be(0); s3.Should().Be(0);
+                    var watch = Stopwatch.StartNew();
+                    var pk = APILegality.TryGenerateGen4WildBestNonshinyFourDeficit(enc, trainer, request, out int patterns, out int states);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    pk.Should().NotBeNull();
+                    if (pk is null) throw new InvalidOperationException("Forced four-deficit candidate missing");
+                    int[] target = [31, atk, 31, spe, 31, 31];
+                    int[] actual = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPE, pk.IV_SPA, pk.IV_SPD];
+                    int total = target.Sum() - actual.Sum();
+                    actual.Count(x => x == 31).Should().Be(target.Count(x => x == 31) - 4);
+                    // Exhaust every equal or better four-deficit score, independent of production ordering.
+                    int expected = -1, oracleVectors = 0;
+                    for (int i = 0; i < 3; i++)
+                    for (int j = i + 1; j < 4; j++)
+                    for (int k = j + 1; k < 5; k++)
+                    for (int l = k + 1; l < 6; l++)
+                    {
+                        if (target[i] != 31 || target[j] != 31 || target[k] != 31 || target[l] != 31)
+                            continue;
+                        var iv = (int[])target.Clone();
+                        for (int a = 1; a <= Math.Min(31, total - 3); a++)
+                        for (int b = 1; b <= Math.Min(31, total - a - 2); b++)
+                        for (int c = 1; c <= Math.Min(31, total - a - b - 1); c++)
+                        for (int d = 1; d <= Math.Min(31, total - a - b - c); d++)
+                        {
+                            iv[i] = 31-a; iv[j] = 31-b; iv[k] = 31-c; iv[l] = 31-d;
+                            uint packed = (uint)(iv[0] | iv[1] << 5 | iv[2] << 10 | iv[3] << 15 | iv[4] << 20 | iv[5] << 25);
+                            if (!request.IsSatisfiedHiddenPower(packed)) continue;
+                            oracleVectors++;
+                            var q = request with
+                            {
+                                IV_HP = (sbyte)iv[0], IV_ATK = (sbyte)iv[1], IV_DEF = (sbyte)iv[2],
+                                IV_SPE = (sbyte)iv[3], IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                            };
+                            var candidate = ExactWildOracle(enc, trainer, q, level);
+                            if (candidate is not null) expected = Math.Max(expected, Score(candidate));
+                        }
+                    }
+                    Score(pk).Should().Be(expected);
+                    patterns.Should().BeInRange(1, oracleVectors);
+                    states.Should().BeLessThanOrEqualTo(patterns * 6);
+                    pk.ID32.Should().Be(trainer.ID32);
+                    pk.IsShiny.Should().BeFalse();
+                    pk.Nature.Should().Be(request.Nature);
+                    if (atk == 0) pk.IV_ATK.Should().Be(0);
+                    if (spe == 0) pk.IV_SPE.Should().Be(0);
+                    (pk.PID & 1).Should().Be(1u);
+                    pk.MetLevel.Should().Be(level);
+                    request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                    MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                    var la = new LegalityAnalysis(pk);
+                    la.Valid.Should().BeTrue(la.Report());
+                    var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                    matched.Version.Should().Be(version);
+                    matched.Location.Should().Be(enc.Location);
+                    matched.Type.Should().Be(type);
+                    cases++;
+                    Console.WriteLine($"Gen4 wild four deficit version={version} type={type} atk={atk} spe={spe} hp={hp} score={expected} patterns={patterns} states={states} oracleVectors={oracleVectors} ms={ms:F3}");
+                }
+            }
+        }
+        cases.Should().Be(45);
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];

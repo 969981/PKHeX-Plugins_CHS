@@ -2793,6 +2793,14 @@ public static class APILegality
     // A hit is optimal in the perfect-count/IV-sum order; a miss is bounded.
     internal static PK4? TryGenerateGen4WildBestNonshinyThreeDeficit(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+        => TryGenerateGen4WildBestNonshinyBounded(encounter, trainer, criteria, 3, out patterns, out searched);
+
+    internal static PK4? TryGenerateGen4WildBestNonshinyFourDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+        => TryGenerateGen4WildBestNonshinyBounded(encounter, trainer, criteria, 4, out patterns, out searched);
+
+    private static PK4? TryGenerateGen4WildBestNonshinyBounded(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, int maxDeficits, out int patterns, out int searched)
     {
         patterns = searched = 0;
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
@@ -2820,7 +2828,8 @@ public static class APILegality
         }
 
         CheckSearchBudget();
-        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 3)
+        int minimum = GetGen4WildHiddenPowerMinimumDeficits(criteria);
+        if (minimum > maxDeficits)
             return null;
         var best = TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss, levels, out patterns, out searched);
         if (best is not null)
@@ -2844,7 +2853,7 @@ public static class APILegality
 
         // Every triple loses exactly three perfect stats. Ascending deficit
         // sum is descending score. Hard zeroes never participate.
-        for (int total = 3; total <= 93; total++)
+        for (int total = 3; minimum <= 3 && total <= 93; total++)
         {
             CheckSearchBudget();
             for (int i = 0; i < 4; i++)
@@ -2877,6 +2886,63 @@ public static class APILegality
                     CheckSearchBudget();
                     uint iv = target - ((uint)a << (i * 5)) -
                         ((uint)b << (j * 5)) - ((uint)d << (k * 5));
+                    var request = criteria with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    patterns++;
+                    var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out int count);
+                    searched += count;
+                    if (pk is not null)
+                        return pk;
+                }
+            }
+        }
+
+        if (maxDeficits < 4)
+            return null;
+
+        // Precompute feasible four-stat subsets once; hard zeroes cannot participate.
+        Span<int> masks = stackalloc int[15];
+        int maskCount = 0;
+        for (int mask = 0; mask < 64; mask++)
+        {
+            if ((mask & ~initialParity) != 0 || System.Numerics.BitOperations.PopCount((uint)mask) != 4)
+                continue;
+            for (int sub = mask; ; sub = (sub - 1) & mask)
+            {
+                if ((allowedFlips & (1UL << sub)) != 0)
+                {
+                    masks[maskCount++] = mask;
+                    break;
+                }
+                if (sub == 0) break;
+            }
+        }
+        Span<int> indices = stackalloc int[4];
+        for (int total = 4; maskCount != 0 && total <= 124; total++)
+        {
+            CheckSearchBudget();
+            for (int m = 0; m < maskCount; m++)
+            {
+                int n = 0;
+                for (int stat = 0; stat < 6; stat++)
+                    if ((masks[m] & (1 << stat)) != 0)
+                        indices[n++] = stat;
+                int i = indices[0], j = indices[1], k = indices[2], l = indices[3];
+                for (int a = Math.Max(1, total - 93); a <= Math.Min(31, total - 3); a++)
+                for (int b = Math.Max(1, total - a - 62); b <= Math.Min(31, total - a - 2); b++)
+                for (int c = Math.Max(1, total - a - b - 31); c <= Math.Min(31, total - a - b - 1); c++)
+                {
+                    int d = total - a - b - c;
+                    int flips = ((a & 1) << i) | ((b & 1) << j) | ((c & 1) << k) | ((d & 1) << l);
+                    if ((allowedFlips & (1UL << flips)) == 0)
+                        continue;
+                    CheckSearchBudget();
+                    uint iv = target - ((uint)a << (i * 5)) - ((uint)b << (j * 5)) -
+                        ((uint)c << (k * 5)) - ((uint)d << (l * 5));
                     var request = criteria with
                     {
                         IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
