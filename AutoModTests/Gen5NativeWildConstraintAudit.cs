@@ -107,6 +107,44 @@ public static class Gen5NativeWildConstraintAudit
         Console.WriteLine($"Gen5 native wild IV requests={requests} hits={hits} impossible={impossible} native={native} maxPIDCandidates={maxCandidates}");
     }
 
+    [Fact]
+    public static void FixedRatioPIDConstraintAudit()
+    {
+        int accepted = 0, rejected = 0, maxCandidates = 0;
+        foreach (byte ratio in new byte[] { 0, 254, 255 })
+        foreach (uint id in new uint[] { 0, uint.MaxValue, 0x00008001, 0xFFFF0000 })
+        foreach (var gender in new[] { Gender.Male, Gender.Female, EncounterCriteria.Unrestricted.Gender })
+        foreach (var ability in new[] { AbilityPermission.OnlyFirst, AbilityPermission.OnlySecond })
+        foreach (var shiny in new[] { Shiny.Always, Shiny.Never })
+        {
+            byte expectedGender = ratio == 0 ? (byte)0 : ratio == 254 ? (byte)1 : (byte)2;
+            bool expected = gender == EncounterCriteria.Unrestricted.Gender || (byte)gender == expectedGender;
+            var q = EncounterCriteria.Unrestricted with { Gender = gender, Ability = ability, Shiny = shiny, Mutations = 0 };
+            uint salt = unchecked(0x9E3779B9u * (uint)(accepted + rejected));
+            bool ok = APILegality.TryGetGen5OrdinaryWildPID(id, ratio, q, salt, out uint pid, out int candidates);
+            ok.Should().Be(expected, $"ratio={ratio} id={id:X8} gender={gender} ability={ability} shiny={shiny}");
+            if (!ok)
+            {
+                pid.Should().Be(0u);
+                candidates.Should().Be(0);
+                rejected++;
+                continue;
+            }
+            var pk = new PK5 { TID16 = (ushort)id, SID16 = (ushort)(id >> 16), PID = pid };
+            EntityGender.GetFromPIDAndRatio(pid, ratio).Should().Be(expectedGender);
+            pk.IsShiny.Should().Be(shiny == Shiny.Always);
+            q.IsSatisfiedAbility((int)(pid >> 16) & 1).Should().BeTrue();
+            MonochromeRNG.GetBitXor(pk, pid).Should().Be(0u);
+            pid.Should().NotBe(0u).And.NotBe(uint.MaxValue);
+            candidates.Should().BeInRange(1, 8);
+            maxCandidates = Math.Max(maxCandidates, candidates);
+            accepted++;
+        }
+        accepted.Should().Be(80);
+        rejected.Should().Be(64);
+        Console.WriteLine($"Gen5 fixed ratio PID audit accepted={accepted} rejected={rejected} maxPIDCandidates={maxCandidates}");
+    }
+
     private static int Score(uint iv)
     {
         int score = 0;
