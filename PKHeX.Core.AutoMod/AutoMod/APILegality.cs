@@ -645,7 +645,7 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
-            // Extend the two studied ordinary grass slots across their
+            // Extend only the audited ordinary grass slots across their
             // corresponding game families. Exact helpers still verify the
             // actual version, frame, criteria and fixed level; no evolution,
             // transfer or special slot is admitted.
@@ -655,8 +655,7 @@ public static class APILegality
                 enc is EncounterSlot4 grass && grass.Species == set.Species && grass.Form == set.Form &&
                 grass.Type == SlotType4.Grass && grass.LevelMin == grass.LevelMax &&
                 grass.FixedBall == Ball.None && !grass.IsRerollMinimum31 &&
-                (grass is { Version: GameVersion.D or GameVersion.P or GameVersion.Pt, Species: 399, Location: 16, SlotNumber: 1, LevelMin: 2 } ||
-                 grass is { Version: GameVersion.HG or GameVersion.SS, Species: 16, Location: 149, SlotNumber: 0, LevelMin: 2 }) &&
+                IsVerifiedGen4GrassSlot(grass) &&
                 requestedCriteria.IsSpecifiedIVsAll() &&
                 requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
                 requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
@@ -972,7 +971,7 @@ public static class APILegality
                 pid ^= 0x80000000u;
             if (!ShinyUtil.GetIsShiny3((sid << 16) | tid, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1015,7 +1014,7 @@ public static class APILegality
             uint pid = CommonEvent3.GetRegular(ref state);
             if (!ShinyUtil.GetIsShiny3(gift.ID32, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2))
                 continue;
@@ -1083,7 +1082,7 @@ public static class APILegality
             uint pid = CommonEvent3.GetRegular(ref state);
             if (ShinyUtil.GetIsShiny3(gift.ID32, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1137,7 +1136,7 @@ public static class APILegality
                 continue;
             uint state = seed;
             uint pid = CommonEvent3.GetForceShiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1212,7 +1211,7 @@ public static class APILegality
             uint seed = (start + (uint)i) & 0xFFFF;
             uint state = seed;
             uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1285,7 +1284,7 @@ public static class APILegality
             if (criteria.Shiny == Shiny.AlwaysSquare && xor != 0 ||
                 criteria.Shiny == Shiny.AlwaysStar && xor == 0)
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1347,7 +1346,7 @@ public static class APILegality
             uint seed = LCRNG.Next2(origin);
             uint state = seed;
             uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1435,7 +1434,7 @@ public static class APILegality
             if (criteria.Shiny == Shiny.Never && shiny || criteria.Shiny.IsShiny() && !shiny ||
                 criteria.Shiny == Shiny.AlwaysSquare && xor != 0 || criteria.Shiny == Shiny.AlwaysStar && xor == 0)
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -2131,7 +2130,7 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ idXor ^ (key & 7);
             uint pid = (high << 16) | low;
-            if (!criteria.IsSatisfiedNature(pid) ||
+            if (!IsClassicPIDNatureSatisfied(criteria, pid) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
             int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
@@ -2333,6 +2332,28 @@ public static class APILegality
     // Research-only Method J/K regular fixed-level grass encounters.
     // The PID/IV relationship is Method 1, but the origin must also admit
     // a valid J/K encounter frame. Do not use random fallback on a miss.
+    // Explicit slot allowlist from the five-version dual-Core exact and
+    // optimum audits. Do not widen to random levels or untested slot types.
+    private static bool IsVerifiedGen4GrassSlot(EncounterSlot4 enc)
+    {
+        var key = (enc.Species, enc.Location, enc.SlotNumber, enc.LevelMin);
+        if (enc.Version is GameVersion.D or GameVersion.P or GameVersion.Pt)
+        {
+            if (key is (399, 16, 1, 2) or (399, 17, 1, 3) or
+                (396, 16, 0, 2) or (396, 17, 2, 4) or
+                (403, 17, 0, 3) or (403, 18, 1, 4))
+                return true;
+            return enc.Version == GameVersion.Pt
+                ? key is (401, 16, 3, 3) or (401, 17, 3, 3)
+                : key is (401, 17, 3, 3) or (401, 18, 3, 4);
+        }
+        return enc.Version is (GameVersion.HG or GameVersion.SS) &&
+            key is ((16, 149, 0, 2) or (16, 150, 1, 3) or
+                (19, 149, 1, 2) or (19, 151, 1, 5) or
+                (161, 149, 4, 3) or (161, 177, 1, 3) or
+                (163, 149, 0, 2) or (163, 150, 0, 3));
+    }
+
     internal static PK4? TryGenerateGen4GrassMethodJKExact(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out int searched, PK4? nativeSource = null)
     {
@@ -2352,6 +2373,39 @@ public static class APILegality
         if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
             return null;
 
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, null, out searched, nativeSource);
+    }
+
+    private readonly record struct Gen4CaptureLevel(byte LevelMin, byte LevelMax) : ILevelRange;
+
+    // Research entry point for the audited ordinary variable-level Surf
+    // domain. The caller supplies an exact original capture level.
+    internal static PK4? TryGenerateGen4SurfMethodJKExact(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Surf ||
+            enc.LevelMin >= enc.LevelMax || level < enc.LevelMin || level > enc.LevelMax ||
+            enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || !criteria.IsSpecifiedIVsAll() ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(level))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return null;
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, level, out searched);
+    }
+
+    private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, byte? captureLevel, out int searched, PK4? nativeSource = null)
+    {
+        searched = 0;
         CheckSearchBudget();
         var pi = PersonalTable.HGSS[enc.Species];
         Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
@@ -2367,7 +2421,7 @@ public static class APILegality
             uint state = origin;
             uint pid = ClassicEraRNG.GetSequentialPID(ref state);
             if (state != states[i] || ShinyUtil.GetIsShiny3(trainer.ID32, pid) != criteria.Shiny.IsShiny() ||
-                criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             byte gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
             int ability = (int)(pid & 1);
@@ -2378,9 +2432,25 @@ public static class APILegality
             if (!criteria.IsSatisfiedIVs(iv32) ||
                 criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
                 continue;
-            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
-            if (!lead.IsValid)
-                continue;
+            LeadSeed lead;
+            if (captureLevel is byte level)
+            {
+                var exact = new Gen4CaptureLevel(level, level);
+                lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
+                if (!lead.IsValid)
+                    continue;
+                uint actual = hgss
+                    ? MethodK.GetRandomLevel(enc, MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead) >> 16, lead.Lead)
+                    : MethodJ.GetRandomLevel(enc, MethodJ.SkipToLevelRand(enc, lead.Seed) >> 16, lead.Lead);
+                if (actual != level)
+                    continue;
+            }
+            else
+            {
+                lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+                if (!lead.IsValid)
+                    continue;
+            }
 
             // Only construct an unrestricted metadata template after a
             // correlated frame is found. Never call the random exact-IV path.
@@ -2391,7 +2461,7 @@ public static class APILegality
             pk.Gender = gender;
             pk.RefreshAbility(ability);
             if (nativeSource is null)
-                pk.MetLevel = pk.CurrentLevel = enc.LevelMin;
+                pk.MetLevel = pk.CurrentLevel = captureLevel ?? enc.LevelMin;
             else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.IV32 != nativeSource.IV32)
                 continue;
             pk.ResetPartyStats();
@@ -2466,6 +2536,14 @@ public static class APILegality
 
     // Research-only fixed-identity shiny search. Every shiny PID key is
     // visited; native J/K frame and final source legality are mandatory.
+    // Native fixed nature and no mutations: pinned Core's predicate is
+    // exactly PID modulo 25. Avoid repeated Enum.HasFlag on the hot path;
+    // preserve upstream semantics for every other criteria combination.
+    internal static bool IsClassicPIDNatureSatisfied(EncounterCriteria criteria, uint pid) =>
+        criteria.Mutations == 0 && (uint)criteria.Nature < 25
+            ? pid % 25 == (uint)criteria.Nature
+            : criteria.IsSatisfiedNature(pid);
+
     internal static PK4? TryGenerateGen4GrassMethodJKBestShiny(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out int pidKeys, out int searched)
     {
@@ -2499,7 +2577,7 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ xor ^ (key & 7);
             uint pid = (high << 16) | low;
-            if (!criteria.IsSatisfiedNature(pid) ||
+            if (!IsClassicPIDNatureSatisfied(criteria, pid) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)) ||
                 criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(pid, pi.Gender)))
                 continue;
@@ -2745,7 +2823,7 @@ public static class APILegality
             byte gender = EntityGender.GetFromPIDAndRatio(pid, ratio);
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             int ability = (int)(pid & 1);
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))

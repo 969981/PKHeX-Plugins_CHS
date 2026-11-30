@@ -187,6 +187,98 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         }
     }
 
+    [Fact]
+    public static void NativeNatureHotLoopAllocationAudit()
+    {
+        // Exhaust the same shiny PID domain with each predicate, measure
+        // allocations outside assertions, and compare acceptance bitsets.
+        var criteria = EncounterCriteria.Unrestricted with { Nature = Nature.Modest };
+        criteria = criteria with { Mutations = 0 };
+        const uint xor = 12345 ^ 54321;
+        const int count = 1 << 19;
+        var baseline = new bool[count];
+        var fast = new bool[count];
+        var watch = new Stopwatch();
+        criteria.IsSatisfiedNature(123u);
+        APILegality.IsClassicPIDNatureSatisfied(criteria, 123u);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        watch.Start();
+        for (uint key = 0; key < count; key++)
+        {
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            baseline[key] = criteria.IsSatisfiedNature((high << 16) | low);
+        }
+        watch.Stop();
+        double baselineMs = watch.Elapsed.TotalMilliseconds;
+        long baselineBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        watch.Restart();
+        for (uint key = 0; key < count; key++)
+        {
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            fast[key] = APILegality.IsClassicPIDNatureSatisfied(criteria, (high << 16) | low);
+        }
+        watch.Stop();
+        double fastMs = watch.Elapsed.TotalMilliseconds;
+        long fastBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        fast.AsSpan().SequenceEqual(baseline).Should().BeTrue();
+        // Cover every fixed nature, random nature, and mutation combinations
+        // using upstream comparison as the reference.
+        int checks = 0;
+        foreach (var mutation in Enum.GetValues<EncounterMutation>())
+        for (int n = 0; n <= 25; n++)
+        for (uint i = 0; i < 250; i++)
+        {
+            var request = criteria with { Nature = (Nature)n, Mutations = mutation };
+            uint pid = unchecked(i * 0x9E3779B9u);
+            APILegality.IsClassicPIDNatureSatisfied(request, pid).Should().Be(request.IsSatisfiedNature(pid));
+            checks++;
+        }
+        Console.WriteLine($"Gen4 grass nature hotloop keys={count} accepted={fast.Count(x => x)} extraChecks={checks} baselineMs={baselineMs:F3} fastMs={fastMs:F3} baselineAllocatedBytes={baselineBytes} fastAllocatedBytes={fastBytes}");
+    }
+
+    [Fact]
+    public static void ClassicPIDNatureHotLoopFullSeedAudit()
+    {
+        // Historical event PIDs are not limited to the Gen4 shiny XOR domain.
+        // Compare every 16-bit LCRNG origin for multiple fixed natures,
+        // including adjusted PID high bits and both specified-nature guards.
+        int checks = 0;
+        foreach (var nature in new[] { Nature.Hardy, Nature.Modest, Nature.Timid, Nature.Quiet, Nature.Quirky })
+        {
+            var criteria = EncounterCriteria.Unrestricted with { Nature = nature, Mutations = 0 };
+            for (uint seed = 0; seed <= ushort.MaxValue; seed++)
+            {
+                uint state = seed;
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                for (int shape = 0; shape < 2; shape++)
+                {
+                    uint candidate = pid ^ ((uint)shape << 31);
+                    if (criteria.IsSatisfiedNature(candidate) != APILegality.IsClassicPIDNatureSatisfied(criteria, candidate))
+                        throw new InvalidOperationException($"Nature mismatch seed={seed:X4} pid={candidate:X8} nature={nature}");
+                    checks++;
+                }
+            }
+        }
+        // Preserve the exact old short-circuit semantics for mutation flags
+        // and unspecified natures as used by historical event/egg loops.
+        foreach (var mutation in Enum.GetValues<EncounterMutation>())
+        for (int n = 0; n <= 25; n++)
+        for (uint i = 0; i < 250; i++)
+        {
+            var criteria = EncounterCriteria.Unrestricted with { Nature = (Nature)n, Mutations = mutation };
+            uint pid = unchecked(i * 0x9E3779B9u);
+            bool expected = !criteria.IsSpecifiedNature() || criteria.IsSatisfiedNature(pid);
+            bool actual = !criteria.IsSpecifiedNature() || APILegality.IsClassicPIDNatureSatisfied(criteria, pid);
+            if (expected != actual)
+                throw new InvalidOperationException($"Guarded nature mismatch pid={pid:X8} nature={n} mutation={mutation}");
+            checks++;
+        }
+        Console.WriteLine($"Classic PID nature audit comparisons={checks}");
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
