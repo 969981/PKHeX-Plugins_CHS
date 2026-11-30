@@ -1962,6 +1962,85 @@ public static class APILegality
         return null;
     }
 
+    // Research-only fixed-identity shiny search. Every shiny PID key is
+    // visited; native J/K frame and final source legality are mandatory.
+    internal static PK4? TryGenerateGen4GrassMethodJKBestShiny(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int pidKeys, out int searched)
+    {
+        pidKeys = searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None ||
+            enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown ||
+            enc.Form != 0 || PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || criteria.Shiny != Shiny.Always ||
+            !criteria.IsSpecifiedNature() || criteria.IV_HP != 31 ||
+            criteria.IV_DEF != 31 || criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if ((hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+        CheckSearchBudget();
+        var pi = PersonalTable.HGSS[enc.Species];
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        PK4? best = null;
+        int bestScore = -1;
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            if ((key & 1023) == 0)
+                CheckSearchBudget();
+            pidKeys++;
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (!criteria.IsSatisfiedNature(pid) ||
+                criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)) ||
+                criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(pid, pi.Gender)))
+                continue;
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int i = 0; i < count; i++)
+            {
+                searched++;
+                uint origin = seeds[i];
+                uint state = origin;
+                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                    continue;
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
+                    criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
+                    criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                    continue;
+                int score = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int value = (int)((iv >> (stat * 5)) & 31);
+                    score += value + (value == 31 ? 256 : 0);
+                }
+                if (score <= bestScore)
+                    continue;
+                var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+                if (!lead.IsValid)
+                    continue;
+                var request = criteria with
+                {
+                    IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                    IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                    IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                };
+                var pk = TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out _);
+                if (pk is null)
+                    continue;
+                best = pk;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();

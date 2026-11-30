@@ -2052,6 +2052,119 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4GrassMethodJKFixedIdentityShinyAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var watch = Stopwatch.StartNew();
+        int total = 0, found = 0, misses = 0, maxStates = 0;
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            foreach (var nature in new[] { Nature.Modest, Nature.Timid })
+            for (int mask = 0; mask < 4; mask++)
+            {
+                var target = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Always, Nature = nature,
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var candidate = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, target, out int keys, out int states);
+                keys.Should().Be(524288);
+                states.Should().BeGreaterThan(0);
+                maxStates = System.Math.Max(maxStates, states);
+
+                // Ordering oracle: enumerate IV vectors without encounter
+                // frame pruning, then try them in descending score order.
+                // Shares pinned reversal and exact legality, not independent
+                // evidence for the native J/K frame implementation.
+                var raw = new HashSet<uint>();
+                uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+                var seeds = new uint[LCRNG.MaxCountSeedsIV];
+                for (uint low = 0; low < 65536; low++)
+                for (uint x = 0; x < 8; x++)
+                {
+                    uint high = low ^ xor ^ x;
+                    uint pid = (high << 16) | low;
+                    if (pid % 25 != (uint)nature)
+                        continue;
+                    int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+                    for (int i = 0; i < count; i++)
+                    {
+                        uint state = seeds[i];
+                        if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                            continue;
+                        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                        if ((mask & 1) != 0 && ((iv >> 5) & 31) != 0 ||
+                            (mask & 2) != 0 && ((iv >> 15) & 31) != 0)
+                            continue;
+                        raw.Add(iv);
+                    }
+                }
+                int expected = -1;
+                foreach (uint iv in raw.OrderByDescending(Score))
+                {
+                    var request = target with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    var pk = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out _);
+                    if (pk is null)
+                        continue;
+                    expected = Score(iv);
+                    break;
+                }
+                (candidate is null ? -1 : Score(candidate.IV32)).Should().Be(expected, $"version {version} nature {nature} mask {mask}");
+                total++;
+                if (candidate is null)
+                {
+                    misses++;
+                    System.Console.WriteLine($"Gen4 grass JK fixed shiny version={version} nature={nature} mask={mask} noLegalFrame raw={raw.Count}");
+                    continue;
+                }
+                candidate.ID32.Should().Be(trainer.ID32);
+                candidate.IsShiny.Should().BeTrue();
+                candidate.Nature.Should().Be(nature);
+                if ((mask & 1) != 0) candidate.IV_ATK.Should().Be(0);
+                if ((mask & 2) != 0) candidate.IV_SPE.Should().Be(0);
+                MethodFinder.Analyze(candidate).Type.Should().Be(PIDType.Method_1);
+                var la = new LegalityAnalysis(candidate);
+                la.Valid.Should().BeTrue(la.Report());
+                la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+                found++;
+                System.Console.WriteLine($"Gen4 grass JK fixed shiny version={version} nature={nature} mask={mask} score={expected} raw={raw.Count} states={states}");
+            }
+        }
+        total.Should().Be(16);
+        found.Should().BeGreaterThan(0);
+        (found + misses).Should().Be(total);
+        System.Console.WriteLine($"Gen4 grass JK fixed shiny total={total} found={found} misses={misses} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+
+        static int Score(uint iv)
+        {
+            int score = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int value = (int)((iv >> (stat * 5)) & 31);
+                score += value + (value == 31 ? 256 : 0);
+            }
+            return score;
+        }
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
