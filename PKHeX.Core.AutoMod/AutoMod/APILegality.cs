@@ -3318,7 +3318,12 @@ public static class APILegality
         pid = 0;
         candidates = 0;
         if (criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
-            criteria.Mutations != 0 || ratio is 0 or 254 or 255)
+            criteria.Mutations != 0)
+            return false;
+        // Fixed ratios are independent of the PID low byte; reject a contradictory
+        // explicit gender before entering the ordinary search.
+        if ((ratio is 0 or 254 or 255) && criteria.IsSpecifiedGender() &&
+            !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(0, ratio)))
             return false;
         uint identityXor = (id32 & 0xFFFF) ^ (id32 >> 16);
         for (uint offset = 0; offset < 256; offset++)
