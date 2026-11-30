@@ -1793,22 +1793,35 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             probe.PID = 1;
             probe.RefreshAbility(1);
             slots[species] = (first, probe.Ability, firstNumber, probe.AbilityNumber);
-            var target = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
-            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(
-                target, trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+            // A default male probe omits female-only evolution branches.
+            // Probe each PID-derived gender admitted by the current base form.
+            var ratio = PersonalTable.HGSS[species].Gender;
+            byte lowGender = EntityGender.GetFromPIDAndRatio(0u, ratio);
+            byte highGender = EntityGender.GetFromPIDAndRatio(255u, ratio);
+            foreach (uint representativePID in lowGender == highGender ? new uint[] { 0u } : new uint[] { 0u, 255u })
             {
-                if (enc.Version != version || enc.Species == species)
-                    continue;
-                bool ordinary = enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
-                    !enc.Parent.IsCoronetFeebasArea &&
-                    (enc.Type == SlotType4.Grass && enc.LevelMin == enc.LevelMax &&
-                        !(hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
-                     APILegality.IsOrdinaryGen4WaterAttributeSlot(enc));
-                pairs.Add((enc.Species, enc.Form, species, ordinary));
+                var target = new PK4 { Species = species, Version = version, CurrentLevel = 100,
+                    PID = representativePID, Gender = EntityGender.GetFromPIDAndRatio(representativePID, ratio) };
+                foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(
+                    target, trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+                {
+                    if (enc.Version != version || enc.Species == species)
+                        continue;
+                    bool ordinary = enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
+                        !enc.Parent.IsCoronetFeebasArea &&
+                        (enc.Type == SlotType4.Grass && enc.LevelMin == enc.LevelMax &&
+                            !(hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
+                         APILegality.IsOrdinaryGen4WaterAttributeSlot(enc));
+                    pairs.Add((enc.Species, enc.Form, species, ordinary));
+                }
             }
         }
 
         Assert.NotEmpty(pairs);
+        // The K12 native witnesses independently establish this female-only
+        // pair in D/P/Pt, so it must be visible in the candidate inventory.
+        if (!hgss)
+            Assert.Contains(pairs, p => p.Caught == 361 && p.Current == 478 && p.Ordinary);
         int singleToDual = 0, dualToSingle = 0, changedSlots = 0, differentRatio = 0, formDependent = 0;
         var grouped = pairs.GroupBy(p => (p.Caught, p.Form, p.Current))
             .OrderBy(g => g.Key.Caught).ThenBy(g => g.Key.Form).ThenBy(g => g.Key.Current);
@@ -1906,7 +1919,12 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 if (!final.Valid || !Equals(final.EncounterOriginal, enc))
                     continue;
                 Assert.Equal(source.PID, evolved.PID);
-                Assert.Equal(source.IV32, evolved.IV32);
+                // PK4 packs IsEgg and IsNicknamed into bits 30/31.
+                // Evolution fixture deliberately sets a nickname; compare
+                // only the six IV fields and validate metadata separately.
+                Assert.Equal(source.IV32 & 0x3FFFFFFFu, evolved.IV32 & 0x3FFFFFFFu);
+                Assert.Equal(source.IsEgg, evolved.IsEgg);
+                Assert.True(evolved.IsNicknamed);
                 Assert.Equal(source.MetLevel, evolved.MetLevel);
                 Assert.Equal(source.ID32, evolved.ID32);
                 Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(evolved).Type);
