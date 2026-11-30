@@ -97,6 +97,8 @@ public partial class BoxReportGenerator
         int? totalCount, SaveFile sav, CancellationToken cancellationToken, IProgress<int>? progress)
     {
         if (totalCount < 0) throw new ArgumentOutOfRangeException(nameof(totalCount));
+        if (_options.ExportPDF && _options.PdfVolumeEntryLimit < 0)
+            throw new ArgumentOutOfRangeException(nameof(_options.PdfVolumeEntryLimit));
         cancellationToken.ThrowIfCancellationRequested();
         _warnings.Clear();
         _assetsFolder = null;
@@ -243,6 +245,17 @@ public partial class BoxReportGenerator
                 return result;
             }
 
+            // PDF volume rendering is opt-in and retains only a single batch.
+            if (_options.ExportPDF && _options.PdfVolumeEntryLimit > 0 &&
+                !_options.ExportMarkdown && !_options.ExportExcel && !_options.ExportDOCX && !_options.ExportPNG)
+            {
+                GenerateStreamingPdfVolumes(CollectEntries(), reportStem, summary,
+                    () => progress?.Report(80), result.GeneratedFiles, cancellationToken);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
             var entries = new List<PokemonReportEntry>();
             foreach (var entry in CollectEntries())
                 entries.Add(entry);
@@ -287,9 +300,15 @@ public partial class BoxReportGenerator
             if (_options.ExportPDF)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
-                WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
-                result.GeneratedFiles.Add(pdfPath);
+                if (_options.PdfVolumeEntryLimit > 0)
+                    GenerateStreamingPdfVolumes(entries, reportStem, summary, () => { },
+                        result.GeneratedFiles, cancellationToken);
+                else
+                {
+                    var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
+                    WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
+                    result.GeneratedFiles.Add(pdfPath);
+                }
                 ReportFormatProgress();
             }
 

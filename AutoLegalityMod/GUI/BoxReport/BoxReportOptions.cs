@@ -101,6 +101,9 @@ public class BoxReportOptions
     /// <summary>PDF layout preference / PDF 性能策略</summary>
     public PdfPerformanceStrategy PdfStrategy { get; set; } = PdfPerformanceStrategy.Automatic;
 
+    /// <summary>PDF entries per volume; zero preserves the single-file report. / 每卷条目数，0 为单文件。</summary>
+    public int PdfVolumeEntryLimit { get; set; }
+
 
 
     /// <summary>Export as DOCX document / 导出为 DOCX 文档</summary>
