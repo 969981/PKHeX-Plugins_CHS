@@ -25,6 +25,62 @@ public class BoxReportGeneratorTests
 {
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
+    [Theory]
+    [InlineData(ImageReportLayout.Grid, false)]
+    [InlineData(ImageReportLayout.Grid, true)]
+    [InlineData(ImageReportLayout.SingleColumn, false)]
+    [InlineData(ImageReportLayout.SingleColumn, true)]
+    public void ImagePageCapacity_RespectsLayoutAndAdvancedFields(ImageReportLayout layout, bool advanced)
+    {
+        var options = new BoxReportOptions { ImageLayout = layout, IncludeSummary = true };
+        if (advanced)
+            options.AdvancedFields = ReportAdvancedFields.Identity | ReportAdvancedFields.Rng |
+                ReportAdvancedFields.Encounter | ReportAdvancedFields.DetailedLegality;
+        var generator = new BoxReportGenerator(options, Path.GetTempPath());
+        int capacity = generator.GetImagePageCapacity(true);
+        int columns = layout == ImageReportLayout.Grid ? 3 : 1;
+        int width = columns == 3 ? 1410 : 936;
+        int cardHeight = advanced ? 408 : 300;
+        int rows = capacity / columns;
+        int height = 158 + 36 + cardHeight * rows + 12 * (rows - 1);
+        capacity.Should().BePositive();
+        (capacity % columns).Should().Be(0);
+        height.Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxDimension);
+        ((long)width * height * 4).Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxBitmapBytes);
+    }
+
+    [Fact]
+    public void GenerateReport_PNG_OverCapacityPublishesNumberedBoundedPages()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportPNG = true, IncludeSummary = false,
+                IncludeSprite = false, IncludeBasicInfo = false, IncludeMoves = false,
+                IncludeAdditionalInfo = false, IncludeGameSpecific = false, IncludeRibbons = false,
+                ImageLayout = ImageReportLayout.SingleColumn,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            int capacity = generator.GetImagePageCapacity(false);
+            var input = Enumerable.Range(0, capacity + 1).Select(_ => CreateTestPikachu()).ToList();
+            var result = generator.GenerateReport(input, CreateBlankSave());
+            result.ProcessedCount.Should().Be(capacity + 1);
+            result.FailedCount.Should().Be(0);
+            result.GeneratedFiles.Should().HaveCount(2);
+            result.GeneratedFiles[0].Should().EndWith("_part001.png");
+            result.GeneratedFiles[1].Should().EndWith("_part002.png");
+            using var first = Image.FromFile(result.GeneratedFiles[0]);
+            using var second = Image.FromFile(result.GeneratedFiles[1]);
+            first.Height.Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxDimension);
+            ((long)first.Width * first.Height * 4).Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxBitmapBytes);
+            second.Height.Should().Be(86 + 36 + 300);
+            second.Width.Should().Be(first.Width);
+        }
+        finally { directory.Delete(true); }
+    }
+
     private sealed class InlineReportProgress(Action<int> callback) : IProgress<int>
     {
         public void Report(int value) => callback(value);
