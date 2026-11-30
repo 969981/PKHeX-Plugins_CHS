@@ -1,0 +1,68 @@
+name: Box report extreme PDF pipeline
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoLegalityMod/GUI/BoxReport/QuestPdfImageCache.cs'
+      - '.github/workflows/box-report-extreme-pdf.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extreme:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [10000, 25000]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: pdf
+      BOX_REPORT_MODE: pipeline
+      BOX_REPORT_FIXTURE: mixed
+      BOX_REPORT_COUNT: ${{ matrix.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Stress fast and low-memory PDF layouts
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'pdf-extreme'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          foreach ($repeat in 1..2) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            $order = if ($repeat -eq 1) { @('LowMemory','Fast') } else { @('Fast','LowMemory') }
+            foreach ($strategy in $order) {
+              $env:BOX_REPORT_PDF_STRATEGY = $strategy
+              dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $csv = Join-Path $env:BOX_REPORT_RESULTS "pdf-pipeline-$env:BOX_REPORT_COUNT-$strategy-$repeat.csv"
+              if (!(Test-Path $csv)) { throw "Missing $csv" }
+              Get-Content $csv
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter 'pdf-pipeline-*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 4) { throw 'Incomplete stress matrix' }
+          if (@($rows.pages | Sort-Object -Unique).Count -ne 1 -or @($rows.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw 'PDF content mismatch' }
+          foreach ($row in $rows) {
+            if ([int]$row.entries -ne [int]$row.count) { throw 'Missing entries' }
+            $expected = if ($row.strategy -eq 'Fast') { 'LazyWithCache' } else { 'Lazy' }
+            if ($row.layout -ne $expected) { throw 'Unexpected layout' }
+          }
+          $rows | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'summary.csv') -NoTypeInformation
+          $rows | Format-Table count,strategy,elapsed_ms,managed_allocated_bytes,sampled_peak_working_set_bytes,file_bytes,pages
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extreme-pdf-${{ matrix.count }}
+          path: pdf-extreme
+          if-no-files-found: warn

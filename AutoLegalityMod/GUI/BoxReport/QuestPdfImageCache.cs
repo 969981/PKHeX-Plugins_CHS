@@ -4,28 +4,63 @@ using PdfImage = QuestPDF.Infrastructure.Image;
 
 namespace AutoModPlugins.GUI;
 
-/// <summary>Document-local shared QuestPDF images. Source bitmaps remain owned by their caller.</summary>
+/// <summary>Document-local native image cache. Only joint exports retain a separate PNG byte store.</summary>
 internal sealed class QuestPdfImageCache
 {
-    private readonly ReportImageCache _png;
+    private readonly ReportImageEncodingCache? _shared;
+    private readonly Dictionary<int, PdfImage> _sharedImages = [];
+    private readonly Dictionary<DrawingImage, PdfImage> _byReference = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ReportImageHash, PdfImage> _byContent = [];
+    private readonly ReportPngEncoder _encoder = new();
+    private int _encodingCount;
 
     internal QuestPdfImageCache(ReportImageEncodingCache? encoding = null)
     {
-        _png = new ReportImageCache(encoding);
+        _shared = encoding;
     }
-    private readonly Dictionary<int, PdfImage> _images = new();
 
-    internal int EncodingCount => _png.EncodingCount;
-    internal int SharedImageCount => _images.Count;
+    internal int EncodingCount => _shared?.EncodingCount ?? _encodingCount;
+    internal int SharedImageCount => _shared is null ? _byContent.Count : _sharedImages.Count;
+
+    // Counts only the separate managed PNG store, not QuestPDF's own native/managed resources.
+    internal long RetainedPngPayloadBytes
+    {
+        get
+        {
+            long total = 0;
+            if (_shared is not null)
+                foreach (var bytes in _shared.Media)
+                    total += bytes.Length;
+            return total;
+        }
+    }
 
     internal PdfImage GetOrAdd(DrawingImage image)
     {
-        var id = _png.GetOrAdd(image);
-        if (_images.TryGetValue(id, out var shared))
-            return shared;
+        if (_shared is not null)
+        {
+            int id = _shared.GetOrAdd(image);
+            if (_sharedImages.TryGetValue(id, out var existing))
+                return existing;
 
-        shared = PdfImage.FromBinaryData(_png.Media[id - 1]);
-        _images.Add(id, shared);
-        return shared;
+            var shared = PdfImage.FromBinaryData(_shared.Media[id - 1]);
+            _sharedImages.Add(id, shared);
+            return shared;
+        }
+
+        if (_byReference.TryGetValue(image, out var decoded))
+            return decoded;
+
+        var encoded = _encoder.Encode(image, out var hash);
+        _encodingCount++;
+        if (!_byContent.TryGetValue(hash, out decoded))
+        {
+            // QuestPDF receives an independent array; scratch memory may be overwritten.
+            // We do not retain that array in a second managed media index.
+            decoded = PdfImage.FromBinaryData(encoded.ToArray());
+            _byContent.Add(hash, decoded);
+        }
+        _byReference.Add(image, decoded);
+        return decoded;
     }
 }
