@@ -1235,6 +1235,114 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
     }
 
     [Fact]
+    public static void WildShinyAllHiddenPowerNativeOptimumAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0, hits = 0, impossible = 0, misses = 0, builds = 0, warm = 0;
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod })
+            {
+                ushort species = type == SlotType4.Grass ? (hgss ? (ushort)16 : (ushort)399) :
+                    type == SlotType4.Surf ? (ushort)72 : (ushort)129;
+                var enc = EncounterMovesetGenerator.GenerateEncounters(new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                    .First(e => e.Species == species && e.Version == version && e.Type == type &&
+                        e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        !e.Parent.IsCoronetFeebasArea && (type == SlotType4.Grass
+                            ? e.LevelMin == e.LevelMax && !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e))
+                            : (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                              (type != SlotType4.Surf || e.LevelMin < e.LevelMax)));
+                foreach (var (atk, spe) in new (sbyte, sbyte)[] { (0, 0), (31, 31), (0, 31), (31, 0) })
+                // Poison first: impossible with both hard zeroes, including cold cache.
+                foreach (sbyte hp in Enumerable.Range(0, 16).Select(i => (sbyte)((i + 2) % 16)))
+                {
+                    byte level = hp % 2 == 0 ? enc.LevelMin : enc.LevelMax;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Always, Nature = Nature.Timid, Ability = AbilityPermission.OnlySecond,
+                        IV_HP = 31, IV_ATK = atk, IV_DEF = 31, IV_SPE = spe, IV_SPA = 31, IV_SPD = 31,
+                        HiddenPowerType = hp, LevelMin = level, LevelMax = level, Mutations = 0,
+                    };
+                    // Native HP predicate over every admissible parity assignment.
+                    bool possible = false;
+                    for (int p = 0; p < 64; p++)
+                    {
+                        if (atk == 0 && (p & 2) != 0 || spe == 0 && (p & 8) != 0) continue;
+                        uint packed = 0;
+                        for (int stat = 0; stat < 6; stat++)
+                            packed |= (uint)((p >> stat) & 1) << (stat * 5);
+                        if (request.IsSatisfiedHiddenPower(packed)) { possible = true; break; }
+                    }
+                    bool cacheHit;
+                    int keys, vectors;
+                    var watch = Stopwatch.StartNew();
+                    var pk = type switch
+                    {
+                        SlotType4.Grass => APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request, out cacheHit, out keys, out vectors),
+                        SlotType4.Surf => APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, trainer, request, out cacheHit, out keys, out vectors),
+                        _ => APILegality.TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, trainer, request, out cacheHit, out keys, out vectors),
+                    };
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    cases++;
+                    if (!possible)
+                    {
+                        pk.Should().BeNull();
+                        cacheHit.Should().BeFalse();
+                        keys.Should().Be(0);
+                        vectors.Should().Be(0);
+                        impossible++;
+                        continue;
+                    }
+                    if (cacheHit) { keys.Should().Be(0); warm++; }
+                    else { keys.Should().Be(524288); builds++; }
+                    // Full PID enumeration independently verifies both hits and misses.
+                    int expected = FullSurfScore(enc, trainer, request);
+                    (pk is null ? -1 : Score(pk)).Should().Be(expected,
+                        $"version={version} type={type} atk={atk} spe={spe} hp={hp}");
+                    if (pk is null)
+                    {
+                        misses++;
+                    }
+                    else
+                    {
+                        hits++;
+                        pk.ID32.Should().Be(trainer.ID32);
+                        pk.IsShiny.Should().BeTrue();
+                        pk.Nature.Should().Be(request.Nature);
+                        if (atk == 0) pk.IV_ATK.Should().Be(0);
+                        if (spe == 0) pk.IV_SPE.Should().Be(0);
+                        (pk.PID & 1).Should().Be(1u);
+                        pk.MetLevel.Should().Be(level);
+                        request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                        var la = new LegalityAnalysis(pk);
+                        la.Valid.Should().BeTrue(la.Report());
+                        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                        matched.Version.Should().Be(version);
+                        matched.Location.Should().Be(enc.Location);
+                        matched.Type.Should().Be(type);
+                    }
+                    Console.WriteLine($"Gen4 shiny all HP version={version} type={type} atk={atk} spe={spe} hp={hp} score={expected} keys={keys} vectors={vectors} ms={ms:F3}");
+                }
+            }
+        }
+        cases.Should().Be(960);
+        impossible.Should().Be(195);
+        (hits + misses).Should().Be(765);
+        builds.Should().Be(1);
+        warm.Should().Be(764);
+        Console.WriteLine($"Gen4 shiny all HP total={cases} hits={hits} misses={misses} impossible={impossible} builds={builds} warm={warm}");
+    }
+
+    [Fact]
     public static void WildAllHiddenPowerNativeOptimumAudit()
     {
         using var settings = APILegality.EnterSettingsScope();
