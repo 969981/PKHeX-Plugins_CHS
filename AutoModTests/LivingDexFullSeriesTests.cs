@@ -1462,6 +1462,77 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4StaticMethod1ExactReversalAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        // Real native encounter definitions from the pinned Core data.
+        var encounters = new[]
+        {
+            new EncounterStatic4(DPPt) { Species = 480, Level = 50, Location = 89, GroundTile = GroundTileAllowed.Cave },
+            new EncounterStatic4(DPPt) { Species = 482, Level = 50, Location = 88, GroundTile = GroundTileAllowed.Cave },
+            new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave },
+            new EncounterStatic4(HG) { Species = 250, Level = 45, Location = 205, GroundTile = GroundTileAllowed.Building },
+        };
+        int total = 0, maxSearched = 0, negative = 0;
+        var watch = Stopwatch.StartNew();
+        foreach (var enc in encounters)
+        {
+            var version = enc.Version == DPPt ? Pt : HG;
+            for (uint i = 0; i < 64; i++)
+            {
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u);
+                var state = seed;
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                foreach (bool shiny in new[] { false, true })
+                {
+                    // Synthetic test identities chosen to exercise both branches.
+                    const ushort tid = 12345;
+                    ushort sid = (ushort)(tid ^ (pid >> 16) ^ (pid & 0xFFFF) ^ (shiny ? 0u : 8u));
+                    var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = sid };
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = (Nature)(pid % 25),
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    var candidate = APILegality.TryGenerateGen4StaticMethod1Exact(enc, trainer, request, out int searched);
+                    candidate.Should().NotBeNull($"species {enc.Species} seed {seed:X8} shiny {shiny}");
+                    var pk = candidate!;
+                    pk.IsShiny.Should().Be(shiny);
+                    pk.ID32.Should().Be(trainer.ID32);
+                    pk.Nature.Should().Be(request.Nature);
+                    (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                    MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                    var legality = new LegalityAnalysis(pk);
+                    legality.Valid.Should().BeTrue(legality.Report());
+                    var matched = legality.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which;
+                    matched.Location.Should().Be(enc.Location);
+                    matched.Species.Should().Be(enc.Species);
+                    searched.Should().BeInRange(1, 6);
+                    maxSearched = System.Math.Max(maxSearched, searched);
+                    total++;
+                    if (i == 0)
+                    {
+                        // At most six states: there must be a missing nature.
+                        var unavailable = Enumerable.Range(0,25).Select(n => (Nature)n).First(n =>
+                            APILegality.TryGenerateGen4StaticMethod1Exact(enc, trainer, request with { Nature = n }, out _) is null);
+                        APILegality.TryGenerateGen4StaticMethod1Exact(enc, trainer, request with { Nature = unavailable }, out int exhausted).Should().BeNull();
+                        exhausted.Should().BeInRange(1,6);
+                        negative++;
+                    }
+                }
+            }
+        }
+        total.Should().Be(512);
+        negative.Should().Be(8);
+        System.Console.WriteLine($"Gen4 Method1 static exact total={total} negative={negative} maxSearched={maxSearched} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
