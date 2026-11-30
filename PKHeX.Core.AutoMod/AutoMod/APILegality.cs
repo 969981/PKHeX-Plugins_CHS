@@ -645,7 +645,7 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
-            // Extend the two studied ordinary grass slots across their
+            // Extend only the audited ordinary grass slots across their
             // corresponding game families. Exact helpers still verify the
             // actual version, frame, criteria and fixed level; no evolution,
             // transfer or special slot is admitted.
@@ -655,8 +655,7 @@ public static class APILegality
                 enc is EncounterSlot4 grass && grass.Species == set.Species && grass.Form == set.Form &&
                 grass.Type == SlotType4.Grass && grass.LevelMin == grass.LevelMax &&
                 grass.FixedBall == Ball.None && !grass.IsRerollMinimum31 &&
-                (grass is { Version: GameVersion.D or GameVersion.P or GameVersion.Pt, Species: 399, Location: 16, SlotNumber: 1, LevelMin: 2 } ||
-                 grass is { Version: GameVersion.HG or GameVersion.SS, Species: 16, Location: 149, SlotNumber: 0, LevelMin: 2 }) &&
+                IsVerifiedGen4GrassSlot(grass) &&
                 requestedCriteria.IsSpecifiedIVsAll() &&
                 requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
                 requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
@@ -1887,6 +1886,28 @@ public static class APILegality
     // Research-only Method J/K regular fixed-level grass encounters.
     // The PID/IV relationship is Method 1, but the origin must also admit
     // a valid J/K encounter frame. Do not use random fallback on a miss.
+    // Explicit slot allowlist from the five-version dual-Core exact and
+    // optimum audits. Do not widen to random levels or untested slot types.
+    private static bool IsVerifiedGen4GrassSlot(EncounterSlot4 enc)
+    {
+        var key = (enc.Species, enc.Location, enc.SlotNumber, enc.LevelMin);
+        if (enc.Version is GameVersion.D or GameVersion.P or GameVersion.Pt)
+        {
+            if (key is (399, 16, 1, 2) or (399, 17, 1, 3) or
+                (396, 16, 0, 2) or (396, 17, 2, 4) or
+                (403, 17, 0, 3) or (403, 18, 1, 4))
+                return true;
+            return enc.Version == GameVersion.Pt
+                ? key is (401, 16, 3, 3) or (401, 17, 3, 3)
+                : key is (401, 17, 3, 3) or (401, 18, 3, 4);
+        }
+        return enc.Version is (GameVersion.HG or GameVersion.SS) &&
+            key is ((16, 149, 0, 2) or (16, 150, 1, 3) or
+                (19, 149, 1, 2) or (19, 151, 1, 5) or
+                (161, 149, 4, 3) or (161, 177, 1, 3) or
+                (163, 149, 0, 2) or (163, 150, 0, 3));
+    }
+
     internal static PK4? TryGenerateGen4GrassMethodJKExact(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
     {
