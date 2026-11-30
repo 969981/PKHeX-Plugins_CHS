@@ -85,6 +85,43 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
         cache.Media.Should().ContainSingle();
     }
 
+    [Fact]
+    public void ExcelExport_NoAvailableSprites_DoesNotCreateDanglingDrawing()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions { IncludeSprite = true, ExcelIncludeImages = true };
+            var generator = new BoxReportGenerator(options, dir.FullName);
+            var path = Path.Combine(dir.FullName, "empty-images.xlsx");
+            typeof(BoxReportGenerator).GetMethod("GenerateExcel",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(generator, [CreateTestEntries(), path, null]);
+            using var zip = ZipFile.OpenRead(path);
+            using var sheetStream = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            XDocument.Load(sheetStream).Descendants().Where(e => e.Name.LocalName == "drawing").Should().BeEmpty();
+            zip.GetEntry("xl/worksheets/_rels/sheet1.xml.rels").Should().BeNull();
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void SharedStringTable_TracksReferenceCountAndPreservesWhitespace()
+    {
+        var sst = new SharedStringTable();
+        sst.GetIndex(" spaced ");
+        sst.GetIndex(" spaced ");
+        sst.GetIndex("different");
+        using var writer = new StringWriter();
+        sst.WriteXml(writer);
+        var xml = XDocument.Parse(writer.ToString());
+        ((string?)xml.Root!.Attribute("count")).Should().Be("3");
+        ((string?)xml.Root.Attribute("uniqueCount")).Should().Be("2");
+        var first = xml.Descendants().First(e => e.Name.LocalName == "t");
+        first.Value.Should().Be(" spaced ");
+        ((string?)first.Attribute(XNamespace.Xml + "space")).Should().Be("preserve");
+    }
+
     #region Test Data Helpers
 
     private static PokemonReportEntry CreateEntry(
