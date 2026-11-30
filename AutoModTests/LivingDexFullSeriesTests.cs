@@ -1836,6 +1836,84 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4GrassMethodJKExactReversalAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        int total = 0, negatives = 0, maxStates = 0;
+        var watch = Stopwatch.StartNew();
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            var pi = PersonalTable.HGSS[species];
+            for (uint i = 0; i < 32; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u);
+                // Existing Core's ordinary forward generator supplies a
+                // known attainable frame; independent reverse must recover
+                // the exact build without an unbounded exact random search.
+                if (version == HG)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.RefreshAbility((int)(source.PID & 1));
+                source.RefreshChecksum();
+                var sourceLa = new LegalityAnalysis(source);
+                sourceLa.Valid.Should().BeTrue(sourceLa.Report());
+                uint iv = source.IV32 & 0x3FFFFFFF;
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = source.IsShiny ? Shiny.Always : Shiny.Never, Nature = source.Nature,
+                    Gender = (Gender)source.Gender,
+                    Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                    IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                    IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                };
+                var candidate = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out int states);
+                candidate.Should().NotBeNull($"version {version} seed {seed:X8}");
+                var pk = candidate!;
+                pk.ID32.Should().Be(trainer.ID32);
+                pk.IsShiny.Should().Be(source.IsShiny);
+                pk.Gender.Should().Be(source.Gender);
+                pk.Nature.Should().Be(source.Nature);
+                (pk.PID & 1).Should().Be(source.PID & 1);
+                (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                var la = new LegalityAnalysis(pk);
+                la.Valid.Should().BeTrue(la.Report());
+                var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                matched.Location.Should().Be(enc.Location);
+                matched.Version.Should().Be(version);
+                states.Should().BeInRange(1,6);
+                maxStates = System.Math.Max(maxStates, states);
+                total++;
+                if (i == 0)
+                {
+                    var impossible = Enumerable.Range(0,25).Select(n => (Nature)n).First(n =>
+                        APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request with { Nature = n }, out _) is null);
+                    APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request with { Nature = impossible }, out int exhausted).Should().BeNull();
+                    exhausted.Should().BeInRange(1,6);
+                    negatives++;
+                }
+            }
+            System.Console.WriteLine($"Gen4 grass JK version={version} species={species} location={enc.Location} slot={enc.SlotNumber} level={enc.LevelMin}");
+        }
+        total.Should().Be(64);
+        negatives.Should().Be(2);
+        System.Console.WriteLine($"Gen4 grass JK exact total={total} negative={negatives} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
