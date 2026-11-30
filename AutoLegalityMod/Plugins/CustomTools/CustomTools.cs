@@ -103,6 +103,9 @@ public partial class CustomTools : AutoModPlugin
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
         legalizationMenu.DropDownItems.Add(smartStatMenu);
+        var hyperTrainingMenu = new ToolStripMenuItem("一键合法极限训练") { Name = "Menu_LegalHyperTrainingBoxes" };
+        hyperTrainingMenu.Click += (_, _) => RunHyperTrainingBatch();
+        legalizationMenu.DropDownItems.Add(hyperTrainingMenu);
 
         // Cleanup & Repair: metadata maintenance.
         var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.icon_random_date };
