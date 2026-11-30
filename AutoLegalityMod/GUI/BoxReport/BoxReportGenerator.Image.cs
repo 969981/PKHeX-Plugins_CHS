@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Linq;
+using System.IO;
+using System.Threading;
 using System.Drawing.Text;
 
 namespace AutoModPlugins.GUI;
@@ -14,24 +16,65 @@ public partial class BoxReportGenerator
     /// Generates an image report in the selected bitmap format.
     /// 按所选位图格式生成图片报告。
     /// </summary>
-    private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    internal const int ImageMaxDimension = 8192;
+    internal const long ImageMaxBitmapBytes = 48L * 1024 * 1024;
+    private const int ImageMargin = 18;
+    private const int ImageGap = 12;
+
+    private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary)
+    {
+        int columns = _options.ImageLayout == ImageReportLayout.SingleColumn ? 1 : 3;
+        int cardWidth = columns == 1 ? 900 : 450;
+        int cardHeight = 300 + GetAdvancedImageHeight();
+        int headerHeight = hasSummary && _options.IncludeSummary ? 158 : 86;
+        int width = ImageMargin * 2 + cardWidth * columns + ImageGap * (columns - 1);
+        return (cardWidth, cardHeight, columns, headerHeight, width);
+    }
+
+    internal int GetImagePageCapacity(bool hasSummary)
+    {
+        var geometry = GetImageGeometry(hasSummary);
+        long maxHeight = Math.Min(ImageMaxDimension, ImageMaxBitmapBytes / (geometry.Width * 4L));
+        long rows = (maxHeight - geometry.HeaderHeight - 2 * ImageMargin + ImageGap) /
+            (geometry.CardHeight + ImageGap);
+        if (rows < 1 || geometry.Width > ImageMaxDimension)
+            throw new InvalidOperationException("Image card exceeds page bitmap limits.");
+        return checked((int)rows * geometry.Columns);
+    }
+
+    private void GenerateImagePages(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
+        List<string> publishedFiles, CancellationToken cancellationToken)
+    {
+        int capacity = GetImagePageCapacity(summary != null);
+        int pageCount = Math.Max(1, (int)((entries.Count + (long)capacity - 1) / capacity));
+        for (int page = 0; page < pageCount; page++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int start = page * capacity;
+            int count = Math.Min(capacity, entries.Count - start);
+            var pagePath = pageCount == 1 ? path : Path.Combine(Path.GetDirectoryName(path) ?? "",
+                $"{Path.GetFileNameWithoutExtension(path)}_part{page + 1:D3}{Path.GetExtension(path)}");
+            WriteReportFile(pagePath, temp => GenerateImage(entries, temp, summary, start, count, pageCount > 1, cancellationToken), cancellationToken);
+            publishedFiles.Add(pagePath);
+        }
+    }
+
+    private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
+        int start, int count, bool split, CancellationToken cancellationToken)
     {
         var text = ReportText;
-        // Card dimensions - larger for more detailed info
-        int cardWidth = _options.ImageLayout == ImageReportLayout.SingleColumn ? 900 : 450;
-        int cardHeight = 300 + GetAdvancedImageHeight();
+        var (cardWidth, cardHeight, columns, headerHeight, totalWidth) = GetImageGeometry(summary != null);
         const int spriteSize = 68;
         const int smallIconSize = 16;
-        int columns = _options.ImageLayout == ImageReportLayout.SingleColumn ? 1 : 3;
-        int rows = (entries.Count + columns - 1) / columns;
+        const int margin = ImageMargin;
+        const int gap = ImageGap;
+        int rows = (count + columns - 1) / columns;
+        int totalHeight = checked(headerHeight + 2 * margin + cardHeight * rows + gap * Math.Max(0, rows - 1));
+        if (totalWidth > ImageMaxDimension || totalHeight > ImageMaxDimension ||
+            (long)totalWidth * totalHeight * 4 > ImageMaxBitmapBytes)
+            throw new InvalidOperationException("Image report page exceeds bitmap limits.");
 
-        const int margin = 18;
-        const int gap = 12;
-        int headerHeight = summary != null && _options.IncludeSummary ? 158 : 86;
-        int totalWidth = margin * 2 + cardWidth * columns + gap * (columns - 1);
-        int totalHeight = headerHeight + margin + cardHeight * rows + gap * (rows - 1) + margin;
-
-        using var bitmap = new Bitmap(totalWidth, totalHeight);
+        using var bitmap = new Bitmap(totalWidth, totalHeight, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.Clear(Color.FromArgb(245, 248, 252));
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -49,7 +92,8 @@ public partial class BoxReportGenerator
             g.FillRectangle(headerBrush, 0, 0, totalWidth, headerHeight);
 
         int yPos = 14;
-        g.DrawString(text.Title, titleFont, Brushes.White, margin, yPos);
+        var pageTitle = split ? $"{text.Title} [{start + 1}-{start + count}/{entries.Count}]" : text.Title;
+        g.DrawString(pageTitle, titleFont, Brushes.White, margin, yPos);
         yPos += 34;
         using var headerTextBrush = new SolidBrush(Color.FromArgb(210, 225, 238));
         DrawTextFit(g, $"{text.GeneratedAt}: {(summary?.GeneratedAt ?? DateTime.Now):yyyy-MM-dd HH:mm:ss}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
@@ -71,9 +115,10 @@ public partial class BoxReportGenerator
             yPos += 20;
         }
 
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; i < count; i++)
         {
-            var entry = entries[i];
+            cancellationToken.ThrowIfCancellationRequested();
+            var entry = entries[start + i];
             int col = i % columns;
             int row = i / columns;
             int x = margin + col * (cardWidth + gap);
@@ -308,6 +353,7 @@ public partial class BoxReportGenerator
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         SaveImage(bitmap, path, _options.ImageFormat);
     }
 

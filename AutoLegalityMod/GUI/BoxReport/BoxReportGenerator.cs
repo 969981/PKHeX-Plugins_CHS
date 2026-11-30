@@ -156,8 +156,7 @@ public partial class BoxReportGenerator
                     _ => "png",
                 };
                 var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
-                WriteReportFile(imagePath, tempPath => GenerateImage(entries, tempPath, summary), cancellationToken);
-                result.GeneratedFiles.Add(imagePath);
+                GenerateImagePages(entries, imagePath, summary, result.GeneratedFiles, cancellationToken);
                 ReportFormatProgress();
             }
 
