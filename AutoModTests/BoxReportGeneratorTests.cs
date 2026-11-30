@@ -26,6 +26,48 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void ReportResourceCache_SeparatesSpriteAndIconKeysAndReusesNullResults()
+    {
+        using var first = new Bitmap(8, 8);
+        using var second = new Bitmap(8, 8);
+        var calls = 0;
+        var cache = new ReportResourceCache(
+            key => { calls++; return key.Id == 999 ? null : first; },
+            key => { calls++; return key.Gender == 0 ? first : second; });
+        cache.GetIcon(ReportIconKind.Type, 1).Should().BeSameAs(first);
+        cache.GetIcon(ReportIconKind.Type, 1).Should().BeSameAs(first);
+        cache.GetIcon(ReportIconKind.SmallType, 1).Should().BeSameAs(first);
+        cache.GetIcon(ReportIconKind.Item, 999).Should().BeNull();
+        cache.GetIcon(ReportIconKind.Item, 999).Should().BeNull();
+        var pk = CreateTestPikachu();
+        pk.Gender = 0;
+        cache.GetSprite(pk).Should().BeSameAs(first);
+        cache.GetSprite(pk).Should().BeSameAs(first);
+        pk.PID ^= 0x10000;
+        // Gender must be part of the sprite identity, as must shiny kind.
+        pk.Gender = 1;
+        cache.GetSprite(pk).Should().BeSameAs(second);
+        calls.Should().Be(5);
+        cache.IconCount.Should().Be(3);
+        cache.SpriteCount.Should().Be(2);
+    }
+
+    [Fact]
+    public void ReportResourceCache_SpriteKeyIncludesEveryUpstreamParameter()
+    {
+        var baseline = new ReportSpriteKey(25, 0, 0, 0, 0, false, Shiny.Never, EntityContext.Gen9);
+        var variants = new[]
+        {
+            baseline with { Species = 26 }, baseline with { Form = 1 },
+            baseline with { Gender = 1 }, baseline with { FormArgument = 1 },
+            baseline with { Item = 1 }, baseline with { IsEgg = true },
+            baseline with { Shiny = Shiny.Always }, baseline with { Context = EntityContext.Gen8 },
+        };
+        variants.Distinct().Should().HaveCount(8);
+        variants.Should().NotContain(baseline);
+    }
+
+    [Fact]
     public void WriteReportFile_PublishesCompletedFileAndRemovesTemporaryFile()
     {
         var directory = Directory.CreateTempSubdirectory();

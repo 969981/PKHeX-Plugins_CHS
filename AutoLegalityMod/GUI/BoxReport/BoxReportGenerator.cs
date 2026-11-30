@@ -78,7 +78,8 @@ public partial class BoxReportGenerator
         }
 
         // Initialize data collector
-        var collector = new ReportDataCollector(_languageId);
+        var resources = new ReportResourceCache();
+        var collector = new ReportDataCollector(_languageId, resources);
         var collectionPlan = ReportCollectionPlan.ForOptions(_options);
 
         // Generate summary if enabled
@@ -105,7 +106,7 @@ public partial class BoxReportGenerator
                     legality = ReportDataCollector.AnalyzeLegality(pk);
                     ReportDataCollector.CountLegality(summary, legality.Value);
                 }
-                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan);
+                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources);
                 entries.Add(entry);
             }
             catch (Exception ex)
@@ -222,7 +223,7 @@ public partial class BoxReportGenerator
     /// 为单只宝可梦构建报告条目。
     /// </summary>
     private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex, int slotIndex,
-        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan)
+        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan, ReportResourceCache resources)
     {
         // Use collector for comprehensive data collection
         var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality, collectionPlan);
@@ -232,7 +233,7 @@ public partial class BoxReportGenerator
         {
             try
             {
-                var sprite = GetPokemonSprite(pk);
+                var sprite = resources.GetSprite(pk);
                 if (sprite != null)
                 {
                     entry.SpriteImage = sprite;
@@ -308,25 +309,6 @@ public partial class BoxReportGenerator
     {
         if (moveId == 0) return "-";
         return moveId < _strings.movelist.Length ? _strings.movelist[moveId] : $"Move {moveId}";
-    }
-
-    /// <summary>
-    /// Gets the sprite image for a Pokémon.
-    /// 获取宝可梦的精灵图片。
-    /// </summary>
-    private static Bitmap? GetPokemonSprite(PKM pk)
-    {
-        try
-        {
-            var formarg = pk is IFormArgument f ? f.FormArgument : 0;
-            var shiny = ShinyExtensions.GetType(pk);
-            return SpriteUtil.GetSprite(pk.Species, pk.Form, pk.Gender, formarg, pk.SpriteItem, pk.IsEgg, shiny, pk.Context);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[BoxReport] Sprite generation failed for {(Species)pk.Species}: {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>

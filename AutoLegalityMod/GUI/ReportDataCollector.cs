@@ -15,9 +15,13 @@ public class ReportDataCollector
 {
     private readonly GameStrings _strings;
     private readonly int _languageId;
+    private readonly ReportResourceCache? _resources;
 
-    public ReportDataCollector(int languageId)
+    public ReportDataCollector(int languageId) : this(languageId, null) { }
+
+    internal ReportDataCollector(int languageId, ReportResourceCache? resources)
     {
+        _resources = resources;
         _languageId = languageId;
         _strings = GameInfo.GetStrings(BoxReportGenerator.GetLanguageCode(languageId));
     }
@@ -253,38 +257,40 @@ public class ReportDataCollector
         return index >= 0 && index < _strings.characteristics.Length ? _strings.characteristics[index] : "";
     }
 
+    private System.Drawing.Bitmap? GetIcon(ReportIconKind kind, int id) =>
+        _resources is null ? ReportResourceCache.LoadIcon(kind, id) : _resources.GetIcon(kind, id);
+
     private void CollectIconData(PKM pk, PokemonReportEntry entry, ReportCollectionPlan needs)
     {
         try
         {
             // Type icons
             if (needs.TypeIcons)
-                entry.Type1Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type1);
+                entry.Type1Icon = GetIcon(ReportIconKind.Type, entry.Type1);
             if (needs.TypeIcons && !string.IsNullOrEmpty(entry.Type2Name))
             {
-                entry.Type2Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type2);
+                entry.Type2Icon = GetIcon(ReportIconKind.Type, entry.Type2);
             }
 
             // Tera type icons (SV)
             if (needs.TeraIcons && entry.TeraTypeOriginal > 0)
             {
-                entry.TeraTypeOriginalIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeOriginal);
+                entry.TeraTypeOriginalIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeOriginal);
             }
             if (needs.TeraIcons && entry.TeraTypeCurrent > 0)
             {
-                entry.TeraTypeCurrentIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeCurrent);
+                entry.TeraTypeCurrentIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeCurrent);
             }
 
             // Ball icon
             if (needs.BallIcons)
-                entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
+                entry.BallIcon = GetIcon(ReportIconKind.Ball, entry.BallId);
 
             // Held item icon - use SpriteItem for correct old-gen ID conversion
             // Note: Resources use 'aitem_' or 'bitem_' prefix, not plain 'item_'
             if (needs.ItemIcons && entry.HeldItemId > 0)
             {
-                entry.HeldItemIcon = SpriteUtil.GetItemSpriteA(pk.SpriteItem)
-                    ?? SpriteUtil.GetItemSprite(pk.SpriteItem);
+                entry.HeldItemIcon = GetIcon(ReportIconKind.Item, pk.SpriteItem);
             }
         }
         catch
@@ -335,7 +341,7 @@ public class ReportDataCollector
             try
             {
                 if (includeIcons)
-                    info.TypeIcon = TypeSpriteUtil.GetTypeSpriteIconSmall(moveType);
+                    info.TypeIcon = GetIcon(ReportIconKind.SmallType, moveType);
             }
             catch { }
         }
@@ -483,7 +489,7 @@ public class ReportDataCollector
                     try
                     {
                         if (includeIcons)
-                            ribbonInfo.Icon = RibbonSpriteUtil.GetRibbonSprite(i);
+                            ribbonInfo.Icon = GetIcon(ReportIconKind.Ribbon, (int)i);
                     }
                     catch { }
 
