@@ -972,7 +972,7 @@ public static class APILegality
                 pid ^= 0x80000000u;
             if (!ShinyUtil.GetIsShiny3((sid << 16) | tid, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1015,7 +1015,7 @@ public static class APILegality
             uint pid = CommonEvent3.GetRegular(ref state);
             if (!ShinyUtil.GetIsShiny3(gift.ID32, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(2))
                 continue;
@@ -1083,7 +1083,7 @@ public static class APILegality
             uint pid = CommonEvent3.GetRegular(ref state);
             if (ShinyUtil.GetIsShiny3(gift.ID32, pid))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1137,7 +1137,7 @@ public static class APILegality
                 continue;
             uint state = seed;
             uint pid = CommonEvent3.GetForceShiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
@@ -1212,7 +1212,7 @@ public static class APILegality
             uint seed = (start + (uint)i) & 0xFFFF;
             uint state = seed;
             uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1285,7 +1285,7 @@ public static class APILegality
             if (criteria.Shiny == Shiny.AlwaysSquare && xor != 0 ||
                 criteria.Shiny == Shiny.AlwaysStar && xor == 0)
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1347,7 +1347,7 @@ public static class APILegality
             uint seed = LCRNG.Next2(origin);
             uint state = seed;
             uint pid = CommonEvent3.GetRegularAntishiny(ref state, idXor);
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1435,7 +1435,7 @@ public static class APILegality
             if (criteria.Shiny == Shiny.Never && shiny || criteria.Shiny.IsShiny() && !shiny ||
                 criteria.Shiny == Shiny.AlwaysSquare && xor != 0 || criteria.Shiny == Shiny.AlwaysStar && xor == 0)
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
             if (criteria.IsSpecifiedIVs() && !criteria.IsSatisfiedIVs(iv32))
@@ -1685,7 +1685,7 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ idXor ^ (key & 7);
             uint pid = (high << 16) | low;
-            if (!criteria.IsSatisfiedNature(pid) ||
+            if (!IsClassicPIDNatureSatisfied(criteria, pid) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
                 continue;
             int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
@@ -2019,7 +2019,7 @@ public static class APILegality
     // Native fixed nature and no mutations: pinned Core's predicate is
     // exactly PID modulo 25. Avoid repeated Enum.HasFlag on the hot path;
     // preserve upstream semantics for every other criteria combination.
-    internal static bool IsGen4ShinyScanNatureSatisfied(EncounterCriteria criteria, uint pid) =>
+    internal static bool IsClassicPIDNatureSatisfied(EncounterCriteria criteria, uint pid) =>
         criteria.Mutations == 0 && (uint)criteria.Nature < 25
             ? pid % 25 == (uint)criteria.Nature
             : criteria.IsSatisfiedNature(pid);
@@ -2057,7 +2057,7 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ xor ^ (key & 7);
             uint pid = (high << 16) | low;
-            if (!IsGen4ShinyScanNatureSatisfied(criteria, pid) ||
+            if (!IsClassicPIDNatureSatisfied(criteria, pid) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)) ||
                 criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(pid, pi.Gender)))
                 continue;
@@ -2303,7 +2303,7 @@ public static class APILegality
             byte gender = EntityGender.GetFromPIDAndRatio(pid, ratio);
             if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender))
                 continue;
-            if (criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+            if (criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             int ability = (int)(pid & 1);
             if (criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))
