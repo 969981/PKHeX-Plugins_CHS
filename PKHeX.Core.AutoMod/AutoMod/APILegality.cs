@@ -632,6 +632,22 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
+            // Native ordinary genderless static shiny pilot. The indexed
+            // helper performs the full request and encounter eligibility checks.
+            bool bestGen4Shiny = optimizeConstrainedIVs && dest.Generation == 4 &&
+                !batchedit && !regen.SeedFilters.Any() && set.Shiny &&
+                regen.Extra.ShinyType == Shiny.Always &&
+                enc is EncounterStatic4 { Species: 150 or 250 or 480 or 482 } &&
+                requestedCriteria.IsSpecifiedIVsAll() &&
+                requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
+                requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
+                 requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
+
+            if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4)
+                audit($"Gen4 dispatch eligibility={bestGen4Shiny} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+
             for (int attempt = 0; attempt < attempts; attempt++)
             {
                 if (InvocationExpired() || timer.Elapsed.TotalSeconds >= Timeout)
@@ -650,11 +666,17 @@ public static class APILegality
                     optimized = requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31
                         ? TryGenerateClassicNegaiBoshiAntiXBestIV(enc, tr, requestedCriteria, out _, out _)
                         : TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(enc, tr, requestedCriteria, out _, out _);
+                PK4? optimizedGen4 = bestGen4Shiny && attempt == 0
+                    ? TryGenerateGen4StaticMethod1BestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                    : null;
+                if (bestGen4Shiny && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                    before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
-                uint optimizedPID = optimized?.PID ?? 0;
-                uint optimizedIV = optimized?.IV32 & 0x3FFFFFFF ?? 0;
-                var raw = optimized ?? (exactAntiX
+                uint optimizedPID = optimized?.PID ?? optimizedGen4?.PID ?? 0;
+                uint optimizedIV = (optimized?.IV32 ?? optimizedGen4?.IV32 ?? 0) & 0x3FFFFFFF;
+                uint optimizedID = optimizedGen4?.ID32 ?? 0;
+                var raw = (PKM?)optimizedGen4 ?? optimized ?? (exactAntiX
                     ? TryGenerateClassicNegaiBoshiAntiXExact(enc, tr, requestedCriteria, out _)
                     : IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
                     ? TryGenerateClassicWishmkrShiny(enc, tr, criteria, out _)
@@ -700,7 +722,7 @@ public static class APILegality
                             break;
                     }
                 }
-                else
+                else if (optimizedGen4 is null)
                 {
                     raw.PreSetPIDIV(enc, set, criteria);
                 }
@@ -715,7 +737,7 @@ public static class APILegality
                 if (dest.Generation >= 8 && HomeTrackerUtil.IsRequired(enc, pk) && !AllowHOME)
                     continue;
 
-                ApplySetDetails(pk, set, dest, enc, regen, criteria, tr);
+                ApplySetDetails(pk, set, dest, enc, regen, criteria, tr, preserveGen4Correlation: optimizedGen4 is not null);
                 if (pk is IGigantamax gmax && gmax.CanGigantamax != set.CanGigantamax)
                 {
                     if (!Gigantamax.CanToggle(pk.Species, pk.Form, enc.Species, enc.Form))
@@ -763,6 +785,8 @@ public static class APILegality
                 }
 
                 var la = new LegalityAnalysis(pk);
+                if (optimizedGen4 is not null && Gen4ShinyDispatchAudit.Value is { } after)
+                    after($"Gen4 dispatch final valid={la.Valid} pid={pk.PID:X8} iv={(pk as PK4)?.IV32:X8} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} match={la.EncounterOriginal} report={la.Report()}");
                 // The native strict route must preserve exact IVs and source
                 // attribution even after the common edit pipeline.
                 if (exactAntiX && (pk is not PK3 exactPk || exactPk.IsShiny ||
@@ -776,6 +800,15 @@ public static class APILegality
                     optimizedPK.OriginalTrainerGender != tr.Gender ||
                     la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
                     continue; // retry using the old path if shared edits changed the candidate
+                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || !optimized4.IsShiny || optimized4.Gender != 2 ||
+                    optimized4.PID != optimizedPID || (optimized4.IV32 & 0x3FFFFFFF) != optimizedIV ||
+                    optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
+                    MethodFinder.Analyze(optimized4).Type != PIDType.Method_1 ||
+                    enc is not EncounterStatic4 requested4 || la.EncounterOriginal is not EncounterStatic4 actual4 ||
+                    actual4.Species != requested4.Species || actual4.Location != requested4.Location ||
+                    actual4.Level != requested4.Level || actual4.Form != requested4.Form ||
+                    actual4.IsEgg || actual4.IsRoaming))
+                    continue;
                 if (la.Valid && pk.Species == set.Species)
                 {
                     if (!optimizeConstrainedIVs)
@@ -792,7 +825,7 @@ public static class APILegality
                     }
                     // The verified reverse result is optimal for this encounter.
                     // Keep evaluating other encounters using the existing score.
-                    if (optimized is not null)
+                    if (optimized is not null || optimizedGen4 is not null)
                         break;
                     continue;
                 }
@@ -1642,6 +1675,9 @@ public static class APILegality
     // the entire domain is evaluated, and build outside any lock.
     private sealed record Gen4ShinyRawIndex(uint IdentityXor, uint[] IVs, int[] Scores);
     private static Gen4ShinyRawIndex? gen4ShinyRawIndex;
+    // Scoped diagnostic sink for the pilot's end-to-end regression. No
+    // production logging or trainer identity output unless a test opts in.
+    internal static readonly AsyncLocal<Action<string>?> Gen4ShinyDispatchAudit = new();
 
     internal static PK4? TryGenerateGen4StaticMethod1BestShinyIndexed(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out bool cacheHit, out bool usedIndex, out int pidKeys)
@@ -2339,7 +2375,7 @@ public static class APILegality
     /// <param name="enc">Encounter details matched to the Pokémon</param>
     /// <param name="regen">Regeneration information</param>
     /// <param name="criteria"></param>
-    private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria, ITrainerInfo? origin = null)
+    private static void ApplySetDetails(PKM pk, IBattleTemplate set, ITrainerInfo handler, IEncounterTemplate enc, RegenSet regen, EncounterCriteria criteria, ITrainerInfo? origin = null, bool preserveGen4Correlation = false)
     {
         // Faraway Island Mew is Japanese-only; other encounters inherit the origin trainer language.
         // 远方孤岛梦幻仅限日语；其他遭遇继承来源训练家语言，当前处理人仍使用目标存档。
@@ -2352,8 +2388,15 @@ public static class APILegality
                     : originLanguage);
         var pidiv = MethodFinder.Analyze(pk);
 
-        pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
+        byte verifiedGender = pk.Gender;
+        if (!preserveGen4Correlation)
+            pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
         pk.SetSpeciesLevel(set, set.Form, enc, language);
+        if (preserveGen4Correlation)
+        {
+            Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 dispatch species edit gender={pk.Gender} verified={verifiedGender}");
+            pk.Gender = verifiedGender;
+        }
 
         pk.SetDateLocks(enc);
         pk.SetHeldItem(set);
@@ -2372,8 +2415,17 @@ public static class APILegality
         pk.SetPlusFlags();
         pk.SetHyperTrainingFlags(set, enc, criteria);
         pk.SetEncryptionConstant(enc);
-        pk.SetShinyBoolean(set.Shiny, enc, regen.Extra.ShinyType, pidiv.Type, criteria);
-        pk.FixGender(set);
+        if (!preserveGen4Correlation)
+        {
+            pk.SetShinyBoolean(set.Shiny, enc, regen.Extra.ShinyType, pidiv.Type, criteria);
+            pk.FixGender(set);
+        }
+        else
+        {
+            // This pilot only accepts already verified genderless static
+            // encounters. Generic gender repair must not rewrite them.
+            pk.Gender = verifiedGender;
+        }
 
         // Final tweaks
         pk.SetGimmicks(set);
@@ -2464,7 +2516,8 @@ public static class APILegality
         {
             if (set.IVs[1] == 0 && pk.IV_ATK == 0)
                 score += 10_000;
-            if (set.IVs[5] == 0 && pk.IV_SPE == 0)
+            // IBattleTemplate IV storage is HP/Atk/Def/Spe/SpA/SpD.
+            if (set.IVs[3] == 0 && pk.IV_SPE == 0)
                 score += 10_000;
         }
 
