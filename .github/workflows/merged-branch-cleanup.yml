@@ -74,3 +74,5 @@ jobs:
           printf 'Deleted=%s Skipped=%s Failed=%s\n' "$deleted" "$skipped" "$failed"
           printf '### Verified develop branch cleanup\n\n- Deleted: %s\n- Skipped: %s\n- Failed: %s\n' "$deleted" "$skipped" "$failed" >> "$GITHUB_STEP_SUMMARY"
           test "$failed" -eq 0
+
+# Second verified cleanup pass after PR #52 merged into develop.
