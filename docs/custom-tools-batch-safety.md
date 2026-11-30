@@ -21,3 +21,10 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Recommended moves now skip unchanged candidates before final analysis; both recommended and relearn batch actions write individual unprotected changed slots only. Relearn action now validates the final result and counts only actual changes.
 - Regression: zero generation budget move repair must retain PID, EC, OT and level, leaving the input unchanged; locked slots remain untouched by both move actions.
 - This phase does not implement deep historical RNG identity regeneration, or claim measured speedup; add dedicated benchmark and broader real samples next.
+
+## Phase 4: shared ribbon profile
+- Route all-ribbon and completionist actions through one changed-slot writer with overwrite protection; skip unchanged results, preserve source on failed final validation.
+- Reuse RibbonApplicator.SetAllValidRibbons(LegalityAnalysis) rather than re-parsing the same entity. Skip invalid encounter matches and avoid ShowdownSet creation on unsupported mark formats, eggs and Shedinja.
+- Compute prerequisite baseline legality once; skip unsupported contest/super-training formats and avoid analysis of unchanged prerequisite states. Re-check every changed stage when the baseline is legal and retain final full validation.
+- Tests cover locked slots and source immutability/legality on failure. Performance figures require dedicated measurements. Existing random-mark and ribbon completeness semantics still need broader real-save verification.
+- Historical RNG integration: APILegality already exposes trainerOverride/rejectFixedTrainer in GetLegalFromTemplate and specialized classic/Gen4 solvers, but this branch does not connect those to OT replacement yet. Native vs transferred source identity and budget behavior require a dedicated test matrix.

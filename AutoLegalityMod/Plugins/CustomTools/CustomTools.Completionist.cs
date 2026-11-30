@@ -54,28 +54,12 @@ public partial class CustomTools
 
         var options = prompted.Value with { MaximizeRibbonPrerequisites = true };
 
-        int count = 0;
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                data[j] = ApplyCompletionistStatus(pk, sav, options);
-                count++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
+        int count = ApplyRibbonProfileToBoxes(sav, options);
 
         if (count > 0)
         {
             SaveFileEditor.ReloadSlots();
-            WinFormsUtil.Alert($"批量设置完成！已处理 {count} 只宝可梦。");
+            WinFormsUtil.Alert($"批量设置完成！实际修改了 {count} 只宝可梦。");
         }
     }
 

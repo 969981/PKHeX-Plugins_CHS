@@ -185,6 +185,39 @@ public static class ProtectedSlotImportTests
         Assert.Equal(before, FirstSlotBytes(save));
     }
 
+    [Fact]
+    public static void CustomToolsRibbonProfileDoesNotWriteProtectedSlots()
+    {
+        var save = (SAV8SWSH)BlankSaveFile.Get(GameVersion.SW, "ALM");
+        var pk = save.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0);
+        save.TeamIndexes.ClearBattleTeams();
+        save.TeamIndexes.TeamSlots[0] = 0;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        Assert.True(save.IsBoxSlotOverwriteProtected(0));
+        var before = FirstSlotBytes(save);
+        Assert.Equal(0, AutoModPlugins.CustomTools.ApplyRibbonProfileToBoxes(save,
+            new AutoModPlugins.CustomTools.RibbonBatchOptions(true, true, true)));
+        Assert.Equal(before, FirstSlotBytes(save));
+    }
+
+    [Fact]
+    public static void CustomToolsRibbonProfilePreservesInvalidSourceOnFailure()
+    {
+        var save = BlankSaveFile.Get(GameVersion.SW, "ALM");
+        var pk = save.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(pk).Valid);
+        var before = pk.Data.ToArray();
+        var result = AutoModPlugins.CustomTools.ApplyRibbonBatchProfile(pk, save,
+            new AutoModPlugins.CustomTools.RibbonBatchOptions(true, false, false));
+        Assert.Equal(before, pk.Data.ToArray());
+        Assert.True(ReferenceEquals(pk, result) || new LegalityAnalysis(result).Valid);
+    }
+
     private static byte[] FirstSlotBytes(SaveFile save)
     {
         byte[] box = save.GetBoxBinary(0);
