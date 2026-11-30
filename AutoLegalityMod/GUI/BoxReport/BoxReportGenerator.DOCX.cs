@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace AutoModPlugins.GUI;
 
@@ -20,53 +21,9 @@ public partial class BoxReportGenerator
         var images = new Dictionary<DocxPlacementKey, DocxImagePlacement>();
         using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
 
+        int nextDrawingId = 11;
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
-        {
-            var entry = entries[entryIndex];
-            // Sprite
-            if (_options.IncludeSprite && entry.SpriteImage != null)
-                AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.Sprite), entry.SpriteImage, text.Title);
-
-            // Ball icon
-            if (_options.IncludeBasicInfo && entry.BallIcon != null)
-                AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.Ball), entry.BallIcon, text.Ball);
-
-            // Held item icon
-            if (_options.IncludeBasicInfo && !string.IsNullOrEmpty(entry.HeldItem) && entry.HeldItemIcon != null)
-                AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.Item), entry.HeldItemIcon, text.HeldItem);
-
-            // Move type icons
-            if (_options.IncludeMoves && entry.Moves != null)
-            {
-                for (int i = 0; i < entry.Moves.Length; i++)
-                {
-                    var move = entry.Moves[i];
-                    if (move.MoveId != 0 && move.TypeIcon != null)
-                        AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.MoveType, i), move.TypeIcon, text.Moves);
-                }
-            }
-
-            // Ribbon icons
-            if (_options.IncludeRibbons && entry.RibbonInfos != null)
-            {
-                int ribbonIdx = 0;
-                foreach (var ribbon in entry.RibbonInfos)
-                {
-                    if (ribbon.Icon != null)
-                        AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.Ribbon, ribbonIdx), ribbon.Icon, text.Ribbons);
-                    ribbonIdx++;
-                }
-            }
-
-            // Tera type icons (SV)
-            if (_options.IncludeGameSpecific && !string.IsNullOrEmpty(entry.TeraTypeCurrentName))
-            {
-                if (entry.HasTeraTypeOverride && entry.TeraTypeOriginalIcon != null)
-                    AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.TeraOriginal), entry.TeraTypeOriginalIcon, text.TeraType);
-                if (entry.TeraTypeCurrentIcon != null)
-                    AddDocxImage(images, imageCache, new DocxPlacementKey(entryIndex, DocxPlacementKind.TeraCurrent), entry.TeraTypeCurrentIcon, text.TeraType);
-            }
-        }
+            CollectDocxImages(entries[entryIndex], entryIndex, images, imageCache, ref nextDrawingId, text);
 
         // Generate DOCX using Open XML structure
         // DOCX is a ZIP file containing XML files
@@ -118,6 +75,109 @@ public partial class BoxReportGenerator
         }
     }
 
+    private void CollectDocxImages(PokemonReportEntry entry, int entryIndex,
+        Dictionary<DocxPlacementKey, DocxImagePlacement> images, ReportImageCache imageCache,
+        ref int nextDrawingId, BoxReportText text)
+    {
+        // Sprite
+        if (_options.IncludeSprite && entry.SpriteImage != null)
+            AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.Sprite), entry.SpriteImage, text.Title);
+
+        // Ball icon
+        if (_options.IncludeBasicInfo && entry.BallIcon != null)
+            AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.Ball), entry.BallIcon, text.Ball);
+
+        // Held item icon
+        if (_options.IncludeBasicInfo && !string.IsNullOrEmpty(entry.HeldItem) && entry.HeldItemIcon != null)
+            AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.Item), entry.HeldItemIcon, text.HeldItem);
+
+        // Move type icons
+        if (_options.IncludeMoves && entry.Moves != null)
+        {
+            for (int i = 0; i < entry.Moves.Length; i++)
+            {
+                var move = entry.Moves[i];
+                if (move.MoveId != 0 && move.TypeIcon != null)
+                    AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.MoveType, i), move.TypeIcon, text.Moves);
+            }
+        }
+
+        // Ribbon icons
+        if (_options.IncludeRibbons && entry.RibbonInfos != null)
+        {
+            int ribbonIdx = 0;
+            foreach (var ribbon in entry.RibbonInfos)
+            {
+                if (ribbon.Icon != null)
+                    AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.Ribbon, ribbonIdx), ribbon.Icon, text.Ribbons);
+                ribbonIdx++;
+            }
+        }
+
+        // Tera type icons (SV)
+        if (_options.IncludeGameSpecific && !string.IsNullOrEmpty(entry.TeraTypeCurrentName))
+        {
+            if (entry.HasTeraTypeOverride && entry.TeraTypeOriginalIcon != null)
+                AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.TeraOriginal), entry.TeraTypeOriginalIcon, text.TeraType);
+            if (entry.TeraTypeCurrentIcon != null)
+                AddDocxImage(images, imageCache, ref nextDrawingId, new DocxPlacementKey(entryIndex, DocxPlacementKind.TeraCurrent), entry.TeraTypeCurrentIcon, text.TeraType);
+        }
+    }
+
+    private void GenerateStreamingDocx(IEnumerable<PokemonReportEntry> entries, string path,
+        ReportSummary? summary, Action collectionCompleted, CancellationToken cancellationToken)
+    {
+        // The same scratch helpers as Markdown: private, delete-on-close, bounded copy.
+        using var body = OpenMarkdownScratch();
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
+        var images = new Dictionary<DocxPlacementKey, DocxImagePlacement>();
+        var text = ReportText;
+        var sb = new StringBuilder();
+        int entryIndex = 0, nextDrawingId = 11;
+        using (var writer = new StreamWriter(body, new UTF8Encoding(false), 4096, leaveOpen: true))
+        {
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CollectDocxImages(entry, entryIndex, images, imageCache, ref nextDrawingId, text);
+                GenerateDocxEntry(sb, entry, entryIndex, images, text);
+                writer.Write(sb);
+                sb.Clear();
+                images.Clear();
+                entryIndex++;
+            }
+        }
+
+        collectionCompleted();
+        cancellationToken.ThrowIfCancellationRequested();
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create);
+        void Part(string name, string content)
+        {
+            using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+            writer.Write(content);
+        }
+        Part("[Content_Types].xml", GetDocxContentTypes(imageCache.Media.Count > 0));
+        Part("_rels/.rels", GetDocxRels());
+        using (var writer = new StreamWriter(archive.CreateEntry("word/_rels/document.xml.rels").Open()))
+            WriteDocxMediaRels(writer, Enumerable.Range(1, imageCache.Media.Count));
+
+        for (int i = 0; i < imageCache.Media.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var destination = archive.CreateEntry($"word/media/image{i + 1}.png",
+                System.IO.Compression.CompressionLevel.NoCompression).Open();
+            imageCache.CopyMediaTo(i, destination);
+        }
+        using (var writer = new StreamWriter(archive.CreateEntry("word/document.xml").Open(), Encoding.UTF8))
+        {
+            WriteDocxHeader(writer, summary, text, sb);
+            CopyMarkdownScratch(body, writer, cancellationToken);
+            WriteDocxFooter(writer, sb);
+        }
+        Part("word/styles.xml", GetDocxStyles());
+    }
+
     // Use a value key rather than constructing strings during both collection and rendering.
     private enum DocxPlacementKind { Sprite, Ball, Item, MoveType, Ribbon, TeraOriginal, TeraCurrent }
     private readonly record struct DocxPlacementKey(int EntryIndex, DocxPlacementKind Kind, int SubIndex = 0);
@@ -131,6 +191,7 @@ public partial class BoxReportGenerator
     private void AddDocxImage(
         Dictionary<DocxPlacementKey, DocxImagePlacement> images,
         ReportImageCache imageCache,
+        ref int nextDrawingId,
         DocxPlacementKey key,
         Image image,
         string description)
@@ -138,7 +199,8 @@ public partial class BoxReportGenerator
         try
         {
             int mediaId = imageCache.GetOrAdd(image);
-            images.Add(key, new DocxImagePlacement(mediaId, checked(images.Count + 11)));
+            images.Add(key, new DocxImagePlacement(mediaId, nextDrawingId));
+            nextDrawingId = checked(nextDrawingId + 1);
         }
         catch (Exception ex)
         {
@@ -171,14 +233,17 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static void WriteDocxDocumentRels(TextWriter writer, Dictionary<DocxPlacementKey, DocxImagePlacement> images)
+    private static void WriteDocxDocumentRels(TextWriter writer, Dictionary<DocxPlacementKey, DocxImagePlacement> images) =>
+        WriteDocxMediaRels(writer, images.Values.Select(p => p.MediaId).Distinct());
+
+    private static void WriteDocxMediaRels(TextWriter writer, IEnumerable<int> mediaIds)
     {
         writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
         writer.WriteLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
 
-        foreach (var placement in images.Values.DistinctBy(p => p.MediaId))
-            writer.WriteLine($"""    <Relationship Id="rId{placement.RelationshipId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{placement.MediaId}.png"/>""");
+        foreach (var mediaId in mediaIds)
+            writer.WriteLine($"""    <Relationship Id="rId{checked(mediaId + 10)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{mediaId}.png"/>""");
 
         writer.WriteLine("""</Relationships>""");
     }
@@ -225,6 +290,18 @@ public partial class BoxReportGenerator
     {
         var text = ReportText;
         var sb = new StringBuilder();
+        WriteDocxHeader(writer, summary, text, sb);
+        for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
+        {
+            GenerateDocxEntry(sb, entries[entryIndex], entryIndex, images, text);
+            writer.Write(sb);
+            sb.Clear();
+        }
+        WriteDocxFooter(writer, sb);
+    }
+
+    private void WriteDocxHeader(TextWriter writer, ReportSummary? summary, BoxReportText text, StringBuilder sb)
+    {
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">""");
         sb.AppendLine("<w:body>");
@@ -243,15 +320,10 @@ public partial class BoxReportGenerator
         writer.Write(sb);
         sb.Clear();
 
-        // Individual entries
-        for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
-        {
-            var entry = entries[entryIndex];
-            GenerateDocxEntry(sb, entry, entryIndex, images, text);
-            writer.Write(sb);
-            sb.Clear();
-        }
+    }
 
+    private static void WriteDocxFooter(TextWriter writer, StringBuilder sb)
+    {
         sb.AppendLine("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"900\" w:right=\"900\" w:bottom=\"900\" w:left=\"900\" w:header=\"450\" w:footer=\"450\" w:gutter=\"0\"/><w:cols w:num=\"1\"/></w:sectPr>");
         sb.AppendLine("</w:body>");
         sb.AppendLine("</w:document>");
