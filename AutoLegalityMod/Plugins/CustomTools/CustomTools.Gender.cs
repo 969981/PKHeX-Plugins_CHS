@@ -6,8 +6,6 @@ namespace AutoModPlugins;
 
 public partial class CustomTools
 {
-    private static readonly Random GenderRandom = new();
-
     /// <summary>
     /// Event handler: Batch set all box Pokémon to Male.
     /// 事件处理器：批量将所有盒子中的宝可梦设为公。
@@ -30,13 +28,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var (changed, skipped, total) = BatchSetGender(sav, 0); // 0 = Male
-
-        SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"批量设为♂完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功修改: {changed}\n" +
-            $"跳过/不变: {skipped}");
+        RunGenderBatch(sav, "批量设为♂", _ => 0);
     }
 
     /// <summary>
@@ -61,13 +53,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var (changed, skipped, total) = BatchSetGender(sav, 1); // 1 = Female
-
-        SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"批量设为♀完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功修改: {changed}\n" +
-            $"跳过/不变: {skipped}");
+        RunGenderBatch(sav, "批量设为♀", _ => 1);
     }
 
     /// <summary>
@@ -93,46 +79,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int changed = 0, skipped = 0, total = 0;
-
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                total++;
-
-                if (!HasDualGender(pk))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                // Flip: Male→Female, Female→Male
-                byte target = (byte)(pk.Gender == 0 ? 1 : 0);
-                if (TrySetGender(pk, target))
-                {
-                    changed++;
-                    modified = true;
-                }
-                else
-                {
-                    skipped++;
-                }
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
-        SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"批量翻转性别完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功修改: {changed}\n" +
-            $"跳过/不变: {skipped}");
+        RunGenderBatch(sav, "批量翻转性别", source => (byte)(source.Gender == 0 ? 1 : 0));
     }
 
     /// <summary>
@@ -158,91 +105,36 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int changed = 0, skipped = 0, total = 0;
-
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                total++;
-
-                if (!HasDualGender(pk))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                // True random: 50/50 chance of Male (0) or Female (1)
-                byte target = (byte)GenderRandom.Next(2);
-                if (TrySetGender(pk, target))
-                {
-                    changed++;
-                    modified = true;
-                }
-                else
-                {
-                    skipped++;
-                }
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
-        SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"批量随机性别完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功修改: {changed}\n" +
-            $"跳过/不变: {skipped}");
+        RunGenderBatch(sav, "批量随机性别", _ => (byte)Random.Shared.Next(2));
     }
 
-    /// <summary>
-    /// Batch set gender for all box Pokémon.
-    /// 批量设置所有盒子宝可梦的性别。
-    /// </summary>
-    /// <param name="sav">Save file.</param>
-    /// <param name="targetGender">0 = Male, 1 = Female.</param>
-    /// <returns>(changed, skipped, total) counts.</returns>
-    private static (int changed, int skipped, int total) BatchSetGender(SaveFile sav, byte targetGender)
+    private void RunGenderBatch(SaveFile sav, string operation, Func<PKM, byte> target)
     {
-        int changed = 0, skipped = 0, total = 0;
+        int? changed = RunStagedCandidateBatch(sav, operation, (source, _) =>
+            GetGenderCandidate(source, target(source)));
+        if (changed is null)
+            return;
+        if (changed > 0)
+            SaveFileEditor.ReloadSlots();
+        WinFormsUtil.Alert($"{operation}完成！实际修改：{changed} 只。");
+    }
 
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                total++;
-
-                if (!HasDualGender(pk))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                if (TrySetGender(pk, targetGender))
-                {
-                    changed++;
-                    modified = true;
-                }
-                else
-                {
-                    skipped++;
-                }
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
-        return (changed, skipped, total);
+    internal static PKM? GetGenderCandidate(PKM source, byte target)
+    {
+        if (target > 1 || source.Gender == target || !HasDualGender(source) || source.IsEgg)
+            return null;
+        var candidate = source.Clone();
+        candidate.Gender = target;
+        // Several historical formats derive gender from PID, and the
+        // setter does not alter it. A no-op must never count as success.
+        if (candidate.Gender != target)
+            return null;
+        candidate.RefreshChecksum();
+        if (candidate.PID != source.PID || candidate.EncryptionConstant != source.EncryptionConstant ||
+            candidate.IsShiny != source.IsShiny || candidate.Form != source.Form ||
+            !new LegalityAnalysis(candidate).Valid)
+            return null;
+        return candidate;
     }
 
     /// <summary>
@@ -262,19 +154,10 @@ public partial class CustomTools
     /// <returns>true if gender was successfully changed; false otherwise.</returns>
     internal static bool TrySetGender(PKM pk, byte targetGender)
     {
-        byte original = pk.Gender;
-        if (original == targetGender)
-            return false; // Already target gender
-
+        if (GetGenderCandidate(pk, targetGender) is null)
+            return false;
         pk.Gender = targetGender;
         pk.RefreshChecksum();
-
-        if (new LegalityAnalysis(pk).Valid)
-            return true;
-
-        // Revert
-        pk.Gender = original;
-        pk.RefreshChecksum();
-        return false;
+        return pk.Gender == targetGender;
     }
 }

@@ -584,4 +584,55 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             Assert.True(new LegalityAnalysis(written).Valid);
         }
     }
+
+    [Fact]
+    public void NativeSmartStatAndGenderCandidatesPreserveHistoricalPID()
+    {
+        var source = new PK3(Convert.FromBase64String("IdYM7GQrkUnCyc/IvsnJx/8AAgLBv8nMwb//ABFDAADlAAAAVPcAAAApAAB7AC4AuQA8ARQUFCgCAAACAAAAAAAAAAAAOaQpcOb8lwAAAAA="));
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var before = source.Data.ToArray();
+        var stats = CustomTools.GetSmartStatCandidate(source);
+        Assert.NotNull(stats);
+        Assert.True(new LegalityAnalysis(stats!).Valid);
+        Assert.Equal(source.PID, stats!.PID);
+        Assert.Equal(source.Nature, stats.Nature);
+        Assert.Equal(source.Gender, stats.Gender);
+        Assert.Equal(source.IsShiny, stats.IsShiny);
+        Assert.Equal(508, stats.EV_HP + stats.EV_ATK + stats.EV_DEF + stats.EV_SPE + stats.EV_SPA + stats.EV_SPD);
+        Assert.Null(CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0)));
+        Assert.False(CustomTools.TrySetGender(source, (byte)(source.Gender == 0 ? 1 : 0)));
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetSmartStatCandidate(new PB7 { Species = 25 }));
+        Assert.Null(CustomTools.GetSmartStatCandidate(new PA8 { Species = 25 }));
+    }
+
+    [Fact]
+    public void ModernSmartStatPreservesOriginalNatureAndIdentity()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        TrainerSettings.Register(save);
+        var source = save.GetLegalFromSet(new ShowdownSet("Pikachu")).Created;
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var before = source.Data.ToArray();
+        var stats = CustomTools.GetSmartStatCandidate(source);
+        Assert.NotNull(stats);
+        Assert.True(new LegalityAnalysis(stats!).Valid);
+        Assert.Equal(source.Nature, stats!.Nature);
+        Assert.Equal(source.ID32, stats.ID32);
+        Assert.Equal(source.PID, stats.PID);
+        Assert.Equal(source.EncryptionConstant, stats.EncryptionConstant);
+        Assert.Equal(508, stats.EV_HP + stats.EV_ATK + stats.EV_DEF + stats.EV_SPE + stats.EV_SPA + stats.EV_SPD);
+        var gender = CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0));
+        if (gender is not null)
+        {
+            Assert.NotEqual(source.Gender, gender.Gender);
+            Assert.Equal(source.PID, gender.PID);
+            Assert.True(new LegalityAnalysis(gender).Valid);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+    }
 }

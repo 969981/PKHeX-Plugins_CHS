@@ -22,28 +22,14 @@ public partial class CustomTools
             "1. 物理/特殊速攻手：分配攻击与速度，对应性格/薄荷\n" +
             "2. 空间队手：低速宝可梦将分配 HP 与攻击，设置 0 速度个体，-速度性格\n" +
             "3. 坦克/盾牌：分配 HP 与双防，对应性格/薄荷\n\n" +
-            "注意：此操作会覆盖现有的努力值与性格！");
+            "注意：此操作会覆盖现有的努力值；支持薄荷时仅调整能力性格，其他属性仅在合法时修改。无法安全修改的个体会跳过。");
 
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int count = 0;
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                ApplySmartEVsNature(pk);
-                count++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
+        int? count = RunStagedCandidateBatch(sav, "智能努力值与性格", (source, _) => GetSmartStatCandidate(source));
+        if (count is null)
+            return;
 
         if (count > 0)
         {
@@ -94,15 +80,89 @@ public partial class CustomTools
         return Archetype.Balanced;
     }
 
+    // Traditional EV formats only. GB stat experience, Let's Go AVs and
+    // Legends effort-level formats have different rules.
+    private static bool SupportsTraditionalEVs(PKM pk) =>
+        pk is PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9;
+
+    internal static PKM? GetSmartStatCandidate(PKM source)
+    {
+        if (!SupportsTraditionalEVs(source) || source.IsEgg || !new LegalityAnalysis(source).Valid)
+            return null;
+
+        var candidate = source.Clone();
+        Span<int> evs = stackalloc int[6];
+        var (nature, trickRoom) = GetArchetypeBuild(GetArchetype(source), evs);
+        candidate.SetEVs(evs);
+        candidate.RefreshChecksum();
+        if (!new LegalityAnalysis(candidate).Valid)
+            return null;
+
+        if (trickRoom && candidate.IV_SPE != 0)
+        {
+            int original = candidate.IV_SPE;
+            candidate.IV_SPE = 0;
+            candidate.RefreshChecksum();
+            if (!new LegalityAnalysis(candidate).Valid)
+                candidate.IV_SPE = original;
+        }
+        // Never alter an original modern nature just to change stat bonuses.
+        // Gen3/4 PID-derived nature must not be rewritten.
+        if (candidate.Format >= 8)
+        {
+            var previous = candidate.StatAlignment;
+            candidate.StatAlignment = nature;
+            candidate.RefreshChecksum();
+            if (!new LegalityAnalysis(candidate).Valid)
+                candidate.StatAlignment = previous;
+        }
+        else if (candidate.Format >= 5)
+        {
+            var previous = candidate.Nature;
+            candidate.Nature = nature;
+            candidate.RefreshChecksum();
+            if (!new LegalityAnalysis(candidate).Valid)
+                candidate.Nature = previous;
+        }
+        candidate.RefreshChecksum();
+        if (candidate.Data.SequenceEqual(source.Data))
+            return null;
+        candidate.ResetPartyStats();
+        candidate.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+    }
+
     internal static void ApplyArchetype(PKM pk, Archetype type)
     {
-        Span<int> allZero = stackalloc int[6];
-        for (int i = 0; i < 6; i++) allZero[i] = 0;
-        pk.SetEVs(allZero);
-
+        if (!SupportsTraditionalEVs(pk))
+            return;
         Span<int> evs = stackalloc int[6];
-        for (int i = 0; i < 6; i++) evs[i] = 0;
+        var (targetNature, isTrickRoom) = GetArchetypeBuild(type, evs);
+        pk.SetEVs(evs);
+        if (isTrickRoom)
+        {
+            int original = pk.IV_SPE;
+            pk.IV_SPE = 0;
+            pk.RefreshChecksum();
+            if (!new LegalityAnalysis(pk).Valid)
+                pk.IV_SPE = original;
+        }
+        if (pk.Format >= 8)
+            pk.StatAlignment = targetNature;
+        else if (pk.Format >= 5)
+        {
+            var original = pk.Nature;
+            pk.Nature = targetNature;
+            pk.RefreshChecksum();
+            if (!new LegalityAnalysis(pk).Valid)
+                pk.Nature = original;
+        }
+        pk.RefreshChecksum();
+    }
 
+    private static (Nature Nature, bool TrickRoom) GetArchetypeBuild(Archetype type, Span<int> evs)
+    {
+        evs.Clear();
         Nature targetNature = Nature.Serious;
         bool isTrickRoom = false;
 
@@ -145,34 +205,7 @@ public partial class CustomTools
                 break;
         }
 
-        pk.SetEVs(evs);
-
-        if (isTrickRoom)
-        {
-            int origIV = pk.IV_SPE;
-            pk.IV_SPE = 0;
-            if (!new LegalityAnalysis(pk).Valid)
-                pk.IV_SPE = origIV;
-        }
-
-        Nature origNature = (Nature)pk.Nature;
-
-        if (pk.Format >= 8)
-        {
-            pk.Nature = targetNature;
-            pk.StatAlignment = targetNature;
-            if (!new LegalityAnalysis(pk).Valid)
-            {
-                pk.Nature = origNature;
-                pk.StatAlignment = targetNature;
-            }
-        }
-        else
-        {
-            pk.Nature = targetNature;
-            if (!new LegalityAnalysis(pk).Valid)
-                pk.Nature = origNature;
-        }
+        return (targetNature, isTrickRoom);
     }
 
     public enum Archetype

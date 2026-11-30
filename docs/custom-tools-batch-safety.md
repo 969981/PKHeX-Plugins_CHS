@@ -99,3 +99,9 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - All staged menus display a preview before writing (default No), showing totals and first eight candidate slots, including exact before/after IV values when changed.
 - Preflight candidate format and original slots. On writer exceptions attempt reverse-order restoration of every attempted slot using EntityImportSettings.None and verify original entity bytes. Explicitly distinguish conflict, successful application, verified slot restoration and unverified restoration. This is NOT complete save transaction rollback: Dex/records/dirty flags may have side effects.
 - Inject a writer failure after the second slot write and assert restoration of both slots; separately verify identical/no-candidate accounting. Full native UI interaction and side-effect-free atomic save commit remain pending.
+
+## Phase 17: smart battle stats and gender safety
+- Sync develop 54fb55a (merge 611aee6) preserving latest Gen4 grass audits and historical identity changes.
+- Route smart EV/nature and all four gender menus through shared staged computation, preview and protected-slot preflight. Restrict smart EVs to traditional EV formats; skip eggs and invalid sources. Verify EV stage, attempt 0 speed only if legal, prefer mint/stat alignment for modern formats, preserve PID-derived Gen3/4 nature. Final candidate must be legal and different.
+- Gender changes use a detached clone; target gender must actually change. Preserve PID/EC, shiny and form; historical PID-derived no-op is rejected rather than reported as success. Random menu uses Random.Shared; 50/50 is target selection, not guaranteed accepted distribution.
+- Add native upstream PK3 and modern PK9 candidate regressions; include existing SmartStatTests/GenderEditTests in dual Core workflow. No new shiny/ability menu introduced. Historical gender re-RNG and separate requested stat optimization remain open.
