@@ -324,6 +324,17 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             Assert.InRange(patterns, 1, 13);
             Assert.InRange(searched, 0, patterns * 32);
             Assert.Equal(expected, result is not null);
+            var strict = CustomTools.GetHistoricalAttributeCandidate(source, target.Shiny, target.Nature,
+                target.Gender, CustomTools.HistoricalAttributeMode.Exact);
+            Assert.Equal(nearest.TryGetValue(target, out int strictDistance) && strictDistance == 0, strict is not null);
+            var menuNearest = CustomTools.GetHistoricalAttributeCandidate(source, target.Shiny, target.Nature,
+                target.Gender, CustomTools.HistoricalAttributeMode.NearestSingleIV);
+            if (result is not null)
+            {
+                Assert.NotNull(menuNearest);
+                Assert.Equal(result.PID, menuNearest!.PID);
+                Assert.Equal(((PK3)result).IV32, ((PK3)menuNearest).IV32);
+            }
             if (result is null)
                 continue;
             var pk = (PK3)result;
@@ -560,6 +571,15 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(result is null, warm is null);
         if (result is not null)
             Assert.Equal(result.Data.ToArray(), warm!.Data.ToArray());
+        var menuFull = CustomTools.GetHistoricalAttributeCandidate(source, true, nature, gender,
+            CustomTools.HistoricalAttributeMode.FullShinyDomain);
+        Assert.Equal(result is null, menuFull is null);
+        if (menuFull is not null)
+        {
+            uint actual = menuFull is PK3 p ? p.IV32 : ((PK4)menuFull).IV32;
+            Assert.Equal(best, Score(actual));
+            Assert.Equal(source.ID32, menuFull.ID32);
+        }
         Assert.Equal(before, source.Data.ToArray());
         output.WriteLine($"CT-015DE wild optimum label={label} method={method} found={result is not null} score={best} coldKeys={keys} warmKeys={warmKeys} states={states}");
     }
