@@ -25,7 +25,6 @@ public partial class BoxReportGenerator
     private string? _assetsFolder;
     // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
     private ReportImageEncodingCache? _sharedReportImages;
-    // Bounds resident compressed PNG payloads; scratch/native resources and indexes are separate.
     internal long ReportImagePayloadBudget { get; set; } = 16L * 1024 * 1024;
     private MarkdownAssetCache? _markdownAssets;
     // Internal A/B comparison seam; production uses shared encodings by default.
@@ -157,11 +156,10 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            // Generation-specific columns depend on collected data; retain the existing
-            // path for them and for drawing/media placement until those are streamed.
+            // Generation-specific columns depend on collected data; keep their materialized fallback.
             if (_options.ExportExcel && !_options.ExportMarkdown && !_options.ExportPDF &&
                 !_options.ExportDOCX && !_options.ExportPNG && !_options.IncludeGameSpecific &&
-                !(_options.ExcelIncludeImages && _options.IncludeSprite) && !DisableStreamingExcelForBenchmark)
+                !DisableStreamingExcelForBenchmark)
             {
                 var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
                 WriteReportFile(xlsxPath, tempPath =>
