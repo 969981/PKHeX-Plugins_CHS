@@ -38,7 +38,7 @@ public class BoxReportGeneratorTests_PdfVolumes
     {
         using var doc = PdfDocument.Open(file);
         doc.NumberOfPages.Should().BePositive();
-        return Regex.Matches(string.Concat(doc.GetPages().Select(ContentOrderTextExtractor.GetText)), @"#(\d{4})(?=\D)")
+        return Regex.Matches(string.Concat(doc.GetPages().Select(page => ContentOrderTextExtractor.GetText(page))), @"#(\d{4})(?=\D)")
             .Select(m => int.Parse(m.Groups[1].Value)).ToArray();
     }
 
