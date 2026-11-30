@@ -1,0 +1,44 @@
+name: Box report million Excel pipeline
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportGeneratorTests.ExcelRowBoundary.cs'
+      - '.github/workflows/box-report-million-excel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  million:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: '1000000'
+      BOX_REPORT_STREAMING_EXCEL: streaming
+      BOX_REPORT_REPEAT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test row boundary and complete million-row pipeline
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_ExcelRowBoundary|FullyQualifiedName~BoxReportGeneratorTests_BoundedStrings.ExtremeExcel_ValidateEveryRowAndStringReference' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $csv = Join-Path $env:BOX_REPORT_RESULTS 'bounded-excel-1000000-streaming-1.csv'
+          $row = Import-Csv $csv
+          if ([int]$row.rows -ne 1000001 -or [int]$row.unique_strings -gt 32768 -or [long]$row.retained_chars -gt 4194304) { throw 'Row count or shared string budget mismatch' }
+          Get-Content $csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: million-excel
+          path: report-benchmarks
+          if-no-files-found: warn

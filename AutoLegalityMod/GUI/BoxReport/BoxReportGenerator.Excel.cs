@@ -18,6 +18,8 @@ public partial class BoxReportGenerator
     private const int ExcelStyleLegal = 6;
     private const int ExcelStyleIllegal = 7;
     // Bound both unique string count and retained UTF-16 payload, not the entire workbook.
+    internal const int ExcelMaximumWorksheetRows = 1_048_576;
+    internal int ExcelWorksheetRowLimit { get; set; } = ExcelMaximumWorksheetRows;
     internal int ExcelSharedStringLimit { get; set; } = 32768;
     internal long ExcelSharedStringCharLimit { get; set; } = 4 * 1024 * 1024;
 
@@ -110,61 +112,89 @@ public partial class BoxReportGenerator
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
         using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
-        var images = new Dictionary<int, int>();
         bool includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+        var images = new Dictionary<int, int>();
+        var drawingSheets = new List<int>();
+        var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
+        int dataSheets = 0, sequence = 1;
+        int capacity = Math.Min(ExcelWorksheetRowLimit, ExcelMaximumWorksheetRows) - 1;
+        if (capacity < 1)
+            throw new InvalidOperationException("Excel worksheet row limit must allow a header and at least one data row.");
 
-        IEnumerable<PokemonReportEntry> CollectImages()
+        WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
+        WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
+
+        void CollectImage(PokemonReportEntry entry, int index, int globalIndex)
         {
-            int index = 0;
-            foreach (var entry in entries)
+            if (!includeImages || entry.SpriteImage == null) return;
+            try { images[index] = imageCache.GetOrAdd(entry.SpriteImage); }
+            catch (Exception ex) { AddWarning($"Excel精灵图片导出失败（第 {globalIndex + 1} 行）: {ex.Message}"); }
+        }
+
+        void WriteDrawings(int sheetId)
+        {
+            if (images.Count == 0) return;
+            drawingSheets.Add(sheetId);
+            using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/drawing{sheetId}.xml").Open(), Encoding.UTF8))
+                WriteExcelDrawing(writer, images);
+            using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/_rels/drawing{sheetId}.xml.rels").Open(), Encoding.UTF8))
+                WriteExcelDrawingRels(writer, images);
+            WriteEntry(archive, $"xl/worksheets/_rels/sheet{sheetId}.xml.rels", GetExcelSheet1Rels(sheetId));
+            images.Clear();
+        }
+
+        if (_options.IncludeGameSpecific)
+        {
+            (sharedStrings, dataSheets) = WriteDynamicExcelWorksheets(archive, entries, sharedStrings,
+                capacity, CollectImage, () => images.Count > 0, WriteDrawings, cancellationToken);
+        }
+        else
+        {
+            using var enumerator = entries.GetEnumerator();
+            bool hasNext = enumerator.MoveNext();
+            IEnumerable<PokemonReportEntry> ReadSheet()
+            {
+                for (int i = 0; i < capacity && hasNext; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var entry = enumerator.Current;
+                    CollectImage(entry, i, sequence - 1 + i);
+                    yield return entry;
+                    hasNext = enumerator.MoveNext();
+                }
+            }
+
+            do
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (includeImages && entry.SpriteImage != null)
-                {
-                    try { images[index] = imageCache.GetOrAdd(entry.SpriteImage); }
-                    catch (Exception ex) { AddWarning($"Excel精灵图片导出失败（第 {index + 1} 行）: {ex.Message}"); }
-                }
-                index++;
-                yield return entry;
-            }
+                int sheetId = ExcelDataSheetId(++dataSheets);
+                using (var writer = new StreamWriter(archive.CreateEntry($"xl/worksheets/sheet{sheetId}.xml").Open(), Encoding.UTF8))
+                    WriteExcelDataSheetCore(writer, ReadSheet(), sharedStrings, false, false,
+                        () => images.Count > 0, sequence);
+                WriteDrawings(sheetId);
+                if (hasNext) sequence = checked(sequence + capacity);
+            } while (hasNext);
         }
 
-        // Drawing presence is known only after enumerating rows. ZIP part ordering is immaterial.
-        WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
-        WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null));
-        WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
-        var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
-        using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
-        {
-            if (_options.IncludeGameSpecific)
-                sharedStrings = WriteDynamicExcelDataSheet(writer, CollectImages(), sharedStrings,
-                    () => images.Count > 0, cancellationToken);
-            else
-                WriteExcelDataSheetCore(writer, CollectImages(), sharedStrings, false, false, () => images.Count > 0);
-        }
         collectionCompleted();
         cancellationToken.ThrowIfCancellationRequested();
-        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, images.Count > 0));
-        if (images.Count > 0)
+        for (int index = 0; index < imageCache.Media.Count; index++)
         {
-            for (int index = 0; index < imageCache.Media.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                using var destination = archive.CreateEntry($"xl/media/image{index + 1}.png", CompressionLevel.NoCompression).Open();
-                imageCache.CopyMediaTo(index, destination);
-            }
-            using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))
-                WriteExcelDrawing(writer, images);
-            using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open(), Encoding.UTF8))
-                WriteExcelDrawingRels(writer, images);
-            WriteEntry(archive, "xl/worksheets/_rels/sheet1.xml.rels", GetExcelSheet1Rels());
+            cancellationToken.ThrowIfCancellationRequested();
+            using var destination = archive.CreateEntry($"xl/media/image{index + 1}.png", CompressionLevel.NoCompression).Open();
+            imageCache.CopyMediaTo(index, destination);
         }
         if (summary != null)
             WriteEntry(archive, "xl/worksheets/sheet2.xml", GenerateExcelSummarySheet(summary, sharedStrings));
         using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
             sharedStrings.WriteXml(writer);
-        WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
+        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, drawingSheets.Count > 0, dataSheets, drawingSheets));
+        WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null, dataSheets));
+        WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText, dataSheets));
     }
+
+    private static int ExcelDataSheetId(int sheet) => sheet == 1 ? 1 : checked(sheet + 1);
+    private static int ExcelDataSheetRelationship(int sheet) => sheet == 1 ? 1 : checked(sheet + 11);
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
     {
@@ -180,60 +210,101 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelDataSheetCore(TextWriter writer, IEnumerable<PokemonReportEntry> entries,
-        SharedStringTable sst, bool hasImages, bool generationColumns, Func<bool>? hasImagesAfterCollection = null)
+        SharedStringTable sst, bool hasImages, bool generationColumns, Func<bool>? hasImagesAfterCollection = null, int sequenceStart = 1)
     {
         var sb = new StringBuilder();
         int headerCount = WriteExcelHeader(writer, sb, sst, generationColumns);
         int row = 2;
         foreach (var entry in entries)
-            WriteExcelRow(writer, sb, sst, entry, row++, generationColumns);
+            WriteExcelRow(writer, sb, sst, entry, row++, generationColumns, sequenceStart);
         WriteExcelFooter(writer, sb, headerCount, row, hasImagesAfterCollection?.Invoke() ?? hasImages);
     }
 
-    // Until the first non-null GenerationStats, both schemas are possible. Keep their
-    // original shared-string insertion order independently, then discard the unused schema.
-    // Entries are collected exactly once; only the undecided prefix is rendered twice.
-    private SharedStringTable WriteDynamicExcelDataSheet(TextWriter destination,
-        IEnumerable<PokemonReportEntry> entries, SharedStringTable plainStrings,
-        Func<bool> hasImages, CancellationToken cancellationToken)
+    // Spool two possible workbook-wide schemas until a successful entry has generation data.
+    // Each spool contains consecutive complete XML parts; only the selected ranges are published.
+    // Keeping two streams rather than one file per sheet bounds the number of open handles.
+    private (SharedStringTable Strings, int Sheets) WriteDynamicExcelWorksheets(
+        ZipArchive archive, IEnumerable<PokemonReportEntry> entries, SharedStringTable plainStrings,
+        int capacity, Action<PokemonReportEntry, int, int> collectImage, Func<bool> hasImages,
+        Action<int> writeDrawings, CancellationToken cancellationToken)
     {
         using var plain = OpenMarkdownScratch();
         using var extended = OpenMarkdownScratch();
         using var plainWriter = new StreamWriter(plain, new UTF8Encoding(false), 4096, leaveOpen: true);
         using var extendedWriter = new StreamWriter(extended, new UTF8Encoding(false), 4096, leaveOpen: true);
         var extendedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
+        var plainParts = new List<long>();
+        var extendedParts = new List<long>();
         var sb = new StringBuilder();
-        int plainColumns = WriteExcelHeader(plainWriter, sb, plainStrings, false);
-        int extendedColumns = WriteExcelHeader(extendedWriter, sb, extendedStrings, true);
-        int row = 2;
         bool useExtended = false;
-        foreach (var entry in entries)
+        int sheets = 0, sequence = 1;
+        using var input = entries.GetEnumerator();
+        bool pending = input.MoveNext();
+        do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (entry.GenerationStats != null && !useExtended)
+            int sheetId = ExcelDataSheetId(++sheets);
+            int plainColumns = useExtended ? 0 : WriteExcelHeader(plainWriter, sb, plainStrings, false);
+            int extendedColumns = WriteExcelHeader(extendedWriter, sb, extendedStrings, true);
+            int row = 2;
+            for (int local = 0; local < capacity && pending; local++)
             {
-                useExtended = true;
-                // No future entry can make the short schema valid again.
-                plainWriter.Dispose();
-                plain.SetLength(0);
-                plainStrings = null!;
+                cancellationToken.ThrowIfCancellationRequested();
+                var entry = input.Current;
+                collectImage(entry, local, checked(sequence - 1 + local));
+                if (entry.GenerationStats != null && !useExtended)
+                {
+                    useExtended = true;
+                    plainWriter.Dispose();
+                    plain.SetLength(0);
+                    plainParts.Clear();
+                    plainStrings = null!;
+                }
+                if (!useExtended)
+                    WriteExcelRow(plainWriter, sb, plainStrings, entry, row, false, sequence);
+                WriteExcelRow(extendedWriter, sb, extendedStrings, entry, row, true, sequence);
+                row++;
+                pending = input.MoveNext();
             }
+            bool drawing = hasImages();
             if (!useExtended)
-                WriteExcelRow(plainWriter, sb, plainStrings, entry, row, false);
-            WriteExcelRow(extendedWriter, sb, extendedStrings, entry, row, true);
-            row++;
-        }
-        if (useExtended)
-        {
-            WriteExcelFooter(extendedWriter, sb, extendedColumns, row, hasImages());
+            {
+                WriteExcelFooter(plainWriter, sb, plainColumns, row, drawing);
+                sb.Clear();
+                plainWriter.Flush();
+                plainParts.Add(plain.Position);
+            }
+            WriteExcelFooter(extendedWriter, sb, extendedColumns, row, drawing);
+            sb.Clear();
             extendedWriter.Flush();
-            CopyMarkdownScratch(extended, destination, cancellationToken);
-            return extendedStrings;
+            extendedParts.Add(extended.Position);
+            writeDrawings(sheetId);
+            if (pending) sequence = checked(sequence + capacity);
+        } while (pending);
+
+        var source = useExtended ? extended : plain;
+        var parts = useExtended ? extendedParts : plainParts;
+        source.Position = 0;
+        byte[] buffer = new byte[64 * 1024];
+        byte[] preamble = Encoding.UTF8.GetPreamble();
+        long start = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var destination = archive.CreateEntry($"xl/worksheets/sheet{ExcelDataSheetId(i + 1)}.xml").Open();
+            destination.Write(preamble);
+            long remaining = parts[i] - start;
+            while (remaining > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int length = (int)Math.Min(remaining, buffer.Length);
+                source.ReadExactly(buffer.AsSpan(0, length));
+                destination.Write(buffer, 0, length);
+                remaining -= length;
+            }
+            start = parts[i];
         }
-        WriteExcelFooter(plainWriter, sb, plainColumns, row, hasImages());
-        plainWriter.Flush();
-        CopyMarkdownScratch(plain, destination, cancellationToken);
-        return plainStrings;
+        return (useExtended ? extendedStrings : plainStrings, sheets);
     }
 
     private int WriteExcelHeader(TextWriter writer, StringBuilder sb, SharedStringTable sst, bool generationColumns)
@@ -301,11 +372,12 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelRow(TextWriter writer, StringBuilder sb, SharedStringTable sst,
-        PokemonReportEntry e, int row, bool generationColumns)
+        PokemonReportEntry e, int row, bool generationColumns, int sequenceStart = 1)
     {
         var text = ReportText;
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
-        int seq = row - 1;
+        ValidateExcelWorksheetRow(row, ExcelWorksheetRowLimit);
+        int seq = checked(sequenceStart + row - 2);
         var rowHeight = includeImages ? 58 : 22;
         sb.Append($"<row r=\"{row}\" ht=\"{rowHeight}\" customHeight=\"1\">");
         int c = 0;
@@ -447,6 +519,12 @@ public partial class BoxReportGenerator
         writer.Write(sb);
     }
 
+    internal static void ValidateExcelWorksheetRow(int row, int configuredLimit = ExcelMaximumWorksheetRows)
+    {
+        if (row < 1 || row > Math.Min(configuredLimit, ExcelMaximumWorksheetRows))
+            throw new InvalidOperationException("Excel worksheet row limit exceeded (including the header). Split the input into multiple reports before exporting.");
+    }
+
     private string GenerateExcelSummarySheet(ReportSummary summary, SharedStringTable sst)
     {
         var text = ReportText;
@@ -584,7 +662,7 @@ public partial class BoxReportGenerator
         return new string(chars[start..]);
     }
 
-    private static string GetExcelContentTypes(bool hasSummary, bool hasImages)
+    private static string GetExcelContentTypes(bool hasSummary, bool hasImages, int dataSheets = 1, IReadOnlyList<int>? drawingSheets = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -597,10 +675,13 @@ public partial class BoxReportGenerator
         sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         if (hasSummary)
             sb.AppendLine("""  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+            sb.AppendLine($"""  <Override PartName="/xl/worksheets/sheet{ExcelDataSheetId(i)}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>""");
         if (hasImages)
-            sb.AppendLine("""  <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""");
+            foreach (int sheetId in drawingSheets ?? new[] { 1 })
+                sb.AppendLine($"""  <Override PartName="/xl/drawings/drawing{sheetId}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""");
         sb.AppendLine("""</Types>""");
         return sb.ToString();
     }
@@ -615,7 +696,7 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GetExcelWorkbookRels(bool hasSummary)
+    private static string GetExcelWorkbookRels(bool hasSummary, int dataSheets = 1)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -623,13 +704,15 @@ public partial class BoxReportGenerator
         sb.AppendLine("""  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>""");
         if (hasSummary)
             sb.AppendLine("""  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+            sb.AppendLine($"""  <Relationship Id="rId{ExcelDataSheetRelationship(i)}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{ExcelDataSheetId(i)}.xml"/>""");
         sb.AppendLine("""  <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
         sb.AppendLine("""  <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>""");
         sb.AppendLine("""</Relationships>""");
         return sb.ToString();
     }
 
-    private static string GetExcelWorkbook(bool hasSummary, BoxReportText text)
+    private static string GetExcelWorkbook(bool hasSummary, BoxReportText text, int dataSheets = 1)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -638,6 +721,13 @@ public partial class BoxReportGenerator
         var dataSheetName = System.Security.SecurityElement.Escape(text.Title);
         var summarySheetName = System.Security.SecurityElement.Escape(text.SaveSummary);
         sb.AppendLine($"""    <sheet name="{dataSheetName}" sheetId="1" r:id="rId1"/>""");
+        for (int i = 2; i <= dataSheets; i++)
+        {
+            string suffix = $" ({i})";
+            string title = text.Title[..Math.Min(text.Title.Length, 31 - suffix.Length)] + suffix;
+            string name = System.Security.SecurityElement.Escape(title)!;
+            sb.AppendLine($"""    <sheet name="{name}" sheetId="{ExcelDataSheetId(i)}" r:id="rId{ExcelDataSheetRelationship(i)}"/>""");
+        }
         if (hasSummary)
             sb.AppendLine($"""    <sheet name="{summarySheetName}" sheetId="2" r:id="rId2"/>""");
         sb.AppendLine("""  </sheets>""");
@@ -689,12 +779,12 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GetExcelSheet1Rels()
+    private static string GetExcelSheet1Rels(int sheetId = 1)
     {
-        return """
+        return $"""
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing{sheetId}.xml"/>
             </Relationships>
             """;
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -107,13 +108,17 @@ public class BoxReportGeneratorTests_BoundedStrings
                 IncludeLegalityReport = false, IncludeBasicInfo = true, LanguageId = 2,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
-            var input = Enumerable.Range(0, count).Select(i =>
+            bool lazy = Environment.GetEnvironmentVariable("BOX_REPORT_LAZY_INPUT") == "1";
+            bool dynamicColumns = Environment.GetEnvironmentVariable("BOX_REPORT_DYNAMIC_COLUMNS") == "1";
+            var sequence = Enumerable.Range(0, count).Select(i =>
             {
                 var pk = new PK9 { Species = (ushort)(1 + i % 151), Version = GameVersion.SL, PID = (uint)(100000 + i) };
                 pk.CurrentLevel = 50;
                 pk.SetNickname($"N{i:D6}");
+                if (dynamicColumns && i == count - 1) pk.HT_HP = true;
                 return (PKM)pk;
-            }).ToList();
+            });
+            IEnumerable<PKM> input = lazy ? sequence : sequence.ToList();
             var mode = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING_EXCEL");
             if (mode is not null) options.IncludeGameSpecific = false;
             bool images = Environment.GetEnvironmentVariable("BOX_REPORT_EXCEL_IMAGES") == "1";
@@ -123,6 +128,7 @@ public class BoxReportGeneratorTests_BoundedStrings
                 options.ExcelIncludeImages = true;
                 options.IncludeGameSpecific = false;
             }
+            if (dynamicColumns) options.IncludeGameSpecific = true;
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 DisableStreamingExcelForBenchmark = mode == "materialized",
@@ -148,7 +154,7 @@ public class BoxReportGeneratorTests_BoundedStrings
             long before = GC.GetTotalAllocatedBytes(true);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             BoxReportResult result;
-            try { result = generator.GenerateReport(input, new SAV9SV()); }
+            try { result = lazy ? generator.GenerateReportFromSequence(input, new SAV9SV(), count) : generator.GenerateReport((List<PKM>)input, new SAV9SV()); }
             finally { timer.Stop(); stop.Set(); sampler.Join(); }
             long allocated = GC.GetTotalAllocatedBytes(true) - before;
             process.Refresh();
@@ -164,17 +170,26 @@ public class BoxReportGeneratorTests_BoundedStrings
             var values = strings.Descendants(ns + "t").Select(x => x.Value).ToArray();
             values.Length.Should().BeLessThanOrEqualTo(generator.ExcelSharedStringLimit);
             values.Sum(s => (long)s.Length).Should().BeLessThanOrEqualTo(generator.ExcelSharedStringCharLimit);
-            int rows = 0, inline = 0, shared = 0;
-            using (var stream = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open())
-            using (var reader = XmlReader.Create(stream))
+            int rows = 0, inline = 0, shared = 0, globalSequence = 0;
+            var sheets = zip.Entries.Where(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal)
+                && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(e =>
+                    int.Parse(e.Name[5..^4])).ToArray();
+            sheets.Length.Should().Be(Math.Max(1, (count + 1048574) / 1048575));
+            foreach (var sheet in sheets)
             {
+                int localRows = 0;
+                using var stream = sheet.Open();
+                using var reader = XmlReader.Create(stream);
                 while (reader.Read())
                 {
                     if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "row") continue;
                     using var subtree = reader.ReadSubtree();
                     var row = XElement.Load(subtree);
                     rows++;
-                    row.Attribute("r")!.Value.Should().Be(rows.ToString());
+                    localRows++;
+                    row.Attribute("r")!.Value.Should().Be(localRows.ToString());
+                    if (localRows > 1)
+                        int.Parse(row.Elements(ns + "c").ElementAt(images ? 1 : 0).Element(ns + "v")!.Value).Should().Be(++globalSequence);
                     foreach (var cell in row.Elements(ns + "c"))
                     {
                         var type = (string?)cell.Attribute("t");
@@ -190,8 +205,10 @@ public class BoxReportGeneratorTests_BoundedStrings
                         }
                     }
                 }
+                localRows.Should().BeInRange(1, 1048576);
             }
-            rows.Should().Be(count + 1);
+            globalSequence.Should().Be(count);
+            rows.Should().Be(count + sheets.Length);
             inline.Should().BePositive();
             strings.Root!.Attribute("count")!.Value.Should().Be(shared.ToString());
             if (images)
@@ -199,21 +216,27 @@ public class BoxReportGeneratorTests_BoundedStrings
                 XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
                 XNamespace art = "http://schemas.openxmlformats.org/drawingml/2006/main";
                 XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-                int anchors = 0;
-                using var drawingStream = zip.GetEntry("xl/drawings/drawing1.xml")!.Open();
-                using var drawingReader = XmlReader.Create(drawingStream);
-                while (drawingReader.Read())
+                int totalAnchors = 0;
+                foreach (var sheet in sheets)
                 {
-                    if (drawingReader.NodeType != XmlNodeType.Element || drawingReader.LocalName != "twoCellAnchor") continue;
-                    using var subtree = drawingReader.ReadSubtree();
-                    var anchor = XElement.Load(subtree);
-                    anchors++;
-                    anchor.Element(drawing + "from")!.Element(drawing + "row")!.Value.Should().Be(anchors.ToString());
-                    var id = anchor.Descendants(art + "blip").Single().Attribute(rel + "embed")!.Value;
-                    id.Should().StartWith("rId");
-                    zip.GetEntry("xl/media/image" + id[3..] + ".png").Should().NotBeNull();
+                    string id = sheet.Name[5..^4];
+                    int anchors = 0;
+                    using var drawingStream = zip.GetEntry($"xl/drawings/drawing{id}.xml")!.Open();
+                    using var drawingReader = XmlReader.Create(drawingStream);
+                    while (drawingReader.Read())
+                    {
+                        if (drawingReader.NodeType != XmlNodeType.Element || drawingReader.LocalName != "twoCellAnchor") continue;
+                        using var subtree = drawingReader.ReadSubtree();
+                        var anchor = XElement.Load(subtree);
+                        anchors++;
+                        anchor.Element(drawing + "from")!.Element(drawing + "row")!.Value.Should().Be(anchors.ToString());
+                        var relationship = anchor.Descendants(art + "blip").Single().Attribute(rel + "embed")!.Value;
+                        relationship.Should().StartWith("rId");
+                        zip.GetEntry("xl/media/image" + relationship[3..] + ".png").Should().NotBeNull();
+                    }
+                    totalAnchors += anchors;
                 }
-                anchors.Should().Be(count);
+                totalAnchors.Should().Be(count);
             }
             string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
             Directory.CreateDirectory(output);
@@ -227,8 +250,8 @@ public class BoxReportGeneratorTests_BoundedStrings
             var repeat = Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1";
             string filename = mode is null ? $"bounded-excel-{count}.csv" : $"bounded-excel-{count}-{mode}-{repeat}.csv";
             File.WriteAllText(Path.Combine(output, filename),
-                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs,strategy,start_working_set_bytes,sampled_peak_working_set_bytes,content_sha256\n" +
-                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline},{mode ?? "default"},{startWorkingSet},{peak},{signature}\n"));
+                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs,strategy,start_working_set_bytes,sampled_peak_working_set_bytes,content_sha256,data_sheets,input_mode\n" +
+                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline},{mode ?? "default"},{startWorkingSet},{peak},{signature},{sheets.Length},{(lazy ? "sequence" : "list")}\n"));
         }
         finally { dir.Delete(true); }
     }
