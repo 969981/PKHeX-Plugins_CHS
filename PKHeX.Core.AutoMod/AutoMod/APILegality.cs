@@ -1625,6 +1625,9 @@ public static class APILegality
         if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
             return null;
 
+        if (source is PK3 pk3 && original.EncounterOriginal is (EncounterStatic3 or EncounterSlot3))
+            return TryRepairGen3NativeCorrelation(pk3, identityCandidate, trainer, original, out searched);
+
         var criteria = EncounterCriteria.Unrestricted with
         {
             Nature = source.Nature,
@@ -1666,6 +1669,60 @@ public static class APILegality
         result.RefreshChecksum();
         var final = new LegalityAnalysis(result);
         return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? result : null;
+    }
+
+    // Preserve the original Method 1/2/4 correlation, including the native
+    // wild slot and encounter lead constraints checked by Core.
+    private static PKM? TryRepairGen3NativeCorrelation(PK3 source, PKM identityCandidate,
+        ITrainerInfo trainer, LegalityAnalysis original, out int searched)
+    {
+        searched = 0;
+        if (Timeout <= 0 || source.Species == (ushort)Species.Unown ||
+            original.EncounterOriginal is EncounterStatic3 { IsRoaming: true } ||
+            original.EncounterOriginal.IsEgg)
+            return null;
+        var method = MethodFinder.Analyze(source).Type;
+        if (method is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_4))
+            return null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        // Skip reversal can have a different maximum than adjacent reversal;
+        // reserve a conservative bounded buffer for both.
+        Span<uint> states = stackalloc uint[32];
+        int count = method == PIDType.Method_4
+            ? LCRNGReversalSkip.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
+                (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE)
+            : LCRNGReversal.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
+                (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE);
+        try
+        {
+            foreach (uint ivOrigin in states[..count])
+            {
+                CheckSearchBudget();
+                searched++;
+                uint state = method == PIDType.Method_2 ? LCRNG.Prev3(ivOrigin) : LCRNG.Prev2(ivOrigin);
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                if (pid % 25 != (uint)source.Nature ||
+                    ShinyUtil.GetIsShiny3(trainer.ID32, pid) != source.IsShiny ||
+                    EntityGender.GetFromPIDAndRatio(pid, source.PersonalInfo.Gender) != source.Gender ||
+                    (pid & 1) != (source.PID & 1))
+                    continue;
+                var result = identityCandidate.Clone();
+                result.PID = pid;
+                result.RefreshChecksum();
+                if (result.Nature != source.Nature || result.Gender != source.Gender ||
+                    result.Ability != source.Ability || result.IsShiny != source.IsShiny ||
+                    ((PK3)result).IV32 != source.IV32 || MethodFinder.Analyze(result).Type != method)
+                    continue;
+                var final = new LegalityAnalysis(result);
+                if (final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    return result;
+            }
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+        return null;
     }
 
     // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.

@@ -270,6 +270,64 @@ public static class ProtectedSlotImportTests
         Assert.Null(APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out _));
     }
 
+    [Theory]
+    [InlineData(GameVersion.E, 384, 85)]
+    [InlineData(GameVersion.FR, 150, 141)]
+    public static void CustomToolsGen3NativeStaticDifferentXorAudit(GameVersion version, ushort species, byte location)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var oldTrainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+        var enc = new EncounterStatic3(species, 70, version == GameVersion.E ? GameVersion.RSE : GameVersion.FRLG)
+        {
+            Location = location
+        };
+        var source = enc.ConvertToPKM(oldTrainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        Assert.True(new LegalityAnalysis(source).Valid);
+        Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(source).Type);
+        var bytes = source.Data.ToArray();
+        int accepted = 0, rejected = 0, distinctXor = 0, maxStates = 0;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 64; i++)
+        {
+            ushort xor = (ushort)(i * 997);
+            var target = new SimpleTrainerInfo(version)
+            {
+                OT = "Alice", TID16 = 13579, SID16 = (ushort)(13579 ^ xor), Language = source.Language
+            };
+            if (xor != (source.TID16 ^ source.SID16))
+                distinctXor++;
+            var candidate = source.Clone();
+            candidate.OriginalTrainerName = target.OT;
+            candidate.TID16 = target.TID16;
+            candidate.SID16 = target.SID16;
+            candidate.RefreshChecksum();
+            var result = APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out int searched);
+            maxStates = Math.Max(maxStates, searched);
+            Assert.InRange(searched, 1, 6);
+            if (result is null)
+            {
+                rejected++;
+                continue;
+            }
+            accepted++;
+            Assert.True(new LegalityAnalysis(result).Valid);
+            Assert.Equal(target.ID32, result.ID32);
+            Assert.Equal(source.IV32, ((PK3)result).IV32);
+            Assert.Equal(source.Nature, result.Nature);
+            Assert.Equal(source.IsShiny, result.IsShiny);
+            Assert.Equal(source.Moves, result.Moves);
+            Assert.Equal(source.MetLocation, result.MetLocation);
+            Assert.Equal(source.Version, result.Version);
+        }
+        Assert.Equal(64, accepted + rejected);
+        Assert.True(accepted > 0);
+        Assert.True(distinctXor >= 63);
+        Assert.Equal(bytes, source.Data.ToArray());
+        Console.WriteLine($"CT-006 Gen3 species={species} cases=64 differentXor={distinctXor} accepted={accepted} rejected={rejected} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
     private static byte[] FirstSlotBytes(SaveFile save)
     {
         byte[] box = save.GetBoxBinary(0);

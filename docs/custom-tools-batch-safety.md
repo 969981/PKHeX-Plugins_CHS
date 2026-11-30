@@ -34,3 +34,8 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Only native, non-fateful, originally legal, non-fixed-trainer sources qualify; preserve origin version and exact IVs, nature, shiny, gender, ability. Copy only solved PID into the detached identity candidate and require the same original encounter and final local legality.
 - Call from OT replacement when the direct path fails; do not fall through to generic PID adjustment for native PK3/PK4. No alternate encounter, IV relaxation, transferred RNG edits or fixed-event identity changes.
 - Test exact native Gen4 source and changed identity, six-state bound, immutable source and zero-budget behavior. Broader successful fallback cases with different trainer XOR, Gen3 egg success-rate, Gen3 wild/static coverage and timing matrix still pending.
+
+## Phase 6: Gen3 ordinary correlation reversal and XOR audit
+- Native PK3 ordinary static and wild encounters now enter an exact Method 1/2/4 correlation search with adjacent/skip IV reversals. Preserve the existing method and exact source encounter, reject Unown/roamers/egg/fateful/fixed identity and all unsupported methods; final Core validation remains authoritative. Wild lead/slot compatibility is checked by Core, not bypassed.
+- Add 128 different-target-identity cases on two original static encounter definitions (Rayquaza and Mewtwo), printing accepted/rejected, XOR counts, search-state maxima and elapsed time. These are generated native fixtures, not user real-save samples. No measured results until CI returns.
+- Wild Method 2/4 fixtures, shiny different-XOR coverage, Gen4 different-XOR oracle and Method 3/Unown remain open.
