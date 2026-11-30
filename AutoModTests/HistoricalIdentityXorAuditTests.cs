@@ -560,6 +560,58 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015F Surf version={version} levels={levels.Count} exact={exactPositive} nearest={positive} total={total}");
     }
 
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.W)]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    public void NativeGen5OrdinaryPIDJointAttributes(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(
+            new PK5 { Species = 504, Version = version, CurrentLevel = 100 },
+            trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot5>()
+            .First(e => e.Species == 504 && !e.IsHiddenGrotto);
+        int count = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            var before = source.Data.ToArray();
+            var nature = (Nature)(((int)source.Nature + 1) % 25);
+            byte gender = (byte)(source.Gender == 0 ? 1 : 0);
+            foreach (bool shiny in new[] { false, true })
+            {
+                var result = CustomTools.GetHistoricalAttributeCandidate(source, shiny, nature, gender);
+                Assert.NotNull(result);
+                Assert.Equal(shiny, result!.IsShiny);
+                Assert.Equal(nature, result.Nature);
+                Assert.Equal(gender, result.Gender);
+                Assert.Equal(source.Ability, result.Ability);
+                Assert.Equal(source.AbilityNumber, result.AbilityNumber);
+                Assert.Equal(source.ID32, result.ID32);
+                Assert.Equal(source.IV32, ((PK5)result).IV32);
+                Assert.Equal(0u, MonochromeRNG.GetBitXor(result, result.PID));
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                var inverse = CustomTools.GetShinyCandidate(result, !shiny);
+                Assert.NotNull(inverse);
+                Assert.Equal(!shiny, inverse!.IsShiny);
+                Assert.Equal(result.Nature, inverse.Nature);
+                Assert.Equal(result.Gender, inverse.Gender);
+                Assert.Equal(source.IV32, ((PK5)inverse).IV32);
+                Assert.True(new LegalityAnalysis(inverse).Valid);
+                count++;
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        output.WriteLine($"CT-016A native Gen5 version={version} jointCases={count}");
+    }
+
     private void AssertGen4NearestIV(PKM source)
     {
         var before = source.Data.ToArray();
