@@ -107,6 +107,82 @@ public static class Gen5NativeWildConstraintAudit
         Console.WriteLine($"Gen5 native wild IV requests={requests} hits={hits} impossible={impossible} native={native} maxPIDCandidates={maxCandidates}");
     }
 
+    [Fact]
+    public static void OrdinaryStaticNativeCorrelationAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        TestUtil.InitializePKHeXEnvironment();
+        int native = 0, slots = 0, maxCandidates = 0;
+        foreach (var version in new[] { GameVersion.B, GameVersion.W, GameVersion.B2, GameVersion.W2 })
+        foreach (ushort species in new ushort[] { 590, 591, 637 })
+        {
+            bool sequel = version is GameVersion.B2 or GameVersion.W2;
+            int location = species == 590 ? 19 : species == 591 ? sequel ? 24 : 23 : 35;
+            var finder = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK5 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, finder, ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterStatic5>().First(e => e.Species == species && e.Form == 0 &&
+                    e.Location == location && e.IsWildCorrelationPID && !e.IsEgg && !e.IsRoaming &&
+                    e.FixedBall == Ball.None && e.Gender == FixedGenderUtil.GenderRandom &&
+                    e.Ability == AbilityPermission.Any12);
+            var pi = PersonalTable.B2W2[species];
+            slots++;
+            foreach (ushort sid in new ushort[] { 0, 65535 })
+            foreach (var gender in new[] { Gender.Male, Gender.Female })
+            foreach (var shiny in new[] { Shiny.Always, Shiny.Never })
+            foreach (int mask in new[] { 0, 3 })
+            {
+                var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = sid };
+                var q = EncounterCriteria.Unrestricted with
+                {
+                    Nature = Nature.Modest, Shiny = shiny, Gender = gender, Ability = AbilityPermission.OnlyFirst, Mutations = 0,
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)(mask == 0 ? 31 : 0), IV_SPE = (sbyte)(mask == 0 ? 31 : 0),
+                    HiddenPowerType = 0,
+                };
+                APILegality.TryGetGen5OrdinaryWildPID(trainer.ID32, pi.Gender, q,
+                    unchecked(0x9E3779B9u * (uint)(native + 1)), out uint pid, out int candidates).Should().BeTrue();
+                APILegality.TryGetGen5OrdinaryWildOptimumIV(q, out uint iv).Should().BeTrue();
+                var pk = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                pk.PID = pid;
+                pk.Gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+                pk.Nature = q.Nature;
+                pk.RefreshAbility(0);
+                pk.IV32 = iv;
+                pk.ResetPartyStats();
+                pk.RefreshChecksum();
+                pk.ID32.Should().Be(trainer.ID32);
+                pk.Version.Should().Be(version);
+                pk.IsShiny.Should().Be(shiny == Shiny.Always);
+                pk.Nature.Should().Be(q.Nature);
+                q.IsSatisfiedGender(pk.Gender).Should().BeTrue();
+                (pid >> 16 & 1).Should().Be(0u);
+                MonochromeRNG.GetBitXor(pk, pid).Should().Be(0u);
+                (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                q.IsSatisfiedHiddenPower(iv).Should().BeTrue();
+                if (mask == 3)
+                {
+                    pk.IV_ATK.Should().Be(0);
+                    pk.IV_SPE.Should().Be(0);
+                }
+                var la = new LegalityAnalysis(pk);
+                la.Valid.Should().BeTrue($"{version}/{species}/{location}: {la.Report()}");
+                var matched = la.EncounterOriginal.Should().BeOfType<EncounterStatic5>().Which;
+                matched.Species.Should().Be(species);
+                matched.Location.Should().Be(enc.Location);
+                matched.Level.Should().Be(enc.Level);
+                matched.IsWildCorrelationPID.Should().BeTrue();
+                native++;
+                maxCandidates = Math.Max(maxCandidates, candidates);
+            }
+            Console.WriteLine($"Gen5 native static version={version} species={species} location={location} level={enc.Level} cases=16");
+        }
+        slots.Should().Be(12);
+        native.Should().Be(192);
+        Console.WriteLine($"Gen5 native static total={native} slots={slots} maxPIDCandidates={maxCandidates}");
+    }
+
     private static int Score(uint iv)
     {
         int score = 0;
