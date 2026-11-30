@@ -25,6 +25,79 @@ public class BoxReportGeneratorTests
 {
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
+    [Fact]
+    public void Collector_PreservesNormalStellarAndZeroSizeFields()
+    {
+        var collector = new ReportDataCollector(2);
+        var pk = (PK9)CreateTestPikachu();
+        pk.TeraTypeOriginal = MoveType.Normal;
+        pk.TeraTypeOverride = (MoveType)TeraTypeUtil.OverrideNone;
+        ((IScaledSize3)pk).Scale = 0;
+        ((IHomeTrack)pk).Tracker = 12345678901234567890UL;
+        var normal = collector.CollectPokemonData(pk, CreateBlankSave());
+        normal.HasTeraType.Should().BeTrue();
+        normal.TeraTypeCurrent.Should().Be(0);
+        normal.TeraTypeCurrentName.Should().Be("Normal");
+        normal.HasScale.Should().BeTrue();
+        normal.Scale.Should().Be(0);
+        normal.HomeTracker.Should().Be(12345678901234567890UL);
+        pk.TeraTypeOverride = (MoveType)TeraTypeUtil.Stellar;
+        var stellar = collector.CollectPokemonData(pk, CreateBlankSave());
+        stellar.TeraTypeCurrent.Should().Be(TeraTypeUtil.Stellar);
+        stellar.TeraTypeCurrentName.Should().Be("Stellar");
+        stellar.HasTeraTypeOverride.Should().BeTrue();
+    }
+
+    [Fact]
+    public void GenerateReport_MixedGenerationsPreservesEntriesAcrossFormats()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            List<PKM> input = [new PK1(), new PK2(), new PK3(), new PK4(), new PK5(),
+                new PK6(), new PK7(), new PB7(), new PK8(), new PB8(), new PA8(), new PK9()];
+            foreach (var pk in input)
+            {
+                pk.Species = 25;
+                pk.CurrentLevel = 50;
+                pk.Move1 = (int)Move.Thunderbolt;
+                pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
+                pk.HealPP();
+            }
+            var modern = (PK9)input[^1];
+            modern.TeraTypeOriginal = MoveType.Normal;
+            modern.TeraTypeOverride = (MoveType)TeraTypeUtil.Stellar;
+            ((IScaledSize3)modern).Scale = 0;
+            ((IHomeTrack)modern).Tracker = 12345678901234567890UL;
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, ExportPDF = true, ExportDOCX = true, ExportExcel = true,
+                ExportMarkdown = true, ExportPNG = false, IncludeSprite = false,
+                IncludeGameSpecific = true, IncludeBasicInfo = true, IncludeSummary = false,
+                AdvancedFields = ReportAdvancedFields.Identity,
+            };
+            var report = new BoxReportGenerator(options, directory.FullName).GenerateReport(input, CreateBlankSave());
+            report.Failures.Should().BeEmpty();
+            report.ProcessedCount.Should().Be(input.Count);
+            report.GeneratedFiles.Should().HaveCount(4);
+            var md = File.ReadAllText(report.GeneratedFiles.Single(p => p.EndsWith(".md")));
+            md.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            using var zip = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".docx")));
+            using var document = zip.GetEntry("word/document.xml")!.Open();
+            var xml = XDocument.Load(document);
+            var text = string.Concat(xml.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
+            text.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            using var excel = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".xlsx")));
+            using var strings = excel.GetEntry("xl/sharedStrings.xml")!.Open();
+            var shared = XDocument.Load(strings).Root!.Value;
+            shared.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(report.GeneratedFiles.Single(p => p.EndsWith(".pdf")));
+            var pdfText = string.Join(" ", pdf.GetPages().Select(page => UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page)));
+            pdfText.Should().Contain("Stellar").And.Contain("12345678901234567890");
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Theory]
     [InlineData(ImageReportLayout.Grid, false)]
     [InlineData(ImageReportLayout.Grid, true)]

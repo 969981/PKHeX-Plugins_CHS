@@ -366,15 +366,15 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeGameSpecific)
         {
-            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
+            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || (entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax) || entry.IsAlpha || (entry.HasScale || entry.Scale > 0) || entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
                 sb.AppendLine(CreateDocxSectionHeading(text.GameSpecific));
 
                 // Size/Scale info
-                if (entry.Scale > 0)
+                if ((entry.HasScale || entry.Scale > 0))
                     sb.AppendLine(CreateDocxParagraph($"{text.Scale}: {entry.Scale}"));
-                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
                     sb.AppendLine(CreateDocxParagraph($"{text.HeightWeight}: {entry.HeightScalar} / {entry.WeightScalar}"));
 
                 // Tera type with icons (SV)
@@ -394,7 +394,7 @@ public partial class BoxReportGenerator
                     sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeCurrentName}</w:t></w:r></w:p>");
                 }
 
-                if (entry.DynamaxLevel > 0)
+                if ((entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax))
                 {
                     sb.AppendLine(CreateDocxParagraph($"{text.DynamaxLevel}: {entry.DynamaxLevel}"));
                     if (entry.CanGigantamax)

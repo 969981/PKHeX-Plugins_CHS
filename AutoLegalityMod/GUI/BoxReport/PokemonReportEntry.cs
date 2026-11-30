@@ -219,6 +219,7 @@ public class PokemonReportEntry
 
     // Game-specific
     /// <summary>Original Tera type (SV) / 原始太晶属性</summary>
+    public bool HasTeraType { get; set; }
     public byte TeraTypeOriginal { get; set; }
 
     /// <summary>Current Tera type (SV) / 当前太晶属性</summary>
@@ -240,6 +241,7 @@ public class PokemonReportEntry
     public Bitmap? TeraTypeCurrentIcon { get; set; }
 
     /// <summary>Dynamax level (SwSh) / 极巨化等级</summary>
+    public bool HasDynamaxLevel { get; set; }
     public byte DynamaxLevel { get; set; }
 
     /// <summary>Can Gigantamax (SwSh) / 是否能超极巨化</summary>
@@ -249,9 +251,11 @@ public class PokemonReportEntry
     public bool IsAlpha { get; set; }
 
     /// <summary>Scale value (SV) / 大小值</summary>
+    public bool HasScale { get; set; }
     public byte Scale { get; set; }
 
     /// <summary>Height scalar / 身高比例</summary>
+    public bool HasHeightWeight { get; set; }
     public byte HeightScalar { get; set; }
 
     /// <summary>Weight scalar / 体重比例</summary>

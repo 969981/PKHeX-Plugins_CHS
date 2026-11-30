@@ -277,12 +277,12 @@ public partial class BoxReportGenerator
             // Game-specific info (Size/Scale)
             if (_options.IncludeGameSpecific)
             {
-                if (entry.Scale > 0)
+                if ((entry.HasScale || entry.Scale > 0))
                 {
                     DrawTextFit(g, $"{text.Scale}: {entry.Scale}", tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
-                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
                 {
                     DrawTextFit(g, $"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}", tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;

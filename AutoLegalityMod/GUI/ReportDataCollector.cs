@@ -273,11 +273,11 @@ public class ReportDataCollector
             }
 
             // Tera type icons (SV)
-            if (needs.TeraIcons && entry.TeraTypeOriginal > 0)
+            if (needs.TeraIcons && entry.HasTeraType && entry.TeraTypeOriginal <= TeraTypeUtil.MaxType)
             {
                 entry.TeraTypeOriginalIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeOriginal);
             }
-            if (needs.TeraIcons && entry.TeraTypeCurrent > 0)
+            if (needs.TeraIcons && entry.HasTeraType && entry.TeraTypeCurrent <= TeraTypeUtil.MaxType)
             {
                 entry.TeraTypeCurrentIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeCurrent);
             }
@@ -385,21 +385,30 @@ public class ReportDataCollector
         };
     }
 
+    private string GetTeraTypeName(byte type)
+    {
+        int index = type == TeraTypeUtil.Stellar ? TeraTypeUtil.StellarTypeDisplayStringIndex : type;
+        return index < _strings.types.Length && (type <= TeraTypeUtil.MaxType || type == TeraTypeUtil.Stellar)
+            ? _strings.types[index] : $"Type {type}";
+    }
+
     private void CollectGameSpecificData(PKM pk, PokemonReportEntry entry)
     {
         // Tera Type (Scarlet/Violet)
         if (pk is ITeraType tera)
         {
+            entry.HasTeraType = true;
             entry.TeraTypeOriginal = (byte)tera.TeraTypeOriginal;
             entry.TeraTypeCurrent = (byte)tera.TeraType;
-            entry.TeraTypeOriginalName = _strings.types[(int)tera.TeraTypeOriginal];
-            entry.TeraTypeCurrentName = _strings.types[(int)tera.TeraType];
+            entry.TeraTypeOriginalName = GetTeraTypeName(entry.TeraTypeOriginal);
+            entry.TeraTypeCurrentName = GetTeraTypeName(entry.TeraTypeCurrent);
             entry.HasTeraTypeOverride = tera.TeraTypeOriginal != tera.TeraType;
         }
 
         // Dynamax (Sword/Shield)
         if (pk is IDynamaxLevel dmax)
         {
+            entry.HasDynamaxLevel = true;
             entry.DynamaxLevel = dmax.DynamaxLevel;
         }
         if (pk is IGigantamax gmax)
@@ -416,10 +425,12 @@ public class ReportDataCollector
         // Scale (SV)
         if (pk is IScaledSize3 scaled3)
         {
+            entry.HasScale = true;
             entry.Scale = scaled3.Scale;
         }
-        else if (pk is IScaledSize scaled)
+        if (pk is IScaledSize scaled)
         {
+            entry.HasHeightWeight = true;
             entry.HeightScalar = scaled.HeightScalar;
             entry.WeightScalar = scaled.WeightScalar;
         }
