@@ -2206,9 +2206,19 @@ public static class APILegality
                 if (slot.LevelMin != slot.LevelMax || randomLevel)
                     return null;
             }
-            else if (!IsVerifiedGen4FishingSlot(slot) || !randomLevel ||
-                !(hgss ? MethodK.IsEncounterCheckApplicable(slot.Type) : MethodJ.IsEncounterCheckApplicable(slot.Type)))
-                return null;
+            else
+            {
+                bool activation = hgss ? MethodK.IsEncounterCheckApplicable(slot.Type) : MethodJ.IsEncounterCheckApplicable(slot.Type);
+                if (!randomLevel)
+                    return null;
+                if (slot.Type == SlotType4.Surf)
+                {
+                    if (!IsVerifiedGen4SurfSlot(slot) || slot.LevelMin >= slot.LevelMax || activation)
+                        return null;
+                }
+                else if (!IsVerifiedGen4FishingSlot(slot) || !activation)
+                    return null;
+            }
         }
 
         uint originalIV = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32) & 0x3FFFFFFF;
@@ -3167,7 +3177,7 @@ public static class APILegality
         destination == GameVersion.DP && origin is (GameVersion.D or GameVersion.P) ||
         destination == GameVersion.HGSS && origin is (GameVersion.HG or GameVersion.SS);
 
-    private static bool IsVerifiedGen4SurfSlot(EncounterSlot4 enc) =>
+    internal static bool IsVerifiedGen4SurfSlot(EncounterSlot4 enc) =>
         enc.Type == SlotType4.Surf && enc.Form == 0 && enc.Species == 72 &&
         enc.SlotNumber == 0 && enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
         (enc.Version is (GameVersion.D or GameVersion.P or GameVersion.Pt) && enc.Location == 7 && enc.LevelMin == 20 && enc.LevelMax == 30 ||
