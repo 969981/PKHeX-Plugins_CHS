@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -20,6 +22,42 @@ internal static class QuestPdfHelper
     internal static bool IsAvailable => Availability.Value.Available;
 
     internal static string? UnavailableReason => Availability.IsValueCreated ? Availability.Value.Reason : null;
+
+    private static readonly Lazy<HashSet<string>> AvailableFontFamilies = new(() =>
+        QuestPDF.Drawing.FontManager.GetRegisteredFonts()
+            .Concat(QuestPDF.Drawing.FontManager.GetSystemFonts())
+            .Select(font => font.FamilyName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
+
+    // Prefer the report language's typography, but allow other scripts in OT,
+    // nicknames, legality diagnostics, and special symbols.
+    internal static string[] GetFontFamilies(int languageId)
+    {
+        if (!IsAvailable)
+            throw new InvalidOperationException(UnavailableReason);
+
+        string[] preferred = languageId switch
+        {
+            1 => ["Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP"],
+            8 => ["Malgun Gothic", "Gulim", "Noto Sans CJK KR"],
+            9 => ["Microsoft YaHei", "SimHei", "SimSun", "Noto Sans CJK SC"],
+            10 => ["Microsoft JhengHei", "MingLiU", "PMingLiU", "Noto Sans CJK TC"],
+            _ => ["Lato", "Segoe UI", "Arial"],
+        };
+        string[] fallbacks =
+        [
+            "Lato", "Segoe UI", "Arial",
+            "Microsoft YaHei", "SimHei", "SimSun", "Microsoft JhengHei", "MingLiU",
+            "Yu Gothic", "Meiryo", "MS Gothic", "Malgun Gothic", "Gulim",
+            "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR",
+            "Segoe UI Symbol", "Segoe UI Emoji", "Noto Sans Symbols 2", "Noto Emoji",
+        ];
+        var available = AvailableFontFamilies.Value;
+        return preferred.Concat(fallbacks)
+            .Where(available.Contains)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (bool Available, string? Reason) Probe()
@@ -149,5 +187,9 @@ internal static class QuestPdfHelper
     private static void InitializeQuestPdf()
     {
         QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        // QuestPDF 2026.9 disables system fonts by default.
+        QuestPDF.Settings.UseSystemFonts = true;
+        QuestPDF.Settings.ThrowOnMissingFontFamilies = true;
+        QuestPDF.Settings.ThrowOnMissingTextGlyphs = true;
     }
 }

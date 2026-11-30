@@ -18,6 +18,29 @@ namespace AutoModTests;
 /// </summary>
 public class PdfEngineTests
 {
+    public PdfEngineTests() => QuestPdfHelper.IsAvailable.Should().BeTrue();
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    [InlineData(11)]
+    public void QuestPDF_MixedScriptsAndSymbols_RenderWithStrictGlyphValidation(int languageId)
+    {
+        var families = QuestPdfHelper.GetFontFamilies(languageId);
+        families.Should().NotBeEmpty();
+        QuestPDF.Settings.ThrowOnMissingFontFamilies.Should().BeTrue();
+        QuestPDF.Settings.ThrowOnMissingTextGlyphs.Should().BeTrue();
+        var pdf = Document.Create(container => container.Page(page =>
+        {
+            page.DefaultTextStyle(style => style.FontFamily(families));
+            page.Content().Text("Pokémon / 宝可梦 / 寶可夢 / ポケモン / 포켓몬 / ♂ ♀ ★ ✓");
+        })).GeneratePdf();
+        pdf.Should().NotBeEmpty();
+    }
+
     #region BoxReportOptions Tests
 
     [Fact]
@@ -234,6 +257,7 @@ public class PdfEngineTests
                     {
                         page.Size(PageSizes.A4);
                         page.Margin(40);
+                        page.DefaultTextStyle(x => x.FontFamily(QuestPdfHelper.GetFontFamilies(9)));
                         page.Content().Table(table =>
                         {
                             table.ColumnsDefinition(columns =>
@@ -374,7 +398,7 @@ public class PdfEngineTests
                     page.Size(PageSizes.A4);
                     page.MarginHorizontal(40);
                     page.MarginVertical(30);
-                    page.DefaultTextStyle(x => x.FontSize(10));
+                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(QuestPdfHelper.GetFontFamilies(9)));
 
                     page.Header().Text("宝可梦盒子报告 (Pokémon Box Report)")
                         .FontSize(18).Bold();
@@ -516,7 +540,7 @@ public class PdfEngineTests
                     page.Size(PageSizes.A4);
                     page.MarginHorizontal(40);
                     page.MarginVertical(30);
-                    page.DefaultTextStyle(x => x.FontSize(10));
+                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(QuestPdfHelper.GetFontFamilies(9)));
 
                     page.Header().Text("宝可梦盒子报告 (Pokémon Box Report)")
                         .FontSize(18).Bold();
@@ -591,7 +615,7 @@ public class PdfEngineTests
                 {
                     page.Size(PageSizes.A4);
                     page.Margin(40);
-                    page.DefaultTextStyle(x => x.FontSize(10));
+                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(QuestPdfHelper.GetFontFamilies(9)));
 
                     page.Content().Column(col =>
                     {
