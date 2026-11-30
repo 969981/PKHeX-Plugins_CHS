@@ -72,16 +72,37 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var (successCount, totalCount, unchangedCount, protectedCount) = ReplaceAllPokemonOT(sav, trainerData);
+        // A separate opt-in is required before changing historical IVs.
+        // Default button is No; the legacy operation remains strict.
+        bool allowClosestIV = false;
+        if (sav.Generation is 3 or 4)
+        {
+            var mode = MessageBox.Show(
+                "严格模式无法保留全部 IV 时，是否允许原生三、四代闪光 Method 1 定点宝可梦调整个体值？\n\n" +
+                "是：尝试最接近原始 IV 的合法解，保留0项、闪光、性格、特性、性别与原始遭遇。\n" +
+                "否：严格模式，不修改个体值（默认）。\n取消：不执行批量操作。",
+                "自ID模式选择", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (mode == DialogResult.Cancel)
+                return;
+            allowClosestIV = mode == DialogResult.Yes;
+        }
+
+        var (successCount, totalCount, unchangedCount, protectedCount) =
+            ReplaceAllPokemonOT(sav, trainerData, allowClosestIV, out int ivAdjustedCount);
 
         if (successCount > 0)
             SaveFileEditor.ReloadSlots();
 
-        WinFormsUtil.Alert($"自ID替换完成！\n成功替换：{successCount}\n已匹配目标ID：{unchangedCount}\n受保护槽位：{protectedCount}\n未能替换：{totalCount - successCount - unchangedCount - protectedCount}\n有效个体：{totalCount}");
+        WinFormsUtil.Alert($"自ID替换完成！\n成功替换：{successCount}\n其中调整IV：{ivAdjustedCount}\n已匹配目标ID：{unchangedCount}\n受保护槽位：{protectedCount}\n未能替换：{totalCount - successCount - unchangedCount - protectedCount}\n有效个体：{totalCount}");
     }
 
     internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
+        => ReplaceAllPokemonOT(sav, trainerData, false, out _);
+
+    internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(
+        SaveFile sav, TrainerData trainerData, bool allowClosestIV, out int ivAdjustedCount)
     {
+        ivAdjustedCount = 0;
         int successCount = 0;
         int totalCount = 0;
         int unchangedCount = 0;
@@ -112,11 +133,13 @@ public partial class CustomTools
                     continue;
                 }
 
-                var replaced = TryReplaceOT(pk, trainerData, sav);
-                if (replaced != null)
+                var replaced = TryReplaceOT(pk, trainerData, sav, allowClosestIV);
+                if (replaced != null && !sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
                 {
                     sav.SetBoxSlotAtIndex(replaced, box, slot);
                     successCount++;
+                    if (!HasSameIVs(pk, replaced))
+                        ivAdjustedCount++;
                 }
             }
         }
@@ -124,7 +147,11 @@ public partial class CustomTools
         return (successCount, totalCount, unchangedCount, protectedCount);
     }
 
-    internal static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
+    private static bool HasSameIVs(PKM a, PKM b) =>
+        a.IV_HP == b.IV_HP && a.IV_ATK == b.IV_ATK && a.IV_DEF == b.IV_DEF &&
+        a.IV_SPA == b.IV_SPA && a.IV_SPD == b.IV_SPD && a.IV_SPE == b.IV_SPE;
+
+    internal static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav, bool allowClosestIV = false)
     {
         // A transferred entity must retain its original game, tracker, PID and EC.
         // The final Core check, rather than a blanket generation exclusion, decides
@@ -135,7 +162,7 @@ public partial class CustomTools
         foreach (var clearTracker in GetTrackerProcessingModes(pk, sav))
         {
             // Preserve origin first even when the current save is another version pair.
-            var keep = TryReplaceKeepVersion(pk, trainerData, sav, clearTracker);
+            var keep = TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: false, allowClosestIV: allowClosestIV);
             if (keep is not null)
                 return keep;
             if (pk.Version == sav.Version)
@@ -150,10 +177,7 @@ public partial class CustomTools
     private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
         => TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: true);
 
-    private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
-        => TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: false);
-
-    private static PKM? TryReplaceCandidate(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker, bool changeVersion)
+    private static PKM? TryReplaceCandidate(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker, bool changeVersion, bool allowClosestIV = false)
     {
         var clone = pk.Clone();
         if (clearTracker && clone is IHomeTrack ht)
@@ -195,7 +219,10 @@ public partial class CustomTools
                 OT = trainerData.OT, TID16 = trainerData.TID16, SID16 = trainerData.SID16,
                 Gender = (byte)trainerData.Gender, Language = trainerData.Language
             };
-            return APILegality.TryRepairNativeHistoricalOT(pk, clone, trainer, out _);
+            var exact = APILegality.TryRepairNativeHistoricalOT(pk, clone, trainer, out _);
+            if (exact is not null || !allowClosestIV)
+                return exact;
+            return APILegality.TryRepairNativeHistoricalOTClosestIV(pk, clone, trainer, out _, out _);
         }
 
         // Transferred entities may have PID/EC and historical RNG correlations;

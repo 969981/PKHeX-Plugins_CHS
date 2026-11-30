@@ -343,6 +343,29 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             distance += Math.Abs(originalIVs[i] - newIVs[i]);
         }
         output.WriteLine($"CT-006 closest-IV version={version} before={string.Join(",", originalIVs)} after={string.Join(",", newIVs)} distance={distance} keys={pidKeys} states={states} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        // Exercise the same mode flag used by the WinForms batch action.
+        var save = BlankSaveFile.Get(version, "ALM");
+        var targetData = new CustomTools.TrainerData
+        {
+            OT = target.OT, TID16 = target.TID16, SID16 = target.SID16,
+            Gender = target.Gender, Language = target.Language
+        };
+        Assert.Null(CustomTools.TryReplaceOT(source, targetData, save));
+        var optIn = CustomTools.TryReplaceOT(source, targetData, save, allowClosestIV: true);
+        Assert.NotNull(optIn);
+        Assert.Equal(result.PID, optIn!.PID);
+        Assert.True(new LegalityAnalysis(optIn).Valid);
+        save.SetBoxSlotAtIndex(source, 0);
+        var strictBatch = CustomTools.ReplaceAllPokemonOT(save, targetData, false, out int strictChanges);
+        Assert.Equal(0, strictBatch.successCount);
+        Assert.Equal(0, strictChanges);
+        var relaxedBatch = CustomTools.ReplaceAllPokemonOT(save, targetData, true, out int relaxedChanges);
+        Assert.Equal(1, relaxedBatch.successCount);
+        Assert.Equal(1, relaxedChanges);
+        var written = save.GetBoxSlotAtIndex(0);
+        Assert.Equal(target.ID32, written.ID32);
+        Assert.Equal(optIn.PID, written.PID);
+        Assert.True(new LegalityAnalysis(written).Valid);
         APILegality.Timeout = 0;
         Assert.Null(APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target, out _, out _));
     }

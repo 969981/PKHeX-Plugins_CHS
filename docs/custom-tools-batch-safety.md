@@ -65,3 +65,8 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Score candidates by minimum sum of absolute differences from all six original IVs, then maximum sum of resulting IVs. Only accept candidates passing Core legality and same encounter/method. Return null on budget expiry; never advertise partial search as optimal.
 - Test three deterministic shiny static sources whose exact identity repair rejects, verify target ID, encounter, attribute preservation and zero-budget rejection; log before/after IVs, distance, searched state count and time. A separate mathematical optimality oracle and UI opt-in still pending.
 - Keep strict mode as the sole menu behavior until this candidate and pending Method 4 oracle are verified.
+
+## Phase 11: explicit UI opt-in for closest IV
+- 8b9d6b0 dual Core validation passed. Fallback closest-IV tests found all three legal results, exact path rejected all three. Shared seed produced 10,12,22,0,7,29 -> 13,14,19,0,5,30 (HP/Atk/Def/Spe/SpA/SpD), distance 11, 524288 PID keys and 10475 correlated states. Fallback durations FR 25.913 ms, HG 17.258 ms, E 18.259 ms.
+- Native Gen3/4 saves now offer a separate Yes/No/Cancel prompt with No as default. Only Yes permits the closest-IV fallback after the exact solver fails; other saves and existing callers stay strict. Batch report counts actual IV adjustments separately.
+- Extend three fixture tests through real TryReplaceOT and save slot write/readback, proving default rejection, explicit opt-in success and adjustment counts. No UI automation performed; native WinForms manual interaction and independent optimality oracle remain pending.
