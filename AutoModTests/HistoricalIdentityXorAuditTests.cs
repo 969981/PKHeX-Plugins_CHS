@@ -474,6 +474,110 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
     }
 
+    // CT-015J research: verify source-preserving exact reversal beyond
+    // the existing public pilot allowlists, without changing dispatch.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void ExpandedGen4OrdinaryWaterNativeExactAudit(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        int total = 0, maxStates = 0;
+        foreach (var type in new[] { SlotType4.Surf, SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            bool surf = type == SlotType4.Surf;
+            var candidates = new ushort[] { 118, 60, 54, 339, 223, 90, 116, 170, 211, 130, 119, 318, 366, 72, 129, 120, 41, 74, 194, 79 }
+                .Where(species => PersonalTable.HGSS[species].FormCount == 1)
+                .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                    new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                    .Where(e => e.Species == species))
+                .Where(e => e.Version == version && e.Type == type && e.Form == 0 &&
+                    e.FixedBall == Ball.None && !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
+                    e.LevelMin >= 2 && e.LevelMin <= e.LevelMax &&
+                    (surf ? e.LevelMin < e.LevelMax && e.Species != 72 : !APILegality.IsVerifiedGen4FishingSlot(e)) &&
+                    (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                    (hgss ? MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsEncounterCheckApplicable(e.Type)) != surf)
+                .GroupBy(e => (e.Species, e.Location, e.SlotNumber, e.LevelMin, e.LevelMax))
+                .Select(g => g.First()).ToArray();
+            int slots = 0;
+            foreach (var enc in candidates)
+            {
+                if (slots == 2)
+                    break;
+                var pi = PersonalTable.HGSS[enc.Species];
+                var fixtures = new List<PK4>(2);
+                for (uint i = 0; i < 24 && fixtures.Count < 2; i++)
+                {
+                    var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                    uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                    if (hgss)
+                        enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                    else
+                        enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                    source.ResetPartyStats();
+                    source.RefreshChecksum();
+                    var original = new LegalityAnalysis(source);
+                    if (original.Valid && Equals(original.EncounterOriginal, enc) &&
+                        MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                        fixtures.Add(source);
+                }
+                if (fixtures.Count != 2)
+                    continue;
+                foreach (var source in fixtures)
+                {
+                    var before = source.Data.ToArray();
+                    byte level = source.MetLevel;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = source.IsShiny ? Shiny.Always : Shiny.Never,
+                        Nature = source.Nature, Gender = (Gender)source.Gender,
+                        Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                        LevelMin = level, LevelMax = level, Mutations = 0,
+                        IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK, IV_DEF = (sbyte)source.IV_DEF,
+                        IV_SPE = (sbyte)source.IV_SPE, IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+                    };
+                    PK4? Solve(byte requestedLevel, out int states) => surf
+                        ? APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, request, requestedLevel, out states, source)
+                        : APILegality.TryGenerateGen4FishingMethodJKExact(enc, trainer, request, requestedLevel, out states, source);
+                    var result = Solve(level, out int searched);
+                    Assert.NotNull(result);
+                    Assert.InRange(searched, 1, 6);
+                    maxStates = Math.Max(maxStates, searched);
+                    Assert.Equal(source.IV32, result!.IV32);
+                    Assert.Equal(source.ID32, result.ID32);
+                    Assert.Equal(source.OriginalTrainerName, result.OriginalTrainerName);
+                    Assert.Equal(source.MetLevel, result.MetLevel);
+                    Assert.Equal(source.CurrentLevel, result.CurrentLevel);
+                    Assert.Equal(source.Nature, result.Nature);
+                    Assert.Equal(source.Gender, result.Gender);
+                    Assert.Equal(source.Ability, result.Ability);
+                    Assert.Equal(source.IsShiny, result.IsShiny);
+                    Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(result).Type);
+                    var final = new LegalityAnalysis(result);
+                    Assert.True(final.Valid, final.Report());
+                    Assert.Equal(enc, final.EncounterOriginal);
+                    Assert.Null(Solve((byte)(enc.LevelMax + 1), out int rejected));
+                    Assert.Equal(0, rejected);
+                    Assert.Equal(before, source.Data.ToArray());
+                    total++;
+                }
+                slots++;
+                output.WriteLine($"CT-015J expanded version={version} type={type} species={enc.Species} location={enc.Location} slot={enc.SlotNumber} min={enc.LevelMin} max={enc.LevelMax} cases=2");
+            }
+            Assert.Equal(2, slots);
+        }
+        Assert.Equal(16, total);
+        output.WriteLine($"CT-015J expanded version={version} slots=8 cases={total} maxStates={maxStates}");
+    }
+
     [Theory]
     [InlineData(GameVersion.Pt)]
     [InlineData(GameVersion.HG)]
