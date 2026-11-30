@@ -67,126 +67,143 @@ public partial class BoxReportGenerator
         var result = new BoxReportResult();
         var reportStem = CreateReportStem();
 
-        // Markdown references external asset files for sprites, held items, and ribbon icons.
-        var needsMarkdownAssets = _options.ExportMarkdown &&
-            (_options.IncludeSprite || _options.IncludeRibbons || _options.IncludeBasicInfo);
-
-        if (needsMarkdownAssets)
+        bool markdownPublished = false;
+        try
         {
-            _assetsFolder = Path.Combine(_outputFolder, $"{reportStem}_assets");
-            Directory.CreateDirectory(_assetsFolder);
-        }
+            // Markdown references external asset files for sprites, held items, and ribbon icons.
+            var needsMarkdownAssets = _options.ExportMarkdown &&
+                (_options.IncludeSprite || _options.IncludeRibbons || _options.IncludeBasicInfo);
 
-        // Initialize data collector
-        var resources = new ReportResourceCache();
-        var collector = new ReportDataCollector(_languageId, resources);
-        var collectionPlan = ReportCollectionPlan.ForOptions(_options);
-
-        // Generate summary if enabled
-        ReportSummary? summary = null;
-        if (_options.IncludeSummary)
-        {
-            var pkList = pkListWithLocation.ConvertAll(x => x.pk);
-            summary = collector.GenerateSummary(pkList, sav, countLegality: false);
-        }
-
-        // Collect report entries with location info
-        var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
-        for (var index = 0; index < pkListWithLocation.Count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
-            try
+            if (needsMarkdownAssets)
             {
-                // Count every input slot even when detailed collection fails.
-                // Reuse the same analysis for the entry rather than analyzing twice.
-                ReportDataCollector.ReportLegalityResult? legality = null;
-                if (summary != null)
+                _assetsFolder = Path.Combine(_outputFolder, $"{reportStem}_assets");
+                Directory.CreateDirectory(_assetsFolder);
+            }
+
+            // Initialize data collector
+            var resources = new ReportResourceCache();
+            var collector = new ReportDataCollector(_languageId, resources);
+            var collectionPlan = ReportCollectionPlan.ForOptions(_options);
+
+            // Generate summary if enabled
+            ReportSummary? summary = null;
+            if (_options.IncludeSummary)
+            {
+                var pkList = pkListWithLocation.ConvertAll(x => x.pk);
+                summary = collector.GenerateSummary(pkList, sav, countLegality: false);
+            }
+
+            // Collect report entries with location info
+            var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
+            for (var index = 0; index < pkListWithLocation.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
+                try
                 {
-                    legality = ReportDataCollector.AnalyzeLegality(pk);
-                    ReportDataCollector.CountLegality(summary, legality.Value);
+                    // Count every input slot even when detailed collection fails.
+                    // Reuse the same analysis for the entry rather than analyzing twice.
+                    ReportDataCollector.ReportLegalityResult? legality = null;
+                    if (summary != null)
+                    {
+                        legality = ReportDataCollector.AnalyzeLegality(pk);
+                        ReportDataCollector.CountLegality(summary, legality.Value);
+                    }
+                    var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources, index);
+                    entries.Add(entry);
                 }
-                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources, index);
-                entries.Add(entry);
+                catch (Exception ex)
+                {
+                    result.FailedCount++;
+                    result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
+                }
+
+                progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
             }
-            catch (Exception ex)
+
+            result.ProcessedCount = entries.Count;
+            progress?.Report(80);
+
+            var formatCount = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
+                (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) + (_options.ExportExcel ? 1 : 0);
+            var completedFormats = 0;
+
+            void ReportFormatProgress()
             {
-                result.FailedCount++;
-                result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
+                completedFormats++;
+                progress?.Report(80 + completedFormats * 20 / Math.Max(1, formatCount));
             }
 
-            progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
-        }
-
-        result.ProcessedCount = entries.Count;
-        progress?.Report(80);
-
-        var formatCount = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
-            (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) + (_options.ExportExcel ? 1 : 0);
-        var completedFormats = 0;
-
-        void ReportFormatProgress()
-        {
-            completedFormats++;
-            progress?.Report(80 + completedFormats * 20 / Math.Max(1, formatCount));
-        }
-
-        // Generate output files based on options
-        if (_options.ExportMarkdown)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
-            WriteReportFile(mdPath, tempPath => GenerateMarkdown(entries, tempPath, reportStem, summary), cancellationToken);
-            result.GeneratedFiles.Add(mdPath);
-            ReportFormatProgress();
-        }
-
-        if (_options.ExportPNG)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var imageExtension = _options.ImageFormat switch
+            // Generate output files based on options
+            if (_options.ExportMarkdown)
             {
-                ImageReportFormat.Jpeg => "jpg",
-                ImageReportFormat.Bmp => "bmp",
-                ImageReportFormat.Gif => "gif",
-                _ => "png",
-            };
-            var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
-            WriteReportFile(imagePath, tempPath => GenerateImage(entries, tempPath, summary), cancellationToken);
-            result.GeneratedFiles.Add(imagePath);
-            ReportFormatProgress();
-        }
+                cancellationToken.ThrowIfCancellationRequested();
+                var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
+                WriteReportFile(mdPath, tempPath => GenerateMarkdown(entries, tempPath, reportStem, summary), cancellationToken);
+                markdownPublished = true;
+                result.GeneratedFiles.Add(mdPath);
+                ReportFormatProgress();
+            }
 
-        if (_options.ExportPDF)
+            if (_options.ExportPNG)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var imageExtension = _options.ImageFormat switch
+                {
+                    ImageReportFormat.Jpeg => "jpg",
+                    ImageReportFormat.Bmp => "bmp",
+                    ImageReportFormat.Gif => "gif",
+                    _ => "png",
+                };
+                var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
+                GenerateImagePages(entries, imagePath, summary, result.GeneratedFiles, cancellationToken);
+                ReportFormatProgress();
+            }
+
+            if (_options.ExportPDF)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
+                WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
+                result.GeneratedFiles.Add(pdfPath);
+                ReportFormatProgress();
+            }
+
+            if (_options.ExportDOCX)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
+                WriteReportFile(docxPath, tempPath => GenerateDOCX(entries, tempPath, summary), cancellationToken);
+                result.GeneratedFiles.Add(docxPath);
+                ReportFormatProgress();
+            }
+
+            if (_options.ExportExcel)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
+                WriteReportFile(xlsxPath, tempPath => GenerateExcel(entries, tempPath, summary), cancellationToken);
+                result.GeneratedFiles.Add(xlsxPath);
+                ReportFormatProgress();
+            }
+
+            progress?.Report(100);
+            result.Warnings.AddRange(_warnings);
+            return result;
+        }
+        finally
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
-            WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
-            result.GeneratedFiles.Add(pdfPath);
-            ReportFormatProgress();
+            var assets = _assetsFolder;
+            _assetsFolder = null;
+            if (!markdownPublished && assets != null)
+            {
+                // Never remove assets referenced by a successfully published report.
+                // Cleanup must not mask the original cancellation or export exception.
+                try { Directory.Delete(assets, recursive: true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
-
-        if (_options.ExportDOCX)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
-            WriteReportFile(docxPath, tempPath => GenerateDOCX(entries, tempPath, summary), cancellationToken);
-            result.GeneratedFiles.Add(docxPath);
-            ReportFormatProgress();
-        }
-
-        if (_options.ExportExcel)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
-            WriteReportFile(xlsxPath, tempPath => GenerateExcel(entries, tempPath, summary), cancellationToken);
-            result.GeneratedFiles.Add(xlsxPath);
-            ReportFormatProgress();
-        }
-
-        progress?.Report(100);
-        result.Warnings.AddRange(_warnings);
-        return result;
     }
 
     // Publish only complete files. Keep the temporary file on the same volume so

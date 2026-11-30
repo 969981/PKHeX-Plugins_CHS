@@ -949,7 +949,10 @@ public static class APILegality
                     if (((bestGen4Grass || bestGen4Surf || bestGen4Fishing) && optimizedGen4 is not null || optimizedGen5 is not null) &&
                         score == GetConstrainedIVScoreUpperBound(set))
                     {
-                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Fishing ? "fishing" : bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
+                        if (optimizedGen5 is not null)
+                            Gen5WildDispatchAudit.Value?.Invoke($"Gen5 wild dispatch ceiling={score}");
+                        else
+                            Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Fishing ? "fishing" : bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
                         satisfied = LegalizationResult.Regenerated;
                         return pk;
                     }
@@ -1976,7 +1979,7 @@ public static class APILegality
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
             source.Species != enc.Species || source.Form != enc.Form ||
             source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
-            enc.Type is not (SlotType4.Grass or SlotType4.Surf))
+            (enc.Type is not (SlotType4.Grass or SlotType4.Surf) && !IsVerifiedGen4FishingSlot(enc)))
             return null;
         var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
             TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
@@ -2028,9 +2031,12 @@ public static class APILegality
         }
         catch (LegalizationDeadlineException) { return null; }
 
-        PK4? Solve(EncounterCriteria request, out int count) => enc.Type == SlotType4.Surf
-            ? TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4)
-            : TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4);
+        PK4? Solve(EncounterCriteria request, out int count) => enc.Type switch
+        {
+            SlotType4.Surf => TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4),
+            SlotType4.Grass => TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4),
+            _ => TryGenerateGen4FishingMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4),
+        };
     }
 
     /// <summary>
@@ -2628,11 +2634,11 @@ public static class APILegality
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
-    // Research-only ordinary fishing, including fixed-level slots which
+    // Ordinary fishing, including fixed-level slots which
     // still consume a native random level call. Exclude special tile/Safari
     // logic; the native J/K reverse frame validates the bite activation.
     internal static PK4? TryGenerateGen4FishingMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc ||
@@ -2653,7 +2659,7 @@ public static class APILegality
             : !MethodJ.IsLevelRand(enc) || !MethodJ.IsEncounterCheckApplicable(enc.Type))
             return null;
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
-            new Gen4CaptureLevel(level, level), out searched);
+            new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
@@ -2942,20 +2948,67 @@ public static class APILegality
         // Publish complete, immutable partitions only on first use of a
         // nature with an explicit HP request. No-HP lookups allocate nothing.
         private readonly uint[][]?[] byNatureAndHP = new uint[25][][];
+        // 17 HP domains (16 types + unrestricted), three competitive masks.
+        // Allocate the small reference table only for natures using hard zeroes.
+        private readonly uint[][]?[] byNatureAndZero = new uint[25][][];
 
         public uint[] GetRow(EncounterCriteria criteria)
         {
             int nature = (int)criteria.Nature;
-            if (!criteria.IsSpecifiedHiddenPower() || (uint)criteria.HiddenPowerType >= 16)
-                return ByNature[nature];
-            var partitions = Volatile.Read(ref byNatureAndHP[nature]);
-            if (partitions is null)
+            int hp = criteria.IsSpecifiedHiddenPower() && (uint)criteria.HiddenPowerType < 16
+                ? criteria.HiddenPowerType : 16;
+            var row = ByNature[nature];
+            if (hp != 16)
             {
-                var built = PartitionGen4ShinyRowByHiddenPower(ByNature[nature]);
-                partitions = Interlocked.CompareExchange(ref byNatureAndHP[nature], built, null) ?? built;
+                var partitions = Volatile.Read(ref byNatureAndHP[nature]);
+                if (partitions is null)
+                {
+                    var built = PartitionGen4ShinyRowByHiddenPower(row);
+                    partitions = Interlocked.CompareExchange(ref byNatureAndHP[nature], built, null) ?? built;
+                }
+                row = partitions[hp];
             }
-            return partitions[criteria.HiddenPowerType];
+
+            int zero = (criteria.IV_ATK == 0 ? 1 : 0) | (criteria.IV_SPE == 0 ? 2 : 0);
+            if (zero == 0)
+                return row;
+            var zeroRows = Volatile.Read(ref byNatureAndZero[nature]);
+            if (zeroRows is null)
+            {
+                var built = new uint[17 * 3][];
+                zeroRows = Interlocked.CompareExchange(ref byNatureAndZero[nature], built, null) ?? built;
+            }
+            int key = hp * 3 + zero - 1;
+            var result = Volatile.Read(ref zeroRows[key]);
+            if (result is not null)
+                return result;
+            uint mask = ((zero & 1) != 0 ? 31u << 5 : 0u) |
+                ((zero & 2) != 0 ? 31u << 15 : 0u);
+            var filtered = FilterGen4ShinyRowByCompetitiveZero(row, mask);
+            return Interlocked.CompareExchange(ref zeroRows[key], filtered, null) ?? filtered;
         }
+    }
+
+    // Stable subsequence of the original rank order. No PKM or identity
+    // data beyond the existing XOR key is stored; no legality result is cached.
+    internal static uint[] FilterGen4ShinyRowByCompetitiveZero(uint[] sortedRow, uint mask)
+    {
+        if (mask == 0)
+            return sortedRow;
+        CheckSearchBudget();
+        int count = 0;
+        foreach (uint iv in sortedRow)
+            if ((iv & mask) == 0)
+                count++;
+        if (count == 0)
+            return Array.Empty<uint>();
+        var result = new uint[count];
+        int index = 0;
+        foreach (uint iv in sortedRow)
+            if ((iv & mask) == 0)
+                result[index++] = iv;
+        CheckSearchBudget();
+        return result;
     }
 
     internal static uint[][] PartitionGen4ShinyRowByHiddenPower(uint[] sortedRow)
@@ -3272,11 +3325,10 @@ public static class APILegality
 
     internal static EncounterCriteria GetGen5OrdinaryWildOptimumCriteria(EncounterCriteria criteria)
     {
-        // Reuse the Gen4 nonshiny normalization policy without changing the
-        // incoming shiny state or any strict/nonstandard request.
+        // Reuse the merged Gen4 shiny/nonshiny normalization policy.
         if (criteria.Shiny is not (Shiny.Always or Shiny.Never))
             return criteria;
-        return GetGen4WildOptimumCriteria(criteria with { Shiny = Shiny.Never }) with { Shiny = criteria.Shiny };
+        return GetGen4WildOptimumCriteria(criteria);
     }
 
     internal static PK5? TryGenerateGen5OrdinaryWildOptimum(EncounterSlot5 enc, ITrainerInfo trainer,
@@ -3379,7 +3431,7 @@ public static class APILegality
         if (!MatchRequestedBuild || !RequiresRequestedNature() ||
             ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.StrictRequestedIVs ||
             !criteria.IsSpecifiedHiddenPower() || criteria.Mutations != 0 ||
-            criteria.Shiny != Shiny.Never ||
+            criteria.Shiny is not (Shiny.Never or Shiny.Always) ||
             criteria.IV_HP is not (30 or 31) || criteria.IV_DEF is not (30 or 31) ||
             criteria.IV_SPA is not (30 or 31) || criteria.IV_SPD is not (30 or 31) ||
             criteria.IV_ATK is not (0 or 30 or 31) || criteria.IV_SPE is not (0 or 30 or 31) ||

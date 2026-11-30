@@ -1,0 +1,59 @@
+name: Box report diverse PDF pipeline comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-pdf-pipeline-layout.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-pipeline:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: pdf
+      BOX_REPORT_MODE: pipeline
+      BOX_REPORT_FIXTURE: diverse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build once
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Compare full diverse pipeline on one runner
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'pdf-pipeline-layout'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          foreach ($repeat in 1..2) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            $layouts = if ($repeat -eq 1) { @('Lazy', 'LazyWithCache') } else { @('LazyWithCache', 'Lazy') }
+            foreach ($count in @(300, 1000, 6000)) {
+              $env:BOX_REPORT_COUNT = "$count"
+              foreach ($layout in $layouts) {
+                $env:BOX_REPORT_PDF_LAYOUT = $layout
+                dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                $csv = Join-Path $env:BOX_REPORT_RESULTS "pdf-pipeline-$count-$layout-$repeat.csv"
+                if (!(Test-Path $csv)) { throw "Missing result $csv" }
+                Get-Content $csv
+              }
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter 'pdf-pipeline-*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 12) { throw "Expected 12 measurements" }
+          $rows | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'all.csv') -NoTypeInformation
+          $rows | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diverse-pdf-pipeline
+          path: pdf-pipeline-layout
+          if-no-files-found: warn
