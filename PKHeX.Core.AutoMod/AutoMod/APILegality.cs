@@ -3276,7 +3276,7 @@ public static class APILegality
         if (!MatchRequestedBuild || !RequiresRequestedNature() ||
             ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.StrictRequestedIVs ||
             !criteria.IsSpecifiedHiddenPower() || criteria.Mutations != 0 ||
-            criteria.Shiny != Shiny.Never ||
+            criteria.Shiny is not (Shiny.Never or Shiny.Always) ||
             criteria.IV_HP is not (30 or 31) || criteria.IV_DEF is not (30 or 31) ||
             criteria.IV_SPA is not (30 or 31) || criteria.IV_SPD is not (30 or 31) ||
             criteria.IV_ATK is not (0 or 30 or 31) || criteria.IV_SPE is not (0 or 30 or 31) ||
