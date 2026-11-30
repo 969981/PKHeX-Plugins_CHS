@@ -1234,6 +1234,160 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         cases.Should().Be(45);
     }
 
+    [Fact]
+    public static void WildAllHiddenPowerNativeOptimumAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0, hits = 0, impossible = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod })
+            {
+                ushort species = type == SlotType4.Grass ? (hgss ? (ushort)16 : (ushort)399) :
+                    type == SlotType4.Surf ? (ushort)72 : (ushort)129;
+                var enc = EncounterMovesetGenerator.GenerateEncounters(new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                    .First(e => e.Species == species && e.Version == version && e.Type == type &&
+                        e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        !e.Parent.IsCoronetFeebasArea && (type == SlotType4.Grass
+                            ? e.LevelMin == e.LevelMax && !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e))
+                            : (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                              (type != SlotType4.Surf || e.LevelMin < e.LevelMax)));
+                foreach (var (atk, spe) in new (sbyte, sbyte)[] { (31, 31), (0, 31), (31, 0), (0, 0) })
+                for (sbyte hp = 0; hp < 16; hp++)
+                {
+                    byte level = hp % 2 == 0 ? enc.LevelMin : enc.LevelMax;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Never, Nature = Nature.Timid, Ability = AbilityPermission.OnlySecond,
+                        IV_HP = 31, IV_ATK = atk, IV_DEF = 31, IV_SPE = spe, IV_SPA = 31, IV_SPD = 31,
+                        HiddenPowerType = hp, LevelMin = level, LevelMax = level, Mutations = 0,
+                    };
+                    int[] target = [31, atk, 31, spe, 31, 31];
+                    int lower = int.MaxValue;
+                    // Independent parity lower bound using native HP predicate.
+                    for (int mask = 0; mask < 64; mask++)
+                    {
+                        uint packed = 0;
+                        int lowered = 0;
+                        bool valid = true;
+                        for (int stat = 0; stat < 6; stat++)
+                        {
+                            bool drop = (mask & (1 << stat)) != 0;
+                            if (target[stat] == 0 && drop) { valid = false; break; }
+                            packed |= (uint)(target[stat] - (drop ? 1 : 0)) << (stat * 5);
+                            if (drop) lowered++;
+                        }
+                        if (valid && request.IsSatisfiedHiddenPower(packed))
+                            lower = Math.Min(lower, lowered);
+                    }
+                    APILegality.GetGen4WildHiddenPowerMinimumDeficits(request).Should().Be(lower);
+                    var watch = Stopwatch.StartNew();
+                    var pk = APILegality.TryGenerateGen4WildBestNonshinyFourDeficit(enc, trainer, request, out int patterns, out int states);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    cases++;
+                    if (lower == int.MaxValue)
+                    {
+                        pk.Should().BeNull();
+                        patterns.Should().Be(0); states.Should().Be(0);
+                        impossible++;
+                        continue;
+                    }
+                    pk.Should().NotBeNull($"version={version} type={type} atk={atk} spe={spe} hp={hp}");
+                    if (pk is null) throw new InvalidOperationException("Feasible bounded HP candidate missing");
+                    int score = Score(pk);
+                    int expected = ExactWildScorePrefixOracle(enc, trainer, request, level, target, score, out int vectors);
+                    score.Should().Be(expected);
+                    pk.ID32.Should().Be(trainer.ID32);
+                    pk.IsShiny.Should().BeFalse();
+                    pk.Nature.Should().Be(request.Nature);
+                    if (atk == 0) pk.IV_ATK.Should().Be(0);
+                    if (spe == 0) pk.IV_SPE.Should().Be(0);
+                    (pk.PID & 1).Should().Be(1u);
+                    pk.MetLevel.Should().Be(level);
+                    request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                    MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                    var la = new LegalityAnalysis(pk);
+                    la.Valid.Should().BeTrue(la.Report());
+                    var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                    matched.Version.Should().Be(version);
+                    matched.Location.Should().Be(enc.Location);
+                    matched.Type.Should().Be(type);
+                    hits++;
+                    Console.WriteLine($"Gen4 all HP version={version} type={type} atk={atk} spe={spe} hp={hp} lower={lower} score={score} patterns={patterns} states={states} oracleVectors={vectors} ms={ms:F3}");
+                }
+            }
+        }
+        cases.Should().Be(960);
+        (hits + impossible).Should().Be(cases);
+        Console.WriteLine($"Gen4 all HP total={cases} hits={hits} impossible={impossible}");
+    }
+
+    // Independent lexicographic score-prefix oracle: choose changed-stat sets,
+    // then enumerate actual IV values, not deficit-sum order. A returned
+    // candidate must be optimal against every equal or higher score.
+    private static int ExactWildScorePrefixOracle(EncounterSlot4 enc, SimpleTrainerInfo trainer,
+        EncounterCriteria request, byte level, int[] target, int threshold, out int vectors)
+    {
+        int perfect = target.Count(x => x == 31);
+        int baseline = perfect * 256 + target.Sum();
+        int best = -1, checkedVectors = 0;
+        for (int mask = 0; mask < 64; mask++)
+        {
+            var changed = Enumerable.Range(0, 6).Where(i => (mask & (1 << i)) != 0).ToArray();
+            if (changed.Any(i => target[i] != 31)) continue;
+            int remaining = baseline - changed.Length * 256 - threshold;
+            if (remaining < changed.Length) continue;
+            // A native HP check on representative parity assignments
+            // eliminates impossible subsets without the solver's flip formula.
+            bool possible = false;
+            for (int sub = mask; ; sub = (sub - 1) & mask)
+            {
+                uint parityProbe = 0;
+                for (int stat = 0; stat < 6; stat++)
+                    parityProbe |= (uint)(target[stat] - ((sub & (1 << stat)) == 0 ? 0 : 1)) << (stat * 5);
+                if (request.IsSatisfiedHiddenPower(parityProbe)) { possible = true; break; }
+                if (sub == 0) break;
+            }
+            if (!possible) continue;
+            var iv = (int[])target.Clone();
+            Visit(0, remaining);
+            void Visit(int depth, int budget)
+            {
+                if (depth == changed.Length)
+                {
+                    uint packed = (uint)(iv[0] | iv[1] << 5 | iv[2] << 10 | iv[3] << 15 | iv[4] << 20 | iv[5] << 25);
+                    if (!request.IsSatisfiedHiddenPower(packed)) return;
+                    checkedVectors++;
+                    var q = request with
+                    {
+                        IV_HP = (sbyte)iv[0], IV_ATK = (sbyte)iv[1], IV_DEF = (sbyte)iv[2],
+                        IV_SPE = (sbyte)iv[3], IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                    };
+                    var candidate = ExactWildOracle(enc, trainer, q, level);
+                    if (candidate is not null) best = Math.Max(best, Score(candidate));
+                    return;
+                }
+                int stat = changed[depth];
+                int max = Math.Min(31, budget - (changed.Length - depth - 1));
+                for (int loss = 1; loss <= max; loss++)
+                {
+                    iv[stat] = 31 - loss;
+                    Visit(depth + 1, budget - loss);
+                }
+                iv[stat] = 31;
+            }
+        }
+        vectors = checkedVectors;
+        return best;
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
