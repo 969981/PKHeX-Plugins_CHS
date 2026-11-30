@@ -91,11 +91,11 @@ public partial class CustomTools
 
         if (trickRoom && candidate.IV_SPE != 0)
         {
-            int original = candidate.IV_SPE;
+            int originalSpeed = candidate.IV_SPE;
             candidate.IV_SPE = 0;
             candidate.RefreshChecksum();
             if (!new LegalityAnalysis(candidate).Valid)
-                candidate.IV_SPE = original;
+                candidate.IV_SPE = originalSpeed;
         }
         // Never alter an original modern nature just to change stat bonuses.
         // Gen3/4 PID-derived nature must not be rewritten.

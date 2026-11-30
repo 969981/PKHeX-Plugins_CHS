@@ -1797,6 +1797,57 @@ public static class APILegality
         return null;
     }
 
+    /// <summary>
+    /// Exact-IV shiny toggle for native ordinary Method 1 static encounters.
+    /// The original identity and all other attributes are mandatory.
+    /// </summary>
+    public static PKM? TryToggleNativeStaticShiny(PKM source, bool shiny, out int searched)
+    {
+        searched = 0;
+        if (Timeout <= 0 || source is not (PK3 or PK4) || source.IsShiny == shiny ||
+            source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
+            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            (source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false }) ||
+            (source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false }))
+            return null;
+        Span<uint> states = stackalloc uint[32];
+        int count = LCRNGReversal.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
+            (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE);
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            foreach (uint origin in states[..count])
+            {
+                CheckSearchBudget();
+                searched++;
+                uint state = LCRNG.Prev2(origin);
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                if (pid % 25 != (uint)source.Nature || (pid & 1) != (source.PID & 1) ||
+                    ShinyUtil.GetIsShiny3(source.ID32, pid) != shiny ||
+                    EntityGender.GetFromPID(source.Species, pid) != source.Gender)
+                    continue;
+                var candidate = source.Clone();
+                candidate.PID = pid;
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny != shiny || candidate.Nature != source.Nature ||
+                    candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
+                    continue;
+                var final = new LegalityAnalysis(candidate);
+                if (final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    return candidate;
+            }
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+        return null;
+    }
+
     // One immutable mathematical index, keyed by the exact target XOR.
     // All 25 natures and both PID parity values share one bounded build.
     // No trainer identity, PKM, encounter or legality result is retained.

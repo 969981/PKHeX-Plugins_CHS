@@ -140,6 +140,26 @@ public partial class CustomTools : AutoModPlugin
         flipGenderMenu.Name = "Menu_FlipGenderBoxes";
         attributesMenu.DropDownItems.Add(flipGenderMenu);
 
+        // Attribute edits share the staged batch preview/commit pipeline.
+        var shinyMenu = new ToolStripMenuItem("Set All Shiny for Boxes");
+        shinyMenu.Name = "Menu_SetAllShinyBoxes";
+        shinyMenu.Click += (_, _) => RunAttributeBatch("批量闪光", source => GetShinyCandidate(source, true));
+        attributesMenu.DropDownItems.Add(shinyMenu);
+        var nonShinyMenu = new ToolStripMenuItem("Set All Non-Shiny for Boxes");
+        nonShinyMenu.Name = "Menu_SetAllNonShinyBoxes";
+        nonShinyMenu.Click += (_, _) => RunAttributeBatch("批量取消闪光", source => GetShinyCandidate(source, false));
+        attributesMenu.DropDownItems.Add(nonShinyMenu);
+        var abilityMenu = new ToolStripMenuItem("Ability Slots for Boxes") { Name = "Menu_AbilitySlotsBoxes" };
+        for (int i = 0; i < 3; i++)
+        {
+            int index = i;
+            string label = index == 2 ? "Hidden Ability" : $"Ability {index + 1}";
+            var item = new ToolStripMenuItem(label) { Name = $"Menu_SetAbilitySlot{index}" };
+            item.Click += (_, _) => RunAttributeBatch($"批量设置{label}", source => GetAbilityCandidate(source, index));
+            abilityMenu.DropDownItems.Add(item);
+        }
+        attributesMenu.DropDownItems.Add(abilityMenu);
+
         // Cleanup & Repair: tracker maintenance.
         var clearNativeTrackerMenu = new ToolStripMenuItem("Clear Native Tracker for Boxes") { Image = Resources.icon_tracker_native };
         clearNativeTrackerMenu.Click += ClearNativeTrackerBoxes;

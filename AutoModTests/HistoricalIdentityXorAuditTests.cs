@@ -654,4 +654,76 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         Assert.Equal(before, source.Data.ToArray());
     }
+
+    [Fact]
+    public void ModernAttributeCandidatesMaintainIdentityAndOriginalEncounter()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu\nAbility: Static"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        Assert.Null(CustomTools.GetShinyCandidate(source, source.IsShiny));
+        Assert.Null(CustomTools.GetAbilityCandidate(source, -1));
+        Assert.Null(CustomTools.GetAbilityCandidate(source, 3));
+        var shiny = CustomTools.GetShinyCandidate(source, !source.IsShiny);
+        if (shiny is not null)
+        {
+            Assert.NotEqual(source.IsShiny, shiny.IsShiny);
+            Assert.Equal(source.ID32, shiny.ID32);
+            Assert.Equal(source.EncryptionConstant, shiny.EncryptionConstant);
+            var final = new LegalityAnalysis(shiny);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        var hidden = CustomTools.GetAbilityCandidate(source, 2);
+        Assert.NotNull(hidden);
+        Assert.Equal(4, hidden!.AbilityNumber);
+        Assert.Equal(source.PID, hidden.PID);
+        Assert.Equal(source.ID32, hidden.ID32);
+        var hiddenAnalysis = new LegalityAnalysis(hidden);
+        Assert.True(hiddenAnalysis.Valid, hiddenAnalysis.Report());
+        Assert.Equal(original.EncounterOriginal, hiddenAnalysis.EncounterOriginal);
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-011 modern shinyToggle={shiny is not null} hiddenAbility={hidden.AbilityNumber}");
+    }
+
+    [Fact]
+    public void HistoricalStaticShinyTogglePreservesExactIVsOrRejects()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var trainer = new SimpleTrainerInfo(GameVersion.E) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 };
+        var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var result = APILegality.TryToggleNativeStaticShiny(source, true, out int searched);
+        Assert.InRange(searched, 1, 6);
+        if (result is not null)
+        {
+            Assert.True(result.IsShiny);
+            Assert.Equal(source.IV32, ((PK3)result).IV32);
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.Nature, result.Nature);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid);
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetAbilityCandidate(source, 1));
+        APILegality.Timeout = 0;
+        Assert.Null(APILegality.TryToggleNativeStaticShiny(source, true, out _));
+        output.WriteLine($"CT-011 native static exact shiny={result is not null} searched={searched}");
+    }
 }
