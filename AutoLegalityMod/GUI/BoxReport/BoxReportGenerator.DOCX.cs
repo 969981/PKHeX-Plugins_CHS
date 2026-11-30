@@ -383,7 +383,7 @@ public partial class BoxReportGenerator
                 // Size/Scale info
                 if ((entry.HasScale || entry.Scale > 0))
                     sb.AppendLine(CreateDocxParagraph($"{text.Scale}: {entry.Scale}"));
-                else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
                     sb.AppendLine(CreateDocxParagraph($"{text.HeightWeight}: {entry.HeightScalar} / {entry.WeightScalar}"));
 
                 // Tera type with icons (SV)

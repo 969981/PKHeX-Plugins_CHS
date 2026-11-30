@@ -254,12 +254,12 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? text.Yes : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
             AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
-            AppendNumCell(sb, row, ref c, e.DynamaxLevel);
+            AppendOptionalNumCell(sb, row, ref c, e.HasDynamaxLevel || e.DynamaxLevel > 0, e.DynamaxLevel);
             AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? text.Yes : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
             AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? text.Yes : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendNumCell(sb, row, ref c, e.Scale);
-            AppendNumCell(sb, row, ref c, e.HeightScalar);
-            AppendNumCell(sb, row, ref c, e.WeightScalar);
+            AppendOptionalNumCell(sb, row, ref c, e.HasScale || e.Scale > 0, e.Scale);
+            AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.HeightScalar > 0, e.HeightScalar);
+            AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.WeightScalar > 0, e.WeightScalar);
             AppendNumCell(sb, row, ref c, e.RibbonCount);
             // Legality
             AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
