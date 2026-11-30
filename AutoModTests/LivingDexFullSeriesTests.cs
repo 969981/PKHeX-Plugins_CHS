@@ -1724,6 +1724,59 @@ public static class LivingDexFullSeriesTests
         System.Console.WriteLine($"Gen4 Method1 public shiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected}");
     }
 
+    [Theory]
+    [InlineData(0, 31, 31, 1722)]
+    [InlineData(1, 0, 31, 1175)]
+    [InlineData(2, 31, 0, 1178)]
+    [InlineData(3, 0, 0, 887)]
+    public static void Gen4StaticMethod1NonshinyPublicDispatch(int mask, int atk, int spe, int expected)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        var sav = BlankSaveFile.Get(HG, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var text = $"Mewtwo\nLevel: 70\nShiny: No\nModest Nature\nIVs: 31 HP / {atk} Atk / 31 Def / 31 SpA / 31 SpD / {spe} Spe\n~=Location=199";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        // Capture the complete dispatch path, even when a candidate is
+        // rejected before being assigned to the public result.
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            foreach (var line in audit)
+                System.Console.WriteLine(line);
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.IsShiny.Should().BeFalse();
+        pk.Gender.Should().Be(2);
+        audit.Any(line => line.Contains("Gen4 dispatch final valid=True") && line.Contains("shiny=False") && line.Contains("gender=2") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must pass final legality");
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+        (ivs.Count(x => x == 31) * 256 + ivs.Sum()).Should().Be(expected);
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Location.Should().Be(199);
+        System.Console.WriteLine($"Gen4 Method1 public nonshiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected}");
+    }
+
     [Fact]
     public static void Gen4StaticMethod1BestNonshinyAudit()
     {
@@ -1780,6 +1833,539 @@ public static class LivingDexFullSeriesTests
         APILegality.TryGenerateGen4StaticMethod1BestNonshiny(enc, trainer, invalid, out int rejected, out int rejectedStates).Should().BeNull();
         rejected.Should().Be(0);
         rejectedStates.Should().Be(0);
+    }
+
+    [Fact]
+    public static void Gen4GrassMethodJKExactReversalAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        int total = 0, negatives = 0, maxStates = 0;
+        var watch = Stopwatch.StartNew();
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            var pi = PersonalTable.HGSS[species];
+            for (uint i = 0; i < 32; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u);
+                // Existing Core's ordinary forward generator supplies a
+                // known attainable frame; independent reverse must recover
+                // the exact build without an unbounded exact random search.
+                if (version == HG)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.RefreshAbility((int)(source.PID & 1));
+                source.RefreshChecksum();
+                var sourceLa = new LegalityAnalysis(source);
+                sourceLa.Valid.Should().BeTrue(sourceLa.Report());
+                uint iv = source.IV32 & 0x3FFFFFFF;
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = source.IsShiny ? Shiny.Always : Shiny.Never, Nature = source.Nature,
+                    Gender = (Gender)source.Gender,
+                    Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                    IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                    IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                };
+                var candidate = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out int states);
+                candidate.Should().NotBeNull($"version {version} seed {seed:X8}");
+                var pk = candidate!;
+                pk.ID32.Should().Be(trainer.ID32);
+                pk.IsShiny.Should().Be(source.IsShiny);
+                pk.Gender.Should().Be(source.Gender);
+                pk.Nature.Should().Be(source.Nature);
+                (pk.PID & 1).Should().Be(source.PID & 1);
+                (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                var la = new LegalityAnalysis(pk);
+                la.Valid.Should().BeTrue(la.Report());
+                var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                matched.Location.Should().Be(enc.Location);
+                matched.Version.Should().Be(version);
+                states.Should().BeInRange(1,6);
+                maxStates = System.Math.Max(maxStates, states);
+                total++;
+                if (i == 0)
+                {
+                    var impossible = Enumerable.Range(0,25).Select(n => (Nature)n).First(n =>
+                        APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request with { Nature = n }, out _) is null);
+                    APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request with { Nature = impossible }, out int exhausted).Should().BeNull();
+                    exhausted.Should().BeInRange(1,6);
+                    negatives++;
+                }
+            }
+            System.Console.WriteLine($"Gen4 grass JK version={version} species={species} location={enc.Location} slot={enc.SlotNumber} level={enc.LevelMin}");
+        }
+        total.Should().Be(64);
+        negatives.Should().Be(2);
+        System.Console.WriteLine($"Gen4 grass JK exact total={total} negative={negatives} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
+    public static void Gen4GrassMethodJKCompetitiveAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var watch = Stopwatch.StartNew();
+        int positive = 0, rejected = 0, optimum = 0, misses = 0, maxPatterns = 0, maxStates = 0;
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            var pi = PersonalTable.HGSS[species];
+            for (uint i = 0; i < 16; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u);
+                if (version == HG)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                uint iv = source.IV32 & 0x3FFFFFFF;
+                int hp = HiddenPower.GetType(iv);
+                // Synthetic test identities deliberately make the same known
+                // raw PID shiny or nonshiny; the solver must retain each ID.
+                foreach (bool shiny in new[] { false, true })
+                {
+                    const ushort tid = 12345;
+                    ushort sid = (ushort)(tid ^ (source.PID >> 16) ^ (source.PID & 0xFFFF) ^ (shiny ? 0u : 8u));
+                    var identity = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = sid };
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = source.Nature,
+                        Gender = (Gender)source.Gender,
+                        Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                        HiddenPowerType = (sbyte)hp,
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    var result = APILegality.TryGenerateGen4GrassMethodJKExact(enc, identity, request, out int states);
+                    result.Should().NotBeNull($"version {version} seed {seed:X8} shiny {shiny}");
+                    var pk = result!;
+                    pk.ID32.Should().Be(identity.ID32);
+                    pk.IsShiny.Should().Be(shiny);
+                    pk.Nature.Should().Be(source.Nature);
+                    pk.Gender.Should().Be(source.Gender);
+                    (pk.PID & 1).Should().Be(source.PID & 1);
+                    (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+                    HiddenPower.GetType(pk.IV32).Should().Be(hp);
+                    MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                    var la = new LegalityAnalysis(pk);
+                    la.Valid.Should().BeTrue(la.Report());
+                    la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+                    states.Should().BeInRange(1,6);
+                    positive++;
+                    APILegality.TryGenerateGen4GrassMethodJKExact(enc, identity,
+                        request with { HiddenPowerType = (sbyte)((hp + 1) % 16) }, out int exhausted).Should().BeNull();
+                    exhausted.Should().BeInRange(1,6);
+                    rejected++;
+                }
+            }
+            int versionFound = 0, versionMiss = 0;
+            for (int mask = 0; mask < 4; mask++)
+            for (int n = 0; n < 25; n++)
+            {
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Never, Nature = (Nature)n,
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                // Exhaustively score the same bounded domain in a different
+                // order (stat first, value second). This is an ordering
+                // oracle using the already tested exact helper, not an
+                // independent proof of the underlying Core frame algorithm.
+                int expected = Score(APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out _));
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    if (stat == 1 && request.IV_ATK == 0 || stat == 3 && request.IV_SPE == 0)
+                        continue;
+                    for (sbyte v = 0; v < 31; v++)
+                    {
+                        var probe = stat switch
+                        {
+                            0 => request with { IV_HP = v }, 1 => request with { IV_ATK = v },
+                            2 => request with { IV_DEF = v }, 3 => request with { IV_SPE = v },
+                            4 => request with { IV_SPA = v }, _ => request with { IV_SPD = v },
+                        };
+                        expected = System.Math.Max(expected, Score(APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, probe, out _)));
+                    }
+                }
+                var candidate = APILegality.TryGenerateGen4GrassMethodJKBestNonshiny(enc, trainer, request, out int patterns, out int searched);
+                Score(candidate).Should().Be(expected, $"version {version}, mask {mask}, nature {(Nature)n}");
+                patterns.Should().BeInRange(1, mask == 0 ? 187 : mask == 3 ? 125 : 156);
+                searched.Should().BeInRange(0, patterns * 6);
+                maxPatterns = System.Math.Max(maxPatterns, patterns);
+                maxStates = System.Math.Max(maxStates, searched);
+                if (candidate is null)
+                {
+                    misses++;
+                    versionMiss++;
+                    continue;
+                }
+                candidate.ID32.Should().Be(trainer.ID32);
+                candidate.IsShiny.Should().BeFalse();
+                candidate.Nature.Should().Be((Nature)n);
+                if ((mask & 1) != 0) candidate.IV_ATK.Should().Be(0);
+                if ((mask & 2) != 0) candidate.IV_SPE.Should().Be(0);
+                var la = new LegalityAnalysis(candidate);
+                la.Valid.Should().BeTrue(la.Report());
+                la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+                optimum++;
+                versionFound++;
+            }
+            versionFound.Should().BeGreaterThan(0);
+            System.Console.WriteLine($"Gen4 grass JK competitive version={version} found={versionFound} boundedMiss={versionMiss}");
+        }
+        positive.Should().Be(64);
+        rejected.Should().Be(64);
+        (optimum + misses).Should().Be(200);
+        System.Console.WriteLine($"Gen4 grass JK competitive exact={positive} rejected={rejected} optimum={optimum} boundedMiss={misses} maxPatterns={maxPatterns} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+
+        static int Score(PK4? pk)
+        {
+            if (pk is null) return -1;
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+    }
+
+    [Fact]
+    public static void Gen4GrassMethodJKFixedIdentityShinyAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var watch = Stopwatch.StartNew();
+        int total = 0, found = 0, misses = 0, maxStates = 0;
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            foreach (var nature in new[] { Nature.Modest, Nature.Timid })
+            for (int mask = 0; mask < 4; mask++)
+            {
+                var target = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Always, Nature = nature,
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var candidate = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, target, out int keys, out int states);
+                keys.Should().Be(524288);
+                states.Should().BeGreaterThan(0);
+                maxStates = System.Math.Max(maxStates, states);
+
+                // Ordering oracle: enumerate IV vectors without encounter
+                // frame pruning, then try them in descending score order.
+                // Shares pinned reversal and exact legality, not independent
+                // evidence for the native J/K frame implementation.
+                var raw = new HashSet<uint>();
+                uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+                var seeds = new uint[LCRNG.MaxCountSeedsIV];
+                for (uint low = 0; low < 65536; low++)
+                for (uint x = 0; x < 8; x++)
+                {
+                    uint high = low ^ xor ^ x;
+                    uint pid = (high << 16) | low;
+                    if (pid % 25 != (uint)nature)
+                        continue;
+                    int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+                    for (int i = 0; i < count; i++)
+                    {
+                        uint state = seeds[i];
+                        if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                            continue;
+                        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                        if ((mask & 1) != 0 && ((iv >> 5) & 31) != 0 ||
+                            (mask & 2) != 0 && ((iv >> 15) & 31) != 0)
+                            continue;
+                        raw.Add(iv);
+                    }
+                }
+                int expected = -1;
+                foreach (uint iv in raw.OrderByDescending(Score))
+                {
+                    var request = target with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    var pk = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out _);
+                    if (pk is null)
+                        continue;
+                    expected = Score(iv);
+                    break;
+                }
+                (candidate is null ? -1 : Score(candidate.IV32)).Should().Be(expected, $"version {version} nature {nature} mask {mask}");
+                total++;
+                if (candidate is null)
+                {
+                    misses++;
+                    System.Console.WriteLine($"Gen4 grass JK fixed shiny version={version} nature={nature} mask={mask} noLegalFrame raw={raw.Count}");
+                    continue;
+                }
+                candidate.ID32.Should().Be(trainer.ID32);
+                candidate.IsShiny.Should().BeTrue();
+                candidate.Nature.Should().Be(nature);
+                if ((mask & 1) != 0) candidate.IV_ATK.Should().Be(0);
+                if ((mask & 2) != 0) candidate.IV_SPE.Should().Be(0);
+                MethodFinder.Analyze(candidate).Type.Should().Be(PIDType.Method_1);
+                var la = new LegalityAnalysis(candidate);
+                la.Valid.Should().BeTrue(la.Report());
+                la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+                found++;
+                System.Console.WriteLine($"Gen4 grass JK fixed shiny version={version} nature={nature} mask={mask} score={expected} raw={raw.Count} states={states}");
+            }
+        }
+        total.Should().Be(16);
+        found.Should().BeGreaterThan(0);
+        (found + misses).Should().Be(total);
+        System.Console.WriteLine($"Gen4 grass JK fixed shiny total={total} found={found} misses={misses} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+
+        static int Score(uint iv)
+        {
+            int score = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int value = (int)((iv >> (stat * 5)) & 31);
+                score += value + (value == 31 ? 256 : 0);
+            }
+            return score;
+        }
+    }
+
+    [Fact]
+    public static void Gen4GrassMethodJKShinyIndexAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var watch = Stopwatch.StartNew();
+        int total = 0, hits = 0, scanned = 0, maxVectors = 0;
+        int[][] expected =
+        [
+            [936,621,621,337,936,629,643,332],
+            [936,617,617,337,936,629,643,332],
+        ];
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Modest,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31,
+        };
+        int game = 0;
+        foreach (var version in new[] { Pt, HG })
+        {
+            ushort species = version == Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, System.ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            var other = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 };
+            if (game == 0)
+            {
+                // Force a different key before measuring the cold scan.
+                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out _, out _, out _);
+                watch.Restart();
+            }
+            int row = 0;
+            foreach (var nature in new[] { Nature.Modest, Nature.Timid })
+            for (int mask = 0; mask < 4; mask++)
+            {
+                var request = target with
+                {
+                    Nature = nature,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var pk = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request,
+                    out bool hit, out int keys, out int vectors);
+                pk.Should().NotBeNull();
+                hit.Should().Be(total != 0);
+                keys.Should().Be(total == 0 ? 524288 : 0);
+                Score(pk).Should().Be(expected[game][row++]);
+                Verify(pk!, trainer, enc, request);
+                vectors.Should().BeGreaterThan(0);
+                if (hit) hits++;
+                scanned += keys;
+                maxVectors = System.Math.Max(maxVectors, vectors);
+                total++;
+            }
+            var sameXor = new SimpleTrainerInfo(version)
+            {
+                OT = "ALMUT2", TID16 = 22222, SID16 = (ushort)(22222 ^ 12345 ^ 54321),
+            };
+            var reused = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, sameXor, target,
+                out bool reusedHit, out int reusedKeys, out _);
+            reused.Should().NotBeNull();
+            reusedHit.Should().BeTrue();
+            reusedKeys.Should().Be(0);
+            Score(reused).Should().Be(expected[game][0]);
+            Verify(reused!, sameXor, enc, target);
+            // Explicit constraints must be checked afresh, not inferred
+            // from a raw cache entry. Compare to the full scan reference.
+            var constrained = target with { Gender = Gender.Female, Ability = AbilityPermission.OnlySecond, HiddenPowerType = 8 };
+            var filtered = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, constrained,
+                out bool filteredHit, out int filteredKeys, out _);
+            filteredHit.Should().BeTrue();
+            filteredKeys.Should().Be(0);
+            var reference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, constrained, out _, out _);
+            Score(filtered).Should().Be(Score(reference));
+            if (filtered is not null)
+                Verify(filtered, trainer, enc, constrained);
+            if (game == 1)
+            {
+                var changed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target,
+                    out bool changedHit, out int changedKeys, out _);
+                changedHit.Should().BeFalse();
+                changedKeys.Should().Be(524288);
+                var changedReference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, other, target, out _, out _);
+                Score(changed).Should().Be(Score(changedReference));
+                if (changed is not null)
+                    Verify(changed, other, enc, target);
+            }
+            game++;
+        }
+        total.Should().Be(16);
+        hits.Should().Be(15);
+        scanned.Should().Be(524288);
+        System.Console.WriteLine($"Gen4 grass JK shiny index total={total} hits={hits} keys={scanned} maxVectors={maxVectors} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+
+        static int Score(PK4? pk)
+        {
+            if (pk is null) return -1;
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+        static void Verify(PK4 pk, ITrainerInfo trainer, EncounterSlot4 enc, EncounterCriteria criteria)
+        {
+            pk.ID32.Should().Be(trainer.ID32);
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(criteria.Nature);
+            if (criteria.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+            if (criteria.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+            if (criteria.IsSpecifiedGender()) criteria.IsSatisfiedGender(pk.Gender).Should().BeTrue();
+            if (criteria.IsSpecifiedAbility()) criteria.IsSatisfiedAbility((int)(pk.PID & 1)).Should().BeTrue();
+            if (criteria.IsSpecifiedHiddenPower()) criteria.IsSatisfiedHiddenPower(pk.IV32).Should().BeTrue();
+            MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+            var la = new LegalityAnalysis(pk);
+            la.Valid.Should().BeTrue(la.Report());
+            la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+        }
+    }
+
+    [Theory]
+    [InlineData(Pt, true, 0)]
+    [InlineData(Pt, true, 3)]
+    [InlineData(Pt, false, 0)]
+    [InlineData(Pt, false, 3)]
+    [InlineData(HG, true, 0)]
+    [InlineData(HG, true, 3)]
+    [InlineData(HG, false, 0)]
+    [InlineData(HG, false, 3)]
+    public static void Gen4GrassMethodJKPublicDispatch(GameVersion version, bool shiny, int mask)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        // This test is for one native slot, not an all-version optimization.
+        // The prior unscoped request could enumerate unoptimized foreign slots.
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        ushort species = version == Pt ? (ushort)399 : (ushort)16;
+        var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>()
+            .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                !e.IsRerollMinimum31 && e.Form == 0 &&
+                (version == HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = Gender.Male,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+            IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+        };
+        var reference = shiny
+            ? APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
+            : APILegality.TryGenerateGen4GrassMethodJKBestNonshiny(enc, sav, target, out _, out _);
+        reference.Should().NotBeNull();
+        string name = version == Pt ? "Bidoof" : "Pidgey";
+        string text = $"{name} (M)\nLevel: 2\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin=2\n~=LevelMax=2";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            foreach (var line in audit)
+                System.Console.WriteLine(line);
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().Be(shiny);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(0);
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+        audit.Any(line => line.Contains("Gen4 grass dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
+        System.Console.WriteLine($"Gen4 grass JK public version={version} shiny={shiny} mask={mask} score={Score(pk)} reference={Score(reference!)}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
     }
 
     [Fact]
