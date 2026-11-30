@@ -69,11 +69,15 @@ public partial class CustomTools
     // Gen5 ordinary wild PID correlations are independent of IVs and nature.
     // Enumerate gender bytes and shiny XOR values, keeping the ability slot
     // (PID bit 16) and wild trainer parity (PID bits 0/31) unchanged.
-    internal static PKM? GetNativeGen5AttributeCandidate(PKM source, bool shiny, Nature nature, int gender)
+    internal static PKM? GetNativeGen5AttributeCandidate(PKM source, bool shiny, Nature nature, int gender, int? targetAbility = null)
     {
         if (source is not PK5 || source.Generation != 5 || source.IsEgg || source.FatefulEncounter ||
             (uint)nature >= 25 || (uint)gender > 2 || source.AbilityNumber is not (1 or 2) ||
-            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender &&
+                (targetAbility is null || source.AbilityNumber == 1 << targetAbility.Value)))
+            return null;
+        int desiredAbility = targetAbility ?? (int)((source.PID >> 16) & 1);
+        if ((uint)desiredAbility > 1 || desiredAbility >= source.PersonalInfo.AbilityCount)
             return null;
         var original = new LegalityAnalysis(source);
         if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
@@ -81,7 +85,7 @@ public partial class CustomTools
             original.EncounterOriginal.Species != source.Species || original.EncounterOriginal.Form != source.Form)
             return null;
         uint xor = (uint)(source.TID16 ^ source.SID16);
-        uint ability = (source.PID >> 16) & 1;
+        uint ability = (uint)desiredAbility;
         uint oldLow = source.PID & 0xFFFF;
         uint oldHigh = source.PID >> 16;
         for (uint offset = 0; offset < 256; offset++)
@@ -92,15 +96,20 @@ public partial class CustomTools
             uint high = (oldHigh & 0x7FFEu) | ability | (((xor ^ low) & 1) << 15);
             if (shiny)
             {
-                // For fixed low16 and shiny XOR, the high16 is determined.
-                for (uint sx = 0; sx < 8; sx++)
+                // The low16 top bit may need to change to satisfy wild
+                // parity while retaining the low-byte gender and bit16 ability.
+                for (uint flip = 0; flip < 2; flip++)
                 {
-                    uint shinyHigh = low ^ xor ^ sx;
-                    if ((shinyHigh & 1) != ability || ((shinyHigh ^ high) & 0x8000) != 0)
-                        continue;
-                    var result = Check((shinyHigh << 16) | low);
-                    if (result is not null)
-                        return result;
+                    uint shinyLow = low ^ (flip << 15);
+                    for (uint sx = 0; sx < 8; sx++)
+                    {
+                        uint shinyHigh = shinyLow ^ xor ^ sx;
+                        if ((shinyHigh & 1) != ability || ((shinyHigh ^ high) & 0x8000) != 0)
+                            continue;
+                        var result = Check((shinyHigh << 16) | shinyLow);
+                        if (result is not null)
+                            return result;
+                    }
                 }
             }
             else
@@ -123,10 +132,13 @@ public partial class CustomTools
             pk.PID = pid;
             pk.Gender = (byte)gender;
             pk.Nature = nature;
+            if (targetAbility is not null)
+                pk.RefreshAbility(desiredAbility);
             pk.ResetPartyStats();
             pk.RefreshChecksum();
             if (pk.IsShiny != shiny || pk.Nature != nature || pk.Gender != gender ||
-                pk.AbilityNumber != source.AbilityNumber || pk.Ability != source.Ability ||
+                pk.AbilityNumber != 1 << desiredAbility ||
+                pk.Ability != (targetAbility is null ? source.Ability : source.PersonalInfo.GetAbilityAtIndex(desiredAbility)) ||
                 pk.ID32 != source.ID32 || pk.Form != source.Form || !HasSameIVs(source, pk))
                 return null;
             var final = new LegalityAnalysis(pk);
@@ -191,6 +203,13 @@ public partial class CustomTools
 
     internal static PKM? GetAbilityCandidate(PKM source, int index)
     {
+        if (source is PK5)
+        {
+            if ((uint)index > 1 || index >= source.PersonalInfo.AbilityCount ||
+                source.AbilityNumber == 1 << index || source.Ability == source.PersonalInfo.GetAbilityAtIndex(index))
+                return null;
+            return GetNativeGen5AttributeCandidate(source, source.IsShiny, source.Nature, source.Gender, index);
+        }
         if (source is not (PK6 or PK7 or PK8 or PB8 or PK9) || source.IsEgg ||
             index < 0 || index > 2 || index >= source.PersonalInfo.AbilityCount ||
             source.AbilityNumber == 1 << index)
