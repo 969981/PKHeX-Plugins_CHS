@@ -32,6 +32,7 @@ public partial class BoxReportGenerator
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
     internal bool DisableStreamingMarkdownForBenchmark { get; set; }
     internal bool DisableStreamingDocxForBenchmark { get; set; }
+    internal bool UseLegacyJointSpoolForBenchmark { get; set; }
     internal bool DisableStreamingExcelForBenchmark { get; set; }
 
     /// <summary>
@@ -274,7 +275,7 @@ public partial class BoxReportGenerator
             if (_options.StreamJointReports && requestedFormats > 1 && !useSpool)
                 AddWarning("Joint streaming requires PDF volumes and streaming image pages for the selected formats; using materialized output.");
 
-            using var spool = useSpool ? new ReportEntrySpool() : null;
+            using var spool = useSpool ? new ReportEntrySpool(UseLegacyJointSpoolForBenchmark) : null;
             var entries = useSpool ? null : new List<PokemonReportEntry>();
             foreach (var entry in CollectEntries())
             {

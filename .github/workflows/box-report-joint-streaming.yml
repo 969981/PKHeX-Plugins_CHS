@@ -5,6 +5,7 @@ on:
     branches: [develop]
     paths:
       - 'AutoModTests/BoxReportGeneratorTests.JointStreaming.cs'
+      - 'AutoLegalityMod/GUI/BoxReport/ReportEntrySpool.cs'
       - '.github/workflows/box-report-joint-streaming.yml'
   workflow_dispatch:
 
@@ -30,13 +31,13 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         run: dotnet build AutoModTests/AutoModTests.csproj -c Release
-      - name: Compare materialized and spool three-format exports
+      - name: Compare materialized, text spool and UTF-8 spool three-format exports
         shell: pwsh
         run: |
           $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
           foreach ($repeat in 1..2) {
             $env:BOX_REPORT_REPEAT = "$repeat"
-            $order = if ($repeat -eq 1) { @('materialized','spool') } else { @('spool','materialized') }
+            $order = if ($repeat -eq 1) { @('materialized','spool-text','spool') } else { @('spool','spool-text','materialized') }
             foreach ($mode in $order) {
               $env:BOX_REPORT_JOINT_MODE = $mode
               dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportGeneratorTests_JointStreaming.ExtremeJointStreaming' --logger 'console;verbosity=detailed'
@@ -44,7 +45,7 @@ jobs:
             }
           }
           $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter '*.csv' | ForEach-Object { Import-Csv $_.FullName })
-          if ($rows.Count -ne 4 -or @($rows.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw 'Incomplete comparison or content mismatch' }
+          if ($rows.Count -ne 6 -or @($rows.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw 'Incomplete comparison or content mismatch' }
           $rows | Format-Table mode,count,elapsed_ms,allocated_bytes,sampled_peak_working_set_bytes,spool_bytes,bitmap_refs
       - uses: actions/upload-artifact@v4
         if: always()

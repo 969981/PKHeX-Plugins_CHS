@@ -7,3 +7,7 @@ The PKM source is enumerated once, legality analysis and summary aggregation hap
 The spool bounds report-entry residency, not overall process memory: distinct borrowed bitmap references, resource caches, failure/warning lists and per-renderer indexes can grow. Disk I/O and JSON processing may increase runtime. No persistent/reusable file format is promised. Each renderer publishes its own complete output as before; cancellation after a format is published does not roll back prior successful outputs. The option is not exposed in the UI yet.
 
 Regression tests verify rich record replay including image identity, Unicode, dates and 64-bit identifiers; joint Markdown/DOCX/Excel package parity; cancellation before publication.
+
+## UTF-8 framed spool
+
+The optimized spool stores a little-endian record length followed by JSON UTF-8 bytes in the same gzip stream. A reusable writer buffer and one pooled replay buffer remove intermediate UTF-16 strings, while preserving all JSON fields and bitmap references. The text-line mode is retained only as an internal benchmark baseline. Each record is bounded by the largest serialized record in that export; there is no fixed whole-process memory limit. Tests cover long Unicode values, early iterator disposal, cancellation and replay, plus three-way package parity and repeated performance comparisons.

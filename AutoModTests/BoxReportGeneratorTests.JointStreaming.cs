@@ -16,8 +16,10 @@ namespace AutoModTests;
 
 public class BoxReportGeneratorTests_JointStreaming
 {
-    [Fact]
-    public void Spool_ReplaysRichEntriesAndPreservesBorrowedImageIdentity()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Spool_ReplaysRichEntriesAndPreservesBorrowedImageIdentity(bool legacyText)
     {
         using var bitmap = new Bitmap(2, 2);
         var entry = new PokemonReportEntry
@@ -29,7 +31,7 @@ public class BoxReportGeneratorTests_JointStreaming
             Moves = [new AutoModPlugins.GUI.MoveInfo { MoveId = 85, Name = "Thunderbolt", TypeIcon = bitmap, CurrentPP = 15 }],
             RibbonInfos = [new AutoModPlugins.GUI.RibbonInfo { Name = "Ribbon", Icon = bitmap, IconPath = "r.png" }],
         };
-        using var spool = new ReportEntrySpool();
+        using var spool = new ReportEntrySpool(legacyText);
         spool.Append(entry);
         entry.Nickname = "second";
         spool.Append(entry);
@@ -204,7 +206,8 @@ public class BoxReportGeneratorTests_JointStreaming
     {
         TestUtil.InitializePKHeXEnvironment();
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "10000");
-        bool streaming = Environment.GetEnvironmentVariable("BOX_REPORT_JOINT_MODE") == "spool";
+        string mode = Environment.GetEnvironmentVariable("BOX_REPORT_JOINT_MODE") ?? "materialized";
+        bool streaming = mode is "spool" or "spool-text";
         var dir = Directory.CreateTempSubdirectory();
         try
         {
@@ -225,7 +228,7 @@ public class BoxReportGeneratorTests_JointStreaming
                     yield return pk;
                 }
             }
-            var generator = new BoxReportGenerator(options, dir.FullName);
+            var generator = new BoxReportGenerator(options, dir.FullName) { UseLegacyJointSpoolForBenchmark = mode == "spool-text" };
             generator.GenerateReportFromSequence(Input(3), new SAV9SV(), 3);
             foreach (var file in Directory.GetFiles(dir.FullName)) File.Delete(file);
             foreach (var folder in Directory.GetDirectories(dir.FullName)) Directory.Delete(folder, true);
@@ -291,7 +294,6 @@ public class BoxReportGeneratorTests_JointStreaming
                 }
             }
             string signature = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", manifest))));
-            string mode = streaming ? "spool" : "materialized";
             string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
             string repeat = Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1";
             Directory.CreateDirectory(output);
@@ -300,5 +302,34 @@ public class BoxReportGeneratorTests_JointStreaming
                 FormattableString.Invariant($"{count},{mode},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{initial},{peak},{result.GeneratedFiles.Sum(f => new FileInfo(f).Length)},{result.JointSpoolBytes ?? 0},{result.JointSpoolBitmapCount ?? 0},{signature}\n"));
         }
         finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Spool_HandlesLargeRecordAndEarlyReplayDisposal(bool legacyText)
+    {
+        using var spool = new ReportEntrySpool(legacyText);
+        string large = new string('宝', 100_000) + "\nUnicode 🌟";
+        spool.Append(new PokemonReportEntry { Species = 1, Nickname = "small" });
+        spool.Append(new PokemonReportEntry { Species = 2, Nickname = large });
+        spool.Append(new PokemonReportEntry { Species = 3, Nickname = "tail" });
+        spool.Seal();
+        using (var read = spool.Replay().GetEnumerator())
+        {
+            read.MoveNext().Should().BeTrue();
+            read.Current.Nickname.Should().Be("small");
+            read.MoveNext().Should().BeTrue();
+            read.Current.Nickname.Should().Be(large);
+        }
+        using var cts = new CancellationTokenSource();
+        using (var read = spool.Replay(cts.Token).GetEnumerator())
+        {
+            read.MoveNext().Should().BeTrue();
+            cts.Cancel();
+            Action next = () => read.MoveNext();
+            next.Should().Throw<OperationCanceledException>();
+        }
+        spool.Replay().Select(x => x.Nickname).Should().Equal("small", large, "tail");
     }
 }
