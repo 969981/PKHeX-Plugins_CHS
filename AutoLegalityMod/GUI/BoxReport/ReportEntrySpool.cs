@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -21,6 +22,11 @@ internal sealed class ReportEntrySpool : IDisposable
     private readonly BitmapReferenceConverter _bitmaps = new();
     private readonly JsonSerializerOptions _json = new();
     private StreamWriter? _writer;
+    private BinaryWriter? _binary;
+    private ArrayBufferWriter<byte>? _buffer;
+    private Utf8JsonWriter? _utf8;
+    private readonly bool _legacyText;
+    private int _maxRecordBytes;
     private bool _sealed;
     private bool _reading;
     private bool _disposed;
@@ -28,16 +34,24 @@ internal sealed class ReportEntrySpool : IDisposable
     internal int BitmapCount => _bitmaps.Count;
     internal long CompressedBytes => _sealed ? _file.Length : throw new InvalidOperationException("Spool is not sealed.");
 
-    internal ReportEntrySpool()
+    internal ReportEntrySpool(bool legacyText = false)
     {
+        _legacyText = legacyText;
         _json.Converters.Add(_bitmaps);
         var path = Path.Combine(Path.GetTempPath(), $"box-report-entries-{Guid.NewGuid():N}.tmp");
         _file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
             FileShare.None, 64 * 1024, FileOptions.DeleteOnClose);
         try
         {
-            _writer = new StreamWriter(new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true),
-                new UTF8Encoding(false), 64 * 1024);
+            if (_legacyText)
+                _writer = new StreamWriter(new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true),
+                    new UTF8Encoding(false), 64 * 1024);
+            else
+            {
+                _buffer = new ArrayBufferWriter<byte>(4096);
+                _utf8 = new Utf8JsonWriter(_buffer);
+                _binary = new BinaryWriter(new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true));
+            }
         }
         catch { _file.Dispose(); throw; }
     }
@@ -46,7 +60,22 @@ internal sealed class ReportEntrySpool : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_sealed) throw new InvalidOperationException("Spool is sealed.");
-        _writer!.WriteLine(JsonSerializer.Serialize(entry, _json));
+        if (_legacyText)
+            _writer!.WriteLine(JsonSerializer.Serialize(entry, _json));
+        else
+        {
+            // Reuse a single UTF-8 buffer; avoid allocating a UTF-16 string per record.
+            var buffer = _buffer!;
+            var writer = _utf8!;
+            buffer.Clear();
+            writer.Reset(buffer);
+            JsonSerializer.Serialize(writer, entry, _json);
+            writer.Flush();
+            int length = buffer.WrittenCount;
+            _maxRecordBytes = Math.Max(_maxRecordBytes, length);
+            _binary!.Write(length);
+            _binary.Write(buffer.WrittenSpan);
+        }
         Count = checked(Count + 1);
     }
 
@@ -54,8 +83,7 @@ internal sealed class ReportEntrySpool : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_sealed) return;
-        _writer!.Dispose();
-        _writer = null;
+        CloseWriter();
         _sealed = true;
     }
 
@@ -68,28 +96,68 @@ internal sealed class ReportEntrySpool : IDisposable
         {
             _file.Position = 0;
             using var gzip = new GZipStream(_file, CompressionMode.Decompress, leaveOpen: true);
-            using var reader = new StreamReader(gzip, Encoding.UTF8, false, 64 * 1024);
-            int seen = 0;
-            while (true)
+            if (_legacyText)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var line = reader.ReadLine();
-                if (line == null) break;
-                var entry = JsonSerializer.Deserialize<PokemonReportEntry>(line, _json)
-                    ?? throw new InvalidDataException("Missing report entry.");
-                seen++;
-                yield return entry;
+                using var reader = new StreamReader(gzip, Encoding.UTF8, false, 64 * 1024);
+                for (int seen = 0; seen < Count; seen++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var line = reader.ReadLine() ?? throw new InvalidDataException("Missing report entry.");
+                    yield return JsonSerializer.Deserialize<PokemonReportEntry>(line, _json)
+                        ?? throw new InvalidDataException("Missing report entry.");
+                }
+                if (reader.ReadLine() != null) throw new InvalidDataException("Report entry count mismatch.");
             }
-            if (seen != Count) throw new InvalidDataException("Report entry count mismatch.");
+            else
+            {
+                using var reader = new BinaryReader(gzip, Encoding.UTF8, leaveOpen: true);
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, _maxRecordBytes));
+                try
+                {
+                    for (int seen = 0; seen < Count; seen++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int length = reader.ReadInt32();
+                        if (length <= 0 || length > _maxRecordBytes)
+                            throw new InvalidDataException("Invalid report entry length.");
+                        gzip.ReadExactly(buffer, 0, length);
+                        yield return DeserializeRecord(buffer, length);
+                    }
+                    if (gzip.ReadByte() != -1) throw new InvalidDataException("Report entry count mismatch.");
+                }
+                finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+            }
         }
         finally { _reading = false; }
+    }
+
+    private PokemonReportEntry DeserializeRecord(byte[] buffer, int length) =>
+        JsonSerializer.Deserialize<PokemonReportEntry>(buffer.AsSpan(0, length), _json)
+            ?? throw new InvalidDataException("Missing report entry.");
+
+    private void CloseWriter()
+    {
+        try { _writer?.Dispose(); }
+        finally
+        {
+            _writer = null;
+            try { _utf8?.Dispose(); }
+            finally
+            {
+                _utf8 = null;
+                _buffer?.Clear();
+                _buffer = null;
+                _binary?.Dispose();
+                _binary = null;
+            }
+        }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        try { _writer?.Dispose(); }
+        try { CloseWriter(); }
         finally
         {
             _file.Dispose();
