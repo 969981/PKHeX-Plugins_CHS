@@ -78,7 +78,7 @@ public class PdfEngineTests
             // Validate the content layer, not merely the file signature.
             using var pdf = ReadablePdf.Open(path);
             pdf.NumberOfPages.Should().BeGreaterThan(1);
-            var extracted = string.Join("\n", pdf.GetPages().Select(ContentOrderTextExtractor.GetText));
+            var extracted = string.Join("\n", pdf.GetPages().Select(page => ContentOrderTextExtractor.GetText(page)));
             var normalized = System.Text.RegularExpressions.Regex.Replace(extracted, @"\s+", "");
             var ids = System.Text.RegularExpressions.Regex.Matches(normalized, @"Pikachu([0-9]{4})")
                 .Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
