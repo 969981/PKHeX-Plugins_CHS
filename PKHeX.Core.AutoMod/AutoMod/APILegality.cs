@@ -1603,6 +1603,71 @@ public static class APILegality
         return null;
     }
 
+    /// <summary>
+    /// Bounded identity repair for supported native historical encounters.
+    /// Keep the source's exact IVs, nature, ability, gender, moves and encounter;
+    /// only copy the solved PID into an already identity-edited detached clone.
+    /// No random regeneration or alternate encounter fallback on a miss.
+    /// </summary>
+    public static PKM? TryRepairNativeHistoricalOT(PKM source, PKM identityCandidate, ITrainerInfo trainer, out int searched)
+    {
+        searched = 0;
+        if (source is not (PK3 or PK4) || source.GetType() != identityCandidate.GetType() ||
+            source.Generation != source.Format || trainer.Generation != source.Format ||
+            source.Version != identityCandidate.Version || source.Version != trainer.Version ||
+            source.FatefulEncounter || source.Species != identityCandidate.Species ||
+            source.Form != identityCandidate.Form ||
+            identityCandidate.ID32 != trainer.ID32 ||
+            identityCandidate.OriginalTrainerName != trainer.OT)
+            return null;
+
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
+            return null;
+
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Nature = source.Nature,
+            Shiny = source.IsShiny ? Shiny.Always : Shiny.Never,
+            IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK,
+            IV_DEF = (sbyte)source.IV_DEF, IV_SPE = (sbyte)source.IV_SPE,
+            IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+        };
+
+        // The static solver checks at most six reversed IV states. The egg
+        // solver has its own 8192-candidate bound and cooperative deadline.
+        if (Timeout <= 0)
+            return null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        PKM? solved;
+        try
+        {
+            solved = source is PK4 && original.EncounterOriginal is EncounterStatic4
+                ? TryGenerateGen4StaticMethod1Exact(original.EncounterOriginal, trainer, criteria, out searched)
+                : source.IsShiny && original.EncounterOriginal is (EncounterEgg3 or EncounterEgg4)
+                    ? TryGenerateClassicShinyEgg(original.EncounterOriginal, trainer, criteria, out searched)
+                    : null;
+            if (solved is null || InvocationExpired())
+                return null;
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+
+        var result = identityCandidate.Clone();
+        result.PID = solved.PID;
+        if (result.IsShiny != source.IsShiny || result.Nature != source.Nature ||
+            result.Gender != source.Gender || result.Ability != source.Ability ||
+            result.IV_HP != source.IV_HP || result.IV_ATK != source.IV_ATK ||
+            result.IV_DEF != source.IV_DEF || result.IV_SPE != source.IV_SPE ||
+            result.IV_SPA != source.IV_SPA || result.IV_SPD != source.IV_SPD)
+            return null;
+        result.RefreshChecksum();
+        var final = new LegalityAnalysis(result);
+        return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? result : null;
+    }
+
     // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.
     // Maximize count of perfect IVs, then sum, with optional immutable zeroes.
     // Never change the recipient identity or silently return a nonshiny result.

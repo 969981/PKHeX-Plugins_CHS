@@ -184,6 +184,20 @@ public partial class CustomTools
                 return clone;
         }
 
+        // Native Gen3/4 use the shared bounded RNG solver before any generic
+        // PID adjustment. Do not rewrite the origin or relax exact IV requests.
+        if (pk is PK3 or PK4)
+        {
+            if (changeVersion || pk.Generation != pk.Format)
+                return null;
+            var trainer = new SimpleTrainerInfo(pk.Version)
+            {
+                OT = trainerData.OT, TID16 = trainerData.TID16, SID16 = trainerData.SID16,
+                Gender = (byte)trainerData.Gender, Language = trainerData.Language
+            };
+            return APILegality.TryRepairNativeHistoricalOT(pk, clone, trainer, out _);
+        }
+
         // Transferred entities may have PID/EC and historical RNG correlations;
         // never rewrite those correlations in this direct-edit path.
         if (pk.Generation != pk.Format || !pk.IsShiny)

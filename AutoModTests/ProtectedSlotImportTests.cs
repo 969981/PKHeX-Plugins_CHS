@@ -218,6 +218,58 @@ public static class ProtectedSlotImportTests
         Assert.True(ReferenceEquals(pk, result) || new LegalityAnalysis(result).Valid);
     }
 
+    [Fact]
+    public static void CustomToolsNativeGen4ExactIdentityRepairPreservesEncounterAndIVs()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var enc = new EncounterStatic4(GameVersion.HGSS)
+        {
+            Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave
+        };
+        uint state = 0x12345678;
+        uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+        const ushort tid = 12345;
+        ushort sid = (ushort)(tid ^ (pid >> 16) ^ (pid & 0xFFFF));
+        var oldTrainer = new SimpleTrainerInfo(GameVersion.HG) { OT = "ALMUT", TID16 = tid, SID16 = sid };
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Nature = (Nature)(pid % 25), Shiny = Shiny.Always,
+            IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+            IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+            IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+        };
+        var source = APILegality.TryGenerateGen4StaticMethod1Exact(enc, oldTrainer, criteria, out _);
+        Assert.NotNull(source);
+        var target = new SimpleTrainerInfo(GameVersion.HG)
+        {
+            OT = "Alice", TID16 = (ushort)(tid ^ 1), SID16 = (ushort)(sid ^ 1)
+        };
+        var candidate = source!.Clone();
+        candidate.OriginalTrainerName = target.OT;
+        candidate.TID16 = target.TID16;
+        candidate.SID16 = target.SID16;
+        candidate.RefreshChecksum();
+        var original = source.Data.ToArray();
+        var repaired = APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out int searched);
+        Assert.NotNull(repaired);
+        Assert.InRange(searched, 1, 6);
+        Assert.True(new LegalityAnalysis(repaired!).Valid);
+        Assert.Equal(target.ID32, repaired!.ID32);
+        Assert.Equal(target.OT, repaired.OriginalTrainerName);
+        Assert.Equal(source.Nature, repaired.Nature);
+        Assert.Equal(source.IsShiny, repaired.IsShiny);
+        Assert.Equal(source.MetLocation, repaired.MetLocation);
+        Assert.Equal(source.Moves, repaired.Moves);
+        Assert.Equal(source.IV32, ((PK4)repaired).IV32);
+        Assert.Equal(original, source.Data.ToArray());
+
+        APILegality.Timeout = 0;
+        Assert.Null(APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out _));
+    }
+
     private static byte[] FirstSlotBytes(SaveFile save)
     {
         byte[] box = save.GetBoxBinary(0);

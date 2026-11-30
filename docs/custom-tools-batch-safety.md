@@ -28,3 +28,9 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Compute prerequisite baseline legality once; skip unsupported contest/super-training formats and avoid analysis of unchanged prerequisite states. Re-check every changed stage when the baseline is legal and retain final full validation.
 - Tests cover locked slots and source immutability/legality on failure. Performance figures require dedicated measurements. Existing random-mark and ribbon completeness semantics still need broader real-save verification.
 - Historical RNG integration: APILegality already exposes trainerOverride/rejectFixedTrainer in GetLegalFromTemplate and specialized classic/Gen4 solvers, but this branch does not connect those to OT replacement yet. Native vs transferred source identity and budget behavior require a dedicated test matrix.
+
+## Phase 5: bounded native historical identity solver
+- Add a shared strict native PK3/PK4 identity repair entry using existing Gen4 static Method 1 exact IV reversal and bounded classic shiny egg search.
+- Only native, non-fateful, originally legal, non-fixed-trainer sources qualify; preserve origin version and exact IVs, nature, shiny, gender, ability. Copy only solved PID into the detached identity candidate and require the same original encounter and final local legality.
+- Call from OT replacement when the direct path fails; do not fall through to generic PID adjustment for native PK3/PK4. No alternate encounter, IV relaxation, transferred RNG edits or fixed-event identity changes.
+- Test exact native Gen4 source and changed identity, six-state bound, immutable source and zero-budget behavior. Broader successful fallback cases with different trainer XOR, Gen3 egg success-rate, Gen3 wild/static coverage and timing matrix still pending.
