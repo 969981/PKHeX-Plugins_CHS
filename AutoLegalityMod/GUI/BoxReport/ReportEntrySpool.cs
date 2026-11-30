@@ -11,6 +11,8 @@ using System.Threading;
 
 namespace AutoModPlugins.GUI;
 
+internal enum ReportSpoolCompression { Gzip, Brotli, None }
+
 /// <summary>
 /// Export-local compressed record spool. Only one entry is serialized or deserialized at a time.
 /// Bitmap references remain borrowed and are indexed by identity, not encoded in each record.
@@ -26,6 +28,8 @@ internal sealed class ReportEntrySpool : IDisposable
     private ArrayBufferWriter<byte>? _buffer;
     private Utf8JsonWriter? _utf8;
     private readonly bool _legacyText;
+    private readonly ReportSpoolCompression _compression;
+    private Stream? _compressionWriter;
     private int _maxRecordBytes;
     private bool _sealed;
     private bool _reading;
@@ -34,26 +38,39 @@ internal sealed class ReportEntrySpool : IDisposable
     internal int BitmapCount => _bitmaps.Count;
     internal long CompressedBytes => _sealed ? _file.Length : throw new InvalidOperationException("Spool is not sealed.");
 
-    internal ReportEntrySpool(bool legacyText = false)
+    internal ReportEntrySpool(bool legacyText = false, ReportSpoolCompression compression = ReportSpoolCompression.Gzip)
     {
         _legacyText = legacyText;
+        _compression = compression;
         _json.Converters.Add(_bitmaps);
         var path = Path.Combine(Path.GetTempPath(), $"box-report-entries-{Guid.NewGuid():N}.tmp");
         _file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
             FileShare.None, 64 * 1024, FileOptions.DeleteOnClose);
         try
         {
+            _compressionWriter = compression switch
+            {
+                ReportSpoolCompression.Gzip => new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true),
+                ReportSpoolCompression.Brotli => new BrotliStream(_file, CompressionLevel.Fastest, leaveOpen: true),
+                ReportSpoolCompression.None => null,
+                _ => throw new ArgumentOutOfRangeException(nameof(compression)),
+            };
+            Stream payload = _compressionWriter ?? _file;
             if (_legacyText)
-                _writer = new StreamWriter(new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true),
-                    new UTF8Encoding(false), 64 * 1024);
+                _writer = new StreamWriter(payload, new UTF8Encoding(false), 64 * 1024, leaveOpen: true);
             else
             {
                 _buffer = new ArrayBufferWriter<byte>(4096);
                 _utf8 = new Utf8JsonWriter(_buffer);
-                _binary = new BinaryWriter(new GZipStream(_file, CompressionLevel.Fastest, leaveOpen: true));
+                _binary = new BinaryWriter(payload, Encoding.UTF8, leaveOpen: true);
             }
         }
-        catch { _file.Dispose(); throw; }
+        catch
+        {
+            try { _compressionWriter?.Dispose(); }
+            finally { _file.Dispose(); }
+            throw;
+        }
     }
 
     internal void Append(PokemonReportEntry entry)
@@ -84,6 +101,7 @@ internal sealed class ReportEntrySpool : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_sealed) return;
         CloseWriter();
+        _file.Flush();
         _sealed = true;
     }
 
@@ -95,10 +113,17 @@ internal sealed class ReportEntrySpool : IDisposable
         try
         {
             _file.Position = 0;
-            using var gzip = new GZipStream(_file, CompressionMode.Decompress, leaveOpen: true);
+            using Stream? decompressor = _compression switch
+            {
+                ReportSpoolCompression.Gzip => new GZipStream(_file, CompressionMode.Decompress, leaveOpen: true),
+                ReportSpoolCompression.Brotli => new BrotliStream(_file, CompressionMode.Decompress, leaveOpen: true),
+                ReportSpoolCompression.None => null,
+                _ => throw new InvalidOperationException("Unknown report spool codec."),
+            };
+            Stream payload = decompressor ?? _file;
             if (_legacyText)
             {
-                using var reader = new StreamReader(gzip, Encoding.UTF8, false, 64 * 1024);
+                using var reader = new StreamReader(payload, Encoding.UTF8, false, 64 * 1024, leaveOpen: true);
                 for (int seen = 0; seen < Count; seen++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -110,7 +135,7 @@ internal sealed class ReportEntrySpool : IDisposable
             }
             else
             {
-                using var reader = new BinaryReader(gzip, Encoding.UTF8, leaveOpen: true);
+                using var reader = new BinaryReader(payload, Encoding.UTF8, leaveOpen: true);
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, _maxRecordBytes));
                 try
                 {
@@ -120,10 +145,10 @@ internal sealed class ReportEntrySpool : IDisposable
                         int length = reader.ReadInt32();
                         if (length <= 0 || length > _maxRecordBytes)
                             throw new InvalidDataException("Invalid report entry length.");
-                        gzip.ReadExactly(buffer, 0, length);
+                        payload.ReadExactly(buffer, 0, length);
                         yield return DeserializeRecord(buffer, length);
                     }
-                    if (gzip.ReadByte() != -1) throw new InvalidDataException("Report entry count mismatch.");
+                    if (payload.ReadByte() != -1) throw new InvalidDataException("Report entry count mismatch.");
                 }
                 finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
             }
@@ -147,8 +172,13 @@ internal sealed class ReportEntrySpool : IDisposable
                 _utf8 = null;
                 _buffer?.Clear();
                 _buffer = null;
-                _binary?.Dispose();
-                _binary = null;
+                try { _binary?.Dispose(); }
+                finally
+                {
+                    _binary = null;
+                    try { _compressionWriter?.Dispose(); }
+                    finally { _compressionWriter = null; }
+                }
             }
         }
     }
