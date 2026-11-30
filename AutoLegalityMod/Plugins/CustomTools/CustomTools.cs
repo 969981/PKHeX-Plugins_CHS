@@ -143,12 +143,28 @@ public partial class CustomTools : AutoModPlugin
         // Attribute edits share the staged batch preview/commit pipeline.
         var shinyMenu = new ToolStripMenuItem("Set All Shiny for Boxes");
         shinyMenu.Name = "Menu_SetAllShinyBoxes";
-        shinyMenu.Click += (_, _) => RunAttributeBatch("批量闪光", source => GetShinyCandidate(source, true));
+        shinyMenu.Click += (_, _) => RunShinyAttributeBatch(true);
         attributesMenu.DropDownItems.Add(shinyMenu);
         var nonShinyMenu = new ToolStripMenuItem("Set All Non-Shiny for Boxes");
         nonShinyMenu.Name = "Menu_SetAllNonShinyBoxes";
-        nonShinyMenu.Click += (_, _) => RunAttributeBatch("批量取消闪光", source => GetShinyCandidate(source, false));
+        nonShinyMenu.Click += (_, _) => RunShinyAttributeBatch(false);
         attributesMenu.DropDownItems.Add(nonShinyMenu);
+        var historicalNatureMenu = new ToolStripMenuItem("Historical Nature for Boxes") { Name = "Menu_HistoricalNatureBoxes" };
+        for (int n = 0; n < 25; n++)
+        {
+            var targetNature = (Nature)n;
+            var natureItem = new ToolStripMenuItem(targetNature.ToString()) { Name = $"Menu_HistoricalNature{n}" };
+            natureItem.Click += (_, _) =>
+            {
+                var mode = SelectHistoricalAttributeMode(true);
+                if (mode is not null)
+                    RunAttributeBatch($"历史性格 {targetNature}", source =>
+                        GetHistoricalAttributeCandidate(source, source.IsShiny, targetNature, source.Gender, mode.Value));
+            };
+            historicalNatureMenu.DropDownItems.Add(natureItem);
+        }
+        attributesMenu.DropDownItems.Add(historicalNatureMenu);
+
         var abilityMenu = new ToolStripMenuItem("Ability Slots for Boxes") { Name = "Menu_AbilitySlotsBoxes" };
         for (int i = 0; i < 3; i++)
         {
