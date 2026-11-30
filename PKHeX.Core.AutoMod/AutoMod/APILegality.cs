@@ -1978,11 +1978,21 @@ public static class APILegality
     }
 
     public static PKM? TryChangeNativeGen4WildAttributesClosest(PKM source, bool shiny, Nature nature, int gender,
-        int maxDistance, out int patterns, out int searched)
+        int maxDistance, out int patterns, out int searched) =>
+        TryChangeNativeGen4WildAttributesCore(source, shiny, nature, gender, maxDistance, false, out patterns, out searched);
+
+    // Research-only fallback after the complete one-stat domain was exhausted.
+    // Minimize L1 distance within exactly two changed nonzero source IVs.
+    internal static PKM? TryChangeNativeGen4WildAttributesTwoIV(PKM source, bool shiny, Nature nature, int gender,
+        int maxDistance, out int patterns, out int searched) =>
+        TryChangeNativeGen4WildAttributesCore(source, shiny, nature, gender, maxDistance, true, out patterns, out searched);
+
+    private static PKM? TryChangeNativeGen4WildAttributesCore(PKM source, bool shiny, Nature nature, int gender,
+        int maxDistance, bool twoOnly, out int patterns, out int searched)
     {
         patterns = searched = 0;
         if (Timeout <= 0 || source is not PK4 pk4 || source.Generation != source.Format ||
-            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 || (uint)maxDistance > 31 ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 || (uint)maxDistance > (twoOnly ? 62u : 31u) ||
             (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender) ||
             MethodFinder.Analyze(source).Type != PIDType.Method_1)
             return null;
@@ -2004,6 +2014,37 @@ public static class APILegality
         using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
         try
         {
+            if (twoOnly)
+            {
+                uint originalIV = pk4.IV32;
+                for (int distance = 2; distance <= maxDistance; distance++)
+                for (int first = 0; first < 6; first++)
+                for (int second = first + 1; second < 6; second++)
+                {
+                    int a = (int)((originalIV >> (5 * first)) & 31);
+                    int b = (int)((originalIV >> (5 * second)) & 31);
+                    if (a == 0 || b == 0) continue;
+                    for (int da = Math.Max(1, distance - 31); da <= Math.Min(31, distance - 1); da++)
+                    {
+                        int db = distance - da;
+                        for (int sa = 1; sa >= -1; sa -= 2)
+                        for (int sb = 1; sb >= -1; sb -= 2)
+                        {
+                            int va = a + sa * da, vb = b + sb * db;
+                            if ((uint)va > 31 || (uint)vb > 31) continue;
+                            CheckSearchBudget();
+                            var request = SetIV(SetIV(criteria, first, va), second, vb);
+                            patterns++;
+                            var candidate = Solve(request, out int inspected);
+                            searched += inspected;
+                            if (candidate is not null)
+                                return InvocationExpired() ? null : candidate;
+                        }
+                    }
+                }
+                return null;
+            }
+
             patterns++;
             var result = Solve(criteria, out int count);
             searched += count;
@@ -2041,6 +2082,16 @@ public static class APILegality
             return null;
         }
         catch (LegalizationDeadlineException) { return null; }
+
+        static EncounterCriteria SetIV(EncounterCriteria request, int stat, int value) => stat switch
+        {
+            0 => request with { IV_HP = (sbyte)value },
+            1 => request with { IV_ATK = (sbyte)value },
+            2 => request with { IV_DEF = (sbyte)value },
+            3 => request with { IV_SPE = (sbyte)value },
+            4 => request with { IV_SPA = (sbyte)value },
+            _ => request with { IV_SPD = (sbyte)value },
+        };
 
         PK4? Solve(EncounterCriteria request, out int count) => enc.Type switch
         {
