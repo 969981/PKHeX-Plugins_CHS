@@ -1680,7 +1680,7 @@ public static class APILegality
             return null;
 
         if (source is PK3 pk3 && original.EncounterOriginal is (EncounterStatic3 or EncounterSlot3))
-            return TryRepairGen3NativeCorrelation(pk3, identityCandidate, trainer, original, out searched);
+            return TryRepairGen3NativeCorrelation(pk3, identityCandidate, trainer.ID32, original, source.IsShiny, source.Nature, source.Gender, out searched);
 
         var criteria = EncounterCriteria.Unrestricted with
         {
@@ -1730,7 +1730,7 @@ public static class APILegality
     // Preserve the original Method 1/2/4 correlation, including the native
     // wild slot and encounter lead constraints checked by Core.
     private static PKM? TryRepairGen3NativeCorrelation(PK3 source, PKM identityCandidate,
-        ITrainerInfo trainer, LegalityAnalysis original, out int searched)
+        uint targetID32, LegalityAnalysis original, bool shiny, Nature nature, int gender, out int searched)
     {
         searched = 0;
         if (Timeout <= 0 ||
@@ -1773,16 +1773,16 @@ public static class APILegality
                     state = LCRNG.Next(state);
                 uint second = LCRNG.Next16(ref state);
                 uint pid = unown ? (first << 16) | second : (second << 16) | first;
-                if (pid % 25 != (uint)source.Nature ||
-                    ShinyUtil.GetIsShiny3(trainer.ID32, pid) != source.IsShiny ||
-                    EntityGender.GetFromPID(source.Species, pid) != source.Gender ||
+                if (pid % 25 != (uint)nature ||
+                    ShinyUtil.GetIsShiny3(targetID32, pid) != shiny ||
+                    EntityGender.GetFromPID(source.Species, pid) != gender ||
                     (pid & 1) != (source.PID & 1))
                     continue;
                 var result = identityCandidate.Clone();
                 result.PID = pid;
                 result.RefreshChecksum();
-                if (result.Nature != source.Nature || result.Gender != source.Gender ||
-                    result.Form != source.Form || result.Ability != source.Ability || result.IsShiny != source.IsShiny ||
+                if (result.Nature != nature || result.Gender != gender ||
+                    result.Form != source.Form || result.Ability != source.Ability || result.IsShiny != shiny ||
                     ((PK3)result).IV32 != source.IV32 || MethodFinder.Analyze(result).Type != method)
                     continue;
                 var final = new LegalityAnalysis(result);
@@ -1798,12 +1798,32 @@ public static class APILegality
     }
 
     /// <summary>
-    /// Exact-IV shiny toggle for native ordinary Method 1 static encounters.
+    /// Exact-IV native Gen3 attribute search, preserving the original method,
+    /// trainer, ability, form and encounter. No random or relaxed-IV fallback.
+    /// </summary>
+    public static PKM? TryChangeNativeGen3Attributes(PKM source, bool shiny, Nature nature, int gender, out int searched)
+    {
+        searched = 0;
+        if (Timeout <= 0 || source is not PK3 pk3 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            original.EncounterOriginal is not (EncounterStatic3 or EncounterSlot3))
+            return null;
+        return TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original, shiny, nature, gender, out searched);
+    }
+
+    /// <summary>
+    /// Exact-IV shiny toggle for native Gen3 and ordinary Gen4 Method 1 static encounters.
     /// The original identity and all other attributes are mandatory.
     /// </summary>
     public static PKM? TryToggleNativeStaticShiny(PKM source, bool shiny, out int searched)
     {
         searched = 0;
+        if (source is PK3)
+            return TryChangeNativeGen3Attributes(source, shiny, source.Nature, source.Gender, out searched);
         if (Timeout <= 0 || source is not (PK3 or PK4) || source.IsShiny == shiny ||
             source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
             MethodFinder.Analyze(source).Type != PIDType.Method_1)
