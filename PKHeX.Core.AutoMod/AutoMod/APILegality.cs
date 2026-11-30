@@ -1944,7 +1944,7 @@ public static class APILegality
         if (current.FormCount != 1 || caught.FormCount != 1)
             return false;
         return current.Gender == caught.Gender || (enc.Species, source.Species) is
-            (298, 183) or (361, 478) or (280, 475) or (281, 475);
+            (298, 183) or (298, 184) or (361, 478) or (280, 475) or (281, 475);
     }
 
     // PK4 derives the historical ability slot from PID parity even when
@@ -1970,7 +1970,7 @@ public static class APILegality
             return false;
         return (enc.Species, source.Species) switch
         {
-            (298, 183) => true,
+            (298, 183) or (298, 184) => true,
             (361, 478) => caught == 1,
             (280, 475) or (281, 475) => caught == 0,
             _ => false,
