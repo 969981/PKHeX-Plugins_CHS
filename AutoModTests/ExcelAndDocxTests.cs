@@ -18,6 +18,73 @@ namespace AutoModTests;
 /// </summary>
 public class ExcelAndDocxTests(ITestOutputHelper output)
 {
+    [Fact]
+    public void OfficeExport_DeduplicatesMediaWithoutMergingDistinctSlotImages()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        using var red = new System.Drawing.Bitmap(16, 16);
+        using var redCopy = new System.Drawing.Bitmap(16, 16);
+        using var blue = new System.Drawing.Bitmap(16, 16);
+        foreach (var bitmap in new[] { red, redCopy, blue })
+        {
+            using var graphics = System.Drawing.Graphics.FromImage(bitmap);
+            graphics.Clear(ReferenceEquals(bitmap, blue) ? System.Drawing.Color.Blue : System.Drawing.Color.Red);
+        }
+        try
+        {
+            var entries = CreateTestEntries();
+            // Same species/PID across different slots must not collide.
+            foreach (var entry in entries)
+            {
+                entry.Species = 25;
+                entry.PID = 123;
+            }
+            entries[0].SpriteImage = red;
+            entries[1].SpriteImage = redCopy;
+            entries[2].SpriteImage = blue;
+
+            var options = new BoxReportOptions
+            {
+                IncludeSprite = true, ExcelIncludeImages = true, IncludeSummary = false,
+            };
+            var generator = new BoxReportGenerator(options, dir.FullName);
+            foreach (var (method, extension, media, rels) in new[]
+            {
+                ("GenerateDOCX", "docx", "word/media/", "word/_rels/document.xml.rels"),
+                ("GenerateExcel", "xlsx", "xl/media/", "xl/drawings/_rels/drawing1.xml.rels"),
+            })
+            {
+                var path = Path.Combine(dir.FullName, $"test.{extension}");
+                typeof(BoxReportGenerator).GetMethod(method,
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .Invoke(generator, [entries, path, null]);
+                using var zip = ZipFile.OpenRead(path);
+                zip.Entries.Count(e => e.FullName.StartsWith(media)).Should().Be(2);
+                using var relStream = zip.GetEntry(rels)!.Open();
+                var relationships = XDocument.Load(relStream).Root!.Elements()
+                    .Where(e => ((string?)e.Attribute("Type"))?.EndsWith("/image") == true)
+                    .Select(e => (string)e.Attribute("Target")!).ToArray();
+                relationships.Should().HaveCount(3);
+                relationships[0].Should().Be(relationships[1]);
+                relationships[2].Should().NotBe(relationships[0]);
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void ReportImageCache_ReusesSameInstanceAndIdenticalPngContent()
+    {
+        using var first = new System.Drawing.Bitmap(4, 4);
+        using var second = new System.Drawing.Bitmap(4, 4);
+        var cache = new ReportImageCache();
+        cache.GetOrAdd(first).Should().Be(1);
+        cache.GetOrAdd(first).Should().Be(1);
+        cache.GetOrAdd(second).Should().Be(1);
+        cache.EncodingCount.Should().Be(2);
+        cache.Media.Should().ContainSingle();
+    }
+
     #region Test Data Helpers
 
     private static PokemonReportEntry CreateEntry(

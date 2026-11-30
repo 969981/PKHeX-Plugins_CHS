@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing.Imaging;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace AutoModPlugins.GUI;
@@ -25,8 +23,8 @@ public partial class BoxReportGenerator
     private void GenerateExcel(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
-        var images = new Dictionary<int, byte[]>(); // row index (0-based from data) -> png bytes
-        var imageCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var images = new Dictionary<int, int>(); // row index -> unique media ID
+        var imageCache = new ReportImageCache();
 
         if (includeImages)
         {
@@ -37,17 +35,7 @@ public partial class BoxReportGenerator
                 {
                     try
                     {
-                        using var imgMs = new MemoryStream();
-                        e.SpriteImage.Save(imgMs, ImageFormat.Png);
-                        var bytes = imgMs.ToArray();
-                        var hash = Convert.ToHexString(SHA256.HashData(bytes));
-                        if (!imageCache.TryGetValue(hash, out var cached))
-                        {
-                            cached = bytes;
-                            imageCache[hash] = cached;
-                        }
-
-                        images[i] = cached;
+                        images[i] = imageCache.GetOrAdd(e.SpriteImage);
                     }
                     catch (Exception ex)
                     {
@@ -57,8 +45,8 @@ public partial class BoxReportGenerator
             }
         }
 
-        using var ms = new MemoryStream();
-        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
         {
             // [Content_Types].xml
             WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, images.Count > 0));
@@ -80,13 +68,11 @@ public partial class BoxReportGenerator
             // Images: drawing + media + rels
             if (images.Count > 0)
             {
-                int imgIdx = 1;
-                foreach (var kvp in images)
+                for (var i = 0; i < imageCache.Media.Count; i++)
                 {
-                    var imgEntry = archive.CreateEntry($"xl/media/image{imgIdx}.png");
+                    var imgEntry = archive.CreateEntry($"xl/media/image{i + 1}.png");
                     using var imgStream = imgEntry.Open();
-                    imgStream.Write(kvp.Value, 0, kvp.Value.Length);
-                    imgIdx++;
+                    imgStream.Write(imageCache.Media[i]);
                 }
 
                 WriteEntry(archive, "xl/drawings/drawing1.xml", GenerateExcelDrawing(images));
@@ -108,9 +94,6 @@ public partial class BoxReportGenerator
             // xl/workbook.xml
             WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
         }
-
-        ms.Seek(0, SeekOrigin.Begin);
-        File.WriteAllBytes(path, ms.ToArray());
     }
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
@@ -530,15 +513,15 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GenerateExcelDrawingRels(Dictionary<int, byte[]> images)
+    private static string GenerateExcelDrawingRels(Dictionary<int, int> images)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
         int idx = 1;
-        foreach (var _ in images)
+        foreach (var kvp in images)
         {
-            sb.AppendLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{idx}.png"/>""");
+            sb.AppendLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{kvp.Value}.png"/>""");
             idx++;
         }
         sb.AppendLine("""</Relationships>""");
@@ -549,7 +532,7 @@ public partial class BoxReportGenerator
     /// Generates an Excel drawing XML that places sprite images in the dedicated image column (col 0) of each data row.
     /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的专用图片列。
     /// </summary>
-    private static string GenerateExcelDrawing(Dictionary<int, byte[]> images)
+    private static string GenerateExcelDrawing(Dictionary<int, int> images)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");

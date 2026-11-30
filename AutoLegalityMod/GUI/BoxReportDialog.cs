@@ -403,8 +403,6 @@ public partial class BoxReportDialog : Form
             ExportMarkdown = CHK_Markdown.Checked,
             ExportPNG = CHK_PNG.Checked,
             ExportPDF = CHK_PDF.Checked,
-            PdfEngine = PdfEngine.QuestPDF,
-            NativePDF = false,
             ExportDOCX = CHK_DOCX.Checked,
             ExportExcel = CHK_Excel.Checked,
             ExcelIncludeImages = CHK_ExcelImages.Checked,

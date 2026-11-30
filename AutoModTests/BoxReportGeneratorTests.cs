@@ -25,11 +25,88 @@ public class BoxReportGeneratorTests
 {
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
+    [Fact]
+    public void WriteReportFile_PublishesCompletedFileAndRemovesTemporaryFile()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "report.xlsx");
+            BoxReportGenerator.WriteReportFile(path, temp => File.WriteAllText(temp, "completed"));
+            File.ReadAllText(path).Should().Be("completed");
+            Directory.GetFiles(directory.FullName).Should().ContainSingle();
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void WriteReportFile_FailedExportDoesNotPublishPartialFile()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "report.pdf");
+            Action export = () => BoxReportGenerator.WriteReportFile(path, temp =>
+            {
+                File.WriteAllText(temp, "partial");
+                throw new InvalidOperationException("simulated export failure");
+            });
+            export.Should().Throw<InvalidOperationException>();
+            Directory.GetFiles(directory.FullName).Should().BeEmpty();
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void WriteReportFile_CancelledExportDoesNotPublishPartialFile()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var cancellation = new CancellationTokenSource();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "report.docx");
+            Action export = () => BoxReportGenerator.WriteReportFile(path, temp =>
+            {
+                File.WriteAllText(temp, "partial");
+                cancellation.Cancel();
+            }, cancellation.Token);
+            export.Should().Throw<OperationCanceledException>();
+            Directory.GetFiles(directory.FullName).Should().BeEmpty();
+        }
+        finally { directory.Delete(true); }
+    }
+
     /// <summary>
     /// Creates a blank save file for testing.
     /// 创建用于测试的空白存档。
     /// </summary>
     private static SaveFile CreateBlankSave() => new SAV9SV();
+
+    [Fact]
+    public void ReportDataCollector_ReusesLegalityForSummaryAndEntry()
+    {
+        var pk = CreateTestPikachu();
+        var sav = CreateBlankSave();
+        var collector = new ReportDataCollector(2);
+        List<PKM> input = [pk, pk];
+        var original = collector.GenerateSummary(input, sav);
+        var optimized = collector.GenerateSummary(input, sav, countLegality: false);
+        foreach (var item in input)
+        {
+            var analysis = ReportDataCollector.AnalyzeLegality(item);
+            ReportDataCollector.CountLegality(optimized, analysis);
+            var reused = collector.CollectPokemonData(item, sav, -1, -1, analysis);
+            var independent = collector.CollectPokemonData(item, sav);
+            reused.IsLegal.Should().Be(independent.IsLegal);
+            reused.LegalityReportSimple.Should().Be(independent.LegalityReportSimple);
+            reused.LegalityReportVerbose.Should().Be(independent.LegalityReportVerbose);
+            reused.EncounterName.Should().Be(independent.EncounterName);
+            reused.EncounterType.Should().Be(independent.EncounterType);
+        }
+        optimized.TotalCount.Should().Be(original.TotalCount);
+        optimized.LegalCount.Should().Be(original.LegalCount);
+        optimized.IllegalCount.Should().Be(original.IllegalCount);
+    }
 
     /// <summary>
     /// Tests the language code conversion.
@@ -77,7 +154,6 @@ public class BoxReportGeneratorTests
         options.ExportPNG.Should().BeFalse();
         options.ExportPDF.Should().BeTrue();
         options.ExportDOCX.Should().BeFalse();
-        options.NativePDF.Should().BeFalse();
         options.LanguageId.Should().Be(9); // Simplified Chinese
         options.ImageLayout.Should().Be(ImageReportLayout.Grid);
         options.ImageFormat.Should().Be(ImageReportFormat.Png);
@@ -1384,96 +1460,6 @@ public class BoxReportGeneratorTests
             content.Should().Contain($"{Path.GetFileName(assetsDir)}/{pk.Species}_{pk.PID:X8}.png");
             content.Should().Contain($"{Path.GetFileName(assetsDir)}/item_{pk.HeldItem}.png");
             content.Should().Contain("ribbon_");
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests PdfSharpCore image-mode PDF export.
-    /// 测试 PdfSharpCore 图片模式 PDF 导出。
-    /// </summary>
-    [Fact]
-    public void GenerateReport_PDF_PdfSharpCoreImageMode_CreatesFile()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
-        {
-            var options = new BoxReportOptions
-            {
-                IncludeBasicInfo = true,
-                IncludeMoves = true,
-                IncludeSprite = false,
-                IncludeLegalityReport = true,
-                ExportMarkdown = false,
-                ExportPNG = false,
-                ExportPDF = true,
-                PdfEngine = PdfEngine.PdfSharpCore,
-                NativePDF = false,
-                LanguageId = 2
-            };
-
-            var generator = new BoxReportGenerator(options, tempDir);
-
-            var pk = CreateTestPikachu();
-            var pkList = new List<PKM> { pk };
-            var sav = CreateBlankSave();
-
-            var result = generator.GenerateReport(pkList, sav);
-
-            result.ProcessedCount.Should().Be(1);
-            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".pdf"));
-            File.Exists(result.GeneratedFiles.Single(f => f.EndsWith(".pdf"))).Should().BeTrue();
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, true);
-        }
-    }
-
-    /// <summary>
-    /// Tests PdfSharpCore native-mode PDF export.
-    /// 测试 PdfSharpCore 原生模式 PDF 导出。
-    /// </summary>
-    [Fact]
-    public void GenerateReport_PDF_PdfSharpCoreNativeMode_CreatesFile()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
-        {
-            var options = new BoxReportOptions
-            {
-                IncludeBasicInfo = true,
-                IncludeMoves = true,
-                IncludeSprite = false,
-                IncludeLegalityReport = true,
-                ExportMarkdown = false,
-                ExportPNG = false,
-                ExportPDF = true,
-                PdfEngine = PdfEngine.PdfSharpCore,
-                NativePDF = true,
-                LanguageId = 2
-            };
-
-            var generator = new BoxReportGenerator(options, tempDir);
-
-            var pk = CreateTestPikachu();
-            var pkList = new List<PKM> { pk };
-            var sav = CreateBlankSave();
-
-            var result = generator.GenerateReport(pkList, sav);
-
-            result.ProcessedCount.Should().Be(1);
-            result.GeneratedFiles.Should().ContainSingle(f => f.EndsWith(".pdf"));
-            File.Exists(result.GeneratedFiles.Single(f => f.EndsWith(".pdf"))).Should().BeTrue();
         }
         finally
         {

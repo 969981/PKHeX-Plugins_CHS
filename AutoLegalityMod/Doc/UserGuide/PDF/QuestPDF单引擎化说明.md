@@ -1,6 +1,6 @@
 # QuestPDF 单引擎化说明
 
-更新时间: 2026-06-12
+更新时间: 2026-11-30
 
 ## 目标
 
@@ -47,18 +47,11 @@
 - 删除直接 `SixLabors.ImageSharp` 引用
 - 保留 `QuestPDF`
 
-### 4. 历史兼容
+### 4. 移除历史兼容选项（2026-11-30）
 
-文件：
+删除已经不影响导出行为的 `PdfEngine` 和 `NativePDF` 公共配置，并删除旧生成器备份及虚假双引擎测试。第三方调用方应移除对旧属性的赋值，使用 `ExportPDF` 控制导出。旧 JSON 中的未知属性按默认 System.Text.Json 行为忽略。
 
-- `GUI/BoxReport/BoxReportOptions.cs`
-
-说明：
-
-- `PdfEngine`
-- `NativePDF`
-
-这两个字段暂时保留为兼容字段，避免旧代码或旧配置立即失效；但 PDF 导出已经不再读取它们决定运行路径。
+QuestPDF 升级至 2026.9.2，原生库名称为 `questpdf_skia.dll`、`questpdf_qpdf.dll`。新版原生加载、Office 文件结构及原子写入回归以本轮 CI 为准。
 
 ## 删除内容
 
