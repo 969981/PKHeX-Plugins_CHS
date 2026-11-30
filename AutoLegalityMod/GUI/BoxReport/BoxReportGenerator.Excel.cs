@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace AutoModPlugins.GUI;
@@ -628,12 +629,13 @@ internal class SharedStringTable
     public int GetIndex(string value)
     {
         _referenceCount++;
-        if (_map.TryGetValue(value, out var idx))
-            return idx;
-        idx = _list.Count;
-        _map[value] = idx;
-        _list.Add(value);
-        return idx;
+        ref int index = ref CollectionsMarshal.GetValueRefOrAddDefault(_map, value, out bool exists);
+        if (!exists)
+        {
+            index = _list.Count;
+            _list.Add(value);
+        }
+        return index;
     }
 
     public string ToXml()
@@ -649,12 +651,35 @@ internal class SharedStringTable
         writer.WriteLine($"""<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{_referenceCount}" uniqueCount="{_list.Count}">""");
         foreach (var s in _list)
         {
-            var escaped = System.Security.SecurityElement.Escape(s);
-            if (s.Length != s.Trim().Length)
-                writer.WriteLine($"""  <si><t xml:space="preserve">{escaped}</t></si>""");
-            else
-                writer.WriteLine($"""  <si><t>{escaped}</t></si>""");
+            bool preserveSpace = s.Length != 0 && (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1]));
+            writer.Write(preserveSpace ? """  <si><t xml:space="preserve">""" : "  <si><t>");
+            WriteEscaped(writer, s);
+            writer.WriteLine("</t></si>");
         }
         writer.WriteLine("</sst>");
+    }
+
+    // Stream unchanged spans directly, preserving the previous SecurityElement.Escape output.
+    private static void WriteEscaped(TextWriter writer, ReadOnlySpan<char> text)
+    {
+        int start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            string? entity = text[i] switch
+            {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                '"' => "&quot;",
+                '\'' => "&apos;",
+                _ => null,
+            };
+            if (entity is null)
+                continue;
+            writer.Write(text[start..i]);
+            writer.Write(entity);
+            start = i + 1;
+        }
+        writer.Write(text[start..]);
     }
 }
