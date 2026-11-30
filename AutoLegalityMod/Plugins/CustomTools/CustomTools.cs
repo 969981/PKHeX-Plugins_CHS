@@ -149,11 +149,13 @@ public partial class CustomTools : AutoModPlugin
         nonShinyMenu.Name = "Menu_SetAllNonShinyBoxes";
         nonShinyMenu.Click += (_, _) => RunShinyAttributeBatch(false);
         attributesMenu.DropDownItems.Add(nonShinyMenu);
-        var historicalNatureMenu = new ToolStripMenuItem("Historical Nature for Boxes") { Name = "Menu_HistoricalNatureBoxes" };
+        string[] historicalNatureNames = ["勤奋", "怕寂寞", "勇敢", "固执", "顽皮", "大胆", "坦率", "悠闲", "淘气", "乐天",
+            "胆小", "急躁", "认真", "爽朗", "天真", "内敛", "慢吞吞", "冷静", "害羞", "马虎", "温和", "温顺", "自大", "慎重", "浮躁"];
+        var historicalNatureMenu = new ToolStripMenuItem("历史世代性格修改") { Name = "Menu_HistoricalNatureBoxes" };
         for (int n = 0; n < 25; n++)
         {
             var targetNature = (Nature)n;
-            var natureItem = new ToolStripMenuItem(targetNature.ToString()) { Name = $"Menu_HistoricalNature{n}" };
+            var natureItem = new ToolStripMenuItem(historicalNatureNames[n]) { Name = $"Menu_HistoricalNature{n}" };
             natureItem.Click += (_, _) =>
             {
                 var mode = SelectHistoricalAttributeMode(true);
