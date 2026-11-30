@@ -402,8 +402,8 @@ public class ReportDataCollector
     internal static byte NormalizePersonalType(byte type, byte format) =>
         (byte)((MoveType)type).GetMoveTypeGeneration(format);
 
-    private string GetReportTypeName(byte type) =>
-        type < _strings.types.Length ? _strings.types[type] : $"Type {type}";
+    private string GetReportTypeName(int type) =>
+        (uint)type < _strings.types.Length ? _strings.types[type] : $"Type {type}";
 
     private void CollectActualStats(PKM pk, PokemonReportEntry entry)
     {
