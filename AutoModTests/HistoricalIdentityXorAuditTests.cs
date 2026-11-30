@@ -550,6 +550,10 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         var noChanges = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => source,
             System.Threading.CancellationToken.None);
         Assert.Empty(noChanges.Changes);
+        Assert.Equal(2, noChanges.IdenticalCount);
+        var rejected = CustomTools.PrepareCandidateBatch(save.Clone(), (_, _) => null,
+            System.Threading.CancellationToken.None);
+        Assert.Equal(2, rejected.NoCandidateCount);
         var plan = CustomTools.PrepareOTBatch(save.Clone(), target, false, System.Threading.CancellationToken.None);
         Assert.Equal(2, plan.Changes.Count);
         Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
@@ -559,6 +563,19 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
         Assert.Equal((ushort)0, save.GetBoxSlotAtIndex(1).Species);
         save.SetBoxSlotAtIndex(source.Clone(), 1);
+        int writes = 0;
+        var rollback = CustomTools.CommitCandidateBatch(save, plan, out string? detail, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index);
+            if (++writes == 2)
+                throw new InvalidOperationException("injected writer failure");
+        });
+        Assert.Equal(CustomTools.BatchCommitStatus.SlotRollbackVerified, rollback);
+        Assert.Contains("injected writer failure", detail!);
+        Assert.Equal(2, writes);
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal(before1, save.GetBoxSlotAtIndex(1).Data.ToArray());
+
         Assert.True(CustomTools.TryCommitOTBatch(save, plan));
         for (int i = 0; i < 2; i++)
         {

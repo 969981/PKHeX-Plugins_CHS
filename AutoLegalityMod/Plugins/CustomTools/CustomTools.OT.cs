@@ -90,11 +90,8 @@ public partial class CustomTools
         var plan = ShowOTBatchProgress(sav, trainerData, allowClosestIV);
         if (plan is null)
             return;
-        if (!ReferenceEquals(SaveFileEditor.SAV, sav) || !TryCommitOTBatch(sav, plan))
-        {
-            WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次自ID结果，请重新执行。");
+        if (!ConfirmAndCommitCandidateBatch(sav, plan, "自ID"))
             return;
-        }
 
         int successCount = plan.Changes.Count;
         int totalCount = plan.TotalCount;
@@ -105,7 +102,7 @@ public partial class CustomTools
         if (successCount > 0)
             SaveFileEditor.ReloadSlots();
 
-        WinFormsUtil.Alert($"自ID替换完成！\n成功替换：{successCount}\n其中调整IV：{ivAdjustedCount}\n已匹配目标ID：{unchangedCount}\n受保护槽位：{protectedCount}\n未能替换：{totalCount - successCount - unchangedCount - protectedCount}\n有效个体：{totalCount}");
+        WinFormsUtil.Alert($"自ID替换完成！\n成功替换：{successCount}\n其中调整IV：{ivAdjustedCount}\n已匹配目标ID：{unchangedCount}\n受保护槽位：{protectedCount}\n未能替换：{plan.UnresolvedCount}\n其中未返回候选：{plan.NoCandidateCount}\n候选未变化：{plan.IdenticalCount}\n校验和错误（跳过）：{plan.BadChecksumCount}\n有效个体：{totalCount}");
     }
 
     internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)

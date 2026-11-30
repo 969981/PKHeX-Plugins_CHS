@@ -12,7 +12,13 @@ public partial class CustomTools
 {
     internal sealed record OTSlotChange(int Index, byte[] Original, PKM Candidate);
     internal sealed record OTBatchPlan(SaveFile Snapshot, List<OTSlotChange> Changes,
-        int TotalCount, int UnchangedCount, int ProtectedCount, int IVAdjustedCount);
+        int TotalCount, int UnchangedCount, int ProtectedCount, int IVAdjustedCount,
+        int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
+    {
+        public int UnresolvedCount => NoCandidateCount + IdenticalCount;
+    }
+
+    internal enum BatchCommitStatus { Applied, Conflict, SlotRollbackVerified, RollbackUnverified }
 
     // The caller owns an isolated SaveFile clone. Never touch the active editor
     // save from this method; cancellation leaves only a discarded local plan.
@@ -30,6 +36,7 @@ public partial class CustomTools
         token.ThrowIfCancellationRequested();
         var changes = new List<OTSlotChange>();
         int total = 0, unchanged = 0, locked = 0, ivAdjusted = 0;
+        int badChecksum = 0, noCandidate = 0, identical = 0;
         int capacity = snapshot.BoxCount * snapshot.BoxSlotCount;
         for (int i = 0; i < capacity; i++)
         {
@@ -37,8 +44,13 @@ public partial class CustomTools
             if ((i & 15) == 0)
                 progress?.Report(i);
             var source = snapshot.GetBoxSlotAtIndex(i);
-            if (source.Species == 0 || !source.ChecksumValid)
+            if (source.Species == 0)
                 continue;
+            if (!source.ChecksumValid)
+            {
+                badChecksum++;
+                continue;
+            }
             total++;
             if (snapshot.IsBoxSlotOverwriteProtected(i))
             {
@@ -53,36 +65,134 @@ public partial class CustomTools
             var original = source.Data.ToArray();
             var candidate = compute(source, snapshot);
             token.ThrowIfCancellationRequested();
-            if (candidate is null || candidate.Data.SequenceEqual(original))
+            if (candidate is null)
+            {
+                noCandidate++;
                 continue;
+            }
+            if (candidate.Data.SequenceEqual(original))
+            {
+                identical++;
+                continue;
+            }
             changes.Add(new OTSlotChange(i, original, candidate));
             if (!HasSameIVs(source, candidate))
                 ivAdjusted++;
         }
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
-        return new OTBatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted);
+        return new OTBatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted,
+            badChecksum, noCandidate, identical);
     }
 
     // UI-thread-only commit. Preflight every planned slot before the first
     // write; a stale source or newly protected slot rejects the entire plan.
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
+        => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
+
+    // Restore slot contents if the writer throws, including the attempted
+    // slot. This does not claim to undo other SaveFile side effects (Dex,
+    // records, dirty state). Keep those limitations visible to the user.
+    internal static BatchCommitStatus CommitCandidateBatch(SaveFile active, OTBatchPlan plan,
+        out string? detail, Action<SaveFile, PKM, int>? writer = null)
     {
+        detail = null;
         var snapshot = plan.Snapshot;
         if (active.GetType() != snapshot.GetType() || active.Version != snapshot.Version ||
             active.ID32 != snapshot.ID32 || active.OT != snapshot.OT ||
             active.Language != snapshot.Language || active.Gender != snapshot.Gender ||
             active.BoxCount != snapshot.BoxCount || active.BoxSlotCount != snapshot.BoxSlotCount)
-            return false;
+            return BatchCommitStatus.Conflict;
+        var originals = new List<PKM>(plan.Changes.Count);
         foreach (var change in plan.Changes)
         {
             if (active.IsBoxSlotOverwriteProtected(change.Index) ||
-                !active.GetBoxSlotAtIndex(change.Index).Data.SequenceEqual(change.Original))
-                return false;
+                change.Candidate.GetType() != active.PKMType)
+                return BatchCommitStatus.Conflict;
+            var current = active.GetBoxSlotAtIndex(change.Index);
+            if (!current.Data.SequenceEqual(change.Original))
+                return BatchCommitStatus.Conflict;
+            originals.Add(current.Clone());
         }
-        foreach (var change in plan.Changes)
-            active.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index);
-        return true;
+        writer ??= static (save, pk, index) => save.SetBoxSlotAtIndex(pk, index);
+        int attempted = 0;
+        try
+        {
+            foreach (var change in plan.Changes)
+            {
+                attempted++;
+                writer(active, change.Candidate.Clone(), change.Index);
+            }
+            return BatchCommitStatus.Applied;
+        }
+        catch (Exception ex)
+        {
+            detail = ex.Message;
+            bool restored = true;
+            for (int i = attempted - 1; i >= 0; i--)
+            {
+                var change = plan.Changes[i];
+                try
+                {
+                    active.SetBoxSlotAtIndex(originals[i].Clone(), change.Index, EntityImportSettings.None);
+                    restored &= active.GetBoxSlotAtIndex(change.Index).Data.SequenceEqual(change.Original);
+                }
+                catch (Exception rollback)
+                {
+                    restored = false;
+                    detail += "\n" + rollback.Message;
+                }
+            }
+            return restored ? BatchCommitStatus.SlotRollbackVerified : BatchCommitStatus.RollbackUnverified;
+        }
+    }
+
+    private static bool ConfirmCandidateBatch(OTBatchPlan plan, string operation)
+    {
+        if (plan.Changes.Count == 0)
+            return true;
+        string sample = string.Join("\n", plan.Changes.Take(8).Select(change =>
+        {
+            var source = plan.Snapshot.GetBoxSlotAtIndex(change.Index);
+            var candidate = change.Candidate;
+            int box = change.Index / plan.Snapshot.BoxSlotCount + 1;
+            int slot = change.Index % plan.Snapshot.BoxSlotCount + 1;
+            return $"盒{box} 槽{slot}：{candidate.Nickname} (#{candidate.Species})" +
+                (HasSameIVs(source, candidate) ? "" :
+                    $" IV {source.IV_HP}/{source.IV_ATK}/{source.IV_DEF}/{source.IV_SPA}/{source.IV_SPD}/{source.IV_SPE}" +
+                    $" → {candidate.IV_HP}/{candidate.IV_ATK}/{candidate.IV_DEF}/{candidate.IV_SPA}/{candidate.IV_SPD}/{candidate.IV_SPE}");
+        }));
+        var answer = MessageBox.Show(
+            $"有效个体：{plan.TotalCount}\n拟修改：{plan.Changes.Count}（其中 IV 调整：{plan.IVAdjustedCount}）\n" +
+            $"已匹配：{plan.UnchangedCount}\n受保护：{plan.ProtectedCount}\n校验和错误：{plan.BadChecksumCount}\n" +
+            $"未返回候选：{plan.NoCandidateCount}\n候选未变化：{plan.IdenticalCount}\n\n" +
+            $"前 {Math.Min(8, plan.Changes.Count)} 项修改预览：\n{sample}\n\n是否提交全部拟修改槽位？",
+            operation + "修改预览", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        return answer == DialogResult.Yes;
+    }
+
+    private bool ConfirmAndCommitCandidateBatch(SaveFile active, OTBatchPlan plan, string operation)
+    {
+        if (!ConfirmCandidateBatch(plan, operation))
+            return false;
+        if (!ReferenceEquals(SaveFileEditor.SAV, active))
+        {
+            WinFormsUtil.Alert("活动存档已变化，未提交本次结果。");
+            return false;
+        }
+        var status = CommitCandidateBatch(active, plan, out var detail);
+        if (status == BatchCommitStatus.Applied)
+            return true;
+        if (status == BatchCommitStatus.Conflict)
+        {
+            WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次结果，请重新执行。");
+            return false;
+        }
+        SaveFileEditor.ReloadSlots();
+        WinFormsUtil.Alert(status == BatchCommitStatus.SlotRollbackVerified
+            ? "写入失败，已验证尝试写入的槽位恢复原样；图鉴等附带状态未保证恢复。请检查存档。\n" + detail
+            : "写入失败，无法确认所有槽位已恢复。请不要覆盖原始存档，重新载入备份检查。\n" + detail);
+        return false;
     }
 
     private static OTBatchPlan? ShowOTBatchProgress(SaveFile active, TrainerData target, bool allowClosestIV)
@@ -95,11 +205,8 @@ public partial class CustomTools
             PrepareCandidateBatch(snapshot, compute, token, progress));
         if (plan is null)
             return null;
-        if (!ReferenceEquals(SaveFileEditor.SAV, active) || !TryCommitOTBatch(active, plan))
-        {
-            WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次结果，请重新执行。");
+        if (!ConfirmAndCommitCandidateBatch(active, plan, operation))
             return null;
-        }
         return plan.Changes.Count;
     }
 
