@@ -126,7 +126,7 @@ public partial class CustomTools
     {
         if (target > 1 || source.Gender == target || !HasDualGender(source) || source.IsEgg)
             return null;
-        return source is PK3 or PK4
+        return source is PK3 or PK4 or PK5
             ? GetHistoricalAttributeCandidate(source, source.IsShiny, source.Nature, target, mode)
             : GetGenderCandidate(source, target);
     }
