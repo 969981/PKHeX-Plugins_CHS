@@ -26,8 +26,8 @@ public class BoxReportGeneratorTests_JointStreaming
             MetDate = new DateOnly(2026, 11, 30), SpriteImage = bitmap, Type1Icon = bitmap,
             FieldCapabilities = new(false, false, true, false, true),
             GenerationStats = new() { CombatPower = 0, DVs = "1/2/3/4/5" },
-            Moves = [new MoveInfo { MoveId = 85, Name = "Thunderbolt", TypeIcon = bitmap, CurrentPP = 15 }],
-            RibbonInfos = [new RibbonInfo { Name = "Ribbon", Icon = bitmap, IconPath = "r.png" }],
+            Moves = [new AutoModPlugins.GUI.MoveInfo { MoveId = 85, Name = "Thunderbolt", TypeIcon = bitmap, CurrentPP = 15 }],
+            RibbonInfos = [new AutoModPlugins.GUI.RibbonInfo { Name = "Ribbon", Icon = bitmap, IconPath = "r.png" }],
         };
         using var spool = new ReportEntrySpool();
         spool.Append(entry);
