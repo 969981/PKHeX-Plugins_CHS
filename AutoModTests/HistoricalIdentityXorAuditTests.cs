@@ -1373,6 +1373,92 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
     }
 
+    // CT-015K5: exercise every ordinary water species/type/version
+    // group, with an independent full-domain scoring oracle. Do not
+    // assume every attribute request has a valid solution.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4OrdinaryWaterStructuralEligibilityFullShinyAudit(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var all = new HashSet<EncounterSlot4>();
+        for (ushort species = 1; species <= 493; species++)
+        {
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                         .OfType<EncounterSlot4>())
+                if (enc.Version == version && enc.Species == species && enc.Form == 0)
+                    all.Add(enc);
+        }
+        var water = all.Where(e => e.Type is SlotType4.Surf or SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod).ToArray();
+        var eligible = water.Where(APILegality.IsOrdinaryGen4WaterAttributeSlot).ToArray();
+        Assert.All(eligible, e =>
+        {
+            Assert.Equal(Ball.None, e.FixedBall);
+            Assert.False(e.IsRerollMinimum31);
+            Assert.False(e.Parent.IsCoronetFeebasArea);
+            Assert.True(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e));
+            Assert.Equal(e.Type != SlotType4.Surf, hgss ? MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsEncounterCheckApplicable(e.Type));
+            if (e.Type == SlotType4.Surf)
+                Assert.True(e.LevelMin < e.LevelMax);
+        });
+        foreach (var type in new[] { SlotType4.Surf, SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            int tested = 0, newlyEligible = 0;
+            var groups = eligible.Where(e => e.Type == type).GroupBy(e => e.Species).OrderBy(g => g.Key).ToArray();
+            Assert.NotEmpty(groups);
+            foreach (var group in groups)
+            {
+                PK4? fixture = null;
+                EncounterSlot4? selected = null;
+                foreach (var enc in group.OrderBy(e => APILegality.IsVerifiedGen4SurfSlot(e) ||
+                    APILegality.IsVerifiedGen4FishingSlot(e) || APILegality.IsAuditedGen4WaterAttributeSlot(e))
+                    .ThenBy(e => e.Location).ThenBy(e => e.SlotNumber).Take(8))
+                {
+                    var pi = PersonalTable.HGSS[enc.Species];
+                    for (uint i = 0; i < 16 && fixture is null; i++)
+                    {
+                        var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                        uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                        if (hgss)
+                            enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                        else
+                            enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                        source.ResetPartyStats();
+                        source.RefreshChecksum();
+                        var original = new LegalityAnalysis(source);
+                        if (original.Valid && Equals(original.EncounterOriginal, enc) && !source.IsShiny &&
+                            MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                        {
+                            fixture = source;
+                            selected = enc;
+                        }
+                    }
+                    if (fixture is not null)
+                        break;
+                }
+                Assert.NotNull(fixture);
+                Assert.NotNull(selected);
+                if (!APILegality.IsVerifiedGen4SurfSlot(selected!) && !APILegality.IsVerifiedGen4FishingSlot(selected!) &&
+                    !APILegality.IsAuditedGen4WaterAttributeSlot(selected!))
+                    newlyEligible++;
+                AssertWildShinyOptimum(fixture!, PIDType.Method_1, $"CT-015K5 {version}/{type}/{group.Key}");
+                tested++;
+            }
+            Assert.Equal(groups.Length, tested);
+            output.WriteLine($"CT-015K5 coverage version={version} type={type} eligibleSlots={eligible.Count(e => e.Type == type)} groups={groups.Length} tested={tested} newlyEligible={newlyEligible}");
+        }
+        output.WriteLine($"CT-015K5 inventory version={version} allWater={water.Length} eligible={eligible.Length} excluded={water.Length - eligible.Length}");
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
