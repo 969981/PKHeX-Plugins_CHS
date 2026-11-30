@@ -75,7 +75,8 @@ public class BoxReportGeneratorTests_BoundedMedia
             result.ProcessedCount.Should().Be(1);
             result.FailedCount.Should().Be(0);
             result.GeneratedFiles.Should().HaveCount(4);
-            result.SharedImageEncodingCount.Should().Be(1);
+            // The PDF header renders the sprite and its Electric type icon.
+            result.SharedImageEncodingCount.Should().Be(2);
             var png = Directory.GetFiles(Directory.GetDirectories(directory.FullName).Single(), "*.png").Single();
             byte[] expected = SHA256.HashData(File.ReadAllBytes(png));
             foreach (string extension in new[] { ".docx", ".xlsx" })
