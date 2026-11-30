@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
+using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using Xunit;
 
@@ -99,6 +100,55 @@ public static class SmogonUpstreamRegressionTests
             Assert.Equal(SmogonPageSource.Network, cache.GetOrFetch("key", () => "valid", Validate).Source);
             Assert.Equal(SmogonPageSource.FreshCache, cache.GetOrFetch("key",
                 () => throw new InvalidOperationException("warm cache must not fetch"), Validate).Source);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+    [Fact]
+    public static void StructuredCacheRetainsFetchAgeAndSupportsOfflineGenerator()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "alm-smogon-structured-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            DateTime now = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var cache = new SmogonPageCache(dir, () => now);
+            var source = new PK9 { Species = 25 };
+            const string key = "PK9|https://www.smogon.com/dex/sv/pokemon/pikachu/";
+            var row = new SmogonCachedSet("OU", "Example", "raw config",
+                "Pikachu\nAbility: Static\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\n- Thunderbolt");
+            cache.StoreStructured(key, [row], now);
+            var initial = new SmogonSetGenerator(source, true, cache);
+            Assert.True(initial.UsedStructuredCache);
+            Assert.Equal(SmogonPageSource.FreshCache, initial.PageSource);
+            Assert.Empty(initial.Page);
+            Assert.Equal(row.Format, Assert.Single(initial.SetFormat));
+            Assert.Equal(row.Name, Assert.Single(initial.SetName));
+            Assert.Equal(row.Text, Assert.Single(initial.SetText));
+            Assert.Equal(row.Config, Assert.Single(initial.SetConfig));
+            Assert.Equal((ushort)25, Assert.Single(initial.Sets).Species);
+            Assert.Equal(Nature.Bold, initial.Sets[0].Nature);
+
+            now = now.AddDays(8);
+            var stale = new SmogonSetGenerator(source, true, cache);
+            Assert.True(stale.UsedStructuredCache);
+            Assert.Equal(SmogonPageSource.StaleCache, stale.PageSource);
+            Assert.Equal(SmogonPageSource.Unavailable, cache.GetStructured(key + "|other", _ => true));
+
+            // A late migration of old HTML cannot replace newer rows.
+            var newer = row with { Name = "Updated" };
+            cache.StoreStructured(key, [newer], now);
+            cache.StoreStructured(key, [row], now.AddDays(-8));
+            Assert.Equal("Updated", Assert.Single(new SmogonSetGenerator(source, true, cache).SetName));
+
+            var file = Assert.Single(Directory.GetFiles(dir));
+            File.WriteAllText(file, "{broken json");
+            Assert.Equal(SmogonPageSource.Unavailable, new SmogonSetGenerator(source, true, cache).PageSource);
+            cache.StoreStructured(key, [row], now);
+            now = now.AddDays(31);
+            Assert.Equal(SmogonPageSource.Unavailable, new SmogonSetGenerator(source, true, cache).PageSource);
         }
         finally
         {
