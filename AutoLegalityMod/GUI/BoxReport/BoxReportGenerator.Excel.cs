@@ -18,6 +18,9 @@ public partial class BoxReportGenerator
     private const int ExcelStyleLegal = 6;
     private const int ExcelStyleIllegal = 7;
     // Bound both unique string count and retained UTF-16 payload, not the entire workbook.
+    internal const int ExcelMaximumWorksheetRows = 1_048_576;
+    // Includes the header row. The test seam can only reduce the actual format limit.
+    internal int ExcelWorksheetRowLimit { get; set; } = ExcelMaximumWorksheetRows;
     internal int ExcelSharedStringLimit { get; set; } = 32768;
     internal long ExcelSharedStringCharLimit { get; set; } = 4 * 1024 * 1024;
 
@@ -206,6 +209,7 @@ public partial class BoxReportGenerator
         int seq = 1;
         foreach (var e in entries)
         {
+            ValidateExcelWorksheetRow(row, ExcelWorksheetRowLimit);
             var rowHeight = includeImages ? 58 : 22;
             sb.Append($"<row r=\"{row}\" ht=\"{rowHeight}\" customHeight=\"1\">");
             int c = 0;
@@ -345,6 +349,12 @@ public partial class BoxReportGenerator
             sb.AppendLine("""<drawing r:id="rId1"/>""");
         sb.AppendLine("</worksheet>");
         writer.Write(sb);
+    }
+
+    internal static void ValidateExcelWorksheetRow(int row, int configuredLimit = ExcelMaximumWorksheetRows)
+    {
+        if (row < 1 || row > Math.Min(configuredLimit, ExcelMaximumWorksheetRows))
+            throw new InvalidOperationException("Excel worksheet row limit exceeded (including the header). Split the input into multiple reports before exporting.");
     }
 
     private string GenerateExcelSummarySheet(ReportSummary summary, SharedStringTable sst)
