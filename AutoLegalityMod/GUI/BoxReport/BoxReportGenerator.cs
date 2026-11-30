@@ -31,6 +31,7 @@ public partial class BoxReportGenerator
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
     internal bool DisableStreamingMarkdownForBenchmark { get; set; }
+    internal bool DisableStreamingDocxForBenchmark { get; set; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
@@ -151,6 +152,19 @@ public partial class BoxReportGenerator
                 GenerateStreamingMarkdown(CollectEntries(), mdPath, summary, () => progress?.Report(80), cancellationToken);
                 markdownPublished = true;
                 result.GeneratedFiles.Add(mdPath);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
+            if (_options.ExportDOCX && !_options.ExportMarkdown && !_options.ExportPDF &&
+                !_options.ExportExcel && !_options.ExportPNG && !DisableStreamingDocxForBenchmark)
+            {
+                var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
+                WriteReportFile(docxPath, tempPath =>
+                    GenerateStreamingDocx(CollectEntries(), tempPath, summary, () => progress?.Report(80), cancellationToken),
+                    cancellationToken);
+                result.GeneratedFiles.Add(docxPath);
                 progress?.Report(100);
                 result.Warnings.AddRange(_warnings);
                 return result;
