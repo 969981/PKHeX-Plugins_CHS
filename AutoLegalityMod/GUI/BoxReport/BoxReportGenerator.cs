@@ -311,7 +311,7 @@ public partial class BoxReportGenerator
                         try
                         {
                             ribbon.IconPath = _markdownAssets.GetOrWrite(ribbon.Icon, MarkdownAssetKind.Ribbon,
-                                ribbon.Index, $"ribbon_{ribbon.Index}.png").RelativePath;
+                                (int)ribbon.Index, $"ribbon_{ribbon.Index}.png").RelativePath;
                         }
                         catch (Exception ex)
                         {
