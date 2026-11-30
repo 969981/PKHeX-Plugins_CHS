@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using AutoModPlugins.GUI;
+using FluentAssertions;
+using PKHeX.Core;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace AutoModTests;
+
+public sealed class ReportBenchmarkFactAttribute : FactAttribute
+{
+    public ReportBenchmarkFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("BOX_REPORT_BENCHMARK") != "1")
+            Skip = "Opt-in report performance benchmark";
+    }
+}
+
+public class BoxReportPerformanceTests(ITestOutputHelper output)
+{
+    [ReportBenchmarkFact]
+    public void MeasureExport()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        var format = Environment.GetEnvironmentVariable("BOX_REPORT_FORMAT") ?? "pdf";
+        var mode = Environment.GetEnvironmentVariable("BOX_REPORT_MODE") ?? "pipeline";
+        int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "30", CultureInfo.InvariantCulture);
+        if (count <= 0 || mode is not ("pipeline" or "renderer"))
+            throw new ArgumentException("Invalid benchmark parameters");
+        var resultDir = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
+        Directory.CreateDirectory(resultDir);
+        var directory = Directory.CreateTempSubdirectory();
+        using var sprite = new Bitmap(68, 56);
+        using (var graphics = Graphics.FromImage(sprite))
+        {
+            graphics.Clear(Color.Transparent);
+            graphics.FillRectangle(Brushes.Gold, 10, 8, 40, 40);
+        }
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, ExportPDF = format == "pdf", ExportDOCX = format == "docx",
+                ExportExcel = format == "xlsx", ExportMarkdown = false, ExportPNG = false,
+                IncludeSprite = true, ExcelIncludeImages = false, IncludeSummary = true,
+                IncludeBasicInfo = true, IncludeMoves = true, IncludeGameSpecific = true,
+                IncludeRibbons = true, IncludeLegalityReport = true, VerboseLegalityReport = false,
+                AdvancedFields = ReportAdvancedFields.Identity,
+            };
+            if (format is not ("pdf" or "docx" or "xlsx"))
+                throw new ArgumentException("Unknown report format");
+
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var sav = new SAV9SV();
+            List<PKM> input = [];
+            List<PokemonReportEntry> entries = [];
+            if (mode == "pipeline")
+            {
+                for (var i = 0; i < count; i++)
+                    input.Add(CreatePokemon(i));
+            }
+            else
+            {
+                for (var i = 0; i < count; i++)
+                    entries.Add(CreateEntry(i, sprite));
+            }
+
+            // Warm up the same code path with one entry, outside the measured interval.
+            var warmup = Path.Combine(directory.FullName, $"warmup.{format}");
+            if (mode == "pipeline")
+                generator.GenerateReport([input[0]], sav).GeneratedFiles.Should().ContainSingle();
+            else
+                Render(generator, format, [entries[0]], warmup);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            using var process = Process.GetCurrentProcess();
+            process.Refresh();
+            long startWorkingSet = process.WorkingSet64;
+            long sampledPeak = startWorkingSet;
+            using var stop = new ManualResetEventSlim(false);
+            var sampler = new Thread(() =>
+            {
+                using var sampledProcess = Process.GetCurrentProcess();
+                while (!stop.Wait(20))
+                {
+                    sampledProcess.Refresh();
+                    sampledPeak = Math.Max(sampledPeak, sampledProcess.WorkingSet64);
+                }
+            }) { IsBackground = true };
+            sampler.Start();
+            long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+            var timer = Stopwatch.StartNew();
+            string path;
+            try
+            {
+                if (mode == "pipeline")
+                {
+                    var report = generator.GenerateReport(input, sav);
+                    report.ProcessedCount.Should().Be(count);
+                    report.FailedCount.Should().Be(0);
+                    path = report.GeneratedFiles.Single();
+                }
+                else
+                {
+                    path = Path.Combine(directory.FullName, $"report.{format}");
+                    Render(generator, format, entries, path);
+                }
+            }
+            finally
+            {
+                timer.Stop();
+                stop.Set();
+                sampler.Join();
+            }
+            long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+            process.Refresh();
+            sampledPeak = Math.Max(sampledPeak, process.WorkingSet64);
+            long size = new FileInfo(path).Length;
+            size.Should().BeGreaterThan(0);
+            using (var file = File.OpenRead(path))
+            {
+                var header = new byte[4];
+                file.ReadExactly(header);
+                if (format == "pdf")
+                    System.Text.Encoding.ASCII.GetString(header).Should().Be("%PDF");
+                else
+                    header.Take(2).Should().Equal((byte)'P', (byte)'K');
+            }
+            var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{process.PeakWorkingSet64},{size}");
+            output.WriteLine("REPORT_BENCHMARK " + csv);
+            File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
+                "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes\n" + csv + "\n");
+        }
+        finally { directory.Delete(true); }
+    }
+
+    private static void Render(BoxReportGenerator generator, string format, List<PokemonReportEntry> entries, string path)
+    {
+        var name = format switch { "pdf" => "GeneratePDF", "docx" => "GenerateDOCX", _ => "GenerateExcel" };
+        var method = typeof(BoxReportGenerator).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        method.Invoke(generator, [entries, path, null]);
+    }
+
+    private static PKM CreatePokemon(int index)
+    {
+        var pk = new PK9
+        {
+            Species = (int)Species.Pikachu, CurrentLevel = 50, PID = (uint)(1000 + index),
+            Move1 = (int)Move.Thunderbolt, Move2 = (int)Move.QuickAttack,
+            Move3 = (int)Move.IronTail, Move4 = (int)Move.VoltTackle,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31,
+            OriginalTrainerName = "Ash", TID16 = 12345, SID16 = 54321,
+            Nature = Nature.Timid, Ability = (int)Ability.Static, Gender = 0,
+        };
+        pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
+        pk.HealPP();
+        return pk;
+    }
+
+    private static PokemonReportEntry CreateEntry(int index, Bitmap sprite) => new()
+    {
+        Species = 25, SpeciesName = "Pikachu", Nickname = $"Pikachu {index:D4}", Level = 50,
+        PID = (uint)(1000 + index), Type1Name = "Electric", Gender = "Male",
+        Nature = "Timid", StatNature = "Timid", Ability = "Static", Ball = "Poke Ball",
+        HeldItem = "Leftovers", IVs = "31/31/31/31/31/31", EVs = "0/0/0/252/4/252",
+        OT = "Ash", OriginGame = "Scarlet", IsLegal = true, LegalityReportSimple = "Legal",
+        SpriteImage = sprite, Type1Icon = sprite, BallIcon = sprite, HeldItemIcon = sprite,
+        BaseStats = new StatSet { HP = 35, ATK = 55, DEF = 40, SPA = 50, SPD = 50, SPE = 90 },
+        ActualStats = new StatSet { HP = 110, ATK = 67, DEF = 60, SPA = 102, SPD = 71, SPE = 156 },
+        Moves = [new AutoModPlugins.GUI.MoveInfo { MoveId = 85, Name = "Thunderbolt", TypeIcon = sprite }],
+    };
+}

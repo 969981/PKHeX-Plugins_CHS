@@ -1,0 +1,54 @@
+name: Box report performance
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportPerformanceTests.cs'
+      - '.github/workflows/box-report-performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [pdf, docx, xlsx]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build benchmark
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Run isolated benchmark cases
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          foreach ($mode in @('renderer', 'pipeline')) {
+            $env:BOX_REPORT_MODE = $mode
+            foreach ($count in @(30, 300, 1000, 6000)) {
+              $env:BOX_REPORT_COUNT = "$count"
+              dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $csv = Join-Path $env:BOX_REPORT_RESULTS "$env:BOX_REPORT_FORMAT-$mode-$count.csv"
+              if (!(Test-Path $csv)) { throw "Missing result $csv" }
+              Get-Content $csv
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-benchmarks-${{ matrix.format }}
+          path: report-benchmarks
+          if-no-files-found: warn
