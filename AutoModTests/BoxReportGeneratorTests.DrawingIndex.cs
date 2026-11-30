@@ -42,7 +42,7 @@ public class BoxReportGeneratorTests_DrawingIndex
         index.MediaIds.Should().BeEmpty();
         index.Read().Should().BeEmpty();
         index.Append(0, 9);
-        index.Read().Should().Equal(new KeyValuePair<int, int>(0, 9));
+        index.Read().Single().Should().Be(new KeyValuePair<int, int>(0, 9));
     }
 
     [Fact]
