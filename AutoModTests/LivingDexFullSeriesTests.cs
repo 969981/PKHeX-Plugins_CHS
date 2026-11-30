@@ -2416,6 +2416,170 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(B, 590, false, 0)]
+    [InlineData(B, 590, false, 1)]
+    [InlineData(B, 590, false, 2)]
+    [InlineData(B, 590, false, 3)]
+    [InlineData(B, 590, true, 0)]
+    [InlineData(B, 590, true, 1)]
+    [InlineData(B, 590, true, 2)]
+    [InlineData(B, 590, true, 3)]
+    [InlineData(B, 591, false, 0)]
+    [InlineData(B, 591, false, 1)]
+    [InlineData(B, 591, false, 2)]
+    [InlineData(B, 591, false, 3)]
+    [InlineData(B, 591, true, 0)]
+    [InlineData(B, 591, true, 1)]
+    [InlineData(B, 591, true, 2)]
+    [InlineData(B, 591, true, 3)]
+    [InlineData(B, 637, false, 0)]
+    [InlineData(B, 637, false, 1)]
+    [InlineData(B, 637, false, 2)]
+    [InlineData(B, 637, false, 3)]
+    [InlineData(B, 637, true, 0)]
+    [InlineData(B, 637, true, 1)]
+    [InlineData(B, 637, true, 2)]
+    [InlineData(B, 637, true, 3)]
+    [InlineData(W, 590, false, 0)]
+    [InlineData(W, 590, false, 1)]
+    [InlineData(W, 590, false, 2)]
+    [InlineData(W, 590, false, 3)]
+    [InlineData(W, 590, true, 0)]
+    [InlineData(W, 590, true, 1)]
+    [InlineData(W, 590, true, 2)]
+    [InlineData(W, 590, true, 3)]
+    [InlineData(W, 591, false, 0)]
+    [InlineData(W, 591, false, 1)]
+    [InlineData(W, 591, false, 2)]
+    [InlineData(W, 591, false, 3)]
+    [InlineData(W, 591, true, 0)]
+    [InlineData(W, 591, true, 1)]
+    [InlineData(W, 591, true, 2)]
+    [InlineData(W, 591, true, 3)]
+    [InlineData(W, 637, false, 0)]
+    [InlineData(W, 637, false, 1)]
+    [InlineData(W, 637, false, 2)]
+    [InlineData(W, 637, false, 3)]
+    [InlineData(W, 637, true, 0)]
+    [InlineData(W, 637, true, 1)]
+    [InlineData(W, 637, true, 2)]
+    [InlineData(W, 637, true, 3)]
+    [InlineData(B2, 590, false, 0)]
+    [InlineData(B2, 590, false, 1)]
+    [InlineData(B2, 590, false, 2)]
+    [InlineData(B2, 590, false, 3)]
+    [InlineData(B2, 590, true, 0)]
+    [InlineData(B2, 590, true, 1)]
+    [InlineData(B2, 590, true, 2)]
+    [InlineData(B2, 590, true, 3)]
+    [InlineData(B2, 591, false, 0)]
+    [InlineData(B2, 591, false, 1)]
+    [InlineData(B2, 591, false, 2)]
+    [InlineData(B2, 591, false, 3)]
+    [InlineData(B2, 591, true, 0)]
+    [InlineData(B2, 591, true, 1)]
+    [InlineData(B2, 591, true, 2)]
+    [InlineData(B2, 591, true, 3)]
+    [InlineData(B2, 637, false, 0)]
+    [InlineData(B2, 637, false, 1)]
+    [InlineData(B2, 637, false, 2)]
+    [InlineData(B2, 637, false, 3)]
+    [InlineData(B2, 637, true, 0)]
+    [InlineData(B2, 637, true, 1)]
+    [InlineData(B2, 637, true, 2)]
+    [InlineData(B2, 637, true, 3)]
+    [InlineData(W2, 590, false, 0)]
+    [InlineData(W2, 590, false, 1)]
+    [InlineData(W2, 590, false, 2)]
+    [InlineData(W2, 590, false, 3)]
+    [InlineData(W2, 590, true, 0)]
+    [InlineData(W2, 590, true, 1)]
+    [InlineData(W2, 590, true, 2)]
+    [InlineData(W2, 590, true, 3)]
+    [InlineData(W2, 591, false, 0)]
+    [InlineData(W2, 591, false, 1)]
+    [InlineData(W2, 591, false, 2)]
+    [InlineData(W2, 591, false, 3)]
+    [InlineData(W2, 591, true, 0)]
+    [InlineData(W2, 591, true, 1)]
+    [InlineData(W2, 591, true, 2)]
+    [InlineData(W2, 591, true, 3)]
+    [InlineData(W2, 637, false, 0)]
+    [InlineData(W2, 637, false, 1)]
+    [InlineData(W2, 637, false, 2)]
+    [InlineData(W2, 637, false, 3)]
+    [InlineData(W2, 637, true, 0)]
+    [InlineData(W2, 637, true, 1)]
+    [InlineData(W2, 637, true, 2)]
+    [InlineData(W2, 637, true, 3)]
+    public static void Gen5OrdinaryStaticPublicDispatch(GameVersion version, int speciesID, bool shiny, int mask)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        APILegality.IsNativeGen5Destination(version, sav.Version).Should().BeTrue();
+        ushort species = (ushort)speciesID;
+        bool sequel = version is GameVersion.B2 or GameVersion.W2;
+        int location = species == 590 ? 19 : species == 591 ? sequel ? 24 : 23 : 35;
+        var enc = EncounterMovesetGenerator.GenerateEncounters(new PK5 { Species = species, Version = version, CurrentLevel = 100 },
+            sav, System.ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterStatic5>()
+            .First(e => e.Species == species && e.Form == 0 && e.Location == location &&
+                e.IsWildCorrelationPID && !e.IsEgg && !e.IsRoaming &&
+                e.FixedBall == Ball.None && e.Gender == FixedGenderUtil.GenderRandom &&
+                e.Ability == AbilityPermission.Any12);
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Nature = Nature.Modest, Gender = Gender.Male, Shiny = shiny ? Shiny.Always : Shiny.Never, Mutations = 0,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)((mask & 1) == 0 ? 31 : 0), IV_SPE = (sbyte)((mask & 2) == 0 ? 31 : 0),
+            HiddenPowerType = 0,
+        };
+        APILegality.TryGetGen5OrdinaryWildOptimumIV(target, out uint iv).Should().BeTrue();
+        string name = species == 590 ? "Foongus" : species == 591 ? "Amoonguss" : "Volcarona";
+        string text = $"{name} (M)\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n- Hidden Power [Fighting]\n~=Location={enc.Location}\n~=Level={enc.Level}";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        set.HiddenPowerType.Should().Be((sbyte)0);
+        var parsed = EncounterCriteria.GetCriteria(set, PersonalTable.B2W2[species], 0);
+        APILegality.GetGen5OrdinaryWildOptimumCriteria(parsed).IV_HP.Should().Be((sbyte)31);
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.GetGen5OrdinaryWildOptimumCriteria(parsed).Should().Be(parsed);
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        var audit = new System.Collections.Generic.List<string>();
+        PKM result;
+        LegalizationResult status;
+        APILegality.Gen5WildDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally { APILegality.Gen5WildDispatchAudit.Value = null; }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\n{new LegalityAnalysis(result).Report()}");
+        var pk = result.Should().BeOfType<PK5>().Which;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().Be(shiny);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be((byte)0);
+        (pk.IV32 & 0x3FFFFFFF).Should().Be(iv);
+        MonochromeRNG.GetBitXor(pk, pk.PID).Should().Be(0u);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        var matched = la.EncounterOriginal.Should().BeOfType<EncounterStatic5>().Which;
+        pk.Version.Should().Be(version);
+        matched.Location.Should().Be(enc.Location);
+        matched.Level.Should().Be(enc.Level);
+        matched.IsWildCorrelationPID.Should().BeTrue();
+        audit.Any(x => x.Contains("Gen5 static accepted valid=True")).Should().BeTrue("native optimized route must actually be accepted");
+        System.Console.WriteLine($"Gen5 static public version={version} species={species} shiny={shiny} mask={mask} iv={iv:X8}");
+    }
+
+    [Theory]
     [InlineData(D, SlotType4.Grass, 0, 0, false)]
     [InlineData(D, SlotType4.Grass, 0, 0, true)]
     [InlineData(D, SlotType4.Grass, 1, 0, false)]
