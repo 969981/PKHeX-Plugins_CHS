@@ -1671,6 +1671,42 @@ public static class LivingDexFullSeriesTests
         System.Console.WriteLine($"Gen4 Method1 shiny index total={total} hits={hits} keys={scans} sameXor={sharedHit} differentXor={changedHit} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
     }
 
+    [Theory]
+    [InlineData(0, 31, 31, 936)]
+    [InlineData(1, 0, 31, 650)]
+    [InlineData(2, 31, 0, 621)]
+    [InlineData(3, 0, 0, 337)]
+    public static void Gen4StaticMethod1ShinyPublicDispatch(int mask, int atk, int spe, int expected)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        var sav = BlankSaveFile.Get(HG, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var text = $"Mewtwo\nLevel: 70\nShiny: Yes\nModest Nature\nIVs: 31 HP / {atk} Atk / 31 Def / 31 SpA / 31 SpD / {spe} Spe\n~=Location=199";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        var result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out var status, enc, sav, rejectFixedTrainer: true);
+        status.Should().Be(LegalizationResult.Regenerated, text);
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.IsShiny.Should().BeTrue();
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+        (ivs.Count(x => x == 31) * 256 + ivs.Sum()).Should().Be(expected);
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Location.Should().Be(199);
+        System.Console.WriteLine($"Gen4 Method1 public shiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected}");
+    }
+
     [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
