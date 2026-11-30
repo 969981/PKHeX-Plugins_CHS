@@ -145,25 +145,8 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeGameSpecific)
         {
-            // The dynamic schema must be uniform across the workbook; retain the
-            // hard row guard here until multi-sheet schema selection is implemented.
-            IEnumerable<PokemonReportEntry> CollectImages()
-            {
-                int index = 0;
-                foreach (var entry in entries)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    ValidateExcelWorksheetRow(index + 2, ExcelWorksheetRowLimit);
-                    CollectImage(entry, index, index);
-                    index++;
-                    yield return entry;
-                }
-            }
-            dataSheets = 1;
-            using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
-                sharedStrings = WriteDynamicExcelDataSheet(writer, CollectImages(), sharedStrings,
-                    () => images.Count > 0, cancellationToken);
-            WriteDrawings(1);
+            (sharedStrings, dataSheets) = WriteDynamicExcelWorksheets(archive, entries, sharedStrings,
+                capacity, CollectImage, () => images.Count > 0, WriteDrawings, cancellationToken);
         }
         else
         {
@@ -237,50 +220,91 @@ public partial class BoxReportGenerator
         WriteExcelFooter(writer, sb, headerCount, row, hasImagesAfterCollection?.Invoke() ?? hasImages);
     }
 
-    // Until the first non-null GenerationStats, both schemas are possible. Keep their
-    // original shared-string insertion order independently, then discard the unused schema.
-    // Entries are collected exactly once; only the undecided prefix is rendered twice.
-    private SharedStringTable WriteDynamicExcelDataSheet(TextWriter destination,
-        IEnumerable<PokemonReportEntry> entries, SharedStringTable plainStrings,
-        Func<bool> hasImages, CancellationToken cancellationToken)
+    // Spool two possible workbook-wide schemas until a successful entry has generation data.
+    // Each spool contains consecutive complete XML parts; only the selected ranges are published.
+    // Keeping two streams rather than one file per sheet bounds the number of open handles.
+    private (SharedStringTable Strings, int Sheets) WriteDynamicExcelWorksheets(
+        ZipArchive archive, IEnumerable<PokemonReportEntry> entries, SharedStringTable plainStrings,
+        int capacity, Action<PokemonReportEntry, int, int> collectImage, Func<bool> hasImages,
+        Action<int> writeDrawings, CancellationToken cancellationToken)
     {
         using var plain = OpenMarkdownScratch();
         using var extended = OpenMarkdownScratch();
         using var plainWriter = new StreamWriter(plain, new UTF8Encoding(false), 4096, leaveOpen: true);
         using var extendedWriter = new StreamWriter(extended, new UTF8Encoding(false), 4096, leaveOpen: true);
         var extendedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
+        var plainParts = new List<long>();
+        var extendedParts = new List<long>();
         var sb = new StringBuilder();
-        int plainColumns = WriteExcelHeader(plainWriter, sb, plainStrings, false);
-        int extendedColumns = WriteExcelHeader(extendedWriter, sb, extendedStrings, true);
-        int row = 2;
         bool useExtended = false;
-        foreach (var entry in entries)
+        int sheets = 0, sequence = 1;
+        using var input = entries.GetEnumerator();
+        bool pending = input.MoveNext();
+        do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (entry.GenerationStats != null && !useExtended)
+            int sheetId = ExcelDataSheetId(++sheets);
+            int plainColumns = useExtended ? 0 : WriteExcelHeader(plainWriter, sb, plainStrings, false);
+            int extendedColumns = WriteExcelHeader(extendedWriter, sb, extendedStrings, true);
+            int row = 2;
+            for (int local = 0; local < capacity && pending; local++)
             {
-                useExtended = true;
-                // No future entry can make the short schema valid again.
-                plainWriter.Dispose();
-                plain.SetLength(0);
-                plainStrings = null!;
+                cancellationToken.ThrowIfCancellationRequested();
+                var entry = input.Current;
+                collectImage(entry, local, checked(sequence - 1 + local));
+                if (entry.GenerationStats != null && !useExtended)
+                {
+                    useExtended = true;
+                    plainWriter.Dispose();
+                    plain.SetLength(0);
+                    plainParts.Clear();
+                    plainStrings = null!;
+                }
+                if (!useExtended)
+                    WriteExcelRow(plainWriter, sb, plainStrings, entry, row, false, sequence);
+                WriteExcelRow(extendedWriter, sb, extendedStrings, entry, row, true, sequence);
+                row++;
+                pending = input.MoveNext();
             }
+            bool drawing = hasImages();
             if (!useExtended)
-                WriteExcelRow(plainWriter, sb, plainStrings, entry, row, false);
-            WriteExcelRow(extendedWriter, sb, extendedStrings, entry, row, true);
-            row++;
-        }
-        if (useExtended)
-        {
-            WriteExcelFooter(extendedWriter, sb, extendedColumns, row, hasImages());
+            {
+                WriteExcelFooter(plainWriter, sb, plainColumns, row, drawing);
+                sb.Clear();
+                plainWriter.Flush();
+                plainParts.Add(plain.Position);
+            }
+            WriteExcelFooter(extendedWriter, sb, extendedColumns, row, drawing);
+            sb.Clear();
             extendedWriter.Flush();
-            CopyMarkdownScratch(extended, destination, cancellationToken);
-            return extendedStrings;
+            extendedParts.Add(extended.Position);
+            writeDrawings(sheetId);
+            if (pending) sequence = checked(sequence + capacity);
+        } while (pending);
+
+        var source = useExtended ? extended : plain;
+        var parts = useExtended ? extendedParts : plainParts;
+        source.Position = 0;
+        byte[] buffer = new byte[64 * 1024];
+        byte[] preamble = Encoding.UTF8.GetPreamble();
+        long start = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var destination = archive.CreateEntry($"xl/worksheets/sheet{ExcelDataSheetId(i + 1)}.xml").Open();
+            destination.Write(preamble);
+            long remaining = parts[i] - start;
+            while (remaining > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int length = (int)Math.Min(remaining, buffer.Length);
+                source.ReadExactly(buffer.AsSpan(0, length));
+                destination.Write(buffer, 0, length);
+                remaining -= length;
+            }
+            start = parts[i];
         }
-        WriteExcelFooter(plainWriter, sb, plainColumns, row, hasImages());
-        plainWriter.Flush();
-        CopyMarkdownScratch(plain, destination, cancellationToken);
-        return plainStrings;
+        return (useExtended ? extendedStrings : plainStrings, sheets);
     }
 
     private int WriteExcelHeader(TextWriter writer, StringBuilder sb, SharedStringTable sst, bool generationColumns)

@@ -224,6 +224,85 @@ public class BoxReportGeneratorTests_ExcelRowBoundary
         finally { dir.Delete(true); }
     }
 
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    [InlineData(6, true)]
+    public void DynamicSplit_UsesOneSchemaEvenWhenStatsFirstAppearOnLastSheet(int statsIndex, bool images)
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportExcel = true, ExportPDF = false, ExportDOCX = false, ExportMarkdown = false,
+                ExportPNG = false, IncludeSprite = images, ExcelIncludeImages = images,
+                IncludeGameSpecific = true, IncludeSummary = true, IncludeLegalityReport = false, LanguageId = 2,
+            };
+            int enumerations = 0;
+            IEnumerable<PKM> Input()
+            {
+                if (++enumerations != 1) throw new InvalidOperationException("Repeated source enumeration");
+                for (int i = 0; i < 7; i++)
+                {
+                    var pk = new PK9 { Species = 25, Version = GameVersion.SL };
+                    pk.CurrentLevel = 50;
+                    if (i == statsIndex) pk.HT_HP = true;
+                    yield return pk;
+                }
+            }
+            var generator = new BoxReportGenerator(options, dir.FullName)
+            {
+                ExcelWorksheetRowLimit = 4, ReportImagePayloadBudget = 0, ExcelSharedStringLimit = 8,
+            };
+            var result = generator.GenerateReportFromSequence(Input(), new SAV9SV(), 7);
+            result.ProcessedCount.Should().Be(7);
+            result.FailedCount.Should().Be(0);
+            enumerations.Should().Be(1);
+            using var zip = ZipFile.OpenRead(result.GeneratedFiles.Single());
+            XDocument Read(string path)
+            {
+                using var stream = zip.GetEntry(path)!.Open();
+                return XDocument.Load(stream);
+            }
+            XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+            var sst = Read("xl/sharedStrings.xml");
+            var strings = sst.Descendants(ns + "si").Select(x => x.Value).ToArray();
+            string Value(XElement cell) => (string?)cell.Attribute("t") == "s"
+                ? strings[int.Parse(cell.Element(ns + "v")!.Value)] : cell.Value;
+            var headers = new List<string[]>();
+            int sequence = 0, shared = 0;
+            foreach (int id in new[] { 1, 3, 4 })
+            {
+                var xml = Read($"xl/worksheets/sheet{id}.xml");
+                var rows = xml.Descendants(ns + "row").ToArray();
+                rows.Length.Should().Be(id == 4 ? 2 : 4);
+                headers.Add(rows[0].Elements(ns + "c").Select(Value).ToArray());
+                foreach (var row in rows.Skip(1))
+                {
+                    var cells = row.Elements(ns + "c").ToArray();
+                    cells.Length.Should().Be(headers[0].Length);
+                    int.Parse(cells[images ? 1 : 0].Element(ns + "v")!.Value).Should().Be(++sequence);
+                }
+                shared += xml.Descendants(ns + "c").Count(c => (string?)c.Attribute("t") == "s");
+                if (images)
+                    Read($"xl/drawings/drawing{id}.xml").Descendants(drawing + "twoCellAnchor").Count().Should().Be(rows.Length - 1);
+            }
+            headers[1].Should().Equal(headers[0]);
+            headers[2].Should().Equal(headers[0]);
+            string label = GenerationSpecificStats.GetColumnLabels(2)[0];
+            headers[0].Contains(label).Should().Be(statsIndex >= 0);
+            sequence.Should().Be(7);
+            shared += Read("xl/worksheets/sheet2.xml").Descendants(ns + "c").Count(c => (string?)c.Attribute("t") == "s");
+            sst.Root!.Attribute("count")!.Value.Should().Be(shared.ToString());
+            if (images) zip.Entries.Count(x => x.FullName.StartsWith("xl/media/")).Should().Be(1);
+        }
+        finally { dir.Delete(true); }
+    }
+
     private sealed class InlineProgress(Action<int> callback) : IProgress<int>
     {
         public void Report(int value) => callback(value);

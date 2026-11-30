@@ -19,6 +19,10 @@ permissions:
 
 jobs:
   lazy:
+    strategy:
+      fail-fast: false
+      matrix:
+        dynamic: ['0', '1']
     runs-on: windows-latest
     timeout-minutes: 120
     env:
@@ -27,6 +31,7 @@ jobs:
       BOX_REPORT_COUNT: ${{ inputs.count || '1100000' }}
       BOX_REPORT_STREAMING_EXCEL: streaming
       BOX_REPORT_LAZY_INPUT: '1'
+      BOX_REPORT_DYNAMIC_COLUMNS: ${{ matrix.dynamic }}
       BOX_REPORT_REPEAT: '1'
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazy-multisheet-excel
+          name: lazy-multisheet-excel-${{ matrix.dynamic }}
           path: report-benchmarks
           if-no-files-found: warn

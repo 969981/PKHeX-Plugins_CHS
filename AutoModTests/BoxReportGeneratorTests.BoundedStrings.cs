@@ -109,11 +109,13 @@ public class BoxReportGeneratorTests_BoundedStrings
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
             bool lazy = Environment.GetEnvironmentVariable("BOX_REPORT_LAZY_INPUT") == "1";
+            bool dynamicColumns = Environment.GetEnvironmentVariable("BOX_REPORT_DYNAMIC_COLUMNS") == "1";
             var sequence = Enumerable.Range(0, count).Select(i =>
             {
                 var pk = new PK9 { Species = (ushort)(1 + i % 151), Version = GameVersion.SL, PID = (uint)(100000 + i) };
                 pk.CurrentLevel = 50;
                 pk.SetNickname($"N{i:D6}");
+                if (dynamicColumns && i == count - 1) pk.HT_HP = true;
                 return (PKM)pk;
             });
             IEnumerable<PKM> input = lazy ? sequence : sequence.ToList();
@@ -126,6 +128,7 @@ public class BoxReportGeneratorTests_BoundedStrings
                 options.ExcelIncludeImages = true;
                 options.IncludeGameSpecific = false;
             }
+            if (dynamicColumns) options.IncludeGameSpecific = true;
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 DisableStreamingExcelForBenchmark = mode == "materialized",
