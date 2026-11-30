@@ -2196,8 +2196,11 @@ public static class LivingDexFullSeriesTests
             var other = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 };
             if (game == 0)
             {
-                // Force a different key before measuring the cold scan.
-                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out _, out _, out _);
+                // Start from empty state, then preload the other XOR.
+                APILegality.ClearGen4WildShinyIndexCacheForAudit();
+                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out bool preloadedHit, out int preloadedKeys, out _);
+                preloadedHit.Should().BeFalse();
+                preloadedKeys.Should().Be(524288);
                 watch.Restart();
             }
             int row = 0;
@@ -2249,8 +2252,8 @@ public static class LivingDexFullSeriesTests
             {
                 var changed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target,
                     out bool changedHit, out int changedKeys, out _);
-                changedHit.Should().BeFalse();
-                changedKeys.Should().Be(524288);
+                changedHit.Should().BeTrue();
+                changedKeys.Should().Be(0);
                 var changedReference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, other, target, out _, out _);
                 Score(changed).Should().Be(Score(changedReference));
                 if (changed is not null)
@@ -2369,14 +2372,46 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(D, true, 0)]
+    [InlineData(D, true, 1)]
+    [InlineData(D, true, 2)]
+    [InlineData(D, true, 3)]
+    [InlineData(D, false, 0)]
+    [InlineData(D, false, 1)]
+    [InlineData(D, false, 2)]
+    [InlineData(D, false, 3)]
+    [InlineData(P, true, 0)]
+    [InlineData(P, true, 1)]
+    [InlineData(P, true, 2)]
+    [InlineData(P, true, 3)]
+    [InlineData(P, false, 0)]
+    [InlineData(P, false, 1)]
+    [InlineData(P, false, 2)]
+    [InlineData(P, false, 3)]
     [InlineData(Pt, true, 0)]
+    [InlineData(Pt, true, 1)]
+    [InlineData(Pt, true, 2)]
     [InlineData(Pt, true, 3)]
     [InlineData(Pt, false, 0)]
+    [InlineData(Pt, false, 1)]
+    [InlineData(Pt, false, 2)]
     [InlineData(Pt, false, 3)]
     [InlineData(HG, true, 0)]
+    [InlineData(HG, true, 1)]
+    [InlineData(HG, true, 2)]
     [InlineData(HG, true, 3)]
     [InlineData(HG, false, 0)]
+    [InlineData(HG, false, 1)]
+    [InlineData(HG, false, 2)]
     [InlineData(HG, false, 3)]
+    [InlineData(SS, true, 0)]
+    [InlineData(SS, true, 1)]
+    [InlineData(SS, true, 2)]
+    [InlineData(SS, true, 3)]
+    [InlineData(SS, false, 0)]
+    [InlineData(SS, false, 1)]
+    [InlineData(SS, false, 2)]
+    [InlineData(SS, false, 3)]
     public static void Gen4SurfMethodJKPublicDispatch(GameVersion version, bool shiny, int mask)
     {
         using var settings = APILegality.EnterSettingsScope();
@@ -2396,9 +2431,9 @@ public static class LivingDexFullSeriesTests
         var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
             .OfType<EncounterSlot4>()
             .First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Surf && e.SlotNumber == 0 &&
-                e.Location == (version == Pt ? 7 : 126) && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
+                e.Location == (version is D or P or Pt ? 7 : 126) && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
                 !e.IsRerollMinimum31 && e.Form == 0 &&
-                (version == HG ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
+                (version is HG or SS ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
         var target = EncounterCriteria.Unrestricted with
         {
             Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = Gender.Male,
