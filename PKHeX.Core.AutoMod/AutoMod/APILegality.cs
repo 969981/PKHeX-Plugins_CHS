@@ -3274,6 +3274,75 @@ public static class APILegality
         return false;
     }
 
+    // Research-only Gen5 ordinary wild PID construction. Unlike Gen4,
+    // native PK5 nature and IVs are independent of the PID in the pinned Core.
+    // This solves the verifier's constraints, not a retail startup seed.
+    internal static bool TryGetGen5OrdinaryWildPID(uint id32, byte ratio, EncounterCriteria criteria,
+        uint salt, out uint pid, out int candidates)
+    {
+        pid = 0;
+        candidates = 0;
+        if (criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.Mutations != 0 || ratio is 0 or 254 or 255)
+            return false;
+        uint identityXor = (id32 & 0xFFFF) ^ (id32 >> 16);
+        for (uint offset = 0; offset < 256; offset++)
+        {
+            uint lowByte = (salt + offset) & 0xFF;
+            uint low = lowByte | (salt & 0x7F00) |
+                (((lowByte & 1) ^ (identityXor & 1) ^ (identityXor >> 15)) << 15);
+            if (criteria.IsSpecifiedGender() &&
+                !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(low, ratio)))
+                continue;
+            for (uint delta = 0; delta < 8; delta++)
+            {
+                candidates++;
+                uint shinyXor = (delta + (salt >> 16)) & 7;
+                uint high = low ^ identityXor ^ shinyXor;
+                uint value = (high << 16) | low;
+                if (criteria.Shiny == Shiny.Never)
+                    value ^= 0x10000000;
+                if (value == 0 || value == uint.MaxValue ||
+                    criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(value >> 16) & 1))
+                    continue;
+                pid = value;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // IV objective independent of PID: each admissible parity has an
+    // optimal 30/31 vector, except explicitly preserved competitive zeroes.
+    internal static bool TryGetGen5OrdinaryWildOptimumIV(EncounterCriteria criteria, out uint iv)
+    {
+        iv = 0;
+        if (!IsGen4SurfOptimumRequest(criteria))
+            return false;
+        int best = -1;
+        for (int parity = 0; parity < 64; parity++)
+        {
+            if (criteria.IV_ATK == 0 && (parity & 2) != 0 ||
+                criteria.IV_SPE == 0 && (parity & 8) != 0)
+                continue;
+            uint candidate = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                uint value = (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                    ? 0u : (uint)(30 + ((parity >> stat) & 1));
+                candidate |= value << (stat * 5);
+            }
+            if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(candidate))
+                continue;
+            int score = ScoreGen4RawIV(candidate);
+            if (score <= best)
+                continue;
+            best = score;
+            iv = candidate;
+        }
+        return best >= 0;
+    }
+
     internal static EncounterCriteria GetGen4WildOptimumCriteria(EncounterCriteria criteria)
     {
         if (!MatchRequestedBuild || !RequiresRequestedNature() ||
