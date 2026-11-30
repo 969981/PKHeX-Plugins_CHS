@@ -56,6 +56,8 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         APILegality.TryGenerateGen4GrassMethodJKBestShiny(first.Slot, first.Trainer, first.Criteria, out _, out _).Should().NotBeNull();
         APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(first.Slot, other, first.Criteria, out _, out _, out _);
 
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
+
         var coldResults = new PK4?[requests.Count];
         var warmResults = new PK4?[requests.Count];
         var fullResults = new PK4?[requests.Count];
@@ -607,6 +609,73 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
             }
         }
         return best;
+    }
+
+    [Fact]
+    public static void WildShinyThreeIdentityCacheEvictionAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        var finder = new SimpleTrainerInfo(GameVersion.Pt) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+        var grassSearch = new PK4 { Species = 399, Version = GameVersion.Pt, CurrentLevel = 100 };
+        var surfSearch = new PK4 { Species = 72, Version = GameVersion.Pt, CurrentLevel = 100 };
+        var grass = EncounterMovesetGenerator.GenerateEncounters(grassSearch, finder, ReadOnlyMemory<ushort>.Empty, GameVersion.Pt)
+            .OfType<EncounterSlot4>().First(e => e.Species == 399 && e.Version == GameVersion.Pt &&
+                e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                !e.IsRerollMinimum31 && e.Form == 0 && !MethodJ.IsLevelRand(e));
+        var surf = EncounterMovesetGenerator.GenerateEncounters(surfSearch, finder, ReadOnlyMemory<ushort>.Empty, GameVersion.Pt)
+            .OfType<EncounterSlot4>().First(e => e.Species == 72 && e.Version == GameVersion.Pt &&
+                e.Type == SlotType4.Surf && e.LevelMin < e.LevelMax && e.FixedBall == Ball.None &&
+                !e.IsRerollMinimum31 && e.Form == 0 && MethodJ.IsLevelRand(e) &&
+                !MethodJ.IsEncounterCheckApplicable(e.Type));
+        var request = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Modest, Mutations = 0,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPE = 31, IV_SPA = 31, IV_SPD = 31,
+        };
+        // Fill A/B/C, touch A, insert D (evicts B), then verify C and A
+        // remain hot, B rebuilds (evicts D), and A remains hot.
+        (uint Xor, bool Surf, bool Hit)[] sequence =
+        [
+            (0, false, false), (65535, true, false), (58376, false, false),
+            (0, true, true), (1234, false, false), (58376, true, true),
+            (0, false, true), (65535, false, false), (0, true, true),
+        ];
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
+        int builds = 0, hits = 0;
+        var watch = Stopwatch.StartNew();
+        for (int i = 0; i < sequence.Length; i++)
+        {
+            var q = sequence[i];
+            ushort tid = (ushort)(10000 + i);
+            var trainer = new SimpleTrainerInfo(GameVersion.Pt) { OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ q.Xor) };
+            bool hit;
+            int keys, vectors;
+            var pk = q.Surf
+                ? APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(surf, trainer, request, out hit, out keys, out vectors)
+                : APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(grass, trainer, request, out hit, out keys, out vectors);
+            hit.Should().Be(q.Hit, $"step {i}, XOR {q.Xor}");
+            keys.Should().Be(q.Hit ? 0 : 524288);
+            if (hit) hits++; else builds++;
+            pk.Should().NotBeNull();
+            Verify(pk!, q.Surf ? surf : grass, trainer, request);
+            if (q.Surf)
+                Score(pk!).Should().Be(FullSurfScore(surf, trainer, request));
+            else
+            {
+                var full = APILegality.TryGenerateGen4GrassMethodJKBestShiny(grass, trainer, request, out _, out _);
+                full.Should().NotBeNull();
+                Score(pk!).Should().Be(Score(full!));
+            }
+            Console.WriteLine($"Gen4 wild XOR cache step={i} xor={q.Xor} surf={q.Surf} hit={hit} keys={keys} vectors={vectors}");
+        }
+        builds.Should().Be(5);
+        hits.Should().Be(4);
+        Console.WriteLine($"Gen4 wild XOR cache total={sequence.Length} builds={builds} hits={hits} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
     }
 
     private static int Score(PK4 pk)
