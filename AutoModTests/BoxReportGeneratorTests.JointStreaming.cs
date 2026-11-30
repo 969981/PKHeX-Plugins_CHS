@@ -97,6 +97,7 @@ public class BoxReportGeneratorTests_JointStreaming
                 result.ProcessedCount.Should().Be(count);
                 result.FailedCount.Should().Be(0);
                 result.GeneratedFiles.Count.Should().Be(3);
+                result.JointSpoolBytes.HasValue.Should().Be(streaming);
                 var manifest = new Dictionary<string, string>();
                 foreach (var file in result.GeneratedFiles)
                 {
@@ -149,6 +150,154 @@ public class BoxReportGeneratorTests_JointStreaming
             Action run = () => generator.GenerateReportFromSequence(Source(), new SAV9SV(), cancellationToken: cts.Token);
             run.Should().Throw<OperationCanceledException>();
             Directory.GetFileSystemEntries(dir.FullName).Should().BeEmpty();
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void JointStreaming_AllFiveFormatsUseOneSourceAndPublishCompleteOutputs()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = true, PdfVolumeEntryLimit = 2, ExportPNG = true, StreamImagePages = true,
+                ExportMarkdown = true, ExportDOCX = true, ExportExcel = true, StreamJointReports = true,
+                IncludeSummary = true, IncludeSprite = true, ExcelIncludeImages = true, IncludeLegalityReport = true,
+            };
+            int enumerations = 0;
+            IEnumerable<PKM> Input()
+            {
+                if (++enumerations != 1) throw new InvalidOperationException("Repeated source");
+                for (int i = 0; i < 3; i++)
+                {
+                    var pk = new PK9 { Species = 25, Version = GameVersion.SL, PID = (uint)i };
+                    pk.CurrentLevel = 50;
+                    yield return pk;
+                }
+            }
+            var generator = new BoxReportGenerator(options, dir.FullName)
+            {
+                ReportImagePayloadBudget = 0, StreamingImagePageEntryLimit = 2,
+            };
+            var result = generator.GenerateReportFromSequence(Input(), new SAV9SV(), 3);
+            enumerations.Should().Be(1);
+            result.ProcessedCount.Should().Be(3);
+            result.FailedCount.Should().Be(0);
+            result.JointSpoolBytes.Should().BeGreaterThan(0);
+            result.GeneratedFiles.Count.Should().Be(9);
+            foreach (var file in result.GeneratedFiles)
+            {
+                File.Exists(file).Should().BeTrue();
+                new FileInfo(file).Length.Should().BePositive();
+            }
+            result.GeneratedFiles.Count(f => f.EndsWith(".pdf")).Should().Be(3);
+            result.GeneratedFiles.Count(f => f.EndsWith(".png")).Should().Be(3);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [ReportBenchmarkFact]
+    public void ExtremeJointStreaming_CompareCompleteReportPipeline()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "10000");
+        bool streaming = Environment.GetEnvironmentVariable("BOX_REPORT_JOINT_MODE") == "spool";
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportPNG = false, ExportMarkdown = true, ExportDOCX = true, ExportExcel = true,
+                StreamJointReports = streaming, IncludeSummary = true, IncludeSprite = true, ExcelIncludeImages = true,
+                IncludeGameSpecific = true, IncludeBasicInfo = true, IncludeLegalityReport = true, LanguageId = 2,
+            };
+            IEnumerable<PKM> Input(int length)
+            {
+                for (int i = 0; i < length; i++)
+                {
+                    var pk = new PK9 { Species = (ushort)(1 + i % 151), Version = GameVersion.SL, PID = (uint)(100 + i) };
+                    pk.CurrentLevel = 50;
+                    pk.SetNickname($"N{i:D6}");
+                    if (i == length - 1) pk.HT_HP = true;
+                    yield return pk;
+                }
+            }
+            var generator = new BoxReportGenerator(options, dir.FullName);
+            generator.GenerateReportFromSequence(Input(3), new SAV9SV(), 3);
+            foreach (var file in Directory.GetFiles(dir.FullName)) File.Delete(file);
+            foreach (var folder in Directory.GetDirectories(dir.FullName)) Directory.Delete(folder, true);
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            process.Refresh();
+            long initial = process.WorkingSet64, peak = initial;
+            using var stop = new ManualResetEventSlim(false);
+            var sampler = new Thread(() =>
+            {
+                using var sample = System.Diagnostics.Process.GetCurrentProcess();
+                while (!stop.Wait(20)) { sample.Refresh(); peak = Math.Max(peak, sample.WorkingSet64); }
+            }) { IsBackground = true };
+            sampler.Start();
+            long before = GC.GetTotalAllocatedBytes(true);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            BoxReportResult result;
+            try { result = generator.GenerateReportFromSequence(Input(count), new SAV9SV(), count); }
+            finally { timer.Stop(); stop.Set(); sampler.Join(); }
+            process.Refresh();
+            peak = Math.Max(peak, process.WorkingSet64);
+            long allocated = GC.GetTotalAllocatedBytes(true) - before;
+            result.ProcessedCount.Should().Be(count);
+            result.FailedCount.Should().Be(0);
+            result.GeneratedFiles.Count.Should().Be(3);
+            result.JointSpoolBytes.HasValue.Should().Be(streaming);
+
+            var manifest = new List<string>();
+            var assets = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var folder in Directory.GetDirectories(dir.FullName))
+            foreach (var png in Directory.GetFiles(folder, "*.png"))
+                assets[Path.GetFileName(folder) + "/" + Path.GetFileName(png)] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(png)));
+            string TextHash(Stream stream, bool markdown)
+            {
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                using var reader = new StreamReader(stream);
+                string? line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    line = Regex.Replace(line, @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>");
+                    if (markdown)
+                        line = Regex.Replace(line, @"[^""\s<>]+_assets/[^""\s<>)]+\.png",
+                            match => assets.TryGetValue(match.Value, out var value) ? value : match.Value);
+                    hash.AppendData(System.Text.Encoding.UTF8.GetBytes(line + "\n"));
+                }
+                return Convert.ToHexString(hash.GetHashAndReset());
+            }
+            foreach (var file in result.GeneratedFiles)
+            {
+                string ext = Path.GetExtension(file);
+                if (ext == ".md")
+                {
+                    using var stream = File.OpenRead(file);
+                    manifest.Add(ext + ":" + TextHash(stream, true));
+                    continue;
+                }
+                using var zip = ZipFile.OpenRead(file);
+                foreach (var part in zip.Entries.OrderBy(x => x.FullName, StringComparer.Ordinal))
+                {
+                    using var content = part.Open();
+                    string hash = part.FullName.EndsWith(".png") ? Convert.ToHexString(SHA256.HashData(content)) : TextHash(content, false);
+                    manifest.Add(ext + part.FullName + ":" + hash);
+                }
+            }
+            string signature = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", manifest))));
+            string mode = streaming ? "spool" : "materialized";
+            string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
+            string repeat = Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1";
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(output, $"joint-{count}-{mode}-{repeat}.csv"),
+                "count,mode,elapsed_ms,allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,file_bytes,spool_bytes,bitmap_refs,content_sha256\n" +
+                FormattableString.Invariant($"{count},{mode},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{initial},{peak},{result.GeneratedFiles.Sum(f => new FileInfo(f).Length)},{result.JointSpoolBytes ?? 0},{result.JointSpoolBitmapCount ?? 0},{signature}\n"));
         }
         finally { dir.Delete(true); }
     }

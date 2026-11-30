@@ -283,6 +283,8 @@ public partial class BoxReportGenerator
                 else entries!.Add(entry);
             }
             spool?.Seal();
+            result.JointSpoolBytes = spool?.CompressedBytes;
+            result.JointSpoolBitmapCount = spool?.BitmapCount;
             IEnumerable<PokemonReportEntry> ReadEntries() =>
                 spool != null ? spool.Replay(cancellationToken) : entries!;
             progress?.Report(80);
