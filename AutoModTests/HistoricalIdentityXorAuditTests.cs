@@ -221,6 +221,58 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         Assert.Equal(before, source.Data.ToArray());
         Assert.Equal(8, accepted + rejected);
+        // Independently enumerate exact-IV joint attribute outcomes. Include
+        // known possible targets from the oracle and explicit toggle requests.
+        var targets = new HashSet<(bool Shiny, Nature Nature, int Gender)>
+        {
+            (!source.IsShiny, source.Nature, source.Gender),
+            (source.IsShiny, (Nature)(((int)source.Nature + 1) % 25), source.Gender),
+            (source.IsShiny, source.Nature, source.Gender == 0 ? 1 : 0),
+        };
+        var validPids = new Dictionary<uint, (bool Shiny, Nature Nature, int Gender)>();
+        foreach (uint pid in pids)
+        {
+            var probe = (PK3)source.Clone();
+            probe.PID = pid;
+            probe.RefreshChecksum();
+            if (probe.Form != source.Form || probe.Ability != source.Ability ||
+                (pid & 1) != (source.PID & 1) || MethodFinder.Analyze(probe).Type != method)
+                continue;
+            var check = new LegalityAnalysis(probe);
+            if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                continue;
+            var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+            validPids.Add(pid, target);
+            targets.Add(target);
+        }
+        Assert.Contains(source.PID, validPids.Keys);
+        targets.Remove((source.IsShiny, source.Nature, source.Gender));
+        int attributeAccepted = 0;
+        foreach (var target in targets)
+        {
+            var expected = new HashSet<uint>();
+            foreach (var entry in validPids)
+                if (entry.Value == target)
+                    expected.Add(entry.Key);
+            var candidate = APILegality.TryChangeNativeGen3Attributes(source,
+                target.Shiny, target.Nature, target.Gender, out int searched);
+            Assert.InRange(searched, 1, 32);
+            Assert.Equal(expected.Count != 0, candidate is not null);
+            if (candidate is null)
+                continue;
+            Assert.Contains(candidate.PID, expected);
+            Assert.Equal(source.IV32, ((PK3)candidate).IV32);
+            Assert.Equal(source.ID32, candidate.ID32);
+            Assert.Equal(target.Shiny, candidate.IsShiny);
+            Assert.Equal(target.Nature, candidate.Nature);
+            Assert.Equal(target.Gender, (int)candidate.Gender);
+            var final = new LegalityAnalysis(candidate);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            attributeAccepted++;
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-012 wild attributes={name} method={method} accepted={attributeAccepted}/{targets.Count}");
         output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
     }
 
