@@ -2290,6 +2290,163 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(D, SlotType4.Grass, 0, 0)]
+    [InlineData(D, SlotType4.Grass, 1, 0)]
+    [InlineData(D, SlotType4.Grass, 2, 3)]
+    [InlineData(D, SlotType4.Grass, 3, 0)]
+    [InlineData(D, SlotType4.Grass, 3, 1)]
+    [InlineData(D, SlotType4.Surf, 0, 0)]
+    [InlineData(D, SlotType4.Surf, 1, 0)]
+    [InlineData(D, SlotType4.Surf, 2, 3)]
+    [InlineData(D, SlotType4.Surf, 3, 0)]
+    [InlineData(D, SlotType4.Surf, 3, 1)]
+    [InlineData(P, SlotType4.Grass, 0, 0)]
+    [InlineData(P, SlotType4.Grass, 1, 0)]
+    [InlineData(P, SlotType4.Grass, 2, 3)]
+    [InlineData(P, SlotType4.Grass, 3, 0)]
+    [InlineData(P, SlotType4.Grass, 3, 1)]
+    [InlineData(P, SlotType4.Surf, 0, 0)]
+    [InlineData(P, SlotType4.Surf, 1, 0)]
+    [InlineData(P, SlotType4.Surf, 2, 3)]
+    [InlineData(P, SlotType4.Surf, 3, 0)]
+    [InlineData(P, SlotType4.Surf, 3, 1)]
+    [InlineData(Pt, SlotType4.Grass, 0, 0)]
+    [InlineData(Pt, SlotType4.Grass, 1, 0)]
+    [InlineData(Pt, SlotType4.Grass, 2, 3)]
+    [InlineData(Pt, SlotType4.Grass, 3, 0)]
+    [InlineData(Pt, SlotType4.Grass, 3, 1)]
+    [InlineData(Pt, SlotType4.Surf, 0, 0)]
+    [InlineData(Pt, SlotType4.Surf, 1, 0)]
+    [InlineData(Pt, SlotType4.Surf, 2, 3)]
+    [InlineData(Pt, SlotType4.Surf, 3, 0)]
+    [InlineData(Pt, SlotType4.Surf, 3, 1)]
+    [InlineData(HG, SlotType4.Grass, 0, 0)]
+    [InlineData(HG, SlotType4.Grass, 1, 0)]
+    [InlineData(HG, SlotType4.Grass, 2, 3)]
+    [InlineData(HG, SlotType4.Grass, 3, 0)]
+    [InlineData(HG, SlotType4.Grass, 3, 1)]
+    [InlineData(HG, SlotType4.Surf, 0, 0)]
+    [InlineData(HG, SlotType4.Surf, 1, 0)]
+    [InlineData(HG, SlotType4.Surf, 2, 3)]
+    [InlineData(HG, SlotType4.Surf, 3, 0)]
+    [InlineData(HG, SlotType4.Surf, 3, 1)]
+    [InlineData(SS, SlotType4.Grass, 0, 0)]
+    [InlineData(SS, SlotType4.Grass, 1, 0)]
+    [InlineData(SS, SlotType4.Grass, 2, 3)]
+    [InlineData(SS, SlotType4.Grass, 3, 0)]
+    [InlineData(SS, SlotType4.Grass, 3, 1)]
+    [InlineData(SS, SlotType4.Surf, 0, 0)]
+    [InlineData(SS, SlotType4.Surf, 1, 0)]
+    [InlineData(SS, SlotType4.Surf, 2, 3)]
+    [InlineData(SS, SlotType4.Surf, 3, 0)]
+    [InlineData(SS, SlotType4.Surf, 3, 1)]
+    [InlineData(D, SlotType4.Super_Rod, 0, 0)]
+    [InlineData(D, SlotType4.Super_Rod, 1, 0)]
+    [InlineData(D, SlotType4.Super_Rod, 2, 3)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 0)]
+    [InlineData(D, SlotType4.Super_Rod, 3, 1)]
+    [InlineData(P, SlotType4.Super_Rod, 0, 0)]
+    [InlineData(P, SlotType4.Super_Rod, 1, 0)]
+    [InlineData(P, SlotType4.Super_Rod, 2, 3)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 0)]
+    [InlineData(P, SlotType4.Super_Rod, 3, 1)]
+    public static void Gen4WildHiddenPowerPublicDispatch(GameVersion version, SlotType4 kind, int mask, int hp)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        bool hgss = version is HG or SS;
+        ushort species = kind == SlotType4.Grass ? (hgss ? (ushort)16 : (ushort)399) :
+            kind == SlotType4.Surf ? (ushort)72 : (ushort)120;
+        var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>().First(e => e.Species == species && e.Version == version && e.Type == kind &&
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && e.Form == 0 &&
+                (kind == SlotType4.Grass
+                    ? e.Location == (hgss ? 149 : 16) && e.SlotNumber == (hgss ? 0 : 1) && e.LevelMin == 2 && e.LevelMax == 2
+                    : kind == SlotType4.Surf
+                        ? e.Location == (hgss ? 126 : 7) && e.SlotNumber == 0 && e.LevelMin < e.LevelMax
+                        : APILegality.IsVerifiedGen4FishingSlot(e)));
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Never, Nature = Nature.Modest, Gender = species == 120 ? Gender.Genderless : Gender.Male,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31), IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+            HiddenPowerType = (sbyte)hp, Mutations = 0,
+        };
+        var reference = APILegality.TryGenerateGen4WildBestNonshinyFourDeficit(enc, sav, target, out _, out _);
+        reference.Should().NotBeNull();
+        string name = species == 16 ? "Pidgey (M)" : species == 399 ? "Bidoof (M)" :
+            species == 72 ? "Tentacool (M)" : "Staryu";
+        string hpName = hp == 0 ? "Fighting" : hp == 1 ? "Flying" : "Ground";
+        string text = $"{name}\nLevel: 100\nShiny: No\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n- Hidden Power [{hpName}]\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
+        var showdown = new ShowdownSet(text);
+        showdown.HiddenPowerType.Should().Be((sbyte)hp, "Showdown must retain the explicit Hidden Power type");
+        var set = new RegenTemplate(showdown, sav.Generation);
+        set.HiddenPowerType.Should().Be((sbyte)hp, "RegenTemplate must retain the explicit Hidden Power type");
+        var parsed = EncounterCriteria.GetCriteria(set, PersonalTable.HGSS[species], 0);
+        parsed.IsSatisfiedHiddenPower((uint)(set.IVs[0] | set.IVs[1] << 5 | set.IVs[2] << 10 | set.IVs[3] << 15 | set.IVs[4] << 20 | set.IVs[5] << 25)).Should().BeTrue();
+        var normalized = APILegality.GetGen4WildOptimumCriteria(parsed);
+        normalized.IV_HP.Should().Be((sbyte)31);
+        normalized.IV_ATK.Should().Be(target.IV_ATK);
+        normalized.IV_DEF.Should().Be((sbyte)31);
+        normalized.IV_SPE.Should().Be(target.IV_SPE);
+        normalized.IV_SPA.Should().Be((sbyte)31);
+        normalized.IV_SPD.Should().Be((sbyte)31);
+        normalized.HiddenPowerType.Should().Be((sbyte)hp);
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.GetGen4WildOptimumCriteria(parsed).Should().Be(parsed);
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().BeFalse();
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(species == 120 ? (byte)2 : (byte)0);
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        target.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+        Score(pk).Should().Be(Score(reference!));
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+        matched.Location.Should().Be(enc.Location);
+        matched.Type.Should().Be(kind);
+        matched.Version.Should().Be(version);
+        pk.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+        string domain = kind == SlotType4.Grass ? "grass" : kind == SlotType4.Surf ? "surf" : "fishing";
+        audit.Any(line => line.Contains($"Gen4 {domain} dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
+        System.Console.WriteLine($"Gen4 HP public version={version} type={kind} mask={mask} hp={hp} score={Score(pk)} reference={Score(reference!)}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+    }
+
+    [Theory]
     [InlineData(Pt, true, 0)]
     [InlineData(Pt, true, 3)]
     [InlineData(Pt, false, 0)]

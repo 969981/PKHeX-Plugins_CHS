@@ -649,6 +649,11 @@ public static class APILegality
             // corresponding game families. Exact helpers still verify the
             // actual version, frame, criteria and fixed level; no evolution,
             // transfer or special slot is admitted.
+            // Showdown normalizes Hidden Power IV parity (31 -> 30).
+            // The opt-in highest-legal-IV strategy ranks perfect count and sum,
+            // not exact nonzero IV values. Restore its objective only for
+            // eligible native wild requests; leave strict and other paths alone.
+            var wildCriteria = GetGen4WildOptimumCriteria(requestedCriteria);
             bool bestGen4Grass = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() &&
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
@@ -656,12 +661,12 @@ public static class APILegality
                 grass.Type == SlotType4.Grass && grass.LevelMin == grass.LevelMax &&
                 grass.FixedBall == Ball.None && !grass.IsRerollMinimum31 &&
                 IsVerifiedGen4GrassSlot(grass) &&
-                requestedCriteria.IsSpecifiedIVsAll() &&
-                requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
-                requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
-                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                wildCriteria.IsSpecifiedIVsAll() &&
+                wildCriteria.IV_HP == 31 && wildCriteria.IV_DEF == 31 &&
+                wildCriteria.IV_SPA == 31 && wildCriteria.IV_SPD == 31 &&
+                (wildCriteria.IV_ATK == 31 && wildCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
-                 requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
+                 wildCriteria.IV_ATK is (0 or 31) && wildCriteria.IV_SPE is (0 or 31));
 
             // Narrow native Surf pilot: only tested ordinary locations.
             // Preserve all existing strict, transfer, seed and batch paths.
@@ -671,8 +676,8 @@ public static class APILegality
                 enc is EncounterSlot4 surf && IsNativeGen4SurfDestination(surf.Version, dest.Version) &&
                 surf.Species == set.Species && surf.Form == set.Form &&
                 IsVerifiedGen4SurfSlot(surf) &&
-                IsGen4SurfOptimumRequest(requestedCriteria) &&
-                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                IsGen4SurfOptimumRequest(wildCriteria) &&
+                (wildCriteria.IV_ATK == 31 && wildCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
             // Ordinary fishing pilot: audited native slots, preserve hard
@@ -682,8 +687,8 @@ public static class APILegality
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
                 enc is EncounterSlot4 fishing && IsNativeGen4SurfDestination(fishing.Version, dest.Version) &&
                 fishing.Species == set.Species && fishing.Form == set.Form &&
-                IsVerifiedGen4FishingSlot(fishing) && IsGen4SurfOptimumRequest(requestedCriteria) &&
-                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                IsVerifiedGen4FishingSlot(fishing) && IsGen4SurfOptimumRequest(wildCriteria) &&
+                (wildCriteria.IV_ATK == 31 && wildCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
@@ -714,16 +719,22 @@ public static class APILegality
                     : null;
                 if (bestGen4Grass && attempt == 0)
                     optimizedGen4 = set.Shiny
-                        ? TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, requestedCriteria, out _, out _);
+                        ? TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, tr, wildCriteria, out _, out _, out _)
+                        : wildCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(wildCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, wildCriteria, out _, out _)
+                            : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, wildCriteria, out _, out _);
                 if (bestGen4Surf && attempt == 0)
                     optimizedGen4 = set.Shiny
-                        ? TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                        ? TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, tr, wildCriteria, out _, out _, out _)
+                        : wildCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(wildCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, wildCriteria, out _, out _)
+                            : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, wildCriteria, out _, out _);
                 if (bestGen4Fishing && attempt == 0)
                     optimizedGen4 = set.Shiny
-                        ? TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                        ? TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, tr, wildCriteria, out _, out _, out _)
+                        : wildCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(wildCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, wildCriteria, out _, out _)
+                            : TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, tr, wildCriteria, out _, out _);
                 if ((bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
@@ -3211,6 +3222,26 @@ public static class APILegality
             if (!criteria.IsSpecifiedLevelRange() || criteria.IsSatisfiedLevelRange((byte)level))
                 return true;
         return false;
+    }
+
+    internal static EncounterCriteria GetGen4WildOptimumCriteria(EncounterCriteria criteria)
+    {
+        if (!MatchRequestedBuild || !RequiresRequestedNature() ||
+            ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.StrictRequestedIVs ||
+            !criteria.IsSpecifiedHiddenPower() || criteria.Mutations != 0 ||
+            criteria.Shiny != Shiny.Never ||
+            criteria.IV_HP is not (30 or 31) || criteria.IV_DEF is not (30 or 31) ||
+            criteria.IV_SPA is not (30 or 31) || criteria.IV_SPD is not (30 or 31) ||
+            criteria.IV_ATK is not (0 or 30 or 31) || criteria.IV_SPE is not (0 or 30 or 31) ||
+            ((criteria.IV_ATK == 0 || criteria.IV_SPE == 0) &&
+                ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes))
+            return criteria;
+        return criteria with
+        {
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)(criteria.IV_ATK == 0 ? 0 : 31),
+            IV_SPE = (sbyte)(criteria.IV_SPE == 0 ? 0 : 31),
+        };
     }
 
     private static bool IsGen4SurfOptimumRequest(EncounterCriteria criteria) =>
