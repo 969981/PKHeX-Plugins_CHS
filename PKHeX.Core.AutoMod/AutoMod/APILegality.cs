@@ -1832,6 +1832,81 @@ public static class APILegality
         return null;
     }
 
+    // Research-only Method J/K regular fixed-level grass encounters.
+    // The PID/IV relationship is Method 1, but the origin must also admit
+    // a valid J/K encounter frame. Do not use random fallback on a miss.
+    internal static PK4? TryGenerateGen4GrassMethodJKExact(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None ||
+            enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown ||
+            enc.Form != 0 || PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || !criteria.IsSpecifiedIVsAll() ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
+            return null;
+
+        CheckSearchBudget();
+        var pi = PersonalTable.HGSS[enc.Species];
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states,
+            (uint)criteria.IV_HP, (uint)criteria.IV_ATK, (uint)criteria.IV_DEF,
+            (uint)criteria.IV_SPA, (uint)criteria.IV_SPD, (uint)criteria.IV_SPE);
+        PK4? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            CheckSearchBudget();
+            searched++;
+            uint origin = LCRNG.Prev2(states[i]);
+            uint state = origin;
+            uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+            if (state != states[i] || ShinyUtil.GetIsShiny3(trainer.ID32, pid) != criteria.Shiny.IsShiny() ||
+                criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            byte gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+            int ability = (int)(pid & 1);
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender) ||
+                criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (!criteria.IsSatisfiedIVs(iv32) ||
+                criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+            if (!lead.IsValid)
+                continue;
+
+            // Only construct an unrestricted metadata template after a
+            // correlated frame is found. Never call the random exact-IV path.
+            template ??= enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var pk = (PK4)template.Clone();
+            pk.PID = pid;
+            pk.IV32 = iv32;
+            pk.Gender = gender;
+            pk.RefreshAbility(ability);
+            pk.MetLevel = pk.CurrentLevel = enc.LevelMin;
+            pk.ResetPartyStats();
+            pk.RefreshChecksum();
+            var la = new LegalityAnalysis(pk);
+            if (la.Valid && MethodFinder.Analyze(pk).Type == PIDType.Method_1 &&
+                la.EncounterOriginal is EncounterSlot4 matched &&
+                matched.Species == enc.Species && matched.Form == enc.Form &&
+                matched.Location == enc.Location && matched.Version == enc.Version &&
+                matched.Type == enc.Type && matched.LevelMin <= pk.MetLevel &&
+                matched.LevelMax >= pk.MetLevel)
+                return pk;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
