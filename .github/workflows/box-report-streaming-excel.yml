@@ -1,0 +1,55 @@
+name: Box report streaming Excel comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportGeneratorTests.StreamingExcel.cs'
+      - '.github/workflows/box-report-streaming-excel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [100000, 250000]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: ${{ matrix.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Compare full Excel pipelines with exact package parity
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          foreach ($repeat in 1..2) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            $order = if ($repeat -eq 1) { @('materialized','streaming') } else { @('streaming','materialized') }
+            foreach ($mode in $order) {
+              $env:BOX_REPORT_STREAMING_EXCEL = $mode
+              dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportGeneratorTests_BoundedStrings.ExtremeExcel_ValidateEveryRowAndStringReference' --logger 'console;verbosity=detailed'
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter '*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 4 -or @($rows.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw 'Incomplete comparison or package mismatch' }
+          $rows | Format-Table strategy,count,elapsed_ms,allocated_bytes,sampled_peak_working_set_bytes,rows,unique_strings,inline_refs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streaming-excel-${{ matrix.count }}
+          path: report-benchmarks
+          if-no-files-found: warn
