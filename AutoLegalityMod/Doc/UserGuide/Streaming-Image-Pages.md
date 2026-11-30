@@ -1,0 +1,5 @@
+# Streaming image report pages
+
+Set `BoxReportOptions.StreamImagePages = true` to opt into a numbered page set. Default false preserves historical image filenames and global layout. Each data page uses its own maximum generation field height, never exceeds the existing 8192-pixel/48 MiB conservative 32-bit bitmap limits, and displays its global successful-entry range. The optional separate summary image uses finalized global statistics. PNG/JPEG/BMP/GIF use the existing encoders. All pages are staged in a same-volume directory and published by directory rename on success; failure/cancellation removes staging when possible.
+
+Standalone image export consumes the input sequence once and retains at most one page of collected entries (plus the incoming entry). The renderer still caches shared resources; the limit is not a whole-process memory guarantee. Joint exports retain the existing full entry list. The option is not exposed in the UI yet. Page-local geometry and separate summary intentionally differ from the default global layout. CI checks bitmap bounds, cancellation, four formats, one-page card pixel parity, and 1000/6000-entry full lazy input.

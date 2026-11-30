@@ -58,6 +58,25 @@ jobs:
               $ref = if ($variant -eq 'baseline') { $baseline } else { 'HEAD' }
               git restore --source=$ref -- $source
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              if ($variant -eq 'baseline') {
+                # This historical source predates the streaming entry point. Adapt the
+                # current generator call to the historical materialized renderer.
+                $old = Get-Content -Raw $source
+                $end = $old.LastIndexOf('}')
+                if ($end -lt 0) { throw 'Invalid historical DOCX source' }
+                $bridge = @'
+          private void GenerateStreamingDocx(System.Collections.Generic.IEnumerable<PokemonReportEntry> entries,
+              string path, ReportSummary? summary, System.Action completed, System.Threading.CancellationToken cancellationToken)
+          {
+              var list = System.Linq.Enumerable.ToList(entries);
+              completed();
+              cancellationToken.ThrowIfCancellationRequested();
+              GenerateDOCX(list, path, summary);
+          }
+          '@
+                $old = $old.Insert($end, $bridge + [Environment]::NewLine)
+                Set-Content -Path $source -Value $old -Encoding utf8
+              }
               dotnet build AutoModTests/AutoModTests.csproj -c Release
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               $repeats[$variant]++

@@ -121,6 +121,9 @@ public class BoxReportOptions
     /// <summary>Image report file format / 图片报告文件格式</summary>
     public ImageReportFormat ImageFormat { get; set; } = ImageReportFormat.Png;
 
+    /// <summary>Stream image pages using page-local geometry and a separate global summary. Off preserves the historical layout.</summary>
+    public bool StreamImagePages { get; set; }
+
     /// <summary>Optional advanced report fields / 可选高级报告字段</summary>
     public ReportAdvancedFields AdvancedFields { get; set; }
 

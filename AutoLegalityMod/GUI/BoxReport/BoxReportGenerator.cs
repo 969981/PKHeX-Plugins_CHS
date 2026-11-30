@@ -256,6 +256,16 @@ public partial class BoxReportGenerator
                 return result;
             }
 
+            if (_options.ExportPNG && _options.StreamImagePages &&
+                !_options.ExportMarkdown && !_options.ExportExcel && !_options.ExportDOCX && !_options.ExportPDF)
+            {
+                GenerateStreamingImagePages(CollectEntries(), reportStem, summary,
+                    () => progress?.Report(80), result.GeneratedFiles, cancellationToken);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
             var entries = new List<PokemonReportEntry>();
             foreach (var entry in CollectEntries())
                 entries.Add(entry);
@@ -293,7 +303,10 @@ public partial class BoxReportGenerator
                     _ => "png",
                 };
                 var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
-                GenerateImagePages(entries, imagePath, summary, result.GeneratedFiles, cancellationToken);
+                if (_options.StreamImagePages)
+                    GenerateStreamingImagePages(entries, reportStem, summary, () => { }, result.GeneratedFiles, cancellationToken);
+                else
+                    GenerateImagePages(entries, imagePath, summary, result.GeneratedFiles, cancellationToken);
                 ReportFormatProgress();
             }
 
