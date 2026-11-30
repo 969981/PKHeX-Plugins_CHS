@@ -17,6 +17,7 @@ public sealed class SmogonSetGenerator
     public readonly string ShowdownSpeciesName;
     public readonly string Page;
     public readonly SmogonPageSource PageSource;
+    public readonly bool UsedStructuredCache;
     public readonly bool LetsGo;
     public readonly bool BDSP;
     public readonly List<string> SetFormat = [];
@@ -50,7 +51,9 @@ public sealed class SmogonSetGenerator
 
     public SmogonSetGenerator(PKM pk) : this(pk, false) { }
 
-    public SmogonSetGenerator(PKM pk, bool cacheOnly)
+    public SmogonSetGenerator(PKM pk, bool cacheOnly) : this(pk, cacheOnly, SmogonPageCache.Shared) { }
+
+    internal SmogonSetGenerator(PKM pk, bool cacheOnly, SmogonPageCache cache)
     {
         var baseURL = GetBaseURL(pk.GetType().Name);
         if (string.IsNullOrWhiteSpace(baseURL))
@@ -72,13 +75,31 @@ public sealed class SmogonSetGenerator
 
         // A shared URL may have different supported sets for different game formats.
         string key = $"{pk.GetType().Name}|{URL}";
+        if (cacheOnly)
+        {
+            var structured = cache.GetStructured(key, TryLoadStructured);
+            if (structured != SmogonPageSource.Unavailable)
+            {
+                Page = string.Empty; // no raw HTML needed on the structured path
+                PageSource = structured;
+                UsedStructuredCache = true;
+                return;
+            }
+        }
         var loaded = cacheOnly
-            ? SmogonPageCache.Shared.GetCached(key, TryLoadSetsFromPage)
-            : SmogonPageCache.Shared.GetOrFetch(key, () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
+            ? cache.GetCached(key, TryLoadSetsFromPage)
+            : cache.GetOrFetch(key, () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
         Page = loaded.Page;
         PageSource = loaded.Source;
         if (PageSource == SmogonPageSource.Unavailable)
             ClearSets();
+        else
+        {
+            var rows = new SmogonCachedSet[Sets.Count];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = new SmogonCachedSet(SetFormat[i], SetName[i], SetConfig[i], SetText[i]);
+            cache.StoreStructured(key, rows, loaded.FetchedUtc);
+        }
     }
 
     private static string GetShowdownName(string species, ReadOnlySpan<char> form)
@@ -93,6 +114,43 @@ public sealed class SmogonSetGenerator
         SetConfig.Clear();
         SetText.Clear();
         Sets.Clear();
+    }
+
+    private bool TryLoadStructured(SmogonCachedSet[] rows)
+    {
+        ClearSets();
+        try
+        {
+            foreach (var row in rows)
+            {
+                if (row is null || string.IsNullOrWhiteSpace(row.Format) ||
+                    string.IsNullOrWhiteSpace(row.Name) || string.IsNullOrWhiteSpace(row.Text) ||
+                    row.Config is null || IsIllegalFormat(row.Format) ||
+                    LetsGo != row.Format.StartsWith("LGPE", StringComparison.OrdinalIgnoreCase) ||
+                    BDSP != row.Format.StartsWith("BDSP", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearSets();
+                    return false;
+                }
+                var set = new ShowdownSet(row.Text);
+                if (set.Species == 0)
+                {
+                    ClearSets();
+                    return false;
+                }
+                SetFormat.Add(row.Format);
+                SetName.Add(row.Name);
+                SetConfig.Add(row.Config);
+                SetText.Add(row.Text);
+                Sets.Add(set);
+            }
+            return Sets.Count > 0;
+        }
+        catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or ArgumentException)
+        {
+            ClearSets();
+            return false;
+        }
     }
 
     private bool TryLoadSetsFromPage(string page)
