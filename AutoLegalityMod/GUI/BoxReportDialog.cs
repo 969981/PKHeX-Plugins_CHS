@@ -23,6 +23,9 @@ public partial class BoxReportDialog : Form
     private readonly CheckBox _chkAdvancedEncounter = new();
     private readonly CheckBox _chkAdvancedLegality = new();
     private readonly ComboBox _pdfStrategy = new();
+    private readonly ComboBox _reportPerformance = new();
+    private readonly NumericUpDown _pdfVolumeLimit = new();
+    private readonly Label _performanceHint = new();
     private readonly ProgressBar _exportProgress = new();
     private readonly Label _exportStatus = new();
     private CancellationTokenSource? _exportCancellation;
@@ -107,9 +110,63 @@ public partial class BoxReportDialog : Form
         GB_ImageOptions.Location = new Point(10, 178);
         formatPage.Controls.Add(GB_ImageOptions);
 
-        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage]);
+        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage, CreatePerformancePage()]);
         Controls.Add(tabs);
         tabs.BringToFront();
+    }
+
+    private TabPage CreatePerformancePage()
+    {
+        var page = new TabPage("性能") { Name = "TP_Performance", AutoScroll = true };
+        var layout = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+            AutoScroll = true, Padding = new Padding(10),
+        };
+        layout.Controls.Add(new Label { Text = "报告导出策略", AutoSize = true });
+        _reportPerformance.Name = "CB_ReportPerformance";
+        _reportPerformance.AccessibleName = "报告导出策略";
+        _reportPerformance.DropDownStyle = ComboBoxStyle.DropDownList;
+        _reportPerformance.Width = 330;
+        _reportPerformance.Items.Add(new ComboItem("兼容（保持原有输出，默认）", (int)ReportPerformanceProfile.Compatible));
+        _reportPerformance.Items.Add(new ComboItem("自动（大型报告允许分卷与磁盘流式）", (int)ReportPerformanceProfile.Automatic));
+        _reportPerformance.Items.Add(new ComboItem("低内存（始终使用可用流式模式）", (int)ReportPerformanceProfile.LowMemory));
+        layout.Controls.Add(_reportPerformance);
+        layout.Controls.Add(new Label { Text = "PDF 分卷条目上限（自动或低内存模式）", AutoSize = true, Margin = new Padding(3, 12, 3, 3) });
+        _pdfVolumeLimit.Name = "NUD_PdfVolumeLimit";
+        _pdfVolumeLimit.AccessibleName = "PDF 分卷条目上限";
+        _pdfVolumeLimit.Minimum = 100;
+        _pdfVolumeLimit.Maximum = 10000;
+        _pdfVolumeLimit.Increment = 100;
+        _pdfVolumeLimit.Value = ReportPerformancePolicy.DefaultPdfVolumeEntries;
+        _pdfVolumeLimit.Width = 120;
+        layout.Controls.Add(_pdfVolumeLimit);
+        _performanceHint.AutoSize = true;
+        _performanceHint.MaximumSize = new Size(465, 0);
+        _performanceHint.Margin = new Padding(3, 10, 3, 3);
+        layout.Controls.Add(_performanceHint);
+        _reportPerformance.SelectedIndexChanged += (_, _) => UpdatePerformanceHint();
+        _reportPerformance.SelectedIndex = 0;
+        page.Controls.Add(layout);
+        return page;
+    }
+
+    private ReportPerformanceProfile SelectedPerformanceProfile =>
+        _reportPerformance.SelectedItem is ComboItem item
+            ? (ReportPerformanceProfile)item.Value : ReportPerformanceProfile.Compatible;
+
+    private void UpdatePerformanceHint()
+    {
+        var mode = SelectedPerformanceProfile;
+        _pdfVolumeLimit.Enabled = mode != ReportPerformanceProfile.Compatible;
+        _performanceHint.Text = mode switch
+        {
+            ReportPerformanceProfile.Automatic =>
+                "达到阈值时启用低内存路径：PDF／图片 6,000 条，联合导出 25,000 条。联合流式需要 PDF 分卷及图片分页；可能生成独立文件夹和汇总文件。",
+            ReportPerformanceProfile.LowMemory =>
+                "选中的 PDF 将分卷，图片将逐页输出，联合报告将使用临时磁盘中间层。汇总文件独立保存；可能增加耗时和磁盘占用。PDF 布局使用低内存模式。",
+            _ => "保持原有 PDF 单文件、图片布局及联合导出行为。独立 Markdown、Excel、DOCX 仍使用现有流式优化。",
+        };
     }
 
     private static void ConfigureAdvancedCheckBox(CheckBox checkBox, string text, int y)
@@ -255,6 +312,7 @@ public partial class BoxReportDialog : Form
 
             // Build report options
             var options = BuildReportOptions();
+            ReportPerformancePolicy.Apply(options, SelectedPerformanceProfile, pkWithLocation.Count, (int)_pdfVolumeLimit.Value);
 
             var progress = new Progress<int>(value =>
             {
@@ -270,9 +328,10 @@ public partial class BoxReportDialog : Form
                 new BoxReportGenerator(options, outputFolder).GenerateReport(
                     pkWithLocation, sav, cancellation.Token, progress), cancellation.Token);
 
+            var fileText = $"\n生成文件 {result.GeneratedFiles.Count} 个。";
             var failureText = result.FailedCount > 0 ? $"\n失败 {result.FailedCount} 只。" : string.Empty;
             var warningText = result.Warnings.Count > 0 ? $"\n警告 {result.Warnings.Count} 条。" : string.Empty;
-            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{failureText}{warningText}\n导出目录: {outputFolder}",
+            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{fileText}{failureText}{warningText}\n导出目录: {outputFolder}",
                 "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             SetExporting(false);
