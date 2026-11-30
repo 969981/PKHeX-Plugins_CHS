@@ -28,6 +28,7 @@ public partial class BoxReportGenerator
     private MarkdownAssetCache? _markdownAssets;
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
+    internal bool DisableStreamingMarkdownForBenchmark { get; set; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
@@ -105,35 +106,57 @@ public partial class BoxReportGenerator
                 summary = collector.GenerateSummary(pkList, sav, countLegality: false);
             }
 
-            // Collect report entries with location info
-            var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
-            for (var index = 0; index < pkListWithLocation.Count; index++)
+            // A single collector is used in both paths. Only successful entries receive output indexes.
+            IEnumerable<PokemonReportEntry> CollectEntries()
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
-                try
+                for (var index = 0; index < pkListWithLocation.Count; index++)
                 {
-                    // Count every input slot even when detailed collection fails.
-                    // Reuse the same analysis for the entry rather than analyzing twice.
-                    ReportDataCollector.ReportLegalityResult? legality = null;
-                    if (summary != null)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
+                    PokemonReportEntry? entry = null;
+                    try
                     {
-                        legality = ReportDataCollector.AnalyzeLegality(pk);
-                        ReportDataCollector.CountLegality(summary, legality.Value);
+                        // Count every input slot even when detailed collection fails.
+                        ReportDataCollector.ReportLegalityResult? legality = null;
+                        if (summary != null)
+                        {
+                            legality = ReportDataCollector.AnalyzeLegality(pk);
+                            ReportDataCollector.CountLegality(summary, legality.Value);
+                        }
+                        entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources);
                     }
-                    var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources);
-                    entries.Add(entry);
-                }
-                catch (Exception ex)
-                {
-                    result.FailedCount++;
-                    result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
-                }
+                    catch (Exception ex)
+                    {
+                        result.FailedCount++;
+                        result.Failures.Add($"Species {(Species)pk.Species} (PID {pk.PID:X8}): {ex.Message}");
+                    }
+                    if (entry != null)
+                    {
+                        result.ProcessedCount++;
+                        yield return entry;
+                    }
 
-                progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
+                    progress?.Report((index + 1) * 80 / pkListWithLocation.Count);
+                }
             }
 
-            result.ProcessedCount = entries.Count;
+            // A Markdown-only report does not need to retain every fully collected entry.
+            // Keep the normal materialized path for joint exports and other formats.
+            if (_options.ExportMarkdown && !_options.ExportPDF && !_options.ExportDOCX &&
+                !_options.ExportExcel && !_options.ExportPNG && !DisableStreamingMarkdownForBenchmark)
+            {
+                var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
+                GenerateStreamingMarkdown(CollectEntries(), mdPath, summary, () => progress?.Report(80), cancellationToken);
+                markdownPublished = true;
+                result.GeneratedFiles.Add(mdPath);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
+            var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
+            foreach (var entry in CollectEntries())
+                entries.Add(entry);
             progress?.Report(80);
 
             var formatCount = (_options.ExportMarkdown ? 1 : 0) + (_options.ExportPNG ? 1 : 0) +
