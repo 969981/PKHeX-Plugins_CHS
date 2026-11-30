@@ -644,6 +644,9 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
+            if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4)
+                audit($"Gen4 dispatch eligibility={bestGen4Shiny} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+
             for (int attempt = 0; attempt < attempts; attempt++)
             {
                 if (InvocationExpired() || timer.Elapsed.TotalSeconds >= Timeout)
@@ -665,6 +668,8 @@ public static class APILegality
                 PK4? optimizedGen4 = bestGen4Shiny && attempt == 0
                     ? TryGenerateGen4StaticMethod1BestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
                     : null;
+                if (bestGen4Shiny && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                    before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
                 uint optimizedPID = optimized?.PID ?? optimizedGen4?.PID ?? 0;
@@ -779,6 +784,8 @@ public static class APILegality
                 }
 
                 var la = new LegalityAnalysis(pk);
+                if (optimizedGen4 is not null && Gen4ShinyDispatchAudit.Value is { } after)
+                    after($"Gen4 dispatch final valid={la.Valid} pid={pk.PID:X8} iv={(pk as PK4)?.IV32:X8} shiny={pk.IsShiny} sameID={pk.ID32 == optimizedID} match={la.EncounterOriginal} report={la.Report()}");
                 // The native strict route must preserve exact IVs and source
                 // attribution even after the common edit pipeline.
                 if (exactAntiX && (pk is not PK3 exactPk || exactPk.IsShiny ||
@@ -1667,6 +1674,9 @@ public static class APILegality
     // the entire domain is evaluated, and build outside any lock.
     private sealed record Gen4ShinyRawIndex(uint IdentityXor, uint[] IVs, int[] Scores);
     private static Gen4ShinyRawIndex? gen4ShinyRawIndex;
+    // Scoped diagnostic sink for the pilot's end-to-end regression. No
+    // production logging or trainer identity output unless a test opts in.
+    internal static readonly AsyncLocal<Action<string>?> Gen4ShinyDispatchAudit = new();
 
     internal static PK4? TryGenerateGen4StaticMethod1BestShinyIndexed(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out bool cacheHit, out bool usedIndex, out int pidKeys)
@@ -2491,7 +2501,8 @@ public static class APILegality
         {
             if (set.IVs[1] == 0 && pk.IV_ATK == 0)
                 score += 10_000;
-            if (set.IVs[5] == 0 && pk.IV_SPE == 0)
+            // IBattleTemplate IV storage is HP/Atk/Def/Spe/SpA/SpD.
+            if (set.IVs[3] == 0 && pk.IV_SPE == 0)
                 score += 10_000;
         }
 

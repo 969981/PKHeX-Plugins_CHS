@@ -1689,8 +1689,23 @@ public static class LivingDexFullSeriesTests
         var text = $"Mewtwo\nLevel: 70\nShiny: Yes\nModest Nature\nIVs: 31 HP / {atk} Atk / 31 Def / 31 SpA / 31 SpD / {spe} Spe\n~=Location=199";
         var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
         var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
-        var result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out var status, enc, sav, rejectFixedTrainer: true);
-        status.Should().Be(LegalizationResult.Regenerated, text);
+        // Capture the complete dispatch path, even when a candidate is
+        // rejected before being assigned to the public result.
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            foreach (var line in audit)
+                System.Console.WriteLine(line);
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
         result.Should().BeOfType<PK4>();
         var pk = (PK4)result;
         pk.ID32.Should().Be(sav.ID32);
