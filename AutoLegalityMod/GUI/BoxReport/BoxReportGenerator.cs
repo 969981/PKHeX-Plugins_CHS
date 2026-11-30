@@ -62,8 +62,10 @@ public partial class BoxReportGenerator
     {
         cancellationToken.ThrowIfCancellationRequested();
         _warnings.Clear();
+        _assetsFolder = null;
+        Directory.CreateDirectory(_outputFolder);
         var result = new BoxReportResult();
-        var reportStem = CreateReportStem(_outputFolder);
+        var reportStem = CreateReportStem();
 
         // Markdown references external asset files for sprites, held items, and ribbon icons.
         var needsMarkdownAssets = _options.ExportMarkdown &&
@@ -87,7 +89,7 @@ public partial class BoxReportGenerator
         }
 
         // Collect report entries with location info
-        var entries = new List<PokemonReportEntry>();
+        var entries = new List<PokemonReportEntry>(pkListWithLocation.Count);
         for (var index = 0; index < pkListWithLocation.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -124,7 +126,7 @@ public partial class BoxReportGenerator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var mdPath = Path.Combine(_outputFolder, $"{reportStem}.md");
-            GenerateMarkdown(entries, mdPath, reportStem, summary);
+            WriteReportFile(mdPath, tempPath => GenerateMarkdown(entries, tempPath, reportStem, summary), cancellationToken);
             result.GeneratedFiles.Add(mdPath);
             ReportFormatProgress();
         }
@@ -140,7 +142,7 @@ public partial class BoxReportGenerator
                 _ => "png",
             };
             var imagePath = Path.Combine(_outputFolder, $"{reportStem}.{imageExtension}");
-            GenerateImage(entries, imagePath, summary);
+            WriteReportFile(imagePath, tempPath => GenerateImage(entries, tempPath, summary), cancellationToken);
             result.GeneratedFiles.Add(imagePath);
             ReportFormatProgress();
         }
@@ -149,7 +151,7 @@ public partial class BoxReportGenerator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var pdfPath = Path.Combine(_outputFolder, $"{reportStem}.pdf");
-            GeneratePDF(entries, pdfPath, summary);
+            WriteReportFile(pdfPath, tempPath => GeneratePDF(entries, tempPath, summary), cancellationToken);
             result.GeneratedFiles.Add(pdfPath);
             ReportFormatProgress();
         }
@@ -158,7 +160,7 @@ public partial class BoxReportGenerator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
-            GenerateDOCX(entries, docxPath, summary);
+            WriteReportFile(docxPath, tempPath => GenerateDOCX(entries, tempPath, summary), cancellationToken);
             result.GeneratedFiles.Add(docxPath);
             ReportFormatProgress();
         }
@@ -167,16 +169,38 @@ public partial class BoxReportGenerator
         {
             cancellationToken.ThrowIfCancellationRequested();
             var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
-            GenerateExcel(entries, xlsxPath, summary);
+            WriteReportFile(xlsxPath, tempPath => GenerateExcel(entries, tempPath, summary), cancellationToken);
             result.GeneratedFiles.Add(xlsxPath);
             ReportFormatProgress();
         }
 
+        progress?.Report(100);
         result.Warnings.AddRange(_warnings);
         return result;
     }
 
-    private static string CreateReportStem(string outputFolder)
+    // Publish only complete files. Keep the temporary file on the same volume so
+    // rename does not require a second full-file copy.
+    internal static void WriteReportFile(string path, Action<string> write, CancellationToken cancellationToken = default)
+    {
+        var tempPath = Path.Combine(Path.GetDirectoryName(path) ?? string.Empty,
+            $".{Path.GetFileNameWithoutExtension(path)}.{Guid.NewGuid():N}.tmp{Path.GetExtension(path)}");
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            write(tempPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(tempPath, path);
+        }
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (IOException) { /* preserve the original export error */ }
+            catch (UnauthorizedAccessException) { /* preserve the original export error */ }
+        }
+    }
+
+    private static string CreateReportStem()
     {
         var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
         return $"report_{timestamp}_{Guid.NewGuid():N}";

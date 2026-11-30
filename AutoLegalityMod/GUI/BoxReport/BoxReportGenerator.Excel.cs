@@ -57,8 +57,8 @@ public partial class BoxReportGenerator
             }
         }
 
-        using var ms = new MemoryStream();
-        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
         {
             // [Content_Types].xml
             WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, images.Count > 0));
@@ -108,9 +108,6 @@ public partial class BoxReportGenerator
             // xl/workbook.xml
             WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
         }
-
-        ms.Seek(0, SeekOrigin.Begin);
-        File.WriteAllBytes(path, ms.ToArray());
     }
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)

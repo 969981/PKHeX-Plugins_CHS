@@ -13,49 +13,11 @@ using Xunit;
 namespace AutoModTests;
 
 /// <summary>
-/// Unit tests for the PDF export engine selection and generation logic.
-/// PDF 导出引擎选择及生成逻辑的单元测试。
+/// Unit tests for the QuestPDF generation and runtime availability.
+/// QuestPDF 生成及运行时可用性的单元测试。
 /// </summary>
 public class PdfEngineTests
 {
-    #region PdfEngine Enum Tests
-
-    [Fact]
-    public void PdfEngine_DefaultValue_ShouldBeQuestPDF()
-    {
-        var options = new BoxReportOptions();
-        options.PdfEngine.Should().Be(PdfEngine.QuestPDF);
-    }
-
-    [Fact]
-    public void PdfEngine_CanSetToPdfSharpCore()
-    {
-        var options = new BoxReportOptions { PdfEngine = PdfEngine.PdfSharpCore };
-        options.PdfEngine.Should().Be(PdfEngine.PdfSharpCore);
-    }
-
-    [Fact]
-    public void PdfEngine_CanSetToQuestPDF()
-    {
-        var options = new BoxReportOptions { PdfEngine = PdfEngine.QuestPDF };
-        options.PdfEngine.Should().Be(PdfEngine.QuestPDF);
-    }
-
-    [Fact]
-    public void PdfEngine_Enum_ShouldHaveTwoValues()
-    {
-        Enum.GetValues<PdfEngine>().Should().HaveCount(2);
-    }
-
-    [Fact]
-    public void PdfEngine_QuestPDF_ShouldBeDefaultEnumValue()
-    {
-        // QuestPDF should be 0 (first enum value = default)
-        ((int)PdfEngine.QuestPDF).Should().Be(0);
-    }
-
-    #endregion
-
     #region BoxReportOptions Tests
 
     [Fact]
@@ -64,40 +26,10 @@ public class PdfEngineTests
         var options = new BoxReportOptions();
 
         options.ExportPDF.Should().BeTrue("PDF should be the default export format");
-        options.NativePDF.Should().BeFalse("native PDF should be opt-in");
-        options.PdfEngine.Should().Be(PdfEngine.QuestPDF, "QuestPDF should be the default engine");
         options.ExportMarkdown.Should().BeFalse("Markdown should no longer be the default export format");
         options.IncludeBasicInfo.Should().BeTrue();
         options.IncludeSummary.Should().BeTrue();
         options.IncludeRibbons.Should().BeTrue("ribbons should be enabled by default");
-    }
-
-    [Fact]
-    public void BoxReportOptions_PdfSharpCoreNativeMode_ShouldBeIndependent()
-    {
-        var options = new BoxReportOptions
-        {
-            ExportPDF = true,
-            PdfEngine = PdfEngine.PdfSharpCore,
-            NativePDF = true,
-        };
-
-        options.PdfEngine.Should().Be(PdfEngine.PdfSharpCore);
-        options.NativePDF.Should().BeTrue();
-    }
-
-    [Fact]
-    public void BoxReportOptions_QuestPDFIgnoresNativePDF()
-    {
-        // When QuestPDF is selected, NativePDF setting is irrelevant
-        var options = new BoxReportOptions
-        {
-            ExportPDF = true,
-            PdfEngine = PdfEngine.QuestPDF,
-            NativePDF = true, // should be ignored by QuestPDF engine
-        };
-
-        options.PdfEngine.Should().Be(PdfEngine.QuestPDF);
     }
 
     #endregion
@@ -145,16 +77,16 @@ public class PdfEngineTests
     }
 
     [Fact]
-    public void QuestPdfSkia_NativeLibrary_ShouldBeLoadable()
+    public void questpdf_skia_NativeLibrary_ShouldBeLoadable()
     {
         // Verify the critical native library can be found by the runtime
-        var loaded = NativeLibrary.TryLoad("QuestPdfSkia", out var handle);
+        var loaded = NativeLibrary.TryLoad("questpdf_skia", typeof(QuestPDF.Settings).Assembly, null, out var handle);
         if (loaded)
             NativeLibrary.Free(handle);
 
         // If QuestPDF is available, the native lib must be loadable
         if (QuestPdfHelper.IsAvailable)
-            loaded.Should().BeTrue("QuestPdfSkia native library should be loadable when QuestPDF is available");
+            loaded.Should().BeTrue("questpdf_skia native library should be loadable when QuestPDF is available");
     }
 
     [Fact]
@@ -162,15 +94,15 @@ public class PdfEngineTests
     {
         // The test build output should contain runtimes/win-x64/native/
         var testDir = Path.GetDirectoryName(typeof(PdfEngineTests).Assembly.Location)!;
-        var rid = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "win-x64" : "win-x86";
+        var rid = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "win-x64", Architecture.Arm64 => "win-arm64", _ => "win-x86" };
         var nativeDir = Path.Combine(testDir, "runtimes", rid, "native");
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             Directory.Exists(nativeDir).Should().BeTrue(
                 $"native runtime directory should exist at {nativeDir}");
-            Directory.GetFiles(nativeDir, "QuestPdfSkia*").Should().NotBeEmpty(
-                "QuestPdfSkia native library should be deployed");
+            Directory.GetFiles(nativeDir, "questpdf_skia*").Should().NotBeEmpty(
+                "questpdf_skia native library should be deployed");
         }
     }
 
@@ -381,45 +313,6 @@ public class PdfEngineTests
 
     #endregion
 
-    #region Engine Routing Tests
-
-    [Fact]
-    public void PdfEngine_SwitchExpression_ShouldCoverAllValues()
-    {
-        // Verify each engine value maps to a distinct path
-        foreach (var engine in Enum.GetValues<PdfEngine>())
-        {
-            var label = engine switch
-            {
-                PdfEngine.QuestPDF => "QuestPDF",
-                PdfEngine.PdfSharpCore => "PdfSharpCore",
-                _ => throw new ArgumentOutOfRangeException(),
-            };
-            label.Should().NotBeNullOrEmpty();
-        }
-    }
-
-    [Theory]
-    [InlineData(PdfEngine.QuestPDF, false)]
-    [InlineData(PdfEngine.QuestPDF, true)]
-    [InlineData(PdfEngine.PdfSharpCore, false)]
-    [InlineData(PdfEngine.PdfSharpCore, true)]
-    public void BoxReportOptions_AllEngineCombinations_ShouldBeValid(PdfEngine engine, bool nativePdf)
-    {
-        var options = new BoxReportOptions
-        {
-            ExportPDF = true,
-            PdfEngine = engine,
-            NativePDF = nativePdf,
-        };
-
-        options.ExportPDF.Should().BeTrue();
-        options.PdfEngine.Should().Be(engine);
-        options.NativePDF.Should().Be(nativePdf);
-    }
-
-    #endregion
-
     #region Fallback Behavior Tests
 
     [Fact]
@@ -457,27 +350,6 @@ public class PdfEngineTests
         {
             if (File.Exists(tempPath))
                 File.Delete(tempPath);
-        }
-    }
-
-    [Fact]
-    public void BoxReportOptions_WhenQuestPdfUnavailable_ShouldDefaultToPdfSharpCore()
-    {
-        // Simulate the scenario where QuestPDF is selected but unavailable
-        var options = new BoxReportOptions
-        {
-            ExportPDF = true,
-            PdfEngine = PdfEngine.QuestPDF,
-        };
-
-        // The routing logic should check QuestPdfHelper.IsAvailable
-        // If unavailable, it falls back to PdfSharpCore
-        if (!QuestPdfHelper.IsAvailable)
-        {
-            // This is the expected runtime behavior: QuestPDF selected but
-            // GeneratePDF() should fall back without throwing
-            options.PdfEngine.Should().Be(PdfEngine.QuestPDF,
-                "the option itself doesn't change; the routing handles fallback");
         }
     }
 
@@ -556,13 +428,13 @@ public class PdfEngineTests
     {
         // Verify that ALL native libraries QuestPDF needs can be loaded
         var testDir = Path.GetDirectoryName(typeof(PdfEngineTests).Assembly.Location)!;
-        var rid = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "win-x64" : "win-x86";
+        var rid = RuntimeInformation.ProcessArchitecture switch { Architecture.X64 => "win-x64", Architecture.Arm64 => "win-arm64", _ => "win-x86" };
         var nativeDir = Path.Combine(testDir, "runtimes", rid, "native");
 
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || !Directory.Exists(nativeDir))
             return;
 
-        var criticalLibs = new[] { "QuestPdfSkia.dll", "qpdf.dll", "zlib1.dll" };
+        var criticalLibs = new[] { "questpdf_skia.dll", "questpdf_qpdf.dll" };
         foreach (var lib in criticalLibs)
         {
             var libPath = Path.Combine(nativeDir, lib);

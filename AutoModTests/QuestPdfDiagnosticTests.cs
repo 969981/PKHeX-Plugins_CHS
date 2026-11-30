@@ -55,13 +55,13 @@ public class QuestPdfDiagnosticTests(ITestOutputHelper output)
         foreach (var f in Directory.GetFiles(pluginDir!, "*.dll"))
             output.WriteLine($"  {Path.GetFileName(f)} ({new FileInfo(f).Length} bytes)");
 
-        // 6. Try to manually load QuestPdfSkia
+        // 6. Try to manually load questpdf_skia
         string[] searchPaths = Directory.Exists(nativeDir)
             ? [nativeDir, pluginDir!]
             : [pluginDir!];
 
         output.WriteLine("=== Attempting manual native library loading ===");
-        string[] libs = ["libwinpthread-1", "libgcc_s_seh-1", "libstdc++-6", "zlib1", "qpdf", "QuestPdfSkia"];
+        string[] libs = ["questpdf_qpdf", "questpdf_skia"];
         foreach (var lib in libs)
         {
             bool loaded = false;
@@ -73,6 +73,8 @@ public class QuestPdfDiagnosticTests(ITestOutputHelper output)
                 {
                     loaded = NativeLibrary.TryLoad(path, out var handle);
                     output.WriteLine($"  → NativeLibrary.TryLoad result: {loaded} (handle: 0x{handle:X})");
+                    if (loaded)
+                        NativeLibrary.Free(handle);
                     break;
                 }
             }

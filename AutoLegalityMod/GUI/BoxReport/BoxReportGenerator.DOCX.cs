@@ -79,8 +79,8 @@ public partial class BoxReportGenerator
 
         // Generate DOCX using Open XML structure
         // DOCX is a ZIP file containing XML files
-        using var ms2 = new MemoryStream();
-        using (var archive = new System.IO.Compression.ZipArchive(ms2, System.IO.Compression.ZipArchiveMode.Create, true))
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create))
         {
             // [Content_Types].xml
             var contentTypesEntry = archive.CreateEntry("[Content_Types].xml");
@@ -127,9 +127,6 @@ public partial class BoxReportGenerator
                 writer.Write(GetDocxStyles());
             }
         }
-
-        ms2.Seek(0, SeekOrigin.Begin);
-        File.WriteAllBytes(path, ms2.ToArray());
     }
 
     private void AddDocxImage(

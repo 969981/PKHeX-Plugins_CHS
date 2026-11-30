@@ -9,39 +9,23 @@ namespace AutoModPlugins.GUI;
 /// Helper to safely probe QuestPDF availability at runtime.
 /// QuestPDF is excluded from Costura embedding so that PKHeX's PluginLoadContext
 /// can load it directly. PluginLoadContext.LoadUnmanagedDll() + deps.json then
-/// handles native library resolution (QuestPdfSkia.dll etc.) automatically.
+/// handles native library resolution (questpdf_skia.dll etc.) automatically.
 /// This helper probes whether QuestPDF initialized successfully and caches the result.
 /// 安全探测 QuestPDF 运行时可用性的辅助类。
 /// </summary>
 internal static class QuestPdfHelper
 {
-    private static bool? _available;
-    private static string? _unavailableReason;
+    private static readonly Lazy<(bool Available, string? Reason)> Availability = new(Probe);
 
-    /// <summary>
-    /// Returns <c>true</c> if QuestPDF can be used in the current runtime environment.
-    /// 返回 QuestPDF 在当前运行时环境中是否可用。
-    /// </summary>
-    internal static bool IsAvailable
-    {
-        get
-        {
-            if (_available.HasValue)
-                return _available.Value;
-            Probe();
-            return _available!.Value;
-        }
-    }
+    internal static bool IsAvailable => Availability.Value.Available;
 
-    /// <summary>
-    /// Human-readable reason why QuestPDF is unavailable, or <c>null</c> if available.
-    /// QuestPDF 不可用的可读原因，可用时为 <c>null</c>。
-    /// </summary>
-    internal static string? UnavailableReason => _available.HasValue ? _unavailableReason : null;
+    internal static string? UnavailableReason => Availability.IsValueCreated ? Availability.Value.Reason : null;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Probe()
+    private static (bool Available, string? Reason) Probe()
     {
+        bool available;
+        string? reason;
         var log = new StringBuilder();
         log.AppendLine($"=== QuestPdfHelper Diagnostic Log ({DateTime.Now:yyyy-MM-dd HH:mm:ss}) ===");
         log.AppendLine($"Runtime: {Environment.Version}");
@@ -87,14 +71,14 @@ internal static class QuestPdfHelper
             log.AppendLine("--- Attempting QuestPDF initialization ---");
             InitializeQuestPdf();
 
-            _available = true;
-            _unavailableReason = null;
+            available = true;
+            reason = null;
             log.AppendLine("[OK] QuestPDF initialized successfully!");
         }
         catch (TypeInitializationException ex)
         {
-            _available = false;
-            _unavailableReason = $"QuestPDF native library initialization failed: {ex.InnerException?.Message ?? ex.Message}";
+            available = false;
+            reason = $"QuestPDF native library initialization failed: {ex.InnerException?.Message ?? ex.Message}";
             log.AppendLine($"[ERROR] TypeInitializationException: {ex.InnerException?.Message ?? ex.Message}");
             if (ex.InnerException?.InnerException != null)
                 log.AppendLine($"[ERROR] Inner.Inner: {ex.InnerException.InnerException.Message}");
@@ -102,15 +86,15 @@ internal static class QuestPdfHelper
         }
         catch (DllNotFoundException ex)
         {
-            _available = false;
-            _unavailableReason = $"QuestPDF native library not found: {ex.Message}";
+            available = false;
+            reason = $"QuestPDF native library not found: {ex.Message}";
             log.AppendLine($"[ERROR] DllNotFoundException: {ex.Message}");
             LogCosturaWarning(log);
         }
         catch (Exception ex)
         {
-            _available = false;
-            _unavailableReason = $"QuestPDF unavailable: {ex.GetType().Name}: {ex.Message}";
+            available = false;
+            reason = $"QuestPDF unavailable: {ex.GetType().Name}: {ex.Message}";
             log.AppendLine($"[ERROR] {ex.GetType().Name}: {ex.Message}");
         }
 
@@ -125,6 +109,7 @@ internal static class QuestPdfHelper
             }
         }
         catch { /* ignore logging failures */ }
+        return (available, reason);
     }
 
     private static void LogCosturaWarning(StringBuilder log)
