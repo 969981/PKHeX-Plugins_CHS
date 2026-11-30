@@ -1432,7 +1432,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             Assert.Equal(252, result.EV_DEF);
             Assert.Equal(4, result.EV_SPD);
             Assert.Equal(Nature.Bold, result.StatAlignment);
-            Assert.Equal(source.IVs, result.IVs);
+            for (int stat = 0; stat < 6; stat++)
+                Assert.Equal(source.GetIV(stat), result.GetIV(stat));
             Assert.Equal(source.PID, result.PID);
             Assert.Equal(source.EncryptionConstant, result.EncryptionConstant);
             Assert.Equal(source.ID32, result.ID32);
