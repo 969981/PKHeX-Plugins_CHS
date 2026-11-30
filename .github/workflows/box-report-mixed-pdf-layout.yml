@@ -1,0 +1,79 @@
+name: Box report mixed PDF layout comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-mixed-pdf-layout.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-mixed-layouts:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: pdf
+      BOX_REPORT_MODE: pipeline
+      BOX_REPORT_FIXTURE: mixed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build once
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Measure mixed generation PDF layouts in fresh processes
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'mixed-pdf-layout-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          $layouts = @('Normal', 'Lazy', 'LazyWithCache')
+          foreach ($repeat in 1..3) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            foreach ($count in @(1000, 6000)) {
+              $env:BOX_REPORT_COUNT = "$count"
+              foreach ($offset in 0..2) {
+                $layout = $layouts[($repeat - 1 + $offset) % 3]
+                $env:BOX_REPORT_PDF_LAYOUT = $layout
+                dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                $csv = Join-Path $env:BOX_REPORT_RESULTS "pdf-pipeline-$count-$layout-$repeat.csv"
+                if (!(Test-Path $csv)) { throw "Missing result $csv" }
+                Get-Content $csv
+              }
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter 'pdf-pipeline-*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 18) { throw "Expected 18 results, got $($rows.Count)" }
+          $rows | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'all.csv') -NoTypeInformation
+          $summary = foreach ($group in ($rows | Group-Object count,layout)) {
+            $g = @($group.Group)
+            if ($g.Count -ne 3) { throw "Expected 3 repeats for $($group.Name)" }
+            $ms = @($g | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
+            $peak = @($g | ForEach-Object { [long]$_.sampled_peak_working_set_bytes } | Sort-Object)
+            $alloc = @($g | ForEach-Object { [long]$_.managed_allocated_bytes } | Sort-Object)
+            $size = @($g | ForEach-Object { [long]$_.file_bytes } | Sort-Object)
+            [pscustomobject]@{
+              count = $g[0].count
+              layout = $g[0].layout
+              median_ms = $ms[1]
+              median_peak_bytes = $peak[1]
+              max_peak_bytes = $peak[2]
+              median_allocated_bytes = $alloc[1]
+              median_file_bytes = $size[1]
+              all_sampled_peaks_under_300_mib = ($peak[2] -le (300 * 1MB))
+            }
+          }
+          $summary | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'summary.csv') -NoTypeInformation
+          $summary | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mixed-pdf-layout-benchmarks
+          path: mixed-pdf-layout-benchmarks
+          if-no-files-found: warn
