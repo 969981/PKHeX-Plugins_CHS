@@ -1510,6 +1510,66 @@ public static class APILegality
         return null; // no multi-stat deficit search in this bounded pilot
     }
 
+    // Research-only Gen4 pilot for ordinary genderless static Method 1
+    // encounters. Exclude roaming, eggs, fixed nature, forced shiny chains,
+    // Pokewalker, and special fateful gifts. No random retry on a miss.
+    internal static PK4? TryGenerateGen4StaticMethod1Exact(IEncounterable encounter, ITrainerInfo trainer,
+        EncounterCriteria criteria, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterStatic4 enc || enc.IsEgg || enc.IsRoaming ||
+            enc.FatefulEncounter || enc.Species == (ushort)Species.Pichu ||
+            enc.Shiny == Shiny.Always || enc.Nature != Nature.Random ||
+            trainer.Generation != 4 || !criteria.IsSpecifiedIVsAll() ||
+            enc.Shiny == Shiny.Never && criteria.Shiny.IsShiny())
+            return null;
+        var pi = PersonalTable.HGSS[enc.Species];
+        if (pi.Gender != 255)
+            return null;
+
+        CheckSearchBudget();
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states,
+            (uint)criteria.IV_HP, (uint)criteria.IV_ATK, (uint)criteria.IV_DEF,
+            (uint)criteria.IV_SPA, (uint)criteria.IV_SPD, (uint)criteria.IV_SPE);
+        PK4? template = null;
+        for (int i = 0; i < count; i++)
+        {
+            CheckSearchBudget();
+            searched++;
+            uint state = LCRNG.Prev2(states[i]);
+            uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+            if (state != states[i] || ShinyUtil.GetIsShiny3(trainer.ID32, pid) != criteria.Shiny.IsShiny() ||
+                criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                continue;
+            var gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+            int ability = (int)(pid & 1);
+            if (criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(gender) ||
+                criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility(ability))
+                continue;
+            uint iv32 = ClassicEraRNG.GetSequentialIVs(ref state);
+            if (!criteria.IsSatisfiedIVs(iv32) ||
+                criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
+                continue;
+            template ??= enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var pk = (PK4)template.Clone();
+            pk.PID = pid;
+            pk.IV32 = iv32;
+            pk.Gender = gender;
+            pk.RefreshAbility(ability);
+            pk.ResetPartyStats();
+            pk.RefreshChecksum();
+            var la = new LegalityAnalysis(pk);
+            if (la.Valid && MethodFinder.Analyze(pk).Type == PIDType.Method_1 &&
+                la.EncounterOriginal is EncounterStatic4 matched &&
+                matched.Species == enc.Species && matched.Location == enc.Location &&
+                matched.Level == enc.Level && matched.Form == enc.Form &&
+                !matched.IsEgg && !matched.IsRoaming)
+                return pk;
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
