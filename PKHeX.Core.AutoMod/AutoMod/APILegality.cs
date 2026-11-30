@@ -1928,6 +1928,22 @@ public static class APILegality
     public static PKM? TryChangeNativeGen4GrassAttributes(PKM source, bool shiny, Nature nature, int gender, out int searched) =>
         TryChangeNativeGen4WildAttributesClosest(source, shiny, nature, gender, 0, out _, out searched);
 
+    // Only called after the original source passed LegalityAnalysis.
+    // Evolution is resolved by that analysis, not a guessed species mapping.
+    // This initial domain requires the same gender ratio and single base
+    // forms, so encounter PID gender and current PID gender agree.
+    internal static bool IsNativeGen4HistoricalSpeciesCompatible(PK4 source, EncounterSlot4 enc)
+    {
+        if (source.Species == enc.Species)
+            return source.Form == enc.Form;
+        if (source.Form != 0 || enc.Form != 0 || source.Species == (ushort)Species.Unown ||
+            enc.Species == (ushort)Species.Unown)
+            return false;
+        var current = PersonalTable.HGSS[source.Species];
+        var caught = PersonalTable.HGSS[enc.Species];
+        return current.FormCount == 1 && caught.FormCount == 1 && current.Gender == caught.Gender;
+    }
+
     public static PKM? TryChangeNativeGen4WildAttributesClosest(PKM source, bool shiny, Nature nature, int gender,
         int maxDistance, out int patterns, out int searched)
     {
@@ -1939,7 +1955,7 @@ public static class APILegality
             return null;
         var original = new LegalityAnalysis(source);
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
-            source.Species != enc.Species || source.Form != enc.Form ||
+            !IsNativeGen4HistoricalSpeciesCompatible(pk4, enc) ||
             source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
             (enc.Type != SlotType4.Grass && !IsOrdinaryGen4WaterAttributeSlot(enc)))
             return null;
@@ -2192,7 +2208,7 @@ public static class APILegality
         {
             if (original.EncounterOriginal is not EncounterSlot4 slot || method != PIDType.Method_1 ||
                 slot.FixedBall != Ball.None ||
-                slot.IsRerollMinimum31 || source.Species != slot.Species || source.Form != slot.Form ||
+                slot.IsRerollMinimum31 || !IsNativeGen4HistoricalSpeciesCompatible((PK4)source, slot) ||
                 source.MetLevel < slot.LevelMin || source.MetLevel > slot.LevelMax ||
                 slot.Form != 0 || slot.Species == (ushort)Species.Unown ||
                 PersonalTable.HGSS[slot.Species].FormCount > 1)
@@ -2720,7 +2736,8 @@ public static class APILegality
                 pk.RefreshAbility(ability);
                 if (nativeSource is null)
                     pk.MetLevel = pk.CurrentLevel = level;
-                else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.MetLevel != level)
+                else if (pk.Species != nativeSource.Species || pk.Ability != nativeSource.Ability ||
+                    pk.AbilityNumber != nativeSource.AbilityNumber || pk.Form != nativeSource.Form || pk.MetLevel != level)
                     continue;
                 pk.ResetPartyStats();
                 pk.RefreshChecksum();
