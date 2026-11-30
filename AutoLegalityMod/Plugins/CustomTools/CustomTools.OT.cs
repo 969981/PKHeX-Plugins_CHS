@@ -87,8 +87,20 @@ public partial class CustomTools
             allowClosestIV = mode == DialogResult.Yes;
         }
 
-        var (successCount, totalCount, unchangedCount, protectedCount) =
-            ReplaceAllPokemonOT(sav, trainerData, allowClosestIV, out int ivAdjustedCount);
+        var plan = ShowOTBatchProgress(sav, trainerData, allowClosestIV);
+        if (plan is null)
+            return;
+        if (!ReferenceEquals(SaveFileEditor.SAV, sav) || !TryCommitOTBatch(sav, plan))
+        {
+            WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次自ID结果，请重新执行。");
+            return;
+        }
+
+        int successCount = plan.Changes.Count;
+        int totalCount = plan.TotalCount;
+        int unchangedCount = plan.UnchangedCount;
+        int protectedCount = plan.ProtectedCount;
+        int ivAdjustedCount = plan.IVAdjustedCount;
 
         if (successCount > 0)
             SaveFileEditor.ReloadSlots();

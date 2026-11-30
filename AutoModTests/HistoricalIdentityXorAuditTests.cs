@@ -510,4 +510,51 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         output.WriteLine($"CT-016 historical actual-save count={total} nativeCapacity={capacity} written={written} adjusted={ivChanges} elapsedMs={batchMs:F3}");
     }
+
+    [Fact]
+    public void HistoricalIdentityStagedBatchCancellationAndStaleSlotGuard()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var save = BlankSaveFile.Get(GameVersion.E, "ALM");
+        var originalTrainer = new SimpleTrainerInfo(GameVersion.E)
+        {
+            OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2
+        };
+        var enc = new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 };
+        var source = enc.ConvertToPKM(originalTrainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var target = new CustomTools.TrainerData
+        {
+            OT = "Alice", TID16 = source.TID16, SID16 = source.SID16,
+            Gender = source.OriginalTrainerGender, Language = source.Language
+        };
+        save.SetBoxSlotAtIndex(source.Clone(), 0);
+        save.SetBoxSlotAtIndex(source.Clone(), 1);
+        byte[] before0 = save.GetBoxSlotAtIndex(0).Data.ToArray();
+        byte[] before1 = save.GetBoxSlotAtIndex(1).Data.ToArray();
+        using var cancellation = new System.Threading.CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => CustomTools.PrepareOTBatch(
+            save.Clone(), target, false, cancellation.Token));
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+
+        var plan = CustomTools.PrepareOTBatch(save.Clone(), target, false, System.Threading.CancellationToken.None);
+        Assert.Equal(2, plan.Changes.Count);
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal(before1, save.GetBoxSlotAtIndex(1).Data.ToArray());
+        save.SetBoxSlotAtIndex(save.BlankPKM, 1);
+        Assert.False(CustomTools.TryCommitOTBatch(save, plan));
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal((ushort)0, save.GetBoxSlotAtIndex(1).Species);
+        save.SetBoxSlotAtIndex(source.Clone(), 1);
+        Assert.True(CustomTools.TryCommitOTBatch(save, plan));
+        for (int i = 0; i < 2; i++)
+        {
+            var written = save.GetBoxSlotAtIndex(i);
+            Assert.Equal(target.OT, written.OriginalTrainerName);
+            Assert.True(new LegalityAnalysis(written).Valid);
+        }
+    }
 }
