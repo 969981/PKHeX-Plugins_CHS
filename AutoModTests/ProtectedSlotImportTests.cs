@@ -37,6 +37,50 @@ public static class ProtectedSlotImportTests
         Assert.Equal((ushort)Species.Pikachu, written.Species);
         Assert.True(new LegalityAnalysis(written).Valid);
     }
+    [Theory]
+    [InlineData(GameVersion.D, GameVersion.P, true)]
+    [InlineData(GameVersion.HG, GameVersion.SS, true)]
+    [InlineData(GameVersion.B, GameVersion.W, true)]
+    [InlineData(GameVersion.B2, GameVersion.W2, true)]
+    [InlineData(GameVersion.X, GameVersion.Y, true)]
+    [InlineData(GameVersion.OR, GameVersion.AS, true)]
+    [InlineData(GameVersion.SN, GameVersion.MN, true)]
+    [InlineData(GameVersion.US, GameVersion.UM, true)]
+    [InlineData(GameVersion.Pt, GameVersion.Pt, true)]
+    [InlineData(GameVersion.B, GameVersion.B2, false)]
+    [InlineData(GameVersion.SN, GameVersion.US, false)]
+    [InlineData(GameVersion.Any, GameVersion.Any, false)]
+    public static void CustomToolsRecognizesHistoricalPairs(GameVersion left, GameVersion right, bool expected)
+    {
+        Assert.Equal(expected, AutoModPlugins.CustomTools.IsSameVersionPair(left, right));
+        Assert.Equal(expected, AutoModPlugins.CustomTools.IsSameVersionPair(right, left));
+    }
+
+    [Fact]
+    public static void BoxRepairAndOTRespectLockedBattleTeamSlots()
+    {
+        var save = (SAV8SWSH)BlankSaveFile.Get(GameVersion.SW, "ALM");
+        var existing = EntityBlank.GetBlank(save);
+        existing.Species = (ushort)Species.Bulbasaur;
+        existing.RefreshChecksum();
+        save.SetBoxSlotAtIndex(existing, 0);
+        save.TeamIndexes.ClearBattleTeams();
+        save.TeamIndexes.TeamSlots[0] = 0;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        Assert.True(save.IsBoxSlotOverwriteProtected(0));
+        var before = FirstSlotBytes(save);
+
+        Assert.Equal(0, save.LegalizeBox(0));
+        var result = AutoModPlugins.CustomTools.ReplaceAllPokemonOT(save,
+            new AutoModPlugins.CustomTools.TrainerData
+            {
+                OT = "Other", TID16 = 123, SID16 = 456, Language = save.Language, Gender = save.Gender
+            });
+        Assert.Equal(0, result.successCount);
+        Assert.Equal(1, result.protectedCount);
+        Assert.Equal(before, FirstSlotBytes(save));
+    }
+
     private static byte[] FirstSlotBytes(SaveFile save)
     {
         byte[] box = save.GetBoxBinary(0);

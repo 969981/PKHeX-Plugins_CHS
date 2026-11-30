@@ -43,6 +43,16 @@ public static class Legalizer
         var result = almres.Status;
         return result == LegalizationResult.VersionMismatch ? throw new MissingMethodException("PKHeX and Plugins have a version mismatch") : almres.Created;
     }
+    // Batch repair must never accept an Easter egg or another best-effort failure.
+    internal static PKM? TryRegenerateForRepair(this ITrainerInfo tr, PKM pk, LegalityAnalysis la)
+    {
+        var set = new RegenTemplate(pk, pk.Format);
+        var result = tr.TryAPIConvert(set, pk, la.EncounterOriginal);
+        if (result.Status == LegalizationResult.VersionMismatch)
+            throw new MissingMethodException("PKHeX and Plugins have a version mismatch");
+        return result.Status == LegalizationResult.Regenerated ? result.Created : null;
+    }
+
     /// <summary>
     /// Tries to regenerate the <see cref="pk"/> into a valid pkm. For Blazor WASM.
     /// </summary>

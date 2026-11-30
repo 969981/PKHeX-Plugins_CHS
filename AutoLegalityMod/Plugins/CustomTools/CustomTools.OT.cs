@@ -70,17 +70,20 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var (successCount, totalCount) = ReplaceAllPokemonOT(sav, trainerData);
+        var (successCount, totalCount, unchangedCount, protectedCount) = ReplaceAllPokemonOT(sav, trainerData);
 
-        SaveFileEditor.ReloadSlots();
+        if (successCount > 0)
+            SaveFileEditor.ReloadSlots();
 
-        WinFormsUtil.Alert($"自ID替换完成！\n成功替换了 {successCount}/{totalCount} 只宝可梦。");
+        WinFormsUtil.Alert($"自ID替换完成！\n成功替换：{successCount}\n已匹配目标ID：{unchangedCount}\n受保护槽位：{protectedCount}\n未能替换：{totalCount - successCount - unchangedCount - protectedCount}\n有效个体：{totalCount}");
     }
 
-    private static (int successCount, int totalCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
+    internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(SaveFile sav, TrainerData trainerData)
     {
         int successCount = 0;
         int totalCount = 0;
+        int unchangedCount = 0;
+        int protectedCount = 0;
 
         System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
 
@@ -93,6 +96,19 @@ public partial class CustomTools
                     continue;
 
                 totalCount++;
+                if (sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
+                {
+                    protectedCount++;
+                    continue;
+                }
+
+                if (pk.OriginalTrainerName == trainerData.OT && pk.TID16 == trainerData.TID16 &&
+                    pk.SID16 == trainerData.SID16 && pk.OriginalTrainerGender == trainerData.Gender &&
+                    pk.Language == trainerData.Language)
+                {
+                    unchangedCount++;
+                    continue;
+                }
 
                 var replaced = TryReplaceOT(pk, trainerData, sav);
                 if (replaced != null)
@@ -103,7 +119,7 @@ public partial class CustomTools
             }
         }
 
-        return (successCount, totalCount);
+        return (successCount, totalCount, unchangedCount, protectedCount);
     }
 
     private static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav)
@@ -116,7 +132,7 @@ public partial class CustomTools
 
         foreach (var clearTracker in GetTrackerProcessingModes(pk, sav))
         {
-            if (IsSameVersionPair(pk, sav))
+            if (IsSameVersionPair(pk, sav) || pk.Version == sav.Version)
             {
                 var keepVersionResult = TryReplaceKeepVersion(pk, trainerData, sav, clearTracker);
                 if (keepVersionResult != null)
@@ -127,6 +143,9 @@ public partial class CustomTools
                 }
             }
 
+            // The same-version candidate was already evaluated above.
+            if (pk.Version == sav.Version)
+                continue;
             var withVersionResult = TryReplaceWithVersion(pk, trainerData, sav, clearTracker);
             if (withVersionResult != null)
             {
@@ -141,89 +160,38 @@ public partial class CustomTools
     }
 
     private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
-    {
-        var clone = pk.Clone();
-
-        if (clearTracker && clone is IHomeTrack ht)
-        {
-            ht.Tracker = 0;
-            System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
-        }
-
-        bool isMysteryGift = clone.FatefulEncounter;
-        if (!isMysteryGift)
-        {
-            clone.Language = trainerData.Language;
-        }
-
-        clone.Version = sav.Version;
-
-        ApplyTrainerInfo(clone, trainerData);
-
-        if (!pk.IsNicknamed)
-            clone.ClearNickname();
-
-        clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
-
-        ClearHandlerInfo(clone);
-        ResetHandlerMemories(clone);
-
-        if (pk.IsShiny)
-        {
-            clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
-        }
-
-        clone.RefreshChecksum();
-
-        var la = new LegalityAnalysis(clone);
-        if (la.Valid)
-        {
-            return clone;
-        }
-
-        return null;
-    }
+        => TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: true);
 
     private static PKM? TryReplaceKeepVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
+        => TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: false);
+
+    private static PKM? TryReplaceCandidate(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker, bool changeVersion)
     {
         var clone = pk.Clone();
-
         if (clearTracker && clone is IHomeTrack ht)
-        {
             ht.Tracker = 0;
-            System.Diagnostics.Debug.WriteLine($"清除追踪码: {pk.Species}");
-        }
 
-        bool isMysteryGift = clone.FatefulEncounter;
-        if (!isMysteryGift)
-        {
+        if (!clone.FatefulEncounter)
             clone.Language = trainerData.Language;
-        }
+        if (changeVersion)
+            clone.Version = sav.Version;
 
         ApplyTrainerInfo(clone, trainerData);
-
         if (!pk.IsNicknamed)
             clone.ClearNickname();
 
         clone.CurrentHandler = (byte)(IsMatchingSaveTrainer(clone, sav) ? 0 : 1);
-
         ClearHandlerInfo(clone);
         ResetHandlerMemories(clone);
 
         if (pk.IsShiny)
-        {
             clone.PID = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
-        }
 
+        // Changing an ID must not silently turn a non-shiny into a shiny, or vice versa.
+        if (clone.IsShiny != pk.IsShiny)
+            return null;
         clone.RefreshChecksum();
-
-        var la = new LegalityAnalysis(clone);
-        if (la.Valid)
-        {
-            return clone;
-        }
-
-        return null;
+        return FinalLegalityValidator.IsAccepted(clone) ? clone : null;
     }
 
     private static TrainerDataResult GetTrainerData(SaveFile sav, bool useTrainerFolder)
