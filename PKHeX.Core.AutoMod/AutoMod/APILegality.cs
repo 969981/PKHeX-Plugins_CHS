@@ -2603,7 +2603,9 @@ public static class APILegality
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Surf ||
-            enc.LevelMin >= enc.LevelMax || level < enc.LevelMin || level > enc.LevelMax ||
+            enc.LevelMin > enc.LevelMax ||
+            enc.LevelMin == enc.LevelMax && enc.Version is not (GameVersion.HG or GameVersion.SS) ||
+            level < enc.LevelMin || level > enc.LevelMax ||
             enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
             enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
             PersonalTable.HGSS[enc.Species].FormCount > 1 ||
@@ -3254,7 +3256,8 @@ public static class APILegality
     // Native historical attribute editing only: use the same structural
     // requirements as the exact Method J/K water reversal, with the
     // original encounter and capture level verified again after solving.
-    // Fixed-level Surf and special Feebas/Safari mechanics stay excluded.
+    // HGSS fixed-level Surf still consumes the level RNG call.
+    // Special Feebas/Safari mechanics stay excluded.
     internal static bool IsOrdinaryGen4WaterAttributeSlot(EncounterSlot4 enc)
     {
         if (enc.Form != 0 || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
@@ -3269,7 +3272,7 @@ public static class APILegality
             return false;
         bool randomLevel = hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc);
         bool activation = hgss ? MethodK.IsEncounterCheckApplicable(enc.Type) : MethodJ.IsEncounterCheckApplicable(enc.Type);
-        return randomLevel && activation != surf && (!surf || enc.LevelMin < enc.LevelMax);
+        return randomLevel && activation != surf && (!surf || hgss || enc.LevelMin < enc.LevelMax);
     }
 
     internal static bool IsAuditedGen4WaterAttributeSlot(EncounterSlot4 enc)
