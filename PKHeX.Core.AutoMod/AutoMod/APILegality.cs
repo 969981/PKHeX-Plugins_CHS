@@ -1941,7 +1941,8 @@ public static class APILegality
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
             source.Species != enc.Species || source.Form != enc.Form ||
             source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
-            (enc.Type is not (SlotType4.Grass or SlotType4.Surf) && !IsVerifiedGen4FishingSlot(enc)))
+            (enc.Type is not (SlotType4.Grass or SlotType4.Surf) &&
+                !IsVerifiedGen4FishingSlot(enc) && !IsAuditedGen4WaterAttributeSlot(enc)))
             return null;
         var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
             TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
@@ -2213,10 +2214,11 @@ public static class APILegality
                     return null;
                 if (slot.Type == SlotType4.Surf)
                 {
-                    if (!IsVerifiedGen4SurfSlot(slot) || slot.LevelMin >= slot.LevelMax || activation)
+                    if ((!IsVerifiedGen4SurfSlot(slot) && !IsAuditedGen4WaterAttributeSlot(slot)) ||
+                        slot.LevelMin >= slot.LevelMax || activation)
                         return null;
                 }
-                else if (!IsVerifiedGen4FishingSlot(slot) || !activation)
+                else if ((!IsVerifiedGen4FishingSlot(slot) && !IsAuditedGen4WaterAttributeSlot(slot)) || !activation)
                     return null;
             }
         }
@@ -3257,6 +3259,59 @@ public static class APILegality
             return null;
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
             new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out searched);
+    }
+
+    // Historical attributes only. Keep public generation dispatch unchanged.
+    // CT-015J dual-Core evidence: 40 version-specific ordinary water slots.
+    // Structural eligibility is checked separately from the audited evidence.
+    internal static bool IsAuditedGen4WaterAttributeSlot(EncounterSlot4 enc)
+    {
+        if (enc.Form != 0 || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Parent.IsCoronetFeebasArea || enc.LevelMin < 2 || enc.LevelMin > enc.LevelMax ||
+            PersonalTable.HGSS[enc.Species].FormCount != 1)
+            return false;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return false;
+        bool surf = enc.Type == SlotType4.Surf;
+        if (!surf && enc.Type is not (SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod))
+            return false;
+        bool randomLevel = hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc);
+        bool activation = hgss ? MethodK.IsEncounterCheckApplicable(enc.Type) : MethodJ.IsEncounterCheckApplicable(enc.Type);
+        if (!randomLevel || activation == surf || surf && enc.LevelMin == enc.LevelMax)
+            return false;
+
+        if (hgss)
+        {
+            if (enc.Species != 118)
+                return false;
+            return enc.Type switch
+            {
+                SlotType4.Surf => enc.Location == 190 &&
+                    (enc.SlotNumber == 0 && enc.LevelMin == 15 && enc.LevelMax == 25 ||
+                     enc.SlotNumber == 1 && enc.LevelMin == 10 && enc.LevelMax == 20),
+                SlotType4.Old_Rod => enc.Location == 141 && enc.SlotNumber is 3 or 4 && enc.LevelMin == 10 && enc.LevelMax == 10,
+                SlotType4.Good_Rod => enc.Location == 141 && enc.SlotNumber is 1 or 2 && enc.LevelMin == 20 && enc.LevelMax == 20,
+                SlotType4.Super_Rod => enc.Location == 141 && enc.SlotNumber is 0 or 1 && enc.LevelMin == 40 && enc.LevelMax == 40,
+                _ => false,
+            };
+        }
+
+        bool pt = enc.Version == GameVersion.Pt;
+        return enc.Type switch
+        {
+            SlotType4.Surf => enc.Species == 60 && enc.Location is 42 or 43 && enc.SlotNumber == 1 &&
+                enc.LevelMin == (pt ? 35 : 20) && enc.LevelMax == (pt ? 45 : 30),
+            SlotType4.Old_Rod => enc.Species == 129 && enc.Location == 1 &&
+                (enc.SlotNumber == 1 && enc.LevelMin == 3 && enc.LevelMax == 7 ||
+                 enc.SlotNumber == 2 && enc.LevelMin == 5 && enc.LevelMax == 10),
+            SlotType4.Good_Rod => enc.Species == 118 && enc.Location == 1 &&
+                (enc.SlotNumber == 1 && enc.LevelMin == 15 && enc.LevelMax == 20 ||
+                 enc.SlotNumber == 3 && enc.LevelMin == (pt ? 25 : 10) && enc.LevelMax == (pt ? 35 : 25)),
+            SlotType4.Super_Rod => enc.Species == 90 && enc.Location is 20 or 47 && enc.SlotNumber == 2 &&
+                enc.LevelMin == 20 && enc.LevelMax == (pt ? 50 : 40),
+            _ => false,
+        };
     }
 
     internal static bool IsVerifiedGen4FishingSlot(EncounterSlot4 enc)

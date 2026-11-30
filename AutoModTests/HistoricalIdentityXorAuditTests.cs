@@ -1194,6 +1194,54 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(2, levels.Count);
     }
 
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void ExpandedGen4WaterAttributesMatchFullShinyOracle(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = new ushort[] { 60, 129, 118, 90 }
+            .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+            .Where(e => e.Version == version && APILegality.IsAuditedGen4WaterAttributeSlot(e))
+            .GroupBy(e => (e.Species, e.Type, e.Location, e.SlotNumber, e.LevelMin, e.LevelMax))
+            .Select(g => g.First()).ToArray();
+        Assert.Equal(8, slots.Length);
+        foreach (var type in new[] { SlotType4.Surf, SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+            Assert.Equal(2, slots.Count(e => e.Type == type));
+        foreach (var enc in slots)
+        {
+            var pi = PersonalTable.HGSS[enc.Species];
+            PKM? fixture = null;
+            for (uint i = 0; i < 64 && fixture is null; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                if (hgss)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var analysis = new LegalityAnalysis(source);
+                if (analysis.Valid && Equals(analysis.EncounterOriginal, enc) && !source.IsShiny &&
+                    MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                    fixture = source;
+            }
+            Assert.NotNull(fixture);
+            AssertWildShinyOptimum(fixture!, PIDType.Method_1,
+                $"CT-015J2 {version}/{enc.Type}/{enc.Species}/{enc.Location}/{enc.SlotNumber}");
+        }
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
