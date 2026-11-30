@@ -46,6 +46,19 @@ internal sealed class SmogonPageCache(string directory, Func<DateTime>? utcNow =
     internal static string Download(string url) =>
         Client.GetStringAsync(url).GetAwaiter().GetResult();
 
+    internal (string Page, SmogonPageSource Source) GetCached(string key, Func<string, bool> validate)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        string path = Path.Combine(directory, Convert.ToHexString(hash) + ".html");
+        lock (Gates[hash[0] % Gates.Length])
+        {
+            string? cached = Read(path, utcNow?.Invoke() ?? DateTime.UtcNow, out TimeSpan age);
+            if (cached is null || !validate(cached))
+                return (string.Empty, SmogonPageSource.Unavailable);
+            return (cached, age <= FreshAge ? SmogonPageSource.FreshCache : SmogonPageSource.StaleCache);
+        }
+    }
+
     internal (string Page, SmogonPageSource Source) GetOrFetch(string key, Func<string> fetch, Func<string, bool> validate)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
