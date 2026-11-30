@@ -1781,9 +1781,13 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     [InlineData(GameVersion.SS)]
     public void Gen4EvolutionAbilitySlotCoverageAudit(GameVersion version)
     {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
         var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
         bool hgss = version is GameVersion.HG or GameVersion.SS;
         var pairs = new HashSet<(int Caught, int Form, int Current, bool Ordinary)>();
+        var ordinarySlots = new Dictionary<(int Caught, int Form, int Current), HashSet<EncounterSlot4>>();
         var slots = new (int First, int Second, int FirstNumber, int SecondNumber)[494];
         for (ushort species = 1; species <= 493; species++)
         {
@@ -1813,6 +1817,13 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             !(hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
                          APILegality.IsOrdinaryGen4WaterAttributeSlot(enc));
                     pairs.Add((enc.Species, enc.Form, species, ordinary));
+                    if (ordinary)
+                    {
+                        var key = ((int)enc.Species, (int)enc.Form, (int)species);
+                        if (!ordinarySlots.TryGetValue(key, out var choices))
+                            ordinarySlots.Add(key, choices = new HashSet<EncounterSlot4>());
+                        choices.Add(enc);
+                    }
                 }
             }
         }
@@ -1852,7 +1863,130 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         Assert.InRange(ordinaryCount, 1, pairCount);
         output.WriteLine($"CT-015K10 coverage version={version} currentBaseSpecies=493 candidatePairs={pairCount} ordinaryPairs={ordinaryCount} singleToDual={singleToDual} dualToSingle={dualToSingle} changedSlots={changedSlots} differentRatio={differentRatio} formDependent={formDependent}");
+
+        // CT-015K16F: separately account for every ordinary candidate,
+        // without equating bounded witness/solver misses with impossibility.
+        Assert.Equal(ordinaryCount, ordinarySlots.Count);
+        int formExcluded = 0, noWitness = 0, domainExcluded = 0, noEdit = 0, solved = 0;
+        foreach (var item in ordinarySlots.OrderBy(p => p.Key.Caught).ThenBy(p => p.Key.Form).ThenBy(p => p.Key.Current))
+        {
+            var (caught, form, current) = item.Key;
+            var caughtInfo = PersonalTable.HGSS[caught];
+            var currentInfo = PersonalTable.HGSS[current];
+            string status;
+            if (form != 0 || caughtInfo.FormCount != 1 || currentInfo.FormCount != 1)
+            {
+                formExcluded++;
+                status = "form-excluded";
+            }
+            else
+            {
+                var witness = FindGen4EvolutionCoverageWitness(item.Value, trainer, caught, current, hgss);
+                if (witness is null)
+                {
+                    noWitness++;
+                    status = "no-bounded-witness";
+                }
+                else
+                {
+                    var enc = Assert.IsType<EncounterSlot4>(new LegalityAnalysis(witness).EncounterOriginal);
+                    Assert.Equal((ushort)caught, enc.Species);
+                    if (!APILegality.IsNativeGen4HistoricalSpeciesCompatible(witness, enc))
+                    {
+                        domainExcluded++;
+                        status = "domain-excluded";
+                    }
+                    else
+                    {
+                        var before = witness.Data.ToArray();
+                        var nature = (Nature)(((int)witness.Nature + 1) % 25);
+                        var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, nature, witness.Gender, 0, out _, out _);
+                        var nearest = APILegality.TryChangeNativeGen4WildAttributesClosest(witness, witness.IsShiny, nature, witness.Gender, 1, out _, out _);
+                        Assert.Equal(before, witness.Data.ToArray());
+                        if (exact is not null)
+                        {
+                            Assert.NotNull(nearest);
+                            Assert.Equal(exact.Data.ToArray(), nearest!.Data.ToArray());
+                        }
+                        if (nearest is null)
+                        {
+                            noEdit++;
+                            status = "no-bounded-edit";
+                        }
+                        else
+                        {
+                            var edited = Assert.IsType<PK4>(nearest);
+                            Assert.True(APILegality.IsNativeGen4HistoricalAbilityPreserved(witness, edited));
+                            Assert.Equal(witness.ID32, edited.ID32);
+                            Assert.Equal(witness.Gender, edited.Gender);
+                            Assert.Equal(witness.IsShiny, edited.IsShiny);
+                            Assert.Equal(witness.MetLevel, edited.MetLevel);
+                            Assert.Equal(witness.CurrentLevel, edited.CurrentLevel);
+                            Assert.Equal(nature, edited.Nature);
+                            Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(edited).Type);
+                            var final = new LegalityAnalysis(edited);
+                            Assert.True(final.Valid, final.Report());
+                            Assert.Equal(enc, final.EncounterOriginal);
+                            int distance = 0;
+                            for (int stat = 0; stat < 6; stat++)
+                            {
+                                int originalIV = (int)((witness.IV32 >> (stat * 5)) & 31);
+                                int editedIV = (int)((edited.IV32 >> (stat * 5)) & 31);
+                                if (originalIV == 0) Assert.Equal(0, editedIV);
+                                distance += Math.Abs(originalIV - editedIV);
+                            }
+                            Assert.InRange(distance, 0, 1);
+                            solved++;
+                            status = exact is null ? "nearest-one-iv" : "exact";
+                        }
+                    }
+                }
+            }
+            output.WriteLine($"CT-015K16F pair version={version} caught={caught}:{form} current={current}:0 status={status}");
+        }
+        Assert.Equal(ordinaryCount, formExcluded + noWitness + domainExcluded + noEdit + solved);
+        Assert.True(solved > 0, $"No legal edits in {version}");
+        output.WriteLine($"CT-015K16F coverage version={version} ordinary={ordinaryCount} formExcluded={formExcluded} noWitness={noWitness} domainExcluded={domainExcluded} noEdit={noEdit} solved={solved}");
     }
+
+    private static PK4? FindGen4EvolutionCoverageWitness(IEnumerable<EncounterSlot4> slots, ITrainerInfo trainer,
+        int caught, int current, bool hgss)
+    {
+        var caughtInfo = PersonalTable.HGSS[caught];
+        var currentInfo = PersonalTable.HGSS[current];
+        foreach (var enc in slots.OrderBy(e => e.Location).ThenBy(e => e.SlotNumber).ThenBy(e => e.Type)
+                     .ThenBy(e => e.LevelMin).ThenBy(e => e.LevelMax).Take(8))
+        {
+            for (uint i = 0; i < 16; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + (uint)caught);
+                if (hgss) enc.SetRandomK(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                else enc.SetRandomJ(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var original = new LegalityAnalysis(source);
+                if (!original.Valid || !Equals(original.EncounterOriginal, enc) ||
+                    MethodFinder.Analyze(source).Type != PIDType.Method_1)
+                    continue;
+                var evolved = (PK4)source.Clone();
+                evolved.Species = (ushort)current;
+                evolved.CurrentLevel = 100;
+                evolved.Gender = EntityGender.GetFromPIDAndRatio(source.PID, currentInfo.Gender);
+                evolved.RefreshAbility((int)(source.PID & 1));
+                evolved.Nickname = "ALMUT";
+                evolved.IsNicknamed = true;
+                evolved.ResetPartyStats();
+                evolved.RefreshChecksum();
+                var final = new LegalityAnalysis(evolved);
+                if (final.Valid && Equals(final.EncounterOriginal, enc) &&
+                    MethodFinder.Analyze(evolved).Type == PIDType.Method_1)
+                    return evolved;
+            }
+        }
+        return null;
+    }
+
 
     // CT-015K16B: bounded, real native capture/evolution witnesses.
     // The source and evolved legality analyses must both identify the exact
