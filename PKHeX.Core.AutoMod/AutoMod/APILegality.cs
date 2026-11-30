@@ -3371,7 +3371,12 @@ public static class APILegality
         pid = 0;
         candidates = 0;
         if (criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
-            criteria.Mutations != 0 || ratio is 0 or 254 or 255)
+            criteria.Mutations != 0)
+            return false;
+        // Fixed ratios are independent of the PID low byte; reject a contradictory
+        // explicit gender before entering the ordinary search.
+        if ((ratio is 0 or 254 or 255) && criteria.IsSpecifiedGender() &&
+            !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(0, ratio)))
             return false;
         uint identityXor = (id32 & 0xFFFF) ^ (id32 >> 16);
         for (uint offset = 0; offset < 256; offset++)
@@ -3398,6 +3403,57 @@ public static class APILegality
             }
         }
         return false;
+    }
+
+    // Research pilot: only the 12 native ordinary static samples audited in
+    // both Core modes. Do not opt special statics or public dispatch into this.
+    internal static PK5? TryGenerateGen5OrdinaryStaticOptimum(EncounterStatic5 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, uint salt, out int candidates)
+    {
+        candidates = 0;
+        if (trainer.Generation != 5 || trainer.Version is not (GameVersion.B or GameVersion.W or GameVersion.B2 or GameVersion.W2) ||
+            enc.Form != 0 || !enc.IsWildCorrelationPID || enc.IsEgg || enc.IsRoaming ||
+            enc.FixedBall != Ball.None || enc.Gender != FixedGenderUtil.GenderRandom ||
+            enc.Ability != AbilityPermission.Any12)
+            return null;
+        bool sequel = trainer.Version is GameVersion.B2 or GameVersion.W2;
+        (int location, int level) = enc.Species switch
+        {
+            590 => (19, sequel ? 29 : 20),
+            591 => (sequel ? 24 : 23, sequel ? 43 : 40),
+            637 => (35, sequel ? 35 : 70),
+            _ => (-1, -1),
+        };
+        if (enc.Location != location || enc.Level != level ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.Level) ||
+            !TryGetGen5OrdinaryWildOptimumIV(criteria, out uint iv))
+            return null;
+        CheckSearchBudget();
+        var pi = PersonalTable.B2W2[enc.Species];
+        if (!TryGetGen5OrdinaryWildPID(trainer.ID32, pi.Gender, criteria, salt, out uint pid, out candidates))
+            return null;
+
+        var pk = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        pk.PID = pid;
+        pk.Gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+        pk.Nature = criteria.Nature;
+        pk.RefreshAbility((int)(pid >> 16) & 1);
+        pk.IV32 = iv;
+        pk.ResetPartyStats();
+        pk.RefreshChecksum();
+        if (pk.ID32 != trainer.ID32 || pk.Version != trainer.Version ||
+            pk.Species != enc.Species || pk.Form != enc.Form || pk.MetLocation != enc.Location ||
+            pk.MetLevel != enc.Level || pk.IsShiny != (criteria.Shiny == Shiny.Always) ||
+            (pk.IV32 & 0x3FFFFFFF) != iv || MonochromeRNG.GetBitXor(pk, pid) != 0)
+            return null;
+        var la = new LegalityAnalysis(pk);
+        if (!la.Valid || la.EncounterOriginal is not EncounterStatic5 actual ||
+            actual.Species != enc.Species || actual.Form != enc.Form ||
+            actual.Location != enc.Location || actual.Level != enc.Level || !actual.IsWildCorrelationPID ||
+            actual.IsEgg || actual.IsRoaming || actual.FixedBall != enc.FixedBall ||
+            actual.Gender != enc.Gender || actual.Ability != enc.Ability)
+            return null;
+        return pk;
     }
 
     // IV objective independent of PID: each admissible parity has an
