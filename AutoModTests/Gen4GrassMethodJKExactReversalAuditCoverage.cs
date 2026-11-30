@@ -113,4 +113,107 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
         total.Should().Be(slots * 8);
         Console.WriteLine($"Gen4 grass coverage total={total} speciesVersions={speciesVersions} slots={slots} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
     }
+
+    [Fact]
+    public static void FiveVersionsMultipleSpeciesOptimumAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        var compared = new HashSet<(ushort, int)>();
+        int total = 0, shinyHits = 0, nonshinyHits = 0, referenceCases = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            ushort[] speciesPool = hgss ? [16, 19, 161, 163] : [399, 396, 403, 401];
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            int versionCases = 0, versionShiny = 0, versionNonshiny = 0;
+            foreach (ushort species in speciesPool)
+            {
+                var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                var eligible = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                    .OfType<EncounterSlot4>()
+                    .Where(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass &&
+                        e.LevelMin == e.LevelMax && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        e.Form == 0 && (hgss ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)))
+                    .GroupBy(e => e.Location).Select(g => g.First()).Take(2).ToArray();
+                eligible.Length.Should().Be(2);
+                foreach (var enc in eligible)
+                foreach (int mask in new[] { 0, 3 })
+                {
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Always, Nature = mask == 0 ? Nature.Modest : Nature.Quiet,
+                        IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                        IV_ATK = (sbyte)(mask == 0 ? 31 : 0), IV_SPE = (sbyte)(mask == 0 ? 31 : 0),
+                    };
+                    var shiny = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request,
+                        out _, out _, out int vectors);
+                    if (shiny is not null)
+                    {
+                        Verify(shiny, enc, trainer, request);
+                        versionShiny++;
+                    }
+                    if (compared.Add((species, mask)))
+                    {
+                        var full = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, request, out int keys, out _);
+                        keys.Should().Be(524288);
+                        (shiny is null).Should().Be(full is null);
+                        if (full is not null)
+                        {
+                            Verify(full, enc, trainer, request);
+                            Score(shiny!).Should().Be(Score(full));
+                        }
+                        referenceCases++;
+                    }
+                    var nonshinyRequest = request with { Shiny = Shiny.Never };
+                    var normal = APILegality.TryGenerateGen4GrassMethodJKBestNonshiny(enc, trainer, nonshinyRequest,
+                        out int patterns, out int states);
+                    patterns.Should().BeInRange(1, 187);
+                    states.Should().BeInRange(0, patterns * 6);
+                    if (normal is not null)
+                    {
+                        Verify(normal, enc, trainer, nonshinyRequest);
+                        versionNonshiny++;
+                    }
+                    Console.WriteLine($"Gen4 grass optimum version={version} species={species} location={enc.Location} slot={enc.SlotNumber} mask={mask} shinyScore={(shiny is null ? -1 : Score(shiny))} nonshinyScore={(normal is null ? -1 : Score(normal))} vectors={vectors} patterns={patterns} states={states}");
+                    versionCases++;
+                }
+            }
+            versionCases.Should().Be(16);
+            total += versionCases;
+            shinyHits += versionShiny;
+            nonshinyHits += versionNonshiny;
+            Console.WriteLine($"Gen4 grass optimum version={version} cases={versionCases} shinyHits={versionShiny} nonshinyHits={versionNonshiny}");
+        }
+        total.Should().Be(80);
+        referenceCases.Should().Be(16);
+        Console.WriteLine($"Gen4 grass optimum total={total} shinyHits={shinyHits} nonshinyHits={nonshinyHits} referenceCases={referenceCases}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(v => v == 31) * 256 + ivs.Sum();
+        }
+
+        static void Verify(PK4 pk, EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria request)
+        {
+            pk.ID32.Should().Be(trainer.ID32);
+            pk.IsShiny.Should().Be(request.Shiny == Shiny.Always);
+            pk.Nature.Should().Be(request.Nature);
+            if (request.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+            if (request.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+            MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+            var la = new LegalityAnalysis(pk);
+            la.Valid.Should().BeTrue(la.Report());
+            var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+            matched.Version.Should().Be(enc.Version);
+            matched.Species.Should().Be(enc.Species);
+            matched.Location.Should().Be(enc.Location);
+            matched.Type.Should().Be(enc.Type);
+            pk.MetLevel.Should().Be(enc.LevelMin);
+        }
+    }
 }
