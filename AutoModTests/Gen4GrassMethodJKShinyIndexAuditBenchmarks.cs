@@ -253,8 +253,9 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
             {
                 uint state = seed;
                 uint pid = ClassicEraRNG.GetSequentialPID(ref state);
-                foreach (uint candidate in new[] { pid, pid ^ 0x80000000u })
+                for (int shape = 0; shape < 2; shape++)
                 {
+                    uint candidate = pid ^ ((uint)shape << 31);
                     if (criteria.IsSatisfiedNature(candidate) != APILegality.IsClassicPIDNatureSatisfied(criteria, candidate))
                         throw new InvalidOperationException($"Nature mismatch seed={seed:X4} pid={candidate:X8} nature={nature}");
                     checks++;
