@@ -11,7 +11,7 @@ namespace AutoModPlugins.GUI;
 internal sealed class ReportImageEncodingCache
 {
     private readonly Dictionary<Image, int> _byReference = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<string, int> _byContent = new(StringComparer.Ordinal);
+    private readonly Dictionary<ReportImageHash, int> _byContent = [];
     private readonly List<byte[]> _media = [];
     // Managed-only scratch stream, scoped to this export cache. Retain at most the largest encoding buffer.
     private readonly MemoryStream _encodingBuffer = new();
@@ -32,7 +32,7 @@ internal sealed class ReportImageEncodingCache
         var encoded = _encodingBuffer.GetBuffer().AsSpan(0, checked((int)_encodingBuffer.Length));
         Span<byte> digest = stackalloc byte[32];
         SHA256.HashData(encoded, digest);
-        var hash = Convert.ToHexString(digest);
+        var hash = ReportImageHash.FromDigest(digest);
         if (!_byContent.TryGetValue(hash, out id))
         {
             // Unique media must own an immutable copy; duplicates allocate no PNG byte array.
