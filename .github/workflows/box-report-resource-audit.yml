@@ -1,0 +1,48 @@
+name: Box report repeated resource audit
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-resource-audit.yml'
+      - 'AutoModTests/BoxReportResourceAuditTests.cs'
+      - 'AutoLegalityMod/GUI/BoxReport/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [pdf, png, docx, xlsx, all]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_RESOURCE_FORMAT: ${{ matrix.format }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run five consecutive full exports after warm-up
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'resource-audit'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportResourceAuditTests.MeasureRepeatedExports' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $path = Join-Path $env:BOX_REPORT_RESULTS "resources-$env:BOX_REPORT_RESOURCE_FORMAT.csv"
+          $rows = @(Import-Csv $path)
+          if ($rows.Count -ne 6) { throw "Expected baseline plus five samples" }
+          $rows | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-resource-audit-${{ matrix.format }}
+          path: resource-audit
+          if-no-files-found: warn
