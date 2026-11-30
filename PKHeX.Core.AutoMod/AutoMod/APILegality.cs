@@ -2643,12 +2643,39 @@ public static class APILegality
             new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out patterns, out searched);
     }
 
+    // Lower bound on lost perfect stats forced solely by Hidden Power
+    // parity. It says nothing about the existence of a native RNG frame.
+    // int.MaxValue means the type is impossible with the hard zeroes.
+    internal static int GetGen4WildHiddenPowerMinimumDeficits(EncounterCriteria criteria)
+    {
+        // Leave all nonstandard/mutation-bearing requests on the old path.
+        if (!IsGen4SurfOptimumRequest(criteria) || !criteria.IsSpecifiedHiddenPower())
+            return 0;
+        int type = criteria.HiddenPowerType;
+        if ((uint)type >= 16)
+            return int.MaxValue;
+        int target = 63;
+        if (criteria.IV_ATK == 0) target &= ~(1 << 1);
+        if (criteria.IV_SPE == 0) target &= ~(1 << 3);
+        int best = int.MaxValue;
+        for (int parity = 0; parity < 64; parity++)
+        {
+            if ((parity & ~target) != 0 || parity * 15 / 63 != type)
+                continue;
+            int count = System.Numerics.BitOperations.PopCount((uint)(target ^ parity));
+            if (count < best) best = count;
+        }
+        return best;
+    }
+
     private static PK4? TryGenerateGen4WildSingleDeficitCore(EncounterSlot4 enc,
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
         out int patterns, out int searched)
     {
         patterns = searched = 0;
         CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 1)
+            return null;
         patterns++;
         var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
         searched += count;
@@ -2710,6 +2737,10 @@ public static class APILegality
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
         out int patterns, out int searched)
     {
+        patterns = searched = 0;
+        CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 2)
+            return null;
         var best = TryGenerateGen4WildSingleDeficitCore(enc, trainer, criteria, hgss, levels, out patterns, out searched);
         if (best is not null)
             return best;

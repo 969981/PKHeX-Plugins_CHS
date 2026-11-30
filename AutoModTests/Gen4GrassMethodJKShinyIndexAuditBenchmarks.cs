@@ -922,7 +922,9 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                     IV_HP = 31, IV_ATK = 0, IV_DEF = 31, IV_SPE = 0, IV_SPA = 31, IV_SPD = 31,
                     HiddenPowerType = 0, LevelMin = enc.LevelMin, LevelMax = enc.LevelMax, Mutations = 0,
                 };
-                APILegality.TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(enc, trainer, request, out _, out _).Should().BeNull();
+                APILegality.TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(enc, trainer, request, out int impossiblePatterns, out int impossibleStates).Should().BeNull();
+                impossiblePatterns.Should().Be(0);
+                impossibleStates.Should().Be(0);
                 var watch = Stopwatch.StartNew();
                 var pk = APILegality.TryGenerateGen4GrassFightingDualZeroThreeDeficit(enc, trainer, request, out int patterns, out int states);
                 double ms = watch.Elapsed.TotalMilliseconds;
@@ -976,6 +978,59 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         }
         cases.Should().Be(15);
         Console.WriteLine($"Gen4 grass fighting three deficit total={cases} hits={hits}");
+    }
+
+    [Fact]
+    public static void WildHiddenPowerParityLowerBoundAllMasksAudit()
+    {
+        int cases = 0, impossible = 0, overTwo = 0, maxFinite = 0;
+        for (int mask = 0; mask < 4; mask++)
+        for (int hp = 0; hp < 16; hp++)
+        {
+            var q = EncounterCriteria.Unrestricted with
+            {
+                Nature = Nature.Modest, Shiny = Shiny.Never, Mutations = 0,
+                IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                HiddenPowerType = (sbyte)hp,
+            };
+            int[] target = [q.IV_HP, q.IV_ATK, q.IV_DEF, q.IV_SPE, q.IV_SPA, q.IV_SPD];
+            int expected = int.MaxValue;
+            // Independent oracle: test each subset of actual 31 -> 30
+            // edits, packing the result and using the upstream HP predicate.
+            for (int subset = 0; subset < 64; subset++)
+            {
+                uint packed = 0;
+                int edits = 0;
+                bool invalid = false;
+                for (int i = 0; i < 6; i++)
+                {
+                    int v = target[i];
+                    if ((subset & (1 << i)) != 0)
+                    {
+                        if (v == 0) { invalid = true; break; }
+                        v--; edits++;
+                    }
+                    packed |= (uint)v << (5 * i);
+                }
+                if (!invalid && q.IsSatisfiedHiddenPower(packed))
+                    expected = Math.Min(expected, edits);
+            }
+            int actual = APILegality.GetGen4WildHiddenPowerMinimumDeficits(q);
+            actual.Should().Be(expected, $"mask={mask} hp={hp}");
+            APILegality.GetGen4WildHiddenPowerMinimumDeficits(q with { HiddenPowerType = -1 }).Should().Be(0);
+            if (actual == int.MaxValue) impossible++;
+            else
+            {
+                maxFinite = Math.Max(maxFinite, actual);
+                if (actual > 2) overTwo++;
+            }
+            cases++;
+            Console.WriteLine($"Gen4 wild HP parity mask={mask} type={hp} minDeficits={(actual == int.MaxValue ? -1 : actual)}");
+        }
+        cases.Should().Be(64);
+        Console.WriteLine($"Gen4 wild HP parity total={cases} impossible={impossible} overTwo={overTwo} maxFinite={maxFinite}");
     }
 
     private static int Score(PK4 pk)
