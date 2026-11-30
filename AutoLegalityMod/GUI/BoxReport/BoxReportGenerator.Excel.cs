@@ -19,7 +19,6 @@ public partial class BoxReportGenerator
     private const int ExcelStyleIllegal = 7;
     // Bound both unique string count and retained UTF-16 payload, not the entire workbook.
     internal const int ExcelMaximumWorksheetRows = 1_048_576;
-    // Includes the header row. The test seam can only reduce the actual format limit.
     internal int ExcelWorksheetRowLimit { get; set; } = ExcelMaximumWorksheetRows;
     internal int ExcelSharedStringLimit { get; set; } = 32768;
     internal long ExcelSharedStringCharLimit { get; set; } = 4 * 1024 * 1024;
@@ -112,54 +111,107 @@ public partial class BoxReportGenerator
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-        WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
-        WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
+        bool includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+        var images = new Dictionary<int, int>();
+        var drawingSheets = new List<int>();
         var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
-
+        int dataSheets = 0, sequence = 1;
         int capacity = Math.Min(ExcelWorksheetRowLimit, ExcelMaximumWorksheetRows) - 1;
         if (capacity < 1)
             throw new InvalidOperationException("Excel worksheet row limit must allow a header and at least one data row.");
 
-        using var enumerator = entries.GetEnumerator();
-        bool hasNext = enumerator.MoveNext();
-        int dataSheets = 0;
-        int sequence = 1;
-        // Reserve sheet2 for the existing summary layout, even if summary is disabled.
-        // Keep only one pending entry while advancing across sheet boundaries.
-        IEnumerable<PokemonReportEntry> ReadSheet()
+        WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
+        WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
+
+        void CollectImage(PokemonReportEntry entry, int index, int globalIndex)
         {
-            for (int i = 0; i < capacity && hasNext; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                yield return enumerator.Current;
-                hasNext = enumerator.MoveNext();
-            }
+            if (!includeImages || entry.SpriteImage == null) return;
+            try { images[index] = imageCache.GetOrAdd(entry.SpriteImage); }
+            catch (Exception ex) { AddWarning($"Excel精灵图片导出失败（第 {globalIndex + 1} 行）: {ex.Message}"); }
         }
 
-        do
+        void WriteDrawings(int sheetId)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            dataSheets++;
-            int sheetId = ExcelDataSheetId(dataSheets);
-            using (var writer = new StreamWriter(archive.CreateEntry($"xl/worksheets/sheet{sheetId}.xml").Open(), Encoding.UTF8))
-                WriteExcelDataSheetCore(writer, ReadSheet(), sharedStrings, false, false, sequence);
-            if (hasNext)
-                sequence = checked(sequence + capacity);
-        } while (hasNext);
+            if (images.Count == 0) return;
+            drawingSheets.Add(sheetId);
+            using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/drawing{sheetId}.xml").Open(), Encoding.UTF8))
+                WriteExcelDrawing(writer, images);
+            using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/_rels/drawing{sheetId}.xml.rels").Open(), Encoding.UTF8))
+                WriteExcelDrawingRels(writer, images);
+            WriteEntry(archive, $"xl/worksheets/_rels/sheet{sheetId}.xml.rels", GetExcelSheet1Rels(sheetId));
+            images.Clear();
+        }
+
+        if (_options.IncludeGameSpecific)
+        {
+            // The dynamic schema must be uniform across the workbook; retain the
+            // hard row guard here until multi-sheet schema selection is implemented.
+            IEnumerable<PokemonReportEntry> CollectImages()
+            {
+                int index = 0;
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ValidateExcelWorksheetRow(index + 2, ExcelWorksheetRowLimit);
+                    CollectImage(entry, index, index);
+                    index++;
+                    yield return entry;
+                }
+            }
+            dataSheets = 1;
+            using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
+                sharedStrings = WriteDynamicExcelDataSheet(writer, CollectImages(), sharedStrings,
+                    () => images.Count > 0, cancellationToken);
+            WriteDrawings(1);
+        }
+        else
+        {
+            using var enumerator = entries.GetEnumerator();
+            bool hasNext = enumerator.MoveNext();
+            IEnumerable<PokemonReportEntry> ReadSheet()
+            {
+                for (int i = 0; i < capacity && hasNext; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var entry = enumerator.Current;
+                    CollectImage(entry, i, sequence - 1 + i);
+                    yield return entry;
+                    hasNext = enumerator.MoveNext();
+                }
+            }
+
+            do
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int sheetId = ExcelDataSheetId(++dataSheets);
+                using (var writer = new StreamWriter(archive.CreateEntry($"xl/worksheets/sheet{sheetId}.xml").Open(), Encoding.UTF8))
+                    WriteExcelDataSheetCore(writer, ReadSheet(), sharedStrings, false, false,
+                        () => images.Count > 0, sequence);
+                WriteDrawings(sheetId);
+                if (hasNext) sequence = checked(sequence + capacity);
+            } while (hasNext);
+        }
 
         collectionCompleted();
         cancellationToken.ThrowIfCancellationRequested();
+        for (int index = 0; index < imageCache.Media.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var destination = archive.CreateEntry($"xl/media/image{index + 1}.png", CompressionLevel.NoCompression).Open();
+            imageCache.CopyMediaTo(index, destination);
+        }
         if (summary != null)
             WriteEntry(archive, "xl/worksheets/sheet2.xml", GenerateExcelSummarySheet(summary, sharedStrings));
         using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
             sharedStrings.WriteXml(writer);
-        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, false, dataSheets));
+        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, drawingSheets.Count > 0, dataSheets, drawingSheets));
         WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null, dataSheets));
         WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText, dataSheets));
     }
 
-    private static int ExcelDataSheetId(int dataSheet) => dataSheet == 1 ? 1 : checked(dataSheet + 1);
-    private static int ExcelDataSheetRelationship(int dataSheet) => dataSheet == 1 ? 1 : checked(dataSheet + 11);
+    private static int ExcelDataSheetId(int sheet) => sheet == 1 ? 1 : checked(sheet + 1);
+    private static int ExcelDataSheetRelationship(int sheet) => sheet == 1 ? 1 : checked(sheet + 11);
 
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
     {
@@ -175,10 +227,65 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelDataSheetCore(TextWriter writer, IEnumerable<PokemonReportEntry> entries,
-        SharedStringTable sst, bool hasImages, bool generationColumns, int sequenceStart = 1)
+        SharedStringTable sst, bool hasImages, bool generationColumns, Func<bool>? hasImagesAfterCollection = null, int sequenceStart = 1)
+    {
+        var sb = new StringBuilder();
+        int headerCount = WriteExcelHeader(writer, sb, sst, generationColumns);
+        int row = 2;
+        foreach (var entry in entries)
+            WriteExcelRow(writer, sb, sst, entry, row++, generationColumns, sequenceStart);
+        WriteExcelFooter(writer, sb, headerCount, row, hasImagesAfterCollection?.Invoke() ?? hasImages);
+    }
+
+    // Until the first non-null GenerationStats, both schemas are possible. Keep their
+    // original shared-string insertion order independently, then discard the unused schema.
+    // Entries are collected exactly once; only the undecided prefix is rendered twice.
+    private SharedStringTable WriteDynamicExcelDataSheet(TextWriter destination,
+        IEnumerable<PokemonReportEntry> entries, SharedStringTable plainStrings,
+        Func<bool> hasImages, CancellationToken cancellationToken)
+    {
+        using var plain = OpenMarkdownScratch();
+        using var extended = OpenMarkdownScratch();
+        using var plainWriter = new StreamWriter(plain, new UTF8Encoding(false), 4096, leaveOpen: true);
+        using var extendedWriter = new StreamWriter(extended, new UTF8Encoding(false), 4096, leaveOpen: true);
+        var extendedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
+        var sb = new StringBuilder();
+        int plainColumns = WriteExcelHeader(plainWriter, sb, plainStrings, false);
+        int extendedColumns = WriteExcelHeader(extendedWriter, sb, extendedStrings, true);
+        int row = 2;
+        bool useExtended = false;
+        foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.GenerationStats != null && !useExtended)
+            {
+                useExtended = true;
+                // No future entry can make the short schema valid again.
+                plainWriter.Dispose();
+                plain.SetLength(0);
+                plainStrings = null!;
+            }
+            if (!useExtended)
+                WriteExcelRow(plainWriter, sb, plainStrings, entry, row, false);
+            WriteExcelRow(extendedWriter, sb, extendedStrings, entry, row, true);
+            row++;
+        }
+        if (useExtended)
+        {
+            WriteExcelFooter(extendedWriter, sb, extendedColumns, row, hasImages());
+            extendedWriter.Flush();
+            CopyMarkdownScratch(extended, destination, cancellationToken);
+            return extendedStrings;
+        }
+        WriteExcelFooter(plainWriter, sb, plainColumns, row, hasImages());
+        plainWriter.Flush();
+        CopyMarkdownScratch(plain, destination, cancellationToken);
+        return plainStrings;
+    }
+
+    private int WriteExcelHeader(TextWriter writer, StringBuilder sb, SharedStringTable sst, bool generationColumns)
     {
         var text = ReportText;
-        var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         sb.AppendLine("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
 
@@ -237,146 +344,150 @@ public partial class BoxReportGenerator
         writer.Write(sb);
         sb.Clear();
 
-        // Data rows
-        int row = 2;
-        int seq = sequenceStart;
-        foreach (var e in entries)
+        return headers.Length;
+    }
+
+    private void WriteExcelRow(TextWriter writer, StringBuilder sb, SharedStringTable sst,
+        PokemonReportEntry e, int row, bool generationColumns, int sequenceStart = 1)
+    {
+        var text = ReportText;
+        var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+        ValidateExcelWorksheetRow(row, ExcelWorksheetRowLimit);
+        int seq = checked(sequenceStart + row - 2);
+        var rowHeight = includeImages ? 58 : 22;
+        sb.Append($"<row r=\"{row}\" ht=\"{rowHeight}\" customHeight=\"1\">");
+        int c = 0;
+
+        // Image column (empty cell — image placed via drawing)
+        if (includeImages)
         {
-            ValidateExcelWorksheetRow(row, ExcelWorksheetRowLimit);
-            var rowHeight = includeImages ? 58 : 22;
-            sb.Append($"<row r=\"{row}\" ht=\"{rowHeight}\" customHeight=\"1\">");
-            int c = 0;
+            AppendStrCell(sb, row, ref c, sst, "", ExcelStyleCentered);
+        }
+        // Sequence number
+        AppendNumCell(sb, row, ref c, seq);
+        // Species number
+        AppendNumCell(sb, row, ref c, e.Species);
+        // Species name
+        AppendStrCell(sb, row, ref c, sst, e.SpeciesName, ExcelStyleWrap);
+        // Form
+        AppendStrCell(sb, row, ref c, sst, e.FormName);
+        // Level
+        AppendNumCell(sb, row, ref c, e.Level);
+        // Gender
+        AppendStrCell(sb, row, ref c, sst, e.Gender);
+        // Shiny
+        AppendStrCell(sb, row, ref c, sst, e.IsShiny ? $"★ {text.Shiny}" : "", e.IsShiny ? ExcelStyleShiny : ExcelStyleCentered);
+        // Egg
+        AppendStrCell(sb, row, ref c, sst, e.IsEgg ? text.Yes : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
+        // Nature
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.Nature : "");
+        // Characteristic
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Characteristic ? e.Characteristic : "");
+        // Nature stat modifier
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.NatureStatModifier : "");
+        // Stat Nature
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature && e.HasMintNature ? e.StatNature : "");
+        // Ability
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Ability ? e.Ability : "", ExcelStyleWrap);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.Ability, e.AbilityNumber);
+        // Held Item
+        AppendStrCell(sb, row, ref c, sst, e.HeldItem);
+        // Ball
+        AppendStrCell(sb, row, ref c, sst, e.Ball);
+        // Types
+        AppendStrCell(sb, row, ref c, sst, e.Type1Name);
+        AppendStrCell(sb, row, ref c, sst, e.Type2Name);
+        // IVs string
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernIV ? e.IVs : "");
+        // EVs string
+        AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernEV ? e.EVs : "");
+        // IV individual
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_HP);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_ATK);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_DEF);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPA);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPD);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPE);
+        // EV individual
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_HP);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_ATK);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_DEF);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPA);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPD);
+        AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPE);
+        // Moves
+        var movesText = e.Moves != null
+            ? string.Join(" / ", e.Moves.Where(m => m.MoveId != 0).Select(m => m.Name))
+            : "";
+        AppendStrCell(sb, row, ref c, sst, movesText, ExcelStyleWrap);
+        // Trainer info
+        AppendStrCell(sb, row, ref c, sst, e.OT);
+        AppendStrCell(sb, row, ref c, sst, e.OriginalTrainerGender);
+        AppendStrCell(sb, row, ref c, sst, e.TrainerLanguageName);
+        // Origin
+        AppendStrCell(sb, row, ref c, sst, e.OriginGame);
+        AppendStrCell(sb, row, ref c, sst, e.MetLocation, ExcelStyleWrap);
+        AppendNumCell(sb, row, ref c, e.MetLevel);
+        AppendStrCell(sb, row, ref c, sst, e.MetDate?.ToString("yyyy-MM-dd") ?? "");
+        AppendStrCell(sb, row, ref c, sst, e.EggLocation, ExcelStyleWrap);
+        AppendNumCell(sb, row, ref c, e.Friendship);
+        AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? text.Yes : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
+        AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
+        AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
+        AppendOptionalNumCell(sb, row, ref c, e.HasDynamaxLevel || e.DynamaxLevel > 0, e.DynamaxLevel);
+        AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? text.Yes : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
+        AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? text.Yes : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
+        AppendOptionalNumCell(sb, row, ref c, e.HasScale || e.Scale > 0, e.Scale);
+        AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.HeightScalar > 0, e.HeightScalar);
+        AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.WeightScalar > 0, e.WeightScalar);
+        AppendNumCell(sb, row, ref c, e.RibbonCount);
+        // Legality
+        AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
+        AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, ExcelStyleWrap);
+        // Location
+        AppendStrCell(sb, row, ref c, sst, e.BoxName);
+        AppendNumCell(sb, row, ref c, e.SlotIndex >= 0 ? e.SlotIndex + 1 : 0);
+        // Nickname
+        var nick = (!string.IsNullOrEmpty(e.Nickname) && e.Nickname != e.SpeciesName) ? e.Nickname : "";
+        AppendStrCell(sb, row, ref c, sst, nick);
+        var relearnText = e.RelearnMoves != null ? string.Join(" / ", e.RelearnMoves.Where(m => !string.IsNullOrWhiteSpace(m) && m != "-")) : "";
+        AppendStrCell(sb, row, ref c, sst, relearnText, ExcelStyleWrap);
 
-            // Image column (empty cell — image placed via drawing)
-            if (includeImages)
-            {
-                AppendStrCell(sb, row, ref c, sst, "", ExcelStyleCentered);
-            }
-            // Sequence number
-            AppendNumCell(sb, row, ref c, seq);
-            // Species number
-            AppendNumCell(sb, row, ref c, e.Species);
-            // Species name
-            AppendStrCell(sb, row, ref c, sst, e.SpeciesName, ExcelStyleWrap);
-            // Form
-            AppendStrCell(sb, row, ref c, sst, e.FormName);
-            // Level
-            AppendNumCell(sb, row, ref c, e.Level);
-            // Gender
-            AppendStrCell(sb, row, ref c, sst, e.Gender);
-            // Shiny
-            AppendStrCell(sb, row, ref c, sst, e.IsShiny ? $"★ {text.Shiny}" : "", e.IsShiny ? ExcelStyleShiny : ExcelStyleCentered);
-            // Egg
-            AppendStrCell(sb, row, ref c, sst, e.IsEgg ? text.Yes : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
-            // Nature
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.Nature : "");
-            // Characteristic
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Characteristic ? e.Characteristic : "");
-            // Nature stat modifier
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.NatureStatModifier : "");
-            // Stat Nature
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature && e.HasMintNature ? e.StatNature : "");
-            // Ability
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Ability ? e.Ability : "", ExcelStyleWrap);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.Ability, e.AbilityNumber);
-            // Held Item
-            AppendStrCell(sb, row, ref c, sst, e.HeldItem);
-            // Ball
-            AppendStrCell(sb, row, ref c, sst, e.Ball);
-            // Types
-            AppendStrCell(sb, row, ref c, sst, e.Type1Name);
-            AppendStrCell(sb, row, ref c, sst, e.Type2Name);
-            // IVs string
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernIV ? e.IVs : "");
-            // EVs string
-            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernEV ? e.EVs : "");
-            // IV individual
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_HP);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_ATK);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_DEF);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPA);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPD);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPE);
-            // EV individual
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_HP);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_ATK);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_DEF);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPA);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPD);
-            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPE);
-            // Moves
-            var movesText = e.Moves != null
-                ? string.Join(" / ", e.Moves.Where(m => m.MoveId != 0).Select(m => m.Name))
-                : "";
-            AppendStrCell(sb, row, ref c, sst, movesText, ExcelStyleWrap);
-            // Trainer info
-            AppendStrCell(sb, row, ref c, sst, e.OT);
-            AppendStrCell(sb, row, ref c, sst, e.OriginalTrainerGender);
-            AppendStrCell(sb, row, ref c, sst, e.TrainerLanguageName);
-            // Origin
-            AppendStrCell(sb, row, ref c, sst, e.OriginGame);
-            AppendStrCell(sb, row, ref c, sst, e.MetLocation, ExcelStyleWrap);
-            AppendNumCell(sb, row, ref c, e.MetLevel);
-            AppendStrCell(sb, row, ref c, sst, e.MetDate?.ToString("yyyy-MM-dd") ?? "");
-            AppendStrCell(sb, row, ref c, sst, e.EggLocation, ExcelStyleWrap);
-            AppendNumCell(sb, row, ref c, e.Friendship);
-            AppendStrCell(sb, row, ref c, sst, e.FatefulEncounter ? text.Yes : "", e.FatefulEncounter ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendStrCell(sb, row, ref c, sst, e.TeraTypeOriginalName);
-            AppendStrCell(sb, row, ref c, sst, e.TeraTypeCurrentName);
-            AppendOptionalNumCell(sb, row, ref c, e.HasDynamaxLevel || e.DynamaxLevel > 0, e.DynamaxLevel);
-            AppendStrCell(sb, row, ref c, sst, e.CanGigantamax ? text.Yes : "", e.CanGigantamax ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendStrCell(sb, row, ref c, sst, e.IsAlpha ? text.Yes : "", e.IsAlpha ? ExcelStyleShiny : ExcelStyleCentered);
-            AppendOptionalNumCell(sb, row, ref c, e.HasScale || e.Scale > 0, e.Scale);
-            AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.HeightScalar > 0, e.HeightScalar);
-            AppendOptionalNumCell(sb, row, ref c, e.HasHeightWeight || e.WeightScalar > 0, e.WeightScalar);
-            AppendNumCell(sb, row, ref c, e.RibbonCount);
-            // Legality
-            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, e.IsLegal ? ExcelStyleLegal : ExcelStyleIllegal);
-            AppendStrCell(sb, row, ref c, sst, e.IsLegal ? text.LegalStatus : text.IllegalStatus, ExcelStyleWrap);
-            // Location
-            AppendStrCell(sb, row, ref c, sst, e.BoxName);
-            AppendNumCell(sb, row, ref c, e.SlotIndex >= 0 ? e.SlotIndex + 1 : 0);
-            // Nickname
-            var nick = (!string.IsNullOrEmpty(e.Nickname) && e.Nickname != e.SpeciesName) ? e.Nickname : "";
-            AppendStrCell(sb, row, ref c, sst, nick);
-            var relearnText = e.RelearnMoves != null ? string.Join(" / ", e.RelearnMoves.Where(m => !string.IsNullOrWhiteSpace(m) && m != "-")) : "";
-            AppendStrCell(sb, row, ref c, sst, relearnText, ExcelStyleWrap);
-
-            if (_options.Has(ReportAdvancedFields.Identity))
-            {
-                AppendStrCell(sb, row, ref c, sst, $"{e.PID:X8}");
-                AppendStrCell(sb, row, ref c, sst, $"{e.EncryptionConstant:X8}");
-                AppendNumCell(sb, row, ref c, e.TID);
-                AppendNumCell(sb, row, ref c, e.SID);
-                AppendNumCell(sb, row, ref c, (int)e.TSV);
-                AppendStrCell(sb, row, ref c, sst, e.HomeTracker == 0 ? "" : e.HomeTracker.ToString());
-            }
-            if (_options.Has(ReportAdvancedFields.Rng))
-                AppendStrCell(sb, row, ref c, sst, e.PIDIVMethod);
-            if (_options.Has(ReportAdvancedFields.Encounter))
-            {
-                AppendStrCell(sb, row, ref c, sst, e.EncounterName, ExcelStyleWrap);
-                AppendStrCell(sb, row, ref c, sst, e.EncounterType);
-            }
-            if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
-                AppendStrCell(sb, row, ref c, sst, e.LegalityReportVerbose, ExcelStyleWrap);
-            if (generationColumns)
-            {
-                var values = e.GenerationStats?.GetColumnValues();
-                for (int i = 0; i < GenerationSpecificStats.ColumnCount; i++)
-                    AppendStrCell(sb, row, ref c, sst, values?[i] ?? "", ExcelStyleWrap);
-            }
-
-            sb.AppendLine("</row>");
-            writer.Write(sb);
-            sb.Clear();
-            row++;
-            seq++;
+        if (_options.Has(ReportAdvancedFields.Identity))
+        {
+            AppendStrCell(sb, row, ref c, sst, $"{e.PID:X8}");
+            AppendStrCell(sb, row, ref c, sst, $"{e.EncryptionConstant:X8}");
+            AppendNumCell(sb, row, ref c, e.TID);
+            AppendNumCell(sb, row, ref c, e.SID);
+            AppendNumCell(sb, row, ref c, (int)e.TSV);
+            AppendStrCell(sb, row, ref c, sst, e.HomeTracker == 0 ? "" : e.HomeTracker.ToString());
+        }
+        if (_options.Has(ReportAdvancedFields.Rng))
+            AppendStrCell(sb, row, ref c, sst, e.PIDIVMethod);
+        if (_options.Has(ReportAdvancedFields.Encounter))
+        {
+            AppendStrCell(sb, row, ref c, sst, e.EncounterName, ExcelStyleWrap);
+            AppendStrCell(sb, row, ref c, sst, e.EncounterType);
+        }
+        if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
+            AppendStrCell(sb, row, ref c, sst, e.LegalityReportVerbose, ExcelStyleWrap);
+        if (generationColumns)
+        {
+            var values = e.GenerationStats?.GetColumnValues();
+            for (int i = 0; i < GenerationSpecificStats.ColumnCount; i++)
+                AppendStrCell(sb, row, ref c, sst, values?[i] ?? "", ExcelStyleWrap);
         }
 
+        sb.AppendLine("</row>");
+        writer.Write(sb);
+        sb.Clear();
+    }
+
+    private static void WriteExcelFooter(TextWriter writer, StringBuilder sb, int headerCount, int row, bool hasImages)
+    {
         sb.AppendLine("</sheetData>");
         // Auto filter on the header row
-        sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headers.Length - 1)}{row - 1}"/>""");
+        sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headerCount - 1)}{row - 1}"/>""");
         // Drawing reference (images) — must appear after sheetData and autoFilter
         if (hasImages)
             sb.AppendLine("""<drawing r:id="rId1"/>""");
@@ -527,7 +638,7 @@ public partial class BoxReportGenerator
         return new string(chars[start..]);
     }
 
-    private static string GetExcelContentTypes(bool hasSummary, bool hasImages, int dataSheets = 1)
+    private static string GetExcelContentTypes(bool hasSummary, bool hasImages, int dataSheets = 1, IReadOnlyList<int>? drawingSheets = null)
     {
         var sb = new StringBuilder();
         sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
@@ -545,7 +656,8 @@ public partial class BoxReportGenerator
         sb.AppendLine("""  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""");
         sb.AppendLine("""  <Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>""");
         if (hasImages)
-            sb.AppendLine("""  <Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""");
+            foreach (int sheetId in drawingSheets ?? new[] { 1 })
+                sb.AppendLine($"""  <Override PartName="/xl/drawings/drawing{sheetId}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""");
         sb.AppendLine("""</Types>""");
         return sb.ToString();
     }
@@ -643,12 +755,12 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GetExcelSheet1Rels()
+    private static string GetExcelSheet1Rels(int sheetId = 1)
     {
-        return """
+        return $"""
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>
+              <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing{sheetId}.xml"/>
             </Relationships>
             """;
     }

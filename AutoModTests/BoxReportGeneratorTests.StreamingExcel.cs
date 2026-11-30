@@ -15,10 +15,17 @@ namespace AutoModTests;
 public class BoxReportGeneratorTests_StreamingExcel
 {
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(false, 20)]
-    [InlineData(true, 20)]
-    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count)
+    [InlineData(false, 0, false, 0)]
+    [InlineData(false, 20, false, 0)]
+    [InlineData(true, 20, false, 0)]
+    [InlineData(false, 0, true, 0)]
+    [InlineData(false, 20, true, 0)]
+    [InlineData(true, 20, true, 0)]
+    [InlineData(true, 0, true, 1)]
+    [InlineData(false, 20, false, 1)]
+    [InlineData(false, 20, true, 2)]
+    [InlineData(true, 20, true, 3)]
+    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count, bool images, int generationCase)
     {
         TestUtil.InitializePKHeXEnvironment();
         var dir = Directory.CreateTempSubdirectory();
@@ -27,8 +34,8 @@ public class BoxReportGeneratorTests_StreamingExcel
             var options = new BoxReportOptions
             {
                 ExportExcel = true, ExportPDF = false, ExportDOCX = false, ExportMarkdown = false,
-                ExportPNG = false, IncludeSprite = false, ExcelIncludeImages = false,
-                IncludeGameSpecific = false, IncludeSummary = summary, LanguageId = 2,
+                ExportPNG = false, IncludeSprite = images, ExcelIncludeImages = images,
+                IncludeGameSpecific = generationCase != 0, IncludeSummary = summary, LanguageId = 2,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
             var sav = new SAV9SV();
@@ -37,6 +44,8 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var pk = new PK9 { Species = (ushort)(i % 2 == 0 ? 25 : 133), Version = GameVersion.SL, PID = (uint)(1000 + i) };
                 pk.CurrentLevel = 50;
                 pk.SetNickname($"N{i}");
+                if ((generationCase == 2 && i == count - 1) || (generationCase == 3 && i == 0))
+                    pk.HT_HP = true;
                 return (PKM)pk;
             }).ToList();
             Dictionary<string, string> Export(bool disable)
@@ -44,6 +53,7 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var generator = new BoxReportGenerator(options, dir.FullName)
                 {
                     DisableStreamingExcelForBenchmark = disable, ExcelSharedStringLimit = 8, ExcelSharedStringCharLimit = 128,
+                    ReportImagePayloadBudget = 0,
                 };
                 var result = generator.GenerateReport(input, sav);
                 result.ProcessedCount.Should().Be(count);
@@ -52,10 +62,22 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var manifest = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var part in zip.Entries)
                 {
-                    using var reader = new StreamReader(part.Open());
-                    manifest.Add(part.FullName, Regex.Replace(reader.ReadToEnd(),
-                        @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>"));
+                    using var content = part.Open();
+                    if (part.FullName.EndsWith(".png", StringComparison.Ordinal))
+                        manifest.Add(part.FullName, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)));
+                    else
+                    {
+                        using var reader = new StreamReader(content);
+                        manifest.Add(part.FullName, Regex.Replace(reader.ReadToEnd(),
+                            @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>"));
+                    }
                 }
+                if (images && count > 0)
+                    manifest.Keys.Should().Contain("xl/drawings/drawing1.xml");
+                else
+                    manifest.Keys.Should().NotContain("xl/drawings/drawing1.xml");
+                if (generationCase >= 2)
+                    manifest["xl/worksheets/sheet1.xml"].Should().Contain("<autoFilter");
                 return manifest;
             }
             Export(false).Should().BeEquivalentTo(Export(true));

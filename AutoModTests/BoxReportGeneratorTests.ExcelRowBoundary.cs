@@ -181,6 +181,49 @@ public class BoxReportGeneratorTests_ExcelRowBoundary
         finally { dir.Delete(true); }
     }
 
+    [Fact]
+    public void StreamingSplit_ImagesShareMediaAcrossWorksheets()
+    {
+        TestUtil.InitializePKHeXEnvironment();
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportExcel = true, ExportPDF = false, ExportDOCX = false, ExportMarkdown = false,
+                ExportPNG = false, IncludeSprite = true, ExcelIncludeImages = true,
+                IncludeGameSpecific = false, IncludeSummary = false,
+            };
+            var generator = new BoxReportGenerator(options, dir.FullName)
+            {
+                ExcelWorksheetRowLimit = 3, ReportImagePayloadBudget = 0,
+            };
+            var pk = new PK9 { Species = 25, Version = GameVersion.SL };
+            pk.CurrentLevel = 50;
+            var result = generator.GenerateReport(Enumerable.Repeat<PKM>(pk, 5).ToList(), new SAV9SV());
+            result.ProcessedCount.Should().Be(5);
+            using var zip = ZipFile.OpenRead(result.GeneratedFiles.Single());
+            zip.Entries.Count(x => x.FullName.StartsWith("xl/media/")).Should().Be(1);
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+            XNamespace art = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            foreach (var (id, expected) in new[] { (1, 2), (3, 2), (4, 1) })
+            {
+                using var stream = zip.GetEntry($"xl/drawings/drawing{id}.xml")!.Open();
+                var xml = XDocument.Load(stream);
+                var anchors = xml.Descendants(drawing + "twoCellAnchor").ToArray();
+                anchors.Length.Should().Be(expected);
+                anchors.Select(a => a.Element(drawing + "from")!.Element(drawing + "row")!.Value)
+                    .Should().Equal(Enumerable.Range(1, expected).Select(n => n.ToString()));
+                xml.Descendants(art + "blip").Select(x => x.Attribute(rel + "embed")!.Value)
+                    .Should().OnlyContain(x => x == "rId1");
+                using var reader = new StreamReader(zip.GetEntry($"xl/worksheets/_rels/sheet{id}.xml.rels")!.Open());
+                reader.ReadToEnd().Should().Contain($"../drawings/drawing{id}.xml");
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
     private sealed class InlineProgress(Action<int> callback) : IProgress<int>
     {
         public void Report(int value) => callback(value);

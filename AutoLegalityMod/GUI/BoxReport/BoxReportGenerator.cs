@@ -31,6 +31,7 @@ public partial class BoxReportGenerator
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
     internal bool DisableStreamingMarkdownForBenchmark { get; set; }
+    internal bool DisableStreamingDocxForBenchmark { get; set; }
     internal bool DisableStreamingExcelForBenchmark { get; set; }
 
     /// <summary>
@@ -214,17 +215,29 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            // Generation-specific columns depend on collected data; retain the existing
-            // path for them and for drawing/media placement until those are streamed.
+            // Standalone Excel resolves generation-specific columns from successfully collected entries.
             if (_options.ExportExcel && !_options.ExportMarkdown && !_options.ExportPDF &&
-                !_options.ExportDOCX && !_options.ExportPNG && !_options.IncludeGameSpecific &&
-                !(_options.ExcelIncludeImages && _options.IncludeSprite) && !DisableStreamingExcelForBenchmark)
+                !_options.ExportDOCX && !_options.ExportPNG &&
+                !DisableStreamingExcelForBenchmark)
             {
                 var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
                 WriteReportFile(xlsxPath, tempPath =>
                     GenerateStreamingExcel(CollectEntries(), tempPath, summary, () => progress?.Report(80), cancellationToken),
                     cancellationToken);
                 result.GeneratedFiles.Add(xlsxPath);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
+            if (_options.ExportDOCX && !_options.ExportMarkdown && !_options.ExportPDF &&
+                !_options.ExportExcel && !_options.ExportPNG && !DisableStreamingDocxForBenchmark)
+            {
+                var docxPath = Path.Combine(_outputFolder, $"{reportStem}.docx");
+                WriteReportFile(docxPath, tempPath =>
+                    GenerateStreamingDocx(CollectEntries(), tempPath, summary, () => progress?.Report(80), cancellationToken),
+                    cancellationToken);
+                result.GeneratedFiles.Add(docxPath);
                 progress?.Report(100);
                 result.Warnings.AddRange(_warnings);
                 return result;
