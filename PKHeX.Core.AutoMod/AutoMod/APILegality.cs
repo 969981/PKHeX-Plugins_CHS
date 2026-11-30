@@ -1927,6 +1927,39 @@ public static class APILegality
         if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
             return null;
 
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, null, out searched);
+    }
+
+    private readonly record struct Gen4CaptureLevel(byte LevelMin, byte LevelMax) : ILevelRange;
+
+    // Research entry point for the audited ordinary variable-level Surf
+    // domain. The caller supplies an exact original capture level.
+    internal static PK4? TryGenerateGen4SurfMethodJKExact(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Surf ||
+            enc.LevelMin >= enc.LevelMax || level < enc.LevelMin || level > enc.LevelMax ||
+            enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || !criteria.IsSpecifiedIVsAll() ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(level))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return null;
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, level, out searched);
+    }
+
+    private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, byte? captureLevel, out int searched)
+    {
+        searched = 0;
         CheckSearchBudget();
         var pi = PersonalTable.HGSS[enc.Species];
         Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
@@ -1953,9 +1986,25 @@ public static class APILegality
             if (!criteria.IsSatisfiedIVs(iv32) ||
                 criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv32))
                 continue;
-            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
-            if (!lead.IsValid)
-                continue;
+            LeadSeed lead;
+            if (captureLevel is byte level)
+            {
+                var exact = new Gen4CaptureLevel(level, level);
+                lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
+                if (!lead.IsValid)
+                    continue;
+                uint actual = hgss
+                    ? MethodK.GetRandomLevel(enc, MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead) >> 16, lead.Lead)
+                    : MethodJ.GetRandomLevel(enc, MethodJ.SkipToLevelRand(enc, lead.Seed) >> 16, lead.Lead);
+                if (actual != level)
+                    continue;
+            }
+            else
+            {
+                lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+                if (!lead.IsValid)
+                    continue;
+            }
 
             // Only construct an unrestricted metadata template after a
             // correlated frame is found. Never call the random exact-IV path.
@@ -1965,7 +2014,7 @@ public static class APILegality
             pk.IV32 = iv32;
             pk.Gender = gender;
             pk.RefreshAbility(ability);
-            pk.MetLevel = pk.CurrentLevel = enc.LevelMin;
+            pk.MetLevel = pk.CurrentLevel = captureLevel ?? enc.LevelMin;
             pk.ResetPartyStats();
             pk.RefreshChecksum();
             var la = new LegalityAnalysis(pk);

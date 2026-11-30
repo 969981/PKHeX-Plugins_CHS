@@ -373,6 +373,10 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
                     byte level = source.MetLevel;
                     observedLevels.Add(level);
                     level.Should().BeInRange(enc.LevelMin, enc.LevelMax);
+                    APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer,
+                        EncounterCriteria.Unrestricted, (byte)(enc.LevelMax + 1), out int rejectedStates)
+                        .Should().BeNull();
+                    rejectedStates.Should().Be(0);
                     var exact = new ExactCaptureLevel(level, level);
                     var forwardLead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
                     forwardLead.IsValid.Should().BeTrue($"forward seed {origin:X8}, level {level}");
@@ -393,7 +397,7 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
                             IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
                             IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
                         };
-                        var pk = ReverseAtLevel(enc, identity, request, level, hgss, out int states);
+                        var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, identity, request, level, out int states);
                         pk.Should().NotBeNull($"version {version} species {enc.Species} type {enc.Type} level {level} shiny {shiny}");
                         pk!.ID32.Should().Be(identity.ID32);
                         pk.IsShiny.Should().Be(shiny);
@@ -420,54 +424,5 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
             ? MethodK.GetRandomLevel(enc, MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead) >> 16, lead.Lead)
             : MethodJ.GetRandomLevel(enc, MethodJ.SkipToLevelRand(enc, lead.Seed) >> 16, lead.Lead);
 
-        static PK4? ReverseAtLevel(EncounterSlot4 enc, ITrainerInfo trainer, EncounterCriteria criteria,
-            byte level, bool hgss, out int searched)
-        {
-            searched = 0;
-            var pi = PersonalTable.HGSS[enc.Species];
-            var exact = new ExactCaptureLevel(level, level);
-            Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
-            int count = LCRNGReversal.GetSeedsIVs(states,
-                (uint)criteria.IV_HP, (uint)criteria.IV_ATK, (uint)criteria.IV_DEF,
-                (uint)criteria.IV_SPA, (uint)criteria.IV_SPD, (uint)criteria.IV_SPE);
-            PK4? template = null;
-            for (int i = 0; i < count; i++)
-            {
-                searched++;
-                uint origin = LCRNG.Prev2(states[i]);
-                uint state = origin;
-                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
-                if (state != states[i] || ShinyUtil.GetIsShiny3(trainer.ID32, pid) != criteria.Shiny.IsShiny() ||
-                    !criteria.IsSatisfiedNature(pid))
-                    continue;
-                byte gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
-                int ability = (int)(pid & 1);
-                if (!criteria.IsSatisfiedGender(gender) || !criteria.IsSatisfiedAbility(ability))
-                    continue;
-                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
-                if (!criteria.IsSatisfiedIVs(iv) || !criteria.IsSatisfiedHiddenPower(iv))
-                    continue;
-                var lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
-                if (!lead.IsValid || GetLevel(enc, hgss, lead) != level)
-                    continue;
-                template ??= enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
-                var pk = (PK4)template.Clone();
-                pk.PID = pid;
-                pk.IV32 = iv;
-                pk.Gender = gender;
-                pk.RefreshAbility(ability);
-                pk.MetLevel = pk.CurrentLevel = level;
-                pk.ResetPartyStats();
-                pk.RefreshChecksum();
-                var la = new LegalityAnalysis(pk);
-                if (la.Valid && MethodFinder.Analyze(pk).Type == PIDType.Method_1 &&
-                    la.EncounterOriginal is EncounterSlot4 matched &&
-                    matched.Species == enc.Species && matched.Form == enc.Form &&
-                    matched.Location == enc.Location && matched.Version == enc.Version &&
-                    matched.Type == enc.Type && matched.LevelMin <= level && matched.LevelMax >= level)
-                    return pk;
-            }
-            return null;
-        }
     }
 }
