@@ -21,19 +21,30 @@ public partial class BoxReportGenerator
     private const int ImageMargin = 18;
     private const int ImageGap = 12;
 
-    private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary)
+    private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary, int generationHeight)
     {
         int columns = _options.ImageLayout == ImageReportLayout.SingleColumn ? 1 : 3;
         int cardWidth = columns == 1 ? 900 : 450;
-        int cardHeight = 300 + GetAdvancedImageHeight();
+        int cardHeight = checked(300 + GetAdvancedImageHeight() + generationHeight);
         int headerHeight = hasSummary && _options.IncludeSummary ? 158 : 86;
         int width = ImageMargin * 2 + cardWidth * columns + ImageGap * (columns - 1);
         return (cardWidth, cardHeight, columns, headerHeight, width);
     }
 
-    internal int GetImagePageCapacity(bool hasSummary)
+    internal int GetGenerationImageHeight(IReadOnlyList<PokemonReportEntry> entries)
     {
-        var geometry = GetImageGeometry(hasSummary);
+        if (!_options.IncludeGameSpecific)
+            return 0;
+        int maxLines = 0;
+        foreach (var entry in entries)
+            if (entry.GenerationStats is { } stats)
+                maxLines = Math.Max(maxLines, stats.GetDisplayLines(_languageId).Count());
+        return maxLines == 0 ? 0 : checked(maxLines * 28 + 12);
+    }
+
+    internal int GetImagePageCapacity(bool hasSummary, int generationHeight = 0)
+    {
+        var geometry = GetImageGeometry(hasSummary, generationHeight);
         long maxHeight = Math.Min(ImageMaxDimension, ImageMaxBitmapBytes / (geometry.Width * 4L));
         long rows = (maxHeight - geometry.HeaderHeight - 2 * ImageMargin + ImageGap) /
             (geometry.CardHeight + ImageGap);
@@ -45,7 +56,8 @@ public partial class BoxReportGenerator
     private void GenerateImagePages(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
         List<string> publishedFiles, CancellationToken cancellationToken)
     {
-        int capacity = GetImagePageCapacity(summary != null);
+        int generationHeight = GetGenerationImageHeight(entries);
+        int capacity = GetImagePageCapacity(summary != null, generationHeight);
         int pageCount = Math.Max(1, (int)((entries.Count + (long)capacity - 1) / capacity));
         for (int page = 0; page < pageCount; page++)
         {
@@ -54,16 +66,16 @@ public partial class BoxReportGenerator
             int count = Math.Min(capacity, entries.Count - start);
             var pagePath = pageCount == 1 ? path : Path.Combine(Path.GetDirectoryName(path) ?? "",
                 $"{Path.GetFileNameWithoutExtension(path)}_part{page + 1:D3}{Path.GetExtension(path)}");
-            WriteReportFile(pagePath, temp => GenerateImage(entries, temp, summary, start, count, pageCount > 1, cancellationToken), cancellationToken);
+            WriteReportFile(pagePath, temp => GenerateImage(entries, temp, summary, start, count, pageCount > 1, generationHeight, cancellationToken), cancellationToken);
             publishedFiles.Add(pagePath);
         }
     }
 
     private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
-        int start, int count, bool split, CancellationToken cancellationToken)
+        int start, int count, bool split, int generationHeight, CancellationToken cancellationToken)
     {
         var text = ReportText;
-        var (cardWidth, cardHeight, columns, headerHeight, totalWidth) = GetImageGeometry(summary != null);
+        var (cardWidth, cardHeight, columns, headerHeight, totalWidth) = GetImageGeometry(summary != null, generationHeight);
         const int spriteSize = 68;
         const int smallIconSize = 16;
         const int margin = ImageMargin;
@@ -350,6 +362,21 @@ public partial class BoxReportGenerator
                 var legalBrush = entry.IsLegal ? Brushes.Green : Brushes.Red;
                 var legalText = entry.IsLegal ? text.LegalStatus : text.IllegalStatus;
                 g.DrawString(legalText, smallFont, legalBrush, textX, textY);
+            }
+
+            if (generationHeight > 0 && entry.GenerationStats is { } generationStats)
+            {
+                // Dedicated full-width area, below the normal and advanced card body.
+                int statY = y + cardHeight - generationHeight + 5;
+                foreach (var line in generationStats.GetDisplayLines(_languageId))
+                {
+                    int separator = line.IndexOf(": ", StringComparison.Ordinal);
+                    var label = separator >= 0 ? line[..separator] : line;
+                    var value = separator >= 0 ? line[(separator + 2)..] : "";
+                    DrawTextFit(g, label, tinyFont, Brushes.DarkCyan, new RectangleF(x + 12, statY, cardWidth - 24, 14));
+                    DrawTextFit(g, value, smallFont, Brushes.Black, new RectangleF(x + 12, statY + 13, cardWidth - 24, 15));
+                    statY += 28;
+                }
             }
         }
 

@@ -189,6 +189,60 @@ public class BoxReportGeneratorTests
         ((long)width * height * 4).Should().BeLessThanOrEqualTo(BoxReportGenerator.ImageMaxBitmapBytes);
     }
 
+    [Theory]
+    [InlineData(ImageReportLayout.Grid, 1)]
+    [InlineData(ImageReportLayout.SingleColumn, 3)]
+    public void GenerateReport_PNG_GenerationStatsReserveDedicatedSpace(ImageReportLayout layout, int rows)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            List<PKM> input = [new PK2(), new PB7(), new PA8()];
+            foreach (var pk in input)
+            {
+                pk.Species = 25;
+                pk.CurrentLevel = 50;
+                pk.Move1 = (int)Move.Thunderbolt;
+                pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
+            }
+            ((IAwakened)input[1]).AV_HP = 200;
+            ((ICombatPower)input[1]).Stat_CP = 1234;
+            ((IGanbaru)input[2]).GV_HP = 7;
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, ExportPDF = false, ExportPNG = true, IncludeSummary = false,
+                IncludeSprite = false, IncludeBasicInfo = false, IncludeMoves = false,
+                IncludeAdditionalInfo = false, IncludeGameSpecific = true, IncludeRibbons = false,
+                ImageLayout = layout,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var collector = new ReportDataCollector(2);
+            var entries = input.Select(pk => collector.CollectPokemonData(pk, CreateBlankSave())).ToList();
+            int extra = generator.GetGenerationImageHeight(entries);
+            extra.Should().Be(68);
+            generator.GetImagePageCapacity(false, extra).Should().BeLessThan(generator.GetImagePageCapacity(false));
+            var report = generator.GenerateReport(input, CreateBlankSave());
+            report.FailedCount.Should().Be(0);
+            report.ProcessedCount.Should().Be(3);
+            using (var image = new Bitmap(report.GeneratedFiles.Single()))
+            {
+                image.Height.Should().Be(86 + 36 + (300 + extra) * rows + 12 * (rows - 1));
+                // Verify that the reserved area actually contains drawn non-white text pixels.
+                int nonWhite = 0;
+                for (int yy = 86 + 18 + 300 + 5; yy < 86 + 18 + 300 + extra - 7; yy++)
+                    for (int xx = 30; xx < 350; xx++)
+                    {
+                        var pixel = image.GetPixel(xx, yy);
+                        if (pixel.R < 150 && pixel.G < 150 && pixel.B < 150) nonWhite++;
+                    }
+                nonWhite.Should().BeGreaterThan(0);
+            }
+            options.IncludeGameSpecific = false;
+            generator.GetGenerationImageHeight(entries).Should().Be(0);
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact]
     public void GenerateReport_PNG_OverCapacityPublishesNumberedBoundedPages()
     {
