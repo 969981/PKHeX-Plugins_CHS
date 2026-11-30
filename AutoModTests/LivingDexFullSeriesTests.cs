@@ -2411,12 +2411,14 @@ public static class LivingDexFullSeriesTests
         {
             Trace("blank-entity-start");
             var blank = EntityBlank.GetBlank(sav);
-            Trace("blank-entity-ready");
+            Trace($"blank-entity-ready species={blank.Species} ratio={blank.PersonalInfo.Gender} requestedGender={set.Gender} targetRatio={PersonalTable.B2W2[species].Gender}");
+            set.Gender.Should().Be((byte)0);
             Trace("dispatch-start");
             result = sav.GetLegalFromTemplate(blank, set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally { APILegality.Gen5WildDispatchAudit.Value = null; }
         Trace($"dispatch-returned {status}");
+        set.Gender.Should().Be((byte)0, "initial gender normalization must use the requested species, not blank personal data");
         status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\n{new LegalityAnalysis(result).Report()}");
         var pk = result.Should().BeOfType<PK5>().Which;
         pk.ID32.Should().Be(sav.ID32);
@@ -2594,12 +2596,14 @@ public static class LivingDexFullSeriesTests
         {
             Trace("blank-entity-start");
             var blank = EntityBlank.GetBlank(sav);
-            Trace("blank-entity-ready");
+            Trace($"blank-entity-ready species={blank.Species} ratio={blank.PersonalInfo.Gender} requestedGender={set.Gender} targetRatio={PersonalTable.B2W2[species].Gender}");
+            set.Gender.Should().Be((byte)0);
             Trace("dispatch-start");
             result = sav.GetLegalFromTemplate(blank, set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally { APILegality.Gen5WildDispatchAudit.Value = null; }
         Trace($"dispatch-returned {status}");
+        set.Gender.Should().Be((byte)0, "initial gender normalization must use the requested species, not blank personal data");
         status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\n{new LegalityAnalysis(result).Report()}");
         var pk = result.Should().BeOfType<PK5>().Which;
         pk.ID32.Should().Be(sav.ID32);
