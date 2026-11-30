@@ -32,6 +32,11 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         TestUtil.InitializePKHeXEnvironment();
         var format = Environment.GetEnvironmentVariable("BOX_REPORT_FORMAT") ?? "pdf";
         var mode = Environment.GetEnvironmentVariable("BOX_REPORT_MODE") ?? "pipeline";
+        var layoutText = Environment.GetEnvironmentVariable("BOX_REPORT_PDF_LAYOUT");
+        var layout = layoutText is null ? QuestPdfLayoutMode.Automatic : Enum.Parse<QuestPdfLayoutMode>(layoutText, true);
+        var repeat = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1", CultureInfo.InvariantCulture);
+        if (layoutText is not null && (format != "pdf" || mode != "renderer" || layout == QuestPdfLayoutMode.Automatic))
+            throw new ArgumentException("Explicit layouts are supported in the PDF renderer benchmark only");
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "30", CultureInfo.InvariantCulture);
         if (count <= 0 || mode is not ("pipeline" or "renderer"))
             throw new ArgumentException("Invalid benchmark parameters");
@@ -78,7 +83,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             if (mode == "pipeline")
                 generator.GenerateReport([input[0]], sav).GeneratedFiles.Should().ContainSingle();
             else
-                Render(generator, format, [entries[0]], warmup);
+                Render(generator, format, [entries[0]], warmup, layout);
 
             GC.Collect();
             GC.WaitForPendingFinalizers();
@@ -113,7 +118,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 else
                 {
                     path = Path.Combine(directory.FullName, $"report.{format}");
-                    Render(generator, format, entries, path);
+                    Render(generator, format, entries, path, layout);
                 }
             }
             finally
@@ -137,15 +142,31 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                     header.Take(2).Should().Equal((byte)'P', (byte)'K');
             }
             var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{process.PeakWorkingSet64},{size}");
-            output.WriteLine("REPORT_BENCHMARK " + csv);
-            File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
-                "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes\n" + csv + "\n");
+            const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
+            if (layoutText is not null)
+            {
+                csv += FormattableString.Invariant($",{layout},{repeat}");
+                output.WriteLine("PDF_LAYOUT_BENCHMARK " + csv);
+                File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}-{layout}-{repeat}.csv"),
+                    csvHeader + ",layout,repeat\n" + csv + "\n");
+            }
+            else
+            {
+                output.WriteLine("REPORT_BENCHMARK " + csv);
+                File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"), csvHeader + "\n" + csv + "\n");
+            }
         }
         finally { directory.Delete(true); }
     }
 
-    private static void Render(BoxReportGenerator generator, string format, List<PokemonReportEntry> entries, string path)
+    private static void Render(BoxReportGenerator generator, string format, List<PokemonReportEntry> entries, string path,
+        QuestPdfLayoutMode layout)
     {
+        if (format == "pdf" && layout != QuestPdfLayoutMode.Automatic)
+        {
+            generator.GenerateQuestPdfWithLayout(entries, path, null, layout);
+            return;
+        }
         var name = format switch { "pdf" => "GeneratePDF", "docx" => "GenerateDOCX", _ => "GenerateExcel" };
         var method = typeof(BoxReportGenerator).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
         method.Invoke(generator, [entries, path, null]);

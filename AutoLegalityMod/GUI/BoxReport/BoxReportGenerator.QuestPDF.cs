@@ -7,6 +7,8 @@ using QuestPDF.Infrastructure;
 
 namespace AutoModPlugins.GUI;
 
+internal enum QuestPdfLayoutMode { Automatic, Normal, Lazy, LazyWithCache }
+
 public partial class BoxReportGenerator
 {
     /// <summary>
@@ -15,12 +17,20 @@ public partial class BoxReportGenerator
     /// </summary>
     internal const int QuestPdfLazyEntryThreshold = 300;
 
-    private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
+    private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary) =>
+        GenerateQuestPdfWithLayout(entries, path, summary, QuestPdfLayoutMode.Automatic);
+
+    // Internal comparison seam; the public report options and default remain unchanged.
+    internal void GenerateQuestPdfWithLayout(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
+        QuestPdfLayoutMode mode)
     {
+        if (!QuestPdfHelper.IsAvailable)
+            throw new InvalidOperationException(QuestPdfHelper.UnavailableReason ?? "QuestPDF unavailable");
         var text = ReportText;
         var fontFamilies = QuestPdfHelper.GetFontFamilies(_languageId);
         var images = new QuestPdfImageCache();
-        var useLazy = entries.Count >= QuestPdfLazyEntryThreshold;
+        if (mode == QuestPdfLayoutMode.Automatic)
+            mode = entries.Count >= QuestPdfLazyEntryThreshold ? QuestPdfLayoutMode.Lazy : QuestPdfLayoutMode.Normal;
 
         // License is already configured by QuestPdfHelper.Probe()
 
@@ -46,10 +56,20 @@ public partial class BoxReportGenerator
                     foreach (var entry in entries)
                     {
                         var item = col.Item();
-                        if (useLazy)
-                            item.Lazy(c => ComposeQuestEntry(c, entry, images));
-                        else
-                            item.Element(c => ComposeQuestEntry(c, entry, images));
+                        switch (mode)
+                        {
+                            case QuestPdfLayoutMode.Normal:
+                                item.Element(c => ComposeQuestEntry(c, entry, images));
+                                break;
+                            case QuestPdfLayoutMode.Lazy:
+                                item.Lazy(c => ComposeQuestEntry(c, entry, images));
+                                break;
+                            case QuestPdfLayoutMode.LazyWithCache:
+                                item.LazyWithCache(c => ComposeQuestEntry(c, entry, images));
+                                break;
+                            default:
+                                throw new ArgumentOutOfRangeException(nameof(mode));
+                        }
                         col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten2);
                     }
                 });
