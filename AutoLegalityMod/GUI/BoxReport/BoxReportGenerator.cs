@@ -157,9 +157,9 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            // Generation-specific columns depend on collected data; keep their materialized fallback.
+            // Standalone Excel resolves generation-specific columns from successfully collected entries.
             if (_options.ExportExcel && !_options.ExportMarkdown && !_options.ExportPDF &&
-                !_options.ExportDOCX && !_options.ExportPNG && !_options.IncludeGameSpecific &&
+                !_options.ExportDOCX && !_options.ExportPNG &&
                 !DisableStreamingExcelForBenchmark)
             {
                 var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");

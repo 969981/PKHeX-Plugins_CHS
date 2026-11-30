@@ -15,13 +15,17 @@ namespace AutoModTests;
 public class BoxReportGeneratorTests_StreamingExcel
 {
     [Theory]
-    [InlineData(false, 0, false)]
-    [InlineData(false, 20, false)]
-    [InlineData(true, 20, false)]
-    [InlineData(false, 0, true)]
-    [InlineData(false, 20, true)]
-    [InlineData(true, 20, true)]
-    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count, bool images)
+    [InlineData(false, 0, false, 0)]
+    [InlineData(false, 20, false, 0)]
+    [InlineData(true, 20, false, 0)]
+    [InlineData(false, 0, true, 0)]
+    [InlineData(false, 20, true, 0)]
+    [InlineData(true, 20, true, 0)]
+    [InlineData(true, 0, true, 1)]
+    [InlineData(false, 20, false, 1)]
+    [InlineData(false, 20, true, 2)]
+    [InlineData(true, 20, true, 3)]
+    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count, bool images, int generationCase)
     {
         TestUtil.InitializePKHeXEnvironment();
         var dir = Directory.CreateTempSubdirectory();
@@ -31,7 +35,7 @@ public class BoxReportGeneratorTests_StreamingExcel
             {
                 ExportExcel = true, ExportPDF = false, ExportDOCX = false, ExportMarkdown = false,
                 ExportPNG = false, IncludeSprite = images, ExcelIncludeImages = images,
-                IncludeGameSpecific = false, IncludeSummary = summary, LanguageId = 2,
+                IncludeGameSpecific = generationCase != 0, IncludeSummary = summary, LanguageId = 2,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
             var sav = new SAV9SV();
@@ -40,6 +44,8 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var pk = new PK9 { Species = (ushort)(i % 2 == 0 ? 25 : 133), Version = GameVersion.SL, PID = (uint)(1000 + i) };
                 pk.CurrentLevel = 50;
                 pk.SetNickname($"N{i}");
+                if ((generationCase == 2 && i == count - 1) || (generationCase == 3 && i == 0))
+                    pk.HT_HP = true;
                 return (PKM)pk;
             }).ToList();
             Dictionary<string, string> Export(bool disable)
@@ -70,6 +76,8 @@ public class BoxReportGeneratorTests_StreamingExcel
                     manifest.Keys.Should().Contain("xl/drawings/drawing1.xml");
                 else
                     manifest.Keys.Should().NotContain("xl/drawings/drawing1.xml");
+                if (generationCase >= 2)
+                    manifest["xl/worksheets/sheet1.xml"].Should().Contain("<autoFilter");
                 return manifest;
             }
             Export(false).Should().BeEquivalentTo(Export(true));
