@@ -1586,6 +1586,92 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4StaticMethod1ShinyIndexAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        var other = new EncounterStatic4(DPPt) { Species = 480, Level = 50, Location = 89, GroundTile = GroundTileAllowed.Cave };
+        var trainer = new SimpleTrainerInfo(HG) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+        var shared = new SimpleTrainerInfo(Pt) { OT = "ALMUT2", TID16 = 22222, SID16 = (ushort)(22222 ^ 12345 ^ 54321) };
+        var different = new SimpleTrainerInfo(HG) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 };
+        int[][] expected =
+        [
+            [936,931,926,930,923,918,917,931,929,1200,936,1186,931,935,1200,936,1186,937,935,926,936,931,937,930,923],
+            [624,634,879,628,887,629,634,879,619,647,629,882,881,637,649,650,882,881,637,649,650,663,641,628,887],
+            [636,643,616,625,887,643,624,650,641,887,643,634,650,641,640,621,884,659,636,640,631,884,659,633,637],
+            [340,343,334,322,582,338,308,606,322,582,332,323,606,353,612,337,357,105,585,612,340,357,334,585,349],
+        ];
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = Shiny.Always, Nature = Nature.Modest,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31,
+        };
+        // Warm a different key so the following first query is a guaranteed miss.
+        APILegality.TryGenerateGen4StaticMethod1BestShinyIndexed(enc, different, target, out _, out _, out _).Should().NotBeNull();
+        var watch = Stopwatch.StartNew();
+        int total = 0, hits = 0, scans = 0;
+        for (int mask = 0; mask < 4; mask++)
+        {
+            for (int n = 0; n < 25; n++)
+            {
+                var request = target with
+                {
+                    Nature = (Nature)n,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var pk = APILegality.TryGenerateGen4StaticMethod1BestShinyIndexed(enc, trainer, request,
+                    out bool hit, out bool indexed, out int keys);
+                pk.Should().NotBeNull();
+                indexed.Should().BeTrue();
+                hit.Should().Be(total != 0);
+                keys.Should().Be(total == 0 ? 524288 : 0);
+                var result = pk!;
+                result.ID32.Should().Be(trainer.ID32);
+                result.IsShiny.Should().BeTrue();
+                result.Nature.Should().Be((Nature)n);
+                if ((mask & 1) != 0) result.IV_ATK.Should().Be(0);
+                if ((mask & 2) != 0) result.IV_SPE.Should().Be(0);
+                var ivs = new[] { result.IV_HP, result.IV_ATK, result.IV_DEF, result.IV_SPA, result.IV_SPD, result.IV_SPE };
+                (ivs.Count(x => x == 31) * 256 + ivs.Sum()).Should().Be(expected[mask][n]);
+                var la = new LegalityAnalysis(result);
+                la.Valid.Should().BeTrue(la.Report());
+                la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Species.Should().Be(enc.Species);
+                total++;
+                if (hit) hits++;
+                scans += keys;
+            }
+        }
+        var reused = APILegality.TryGenerateGen4StaticMethod1BestShinyIndexed(other, shared, target,
+            out bool sharedHit, out bool sharedIndexed, out int sharedKeys);
+        reused.Should().NotBeNull();
+        sharedHit.Should().BeTrue();
+        sharedIndexed.Should().BeTrue();
+        sharedKeys.Should().Be(0);
+        reused!.ID32.Should().Be(shared.ID32);
+        reused.Species.Should().Be(other.Species);
+        var sharedLa = new LegalityAnalysis(reused);
+        sharedLa.Valid.Should().BeTrue(sharedLa.Report());
+        sharedLa.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Location.Should().Be(other.Location);
+
+        var changed = APILegality.TryGenerateGen4StaticMethod1BestShinyIndexed(enc, different, target,
+            out bool changedHit, out _, out int changedKeys);
+        changed.Should().NotBeNull();
+        changedHit.Should().BeFalse();
+        changedKeys.Should().Be(524288);
+        var reference = APILegality.TryGenerateGen4StaticMethod1BestShiny(enc, different, target, out _, out _);
+        reference.Should().NotBeNull();
+        (changed!.IV32 & 0x3FFFFFFF).Should().Be(reference!.IV32 & 0x3FFFFFFF);
+        changed.ID32.Should().Be(different.ID32);
+        total.Should().Be(100);
+        hits.Should().Be(99);
+        scans.Should().Be(524288);
+        System.Console.WriteLine($"Gen4 Method1 shiny index total={total} hits={hits} keys={scans} sameXor={sharedHit} differentXor={changedHit} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();

@@ -1637,6 +1637,113 @@ public static class APILegality
         return best;
     }
 
+    // One immutable raw index per most recently used identity XOR. No PKM,
+    // trainer identity, or encounter legality is cached. Publish only after
+    // the entire domain is evaluated, and build outside any lock.
+    private sealed record Gen4ShinyRawIndex(uint IdentityXor, uint[] IVs, int[] Scores);
+    private static Gen4ShinyRawIndex? gen4ShinyRawIndex;
+
+    internal static PK4? TryGenerateGen4StaticMethod1BestShinyIndexed(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out bool cacheHit, out bool usedIndex, out int pidKeys)
+    {
+        cacheHit = usedIndex = false;
+        pidKeys = 0;
+        if (encounter is not EncounterStatic4 enc || enc.IsEgg || enc.IsRoaming || enc.FatefulEncounter ||
+            enc.Species == (ushort)Species.Pichu || enc.Shiny is Shiny.Always or Shiny.Never ||
+            enc.Nature != Nature.Random || trainer.Generation != 4 ||
+            PersonalTable.HGSS[enc.Species].Gender != 255 || criteria.Shiny != Shiny.Always ||
+            !criteria.IsSpecifiedNature() || (uint)criteria.Nature >= 25 ||
+            criteria.IV_HP != 31 || criteria.IV_DEF != 31 || criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31))
+            return null;
+        CheckSearchBudget();
+        // The index does not encode these request filters. The existing
+        // exhaustive solver remains authoritative for constrained queries.
+        if (criteria.IsSpecifiedAbility() || criteria.IsSpecifiedHiddenPower())
+            return TryGenerateGen4StaticMethod1BestShiny(enc, trainer, criteria, out pidKeys, out _);
+
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        var index = Volatile.Read(ref gen4ShinyRawIndex);
+        cacheHit = index is not null && index.IdentityXor == xor;
+        if (!cacheHit)
+        {
+            index = BuildGen4ShinyRawIndex(xor);
+            pidKeys = 1 << 19;
+            Interlocked.Exchange(ref gen4ShinyRawIndex, index);
+        }
+
+        int mask = (criteria.IV_ATK == 0 ? 1 : 0) | (criteria.IV_SPE == 0 ? 2 : 0);
+        int row = mask * 25 + (int)criteria.Nature;
+        if (index!.Scores[row] >= 0)
+        {
+            uint iv = index.IVs[row];
+            var request = criteria with
+            {
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            // A legal result at the raw mathematical upper bound proves
+            // optimality for this particular encounter and identity.
+            var result = TryGenerateGen4StaticMethod1Exact(enc, trainer, request, out _);
+            if (result is not null)
+            {
+                usedIndex = true;
+                return result;
+            }
+        }
+
+        // The mathematical maximum may be illegal for a specific source.
+        // Do not infer no legal result from a failed maximum.
+        var fallback = TryGenerateGen4StaticMethod1BestShiny(enc, trainer, criteria, out int keys, out _);
+        pidKeys += keys;
+        return fallback;
+    }
+
+    private static Gen4ShinyRawIndex BuildGen4ShinyRawIndex(uint xor)
+    {
+        uint[] ivs = new uint[100];
+        int[] scores = new int[100];
+        Array.Fill(scores, -1);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            if ((key & 1023) == 0)
+                CheckSearchBudget();
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            int nature = (int)(pid % 25);
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int i = 0; i < count; i++)
+            {
+                uint state = seeds[i];
+                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                    continue;
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                int score = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int value = (int)((iv >> (stat * 5)) & 31);
+                    score += value + (value == 31 ? 256 : 0);
+                }
+                for (int mask = 0; mask < 4; mask++)
+                {
+                    if ((mask & 1) != 0 && ((iv >> 5) & 31) != 0 ||
+                        (mask & 2) != 0 && ((iv >> 15) & 31) != 0)
+                        continue;
+                    int row = mask * 25 + nature;
+                    if (score <= scores[row])
+                        continue;
+                    scores[row] = score;
+                    ivs[row] = iv;
+                }
+            }
+        }
+        CheckSearchBudget();
+        return new Gen4ShinyRawIndex(xor, ivs, scores);
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
