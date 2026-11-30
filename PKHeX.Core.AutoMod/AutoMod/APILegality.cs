@@ -2896,20 +2896,67 @@ public static class APILegality
         // Publish complete, immutable partitions only on first use of a
         // nature with an explicit HP request. No-HP lookups allocate nothing.
         private readonly uint[][]?[] byNatureAndHP = new uint[25][][];
+        // 17 HP domains (16 types + unrestricted), three competitive masks.
+        // Allocate the small reference table only for natures using hard zeroes.
+        private readonly uint[][]?[] byNatureAndZero = new uint[25][][];
 
         public uint[] GetRow(EncounterCriteria criteria)
         {
             int nature = (int)criteria.Nature;
-            if (!criteria.IsSpecifiedHiddenPower() || (uint)criteria.HiddenPowerType >= 16)
-                return ByNature[nature];
-            var partitions = Volatile.Read(ref byNatureAndHP[nature]);
-            if (partitions is null)
+            int hp = criteria.IsSpecifiedHiddenPower() && (uint)criteria.HiddenPowerType < 16
+                ? criteria.HiddenPowerType : 16;
+            var row = ByNature[nature];
+            if (hp != 16)
             {
-                var built = PartitionGen4ShinyRowByHiddenPower(ByNature[nature]);
-                partitions = Interlocked.CompareExchange(ref byNatureAndHP[nature], built, null) ?? built;
+                var partitions = Volatile.Read(ref byNatureAndHP[nature]);
+                if (partitions is null)
+                {
+                    var built = PartitionGen4ShinyRowByHiddenPower(row);
+                    partitions = Interlocked.CompareExchange(ref byNatureAndHP[nature], built, null) ?? built;
+                }
+                row = partitions[hp];
             }
-            return partitions[criteria.HiddenPowerType];
+
+            int zero = (criteria.IV_ATK == 0 ? 1 : 0) | (criteria.IV_SPE == 0 ? 2 : 0);
+            if (zero == 0)
+                return row;
+            var zeroRows = Volatile.Read(ref byNatureAndZero[nature]);
+            if (zeroRows is null)
+            {
+                var built = new uint[17 * 3][];
+                zeroRows = Interlocked.CompareExchange(ref byNatureAndZero[nature], built, null) ?? built;
+            }
+            int key = hp * 3 + zero - 1;
+            var result = Volatile.Read(ref zeroRows[key]);
+            if (result is not null)
+                return result;
+            uint mask = ((zero & 1) != 0 ? 31u << 5 : 0u) |
+                ((zero & 2) != 0 ? 31u << 15 : 0u);
+            var filtered = FilterGen4ShinyRowByCompetitiveZero(row, mask);
+            return Interlocked.CompareExchange(ref zeroRows[key], filtered, null) ?? filtered;
         }
+    }
+
+    // Stable subsequence of the original rank order. No PKM or identity
+    // data beyond the existing XOR key is stored; no legality result is cached.
+    internal static uint[] FilterGen4ShinyRowByCompetitiveZero(uint[] sortedRow, uint mask)
+    {
+        if (mask == 0)
+            return sortedRow;
+        CheckSearchBudget();
+        int count = 0;
+        foreach (uint iv in sortedRow)
+            if ((iv & mask) == 0)
+                count++;
+        if (count == 0)
+            return Array.Empty<uint>();
+        var result = new uint[count];
+        int index = 0;
+        foreach (uint iv in sortedRow)
+            if ((iv & mask) == 0)
+                result[index++] = iv;
+        CheckSearchBudget();
+        return result;
     }
 
     internal static uint[][] PartitionGen4ShinyRowByHiddenPower(uint[] sortedRow)

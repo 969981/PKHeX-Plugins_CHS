@@ -1235,6 +1235,41 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
     }
 
     [Fact]
+    public static void WildShinyCompetitiveZeroPartitionsPreserveOrderedDomains()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        long[] before = new long[3], after = new long[3];
+        int comparisons = 0;
+        uint[] masks = [31u << 5, 31u << 15, (31u << 5) | (31u << 15)];
+        foreach (uint xor in new uint[] { 0, 65535, 12345 ^ 54321 })
+        foreach (var row in APILegality.BuildGen4GrassShinyIndexRows(xor))
+        {
+            var partitions = APILegality.PartitionGen4ShinyRowByHiddenPower(row);
+            for (int hp = 0; hp <= 16; hp++)
+            {
+                int type = hp;
+                var domain = hp == 16 ? row : partitions[hp];
+                for (int i = 0; i < masks.Length; i++)
+                {
+                    uint mask = masks[i];
+                    var result = APILegality.FilterGen4ShinyRowByCompetitiveZero(domain, mask);
+                    result.Should().Equal(row.Where(iv => (iv & mask) == 0 &&
+                        (type == 16 || HiddenPower.GetType(iv) == type)));
+                    before[i] += domain.Length;
+                    after[i] += result.Length;
+                    comparisons++;
+                }
+            }
+        }
+        comparisons.Should().Be(3825);
+        for (int i = 0; i < masks.Length; i++)
+            Console.WriteLine($"Gen4 shiny zero partition mask={masks[i]:X8} baseline={before[i]} filtered={after[i]} extraBytes={after[i] * sizeof(uint)}");
+        Console.WriteLine($"Gen4 shiny zero partitions comparisons={comparisons} extraBytes={after.Sum() * sizeof(uint)}");
+    }
+
+    [Fact]
     public static void WildShinyHiddenPowerPartitionsPreserveOrderedDomains()
     {
         using var settings = APILegality.EnterSettingsScope();
