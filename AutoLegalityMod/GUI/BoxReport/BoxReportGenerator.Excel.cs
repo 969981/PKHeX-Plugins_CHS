@@ -200,16 +200,16 @@ public partial class BoxReportGenerator
             // Egg
             AppendStrCell(sb, row, ref c, sst, e.IsEgg ? text.Yes : "", e.IsEgg ? ExcelStyleShiny : ExcelStyleCentered);
             // Nature
-            AppendStrCell(sb, row, ref c, sst, e.Nature);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.Nature : "");
             // Characteristic
-            AppendStrCell(sb, row, ref c, sst, e.Characteristic);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Characteristic ? e.Characteristic : "");
             // Nature stat modifier
-            AppendStrCell(sb, row, ref c, sst, e.NatureStatModifier);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature ? e.NatureStatModifier : "");
             // Stat Nature
-            AppendStrCell(sb, row, ref c, sst, e.HasMintNature ? e.StatNature : "");
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Nature && e.HasMintNature ? e.StatNature : "");
             // Ability
-            AppendStrCell(sb, row, ref c, sst, e.Ability, ExcelStyleWrap);
-            AppendNumCell(sb, row, ref c, e.AbilityNumber);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.Ability ? e.Ability : "", ExcelStyleWrap);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.Ability, e.AbilityNumber);
             // Held Item
             AppendStrCell(sb, row, ref c, sst, e.HeldItem);
             // Ball
@@ -218,23 +218,23 @@ public partial class BoxReportGenerator
             AppendStrCell(sb, row, ref c, sst, e.Type1Name);
             AppendStrCell(sb, row, ref c, sst, e.Type2Name);
             // IVs string
-            AppendStrCell(sb, row, ref c, sst, e.IVs);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernIV ? e.IVs : "");
             // EVs string
-            AppendStrCell(sb, row, ref c, sst, e.EVs);
+            AppendStrCell(sb, row, ref c, sst, e.FieldCapabilities.ModernEV ? e.EVs : "");
             // IV individual
-            AppendNumCell(sb, row, ref c, e.IV_HP);
-            AppendNumCell(sb, row, ref c, e.IV_ATK);
-            AppendNumCell(sb, row, ref c, e.IV_DEF);
-            AppendNumCell(sb, row, ref c, e.IV_SPA);
-            AppendNumCell(sb, row, ref c, e.IV_SPD);
-            AppendNumCell(sb, row, ref c, e.IV_SPE);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_HP);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_ATK);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_DEF);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPA);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPD);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernIV, e.IV_SPE);
             // EV individual
-            AppendNumCell(sb, row, ref c, e.EV_HP);
-            AppendNumCell(sb, row, ref c, e.EV_ATK);
-            AppendNumCell(sb, row, ref c, e.EV_DEF);
-            AppendNumCell(sb, row, ref c, e.EV_SPA);
-            AppendNumCell(sb, row, ref c, e.EV_SPD);
-            AppendNumCell(sb, row, ref c, e.EV_SPE);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_HP);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_ATK);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_DEF);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPA);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPD);
+            AppendOptionalNumCell(sb, row, ref c, e.FieldCapabilities.ModernEV, e.EV_SPE);
             // Moves
             var movesText = e.Moves != null
                 ? string.Join(" / ", e.Moves.Where(m => m.MoveId != 0).Select(m => m.Name))
@@ -379,6 +379,17 @@ public partial class BoxReportGenerator
     }
 
     #region Excel XML Helpers
+
+    private static void AppendOptionalNumCell(StringBuilder sb, int row, ref int col, bool applicable, int value)
+    {
+        if (applicable)
+            AppendNumCell(sb, row, ref col, value);
+        else
+        {
+            sb.Append($"""<c r="{GetColRef(col)}{row}" s="{ExcelStyleCentered}"/>""");
+            col++;
+        }
+    }
 
     private static void AppendNumCell(StringBuilder sb, int row, ref int col, int value, int style = ExcelStyleCentered)
     {

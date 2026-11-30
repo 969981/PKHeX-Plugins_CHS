@@ -235,13 +235,18 @@ public partial class BoxReportGenerator
 
         col.Item().Text($"{text.Gender}: {entry.Gender}").FontSize(8);
 
-        var natureText = entry.HasMintNature
-            ? $"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
-            : $"{text.Nature}: {entry.Nature} ({entry.NatureStatModifier})";
-        col.Item().Text(natureText).FontSize(8);
-        if (!string.IsNullOrEmpty(entry.Characteristic))
+        if (entry.FieldCapabilities.Nature)
+        {
+            var natureText = entry.HasMintNature
+                ? $"{text.Nature}: {entry.Nature} → {entry.StatNature} ({entry.NatureStatModifier})"
+                : $"{text.Nature}: {entry.Nature} ({entry.NatureStatModifier})";
+            col.Item().Text(natureText).FontSize(8);
+        }
+
+        if (entry.FieldCapabilities.Characteristic && !string.IsNullOrEmpty(entry.Characteristic))
             col.Item().Text($"{text.Characteristic}: {entry.Characteristic}").FontSize(8);
-        col.Item().Text($"{text.Ability}: {entry.Ability}").FontSize(8);
+        if (entry.FieldCapabilities.Ability)
+            col.Item().Text($"{text.Ability}: {entry.Ability}").FontSize(8);
 
         // Items & ball — with icons
         col.Item().Row(row =>
@@ -304,32 +309,41 @@ public partial class BoxReportGenerator
                 table.Cell().Row(2).Column(6).AlignCenter().Text($"{entry.BaseStats.SPD}").FontSize(7);
                 table.Cell().Row(2).Column(7).AlignCenter().Text($"{entry.BaseStats.SPE}").FontSize(7);
 
-                // IVs
-                table.Cell().Row(3).Column(1).Text($"{text.IVs}:").FontSize(7);
-                table.Cell().Row(3).Column(2).AlignCenter().Text($"{entry.IV_HP}").FontSize(7);
-                table.Cell().Row(3).Column(3).AlignCenter().Text($"{entry.IV_ATK}").FontSize(7);
-                table.Cell().Row(3).Column(4).AlignCenter().Text($"{entry.IV_DEF}").FontSize(7);
-                table.Cell().Row(3).Column(5).AlignCenter().Text($"{entry.IV_SPA}").FontSize(7);
-                table.Cell().Row(3).Column(6).AlignCenter().Text($"{entry.IV_SPD}").FontSize(7);
-                table.Cell().Row(3).Column(7).AlignCenter().Text($"{entry.IV_SPE}").FontSize(7);
+                uint statRow = 3;
+                if (entry.FieldCapabilities.ModernIV)
+                {
+                    // IVs
+                    table.Cell().Row(statRow).Column(1).Text($"{text.IVs}:").FontSize(7);
+                    table.Cell().Row(statRow).Column(2).AlignCenter().Text($"{entry.IV_HP}").FontSize(7);
+                    table.Cell().Row(statRow).Column(3).AlignCenter().Text($"{entry.IV_ATK}").FontSize(7);
+                    table.Cell().Row(statRow).Column(4).AlignCenter().Text($"{entry.IV_DEF}").FontSize(7);
+                    table.Cell().Row(statRow).Column(5).AlignCenter().Text($"{entry.IV_SPA}").FontSize(7);
+                    table.Cell().Row(statRow).Column(6).AlignCenter().Text($"{entry.IV_SPD}").FontSize(7);
+                    table.Cell().Row(statRow).Column(7).AlignCenter().Text($"{entry.IV_SPE}").FontSize(7);
+                    statRow++;
+                }
 
-                // EVs
-                table.Cell().Row(4).Column(1).Text($"{text.EVs}:").FontSize(7);
-                table.Cell().Row(4).Column(2).AlignCenter().Text($"{entry.EV_HP}").FontSize(7);
-                table.Cell().Row(4).Column(3).AlignCenter().Text($"{entry.EV_ATK}").FontSize(7);
-                table.Cell().Row(4).Column(4).AlignCenter().Text($"{entry.EV_DEF}").FontSize(7);
-                table.Cell().Row(4).Column(5).AlignCenter().Text($"{entry.EV_SPA}").FontSize(7);
-                table.Cell().Row(4).Column(6).AlignCenter().Text($"{entry.EV_SPD}").FontSize(7);
-                table.Cell().Row(4).Column(7).AlignCenter().Text($"{entry.EV_SPE}").FontSize(7);
+                if (entry.FieldCapabilities.ModernEV)
+                {
+                    // EVs
+                    table.Cell().Row(statRow).Column(1).Text($"{text.EVs}:").FontSize(7);
+                    table.Cell().Row(statRow).Column(2).AlignCenter().Text($"{entry.EV_HP}").FontSize(7);
+                    table.Cell().Row(statRow).Column(3).AlignCenter().Text($"{entry.EV_ATK}").FontSize(7);
+                    table.Cell().Row(statRow).Column(4).AlignCenter().Text($"{entry.EV_DEF}").FontSize(7);
+                    table.Cell().Row(statRow).Column(5).AlignCenter().Text($"{entry.EV_SPA}").FontSize(7);
+                    table.Cell().Row(statRow).Column(6).AlignCenter().Text($"{entry.EV_SPD}").FontSize(7);
+                    table.Cell().Row(statRow).Column(7).AlignCenter().Text($"{entry.EV_SPE}").FontSize(7);
+                    statRow++;
+                }
 
                 // Actual stats
-                table.Cell().Row(5).Column(1).Text($"{text.ActualStats}:").FontSize(7);
-                table.Cell().Row(5).Column(2).AlignCenter().Text($"{entry.ActualStats.HP}").FontSize(7);
-                table.Cell().Row(5).Column(3).AlignCenter().Text($"{entry.ActualStats.ATK}").FontSize(7);
-                table.Cell().Row(5).Column(4).AlignCenter().Text($"{entry.ActualStats.DEF}").FontSize(7);
-                table.Cell().Row(5).Column(5).AlignCenter().Text($"{entry.ActualStats.SPA}").FontSize(7);
-                table.Cell().Row(5).Column(6).AlignCenter().Text($"{entry.ActualStats.SPD}").FontSize(7);
-                table.Cell().Row(5).Column(7).AlignCenter().Text($"{entry.ActualStats.SPE}").FontSize(7);
+                table.Cell().Row(statRow).Column(1).Text($"{text.ActualStats}:").FontSize(7);
+                table.Cell().Row(statRow).Column(2).AlignCenter().Text($"{entry.ActualStats.HP}").FontSize(7);
+                table.Cell().Row(statRow).Column(3).AlignCenter().Text($"{entry.ActualStats.ATK}").FontSize(7);
+                table.Cell().Row(statRow).Column(4).AlignCenter().Text($"{entry.ActualStats.DEF}").FontSize(7);
+                table.Cell().Row(statRow).Column(5).AlignCenter().Text($"{entry.ActualStats.SPA}").FontSize(7);
+                table.Cell().Row(statRow).Column(6).AlignCenter().Text($"{entry.ActualStats.SPD}").FontSize(7);
+                table.Cell().Row(statRow).Column(7).AlignCenter().Text($"{entry.ActualStats.SPE}").FontSize(7);
             });
         }
 

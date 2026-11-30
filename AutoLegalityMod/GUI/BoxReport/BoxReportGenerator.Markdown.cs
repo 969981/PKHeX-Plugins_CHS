@@ -128,16 +128,23 @@ public partial class BoxReportGenerator
             writer.WriteLine($"- **{text.Gender}**: {entry.Gender}");
 
             // Nature with mint
-            if (entry.HasMintNature)
-                writer.WriteLine($"- **{text.Nature}**: {entry.Nature} → {entry.StatNature} ({text.MintAdjusted})");
-            else
-                writer.WriteLine($"- **{text.Nature}**: {entry.Nature}");
+            if (entry.FieldCapabilities.Nature)
+            {
+                if (entry.HasMintNature)
+                    writer.WriteLine($"- **{text.Nature}**: {entry.Nature} → {entry.StatNature} ({text.MintAdjusted})");
+                else
+                    writer.WriteLine($"- **{text.Nature}**: {entry.Nature}");
+            }
 
-            if (!string.IsNullOrEmpty(entry.Characteristic))
+            if (entry.FieldCapabilities.Characteristic && !string.IsNullOrEmpty(entry.Characteristic))
                 writer.WriteLine($"- **{text.Characteristic}**: {entry.Characteristic}");
 
-            var abilityDisplay = entry.AbilityNumber > 0 ? $"{entry.Ability} ({entry.AbilityNumber})" : entry.Ability;
-            writer.WriteLine($"- **{text.Ability}**: {EscapeMarkdownText(abilityDisplay)}");
+            if (entry.FieldCapabilities.Ability)
+            {
+                var abilityDisplay = entry.AbilityNumber > 0 ? $"{entry.Ability} ({entry.AbilityNumber})" : entry.Ability;
+                writer.WriteLine($"- **{text.Ability}**: {EscapeMarkdownText(abilityDisplay)}");
+            }
+
             if (!string.IsNullOrEmpty(entry.HeldItem))
             {
                 if (!string.IsNullOrEmpty(entry.HeldItemIconPath))
@@ -153,14 +160,18 @@ public partial class BoxReportGenerator
             if (entry.BaseStats != null && entry.ActualStats != null)
             {
                 writer.WriteLine($"- **{text.BaseStats}**: {entry.BaseStats.HP} / {entry.BaseStats.ATK} / {entry.BaseStats.DEF} / {entry.BaseStats.SPA} / {entry.BaseStats.SPD} / {entry.BaseStats.SPE} ({text.Total}: {entry.BST})");
-                writer.WriteLine($"- **{text.IVs}**: {entry.IV_HP} / {entry.IV_ATK} / {entry.IV_DEF} / {entry.IV_SPA} / {entry.IV_SPD} / {entry.IV_SPE}");
-                writer.WriteLine($"- **{text.EVs}**: {entry.EV_HP} / {entry.EV_ATK} / {entry.EV_DEF} / {entry.EV_SPA} / {entry.EV_SPD} / {entry.EV_SPE}");
+                if (entry.FieldCapabilities.ModernIV)
+                    writer.WriteLine($"- **{text.IVs}**: {entry.IV_HP} / {entry.IV_ATK} / {entry.IV_DEF} / {entry.IV_SPA} / {entry.IV_SPD} / {entry.IV_SPE}");
+                if (entry.FieldCapabilities.ModernEV)
+                    writer.WriteLine($"- **{text.EVs}**: {entry.EV_HP} / {entry.EV_ATK} / {entry.EV_DEF} / {entry.EV_SPA} / {entry.EV_SPD} / {entry.EV_SPE}");
                 writer.WriteLine($"- **{text.ActualStats}**: {entry.ActualStats.HP} / {entry.ActualStats.ATK} / {entry.ActualStats.DEF} / {entry.ActualStats.SPA} / {entry.ActualStats.SPD} / {entry.ActualStats.SPE}");
             }
             else
             {
-                writer.WriteLine($"- **{text.IVs}**: {entry.IVs}");
-                writer.WriteLine($"- **{text.EVs}**: {entry.EVs}");
+                if (entry.FieldCapabilities.ModernIV)
+                    writer.WriteLine($"- **{text.IVs}**: {entry.IVs}");
+                if (entry.FieldCapabilities.ModernEV)
+                    writer.WriteLine($"- **{text.EVs}**: {entry.EVs}");
             }
 
             writer.WriteLine();

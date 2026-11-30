@@ -217,17 +217,29 @@ public partial class BoxReportGenerator
             // Nature and Ability
             if (_options.IncludeBasicInfo)
             {
-                var natureStr = entry.HasMintNature ? $"{entry.Nature}→{entry.StatNature}" : entry.Nature;
-                DrawTextFit(g, $"{text.Nature}: {natureStr} | {text.Ability}: {entry.Ability}", smallFont, Brushes.Black, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
-                textY += 14;
+                if (entry.FieldCapabilities.Nature || entry.FieldCapabilities.Ability)
+                {
+                    var natureStr = entry.HasMintNature ? $"{entry.Nature}→{entry.StatNature}" : entry.Nature;
+                    var nature = entry.FieldCapabilities.Nature ? $"{text.Nature}: {natureStr}" : "";
+                    var ability = entry.FieldCapabilities.Ability ? $"{text.Ability}: {entry.Ability}" : "";
+                    var separator = nature.Length > 0 && ability.Length > 0 ? " | " : "";
+                    DrawTextFit(g, nature + separator + ability, smallFont, Brushes.Black, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    textY += 14;
+                }
 
-                // IVs
-                DrawTextFit(g, $"IVs: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}", smallFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
-                textY += 14;
+                if (entry.FieldCapabilities.ModernIV)
+                {
+                    // IVs
+                    DrawTextFit(g, $"IVs: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}", smallFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    textY += 14;
+                }
 
-                // EVs
-                DrawTextFit(g, $"EVs: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}", smallFont, Brushes.DarkGreen, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
-                textY += 14;
+                if (entry.FieldCapabilities.ModernEV)
+                {
+                    // EVs
+                    DrawTextFit(g, $"EVs: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}", smallFont, Brushes.DarkGreen, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    textY += 14;
+                }
 
                 // Held item
                 if (!string.IsNullOrEmpty(entry.HeldItem))
