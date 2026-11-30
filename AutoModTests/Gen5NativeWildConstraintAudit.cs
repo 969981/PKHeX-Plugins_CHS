@@ -236,9 +236,9 @@ public static class Gen5NativeWildConstraintAudit
             var pi = PersonalTable.B2W2[species];
             byte ratio = pi.Gender;
             ratio.Should().BeOneOf((byte)0, (byte)254, (byte)255);
-            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var finder = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
             var search = new PK5 { Species = species, Version = version, CurrentLevel = 100 };
-            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, finder, ReadOnlyMemory<ushort>.Empty, version)
                 .OfType<EncounterSlot5>().FirstOrDefault(e => e.Species == species && e.Version == version &&
                     e.Form == 0 && !e.IsHiddenGrotto && e.Ability == AbilityPermission.Any12 && e.Shiny == Shiny.Random);
             if (enc is null)
@@ -253,7 +253,7 @@ public static class Gen5NativeWildConstraintAudit
             foreach (var shiny in new[] { Shiny.Always, Shiny.Never })
             foreach (int mask in new[] { 0, 3 })
             {
-                trainer.SID16 = sid;
+                var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = sid };
                 var q = EncounterCriteria.Unrestricted with
                 {
                     Nature = Nature.Modest, Gender = gender, Shiny = shiny, Ability = ability, Mutations = 0,
