@@ -474,6 +474,150 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
     }
 
+    // CT-015K3 inventory: all Gen4 species at base form, direct native
+    // encounter slots exposed by the Core generator. Distinct slot objects,
+    // not a claim to enumerate every raw ROM table row or time-of-day variant.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4AllSpeciesNativeWildCoverageAudit(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = new HashSet<EncounterSlot4>();
+        for (ushort species = 1; species <= 493; species++)
+        {
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                         .OfType<EncounterSlot4>())
+            {
+                if (enc.Version == version && enc.Species == species && enc.Form == 0)
+                    slots.Add(enc);
+            }
+        }
+        string Classify(EncounterSlot4 enc)
+        {
+            bool grass = enc.Type == SlotType4.Grass;
+            bool surf = enc.Type == SlotType4.Surf;
+            bool fishing = enc.Type is SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod;
+            if (!grass && !surf && !fishing)
+                return "OtherType";
+            if (enc.Parent.IsCoronetFeebasArea)
+                return "SpecialFeebasArea";
+            if (enc.FixedBall != Ball.None || enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown ||
+                PersonalTable.HGSS[enc.Species].FormCount != 1)
+                return "SpecialMetadata";
+            bool random = hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc);
+            bool activation = hgss ? MethodK.IsEncounterCheckApplicable(enc.Type) : MethodJ.IsEncounterCheckApplicable(enc.Type);
+            if (enc.LevelMin > enc.LevelMax || grass && (random || activation || enc.LevelMin != enc.LevelMax) ||
+                surf && (!random || activation || enc.LevelMin >= enc.LevelMax) ||
+                fishing && (!random || !activation))
+                return "UnsupportedRngShape";
+            return "OrdinaryCandidate";
+        }
+        int eligible = 0, verified = 0, noFixture = 0, misses = 0;
+        foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            var all = slots.Where(e => e.Type == type).ToArray();
+            var ordinary = all.Where(e => Classify(e) == "OrdinaryCandidate").ToArray();
+            int pilot = ordinary.Count(e => type == SlotType4.Grass ||
+                (type == SlotType4.Surf ? APILegality.IsVerifiedGen4SurfSlot(e) : APILegality.IsVerifiedGen4FishingSlot(e)));
+            int typeVerified = 0, typeNoFixture = 0, typeMiss = 0, groups = 0;
+            foreach (var group in ordinary.GroupBy(e => e.Species).OrderBy(g => g.Key))
+            {
+                groups++;
+                PK4? fixture = null;
+                EncounterSlot4? matched = null;
+                foreach (var enc in group.OrderBy(e => e.Location).ThenBy(e => e.SlotNumber).Take(4))
+                {
+                    var pi = PersonalTable.HGSS[enc.Species];
+                    for (uint i = 0; i < 8 && fixture is null; i++)
+                    {
+                        var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                        uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                        if (hgss)
+                            enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                        else
+                            enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                        source.ResetPartyStats();
+                        source.RefreshChecksum();
+                        var original = new LegalityAnalysis(source);
+                        if (original.Valid && Equals(original.EncounterOriginal, enc) &&
+                            MethodFinder.Analyze(source).Type == PIDType.Method_1)
+                        {
+                            fixture = source;
+                            matched = enc;
+                        }
+                    }
+                    if (fixture is not null)
+                        break;
+                }
+                if (fixture is null || matched is null)
+                {
+                    typeNoFixture++;
+                    output.WriteLine($"CT-015K3 missingFixture version={version} type={type} species={group.Key}");
+                    continue;
+                }
+                var before = fixture.Data.ToArray();
+                byte level = fixture.MetLevel;
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = fixture.IsShiny ? Shiny.Always : Shiny.Never,
+                    Nature = fixture.Nature, Gender = (Gender)fixture.Gender,
+                    Ability = (fixture.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    LevelMin = level, LevelMax = level, Mutations = 0,
+                    IV_HP = (sbyte)fixture.IV_HP, IV_ATK = (sbyte)fixture.IV_ATK, IV_DEF = (sbyte)fixture.IV_DEF,
+                    IV_SPE = (sbyte)fixture.IV_SPE, IV_SPA = (sbyte)fixture.IV_SPA, IV_SPD = (sbyte)fixture.IV_SPD,
+                };
+                int states;
+                var result = type switch
+                {
+                    SlotType4.Grass => APILegality.TryGenerateGen4GrassMethodJKExact(matched, trainer, request, out states, fixture),
+                    SlotType4.Surf => APILegality.TryGenerateGen4SurfMethodJKExact(matched, trainer, request, level, out states, fixture),
+                    _ => APILegality.TryGenerateGen4FishingMethodJKExact(matched, trainer, request, level, out states, fixture),
+                };
+                Assert.InRange(states, 0, 6);
+                Assert.Equal(before, fixture.Data.ToArray());
+                if (result is null)
+                {
+                    typeMiss++;
+                    output.WriteLine($"CT-015K3 reverseMiss version={version} type={type} species={group.Key} location={matched.Location} slot={matched.SlotNumber} level={level}");
+                    continue;
+                }
+                Assert.Equal(fixture.IV32, result.IV32);
+                Assert.Equal(fixture.ID32, result.ID32);
+                Assert.Equal(fixture.MetLevel, result.MetLevel);
+                Assert.Equal(fixture.CurrentLevel, result.CurrentLevel);
+                Assert.Equal(fixture.Nature, result.Nature);
+                Assert.Equal(fixture.Gender, result.Gender);
+                Assert.Equal(fixture.Ability, result.Ability);
+                Assert.Equal(fixture.IsShiny, result.IsShiny);
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(matched, final.EncounterOriginal);
+                typeVerified++;
+            }
+            Assert.Equal(groups, typeVerified + typeNoFixture + typeMiss);
+            eligible += groups;
+            verified += typeVerified;
+            noFixture += typeNoFixture;
+            misses += typeMiss;
+            output.WriteLine($"CT-015K3 inventory version={version} type={type} slots={all.Length} species={all.Select(e => e.Species).Distinct().Count()} ordinarySlots={ordinary.Length} baselineFullShinyEligibleSlots={pilot} groups={groups} verified={typeVerified} noFixture={typeNoFixture} reverseMiss={typeMiss}");
+        }
+        foreach (var category in slots.GroupBy(Classify).OrderBy(g => g.Key))
+            output.WriteLine($"CT-015K3 category version={version} reason={category.Key} slots={category.Count()}");
+        Assert.NotEmpty(slots);
+        Assert.True(eligible > 0 && verified > 0);
+        Assert.Equal(eligible, verified + noFixture + misses);
+        output.WriteLine($"CT-015K3 total version={version} searchedSpecies=493 nativeSlots={slots.Count} nativeSpecies={slots.Select(e => e.Species).Distinct().Count()} groups={eligible} verified={verified} noFixture={noFixture} reverseMiss={misses}");
+    }
+
     // CT-015J research: verify source-preserving exact reversal beyond
     // the existing public pilot allowlists, without changing dispatch.
     [Theory]
