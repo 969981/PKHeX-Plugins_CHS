@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using FluentAssertions;
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+using Xunit;
+
+namespace AutoModTests;
+
+// Name intentionally matches the existing specialist workflow filter.
+// Test collections are serialized by xunit.runner.json.
+[Trait("Category", "LongRunning")]
+public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
+{
+    [Fact]
+    public static void ColdWarmAndFullScan()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        var requests = new List<(EncounterSlot4 Slot, SimpleTrainerInfo Trainer, EncounterCriteria Criteria)>();
+        foreach (var version in new[] { GameVersion.Pt, GameVersion.HG })
+        {
+            ushort species = version == GameVersion.Pt ? (ushort)399 : (ushort)16;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                .OfType<EncounterSlot4>()
+                .First(e => e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                    !e.IsRerollMinimum31 && e.Form == 0 &&
+                    (version == GameVersion.HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+            foreach (var nature in new[] { Nature.Modest, Nature.Timid })
+            for (int mask = 0; mask < 4; mask++)
+            {
+                var criteria = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Always, Nature = nature,
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                requests.Add((enc, trainer, criteria));
+            }
+        }
+        requests.Count.Should().Be(16);
+        var first = requests[0];
+        var other = new SimpleTrainerInfo(first.Trainer.Version)
+        {
+            OT = "ALMUT", TID16 = 12345, SID16 = 12345,
+        };
+        // JIT warm-up, then force a cache miss for the target identity.
+        APILegality.TryGenerateGen4GrassMethodJKBestShiny(first.Slot, first.Trainer, first.Criteria, out _, out _).Should().NotBeNull();
+        APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(first.Slot, other, first.Criteria, out _, out _, out _);
+
+        var coldResults = new PK4?[requests.Count];
+        var warmResults = new PK4?[requests.Count];
+        var fullResults = new PK4?[requests.Count];
+        var clock = new Stopwatch();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        clock.Start();
+        coldResults[0] = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(first.Slot, first.Trainer, first.Criteria,
+            out bool coldHit, out int coldKeys, out int coldVectors);
+        clock.Stop();
+        long coldBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        double coldMs = clock.Elapsed.TotalMilliseconds;
+        coldHit.Should().BeFalse();
+        coldKeys.Should().Be(524288);
+        coldResults[0].Should().NotBeNull();
+
+        // Measure 16 identical requests on a warm index versus 16 full
+        // scans. Assertions and independent post-validation are outside
+        // the timing windows; no machine-dependent timing thresholds.
+        int warmKeys = 0, warmHits = 0, warmVectors = 0;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        for (int i = 0; i < requests.Count; i++)
+        {
+            var q = requests[i];
+            warmResults[i] = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(q.Slot, q.Trainer, q.Criteria,
+                out bool hit, out int keys, out int vectors);
+            if (hit) warmHits++;
+            warmKeys += keys;
+            warmVectors += vectors;
+        }
+        clock.Stop();
+        long warmBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        double warmMs = clock.Elapsed.TotalMilliseconds;
+        int fullKeys = 0, fullStates = 0;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        clock.Restart();
+        for (int i = 0; i < requests.Count; i++)
+        {
+            var q = requests[i];
+            fullResults[i] = APILegality.TryGenerateGen4GrassMethodJKBestShiny(q.Slot, q.Trainer, q.Criteria,
+                out int keys, out int states);
+            fullKeys += keys;
+            fullStates += states;
+        }
+        clock.Stop();
+        long fullBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        double fullMs = clock.Elapsed.TotalMilliseconds;
+
+        warmHits.Should().Be(16);
+        warmKeys.Should().Be(0);
+        fullKeys.Should().Be(16 * 524288);
+        for (int i = 0; i < requests.Count; i++)
+        {
+            var q = requests[i];
+            warmResults[i].Should().NotBeNull();
+            fullResults[i].Should().NotBeNull();
+            Verify(warmResults[i]!, q.Slot, q.Trainer, q.Criteria);
+            Verify(fullResults[i]!, q.Slot, q.Trainer, q.Criteria);
+            Score(warmResults[i]!).Should().Be(Score(fullResults[i]!));
+        }
+        Score(coldResults[0]!).Should().Be(Score(fullResults[0]!));
+        Console.WriteLine($"Gen4 grass JK benchmark coldMs={coldMs:F3} coldAllocatedBytes={coldBytes} coldKeys={coldKeys} coldVectors={coldVectors} warm16Ms={warmMs:F3} warmAllocatedBytes={warmBytes} warmHits={warmHits} warmKeys={warmKeys} warmVectors={warmVectors} full16Ms={fullMs:F3} fullAllocatedBytes={fullBytes} fullKeys={fullKeys} fullStates={fullStates}");
+    }
+
+    private static int Score(PK4 pk)
+    {
+        int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+        return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+    }
+
+    private static void Verify(PK4 pk, EncounterSlot4 slot, SimpleTrainerInfo trainer, EncounterCriteria criteria)
+    {
+        pk.ID32.Should().Be(trainer.ID32);
+        pk.IsShiny.Should().BeTrue();
+        pk.Nature.Should().Be(criteria.Nature);
+        if (criteria.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+        if (criteria.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(slot.Location);
+    }
+}
