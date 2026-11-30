@@ -749,6 +749,79 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K4 gengarTotal version={version} slots={slots.Length} samples={total} invalid={invalid} wrongEncounter={wrongEncounter} wrongMethod={wrongMethod} verified={exact} reverseMiss={misses}");
     }
 
+    // CT-015K11: diagnose the only fixed-level Surf slot fixture gap
+    // seen in CT-015K7, without widening production eligibility.
+    [Theory]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4FixedSurfPoliwagFixtureGapDiagnostics(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = 60, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+            .Where(e => e.Version == version && e.Species == 60 && e.Type == SlotType4.Surf &&
+                e.Form == 0 && e.Location == 198 && e.SlotNumber == 0 &&
+                e.LevelMin == 35 && e.LevelMax == 35)
+            .Distinct().ToArray();
+        Assert.NotEmpty(slots);
+        int total = 0, totalMatched = 0;
+        foreach (var enc in slots)
+        {
+            Assert.True(MethodK.IsLevelRand(enc));
+            Assert.False(MethodK.IsEncounterCheckApplicable(enc.Type));
+            var pi = PersonalTable.HGSS[enc.Species];
+            int invalid = 0, wrongEncounter = 0, wrongMethod = 0, matched = 0, shiny = 0, levelMismatch = 0;
+            var alternates = new Dictionary<string, int>();
+            for (uint i = 0; i < 256; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                total++;
+                if (source.IsShiny)
+                    shiny++;
+                if (source.MetLevel != enc.LevelMin)
+                    levelMismatch++;
+                var la = new LegalityAnalysis(source);
+                if (!la.Valid)
+                {
+                    invalid++;
+                    if (invalid == 1)
+                        output.WriteLine($"CT-015K11 invalid version={version} seed={seed:X8} report={la.Report().Replace("\r", " ").Replace("\n", " ")}");
+                    continue;
+                }
+                if (!Equals(la.EncounterOriginal, enc))
+                {
+                    wrongEncounter++;
+                    string key = la.EncounterOriginal is EncounterSlot4 actual
+                        ? $"{actual.Species}/{actual.Type}/{actual.Location}/{actual.SlotNumber}/{actual.LevelMin}-{actual.LevelMax}"
+                        : la.EncounterOriginal.GetType().Name;
+                    alternates[key] = alternates.GetValueOrDefault(key) + 1;
+                    continue;
+                }
+                if (MethodFinder.Analyze(source).Type != PIDType.Method_1)
+                {
+                    wrongMethod++;
+                    continue;
+                }
+                matched++;
+            }
+            Assert.Equal(256, invalid + wrongEncounter + wrongMethod + matched);
+            totalMatched += matched;
+            output.WriteLine($"CT-015K11 slot version={version} species={enc.Species} location={enc.Location} slot={enc.SlotNumber} level={enc.LevelMin} samples=256 matched={matched} invalid={invalid} wrongEncounter={wrongEncounter} wrongMethod={wrongMethod} shiny={shiny} levelMismatch={levelMismatch}");
+            foreach (var a in alternates.OrderByDescending(x => x.Value))
+                output.WriteLine($"CT-015K11 alternate version={version} encounter={a.Key} count={a.Value}");
+        }
+        Assert.Equal(slots.Length * 256, total);
+        output.WriteLine($"CT-015K11 total version={version} slots={slots.Length} samples={total} matched={totalMatched}");
+    }
+
     // CT-015J research: verify source-preserving exact reversal beyond
     // the existing public pilot allowlists, without changing dispatch.
     [Theory]
