@@ -803,6 +803,49 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015B native Gen4 version={source.Version} exact={exact is not null} nearest={nearest is not null} patterns={patterns} states={searched}");
     }
 
+    private readonly record struct FishingOracleLevel(byte LevelMin, byte LevelMax) : ILevelRange;
+
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void NativeFishingFullShinyDomainMatchesIndependentOracle(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        foreach (var rod in new[] { SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            var enc = new ushort[] { 129, 120 }
+                .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                    new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+                .First(e => e.Version == version && e.Type == rod && APILegality.IsVerifiedGen4FishingSlot(e));
+            var pi = PersonalTable.HGSS[enc.Species];
+            PKM? fixture = null;
+            for (uint i = 0; i < 64 && fixture is null; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                if (hgss)
+                    enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var analysis = new LegalityAnalysis(source);
+                if (analysis.Valid && Equals(analysis.EncounterOriginal, enc) && !source.IsShiny)
+                    fixture = source;
+            }
+            Assert.NotNull(fixture);
+            AssertWildShinyOptimum(fixture!, PIDType.Method_1, $"CT-015H {version}/{rod}");
+        }
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
@@ -856,8 +899,25 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                     if (original.EncounterOriginal is EncounterSlot4 grass)
                     {
                         bool hgss = grass.Version is GameVersion.HG or GameVersion.SS;
-                        if (!(hgss ? MethodK.GetSeed(grass, origin) : MethodJ.GetSeed(grass, origin)).IsValid)
-                            continue;
+                        if (grass.Type == SlotType4.Grass)
+                        {
+                            if (!(hgss ? MethodK.GetSeed(grass, origin) : MethodJ.GetSeed(grass, origin)).IsValid)
+                                continue;
+                        }
+                        else
+                        {
+                            var range = new FishingOracleLevel(source.MetLevel, source.MetLevel);
+                            var lead = hgss ? MethodK.GetSeed(grass, origin, range) : MethodJ.GetSeed(grass, origin, range);
+                            if (!lead.IsValid)
+                                continue;
+                            // Independent native replay: fishing always consumes
+                            // three RNG calls before the level roll.
+                            uint roll = LCRNG.Next3(lead.Seed) >> 16;
+                            uint actual = hgss ? MethodK.GetRandomLevel(grass, roll, lead.Lead)
+                                : MethodJ.GetRandomLevel(grass, roll);
+                            if (actual != source.MetLevel)
+                                continue;
+                        }
                     }
                     var probe = source.Clone();
                     probe.PID = pid;

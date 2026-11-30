@@ -2191,14 +2191,23 @@ public static class APILegality
         else
         {
             if (original.EncounterOriginal is not EncounterSlot4 slot || method != PIDType.Method_1 ||
-                slot.Type != SlotType4.Grass || slot.LevelMin != slot.LevelMax || slot.FixedBall != Ball.None ||
+                slot.FixedBall != Ball.None ||
                 slot.IsRerollMinimum31 || source.Species != slot.Species || source.Form != slot.Form ||
-                source.MetLevel != slot.LevelMin || slot.Form != 0 || slot.Species == (ushort)Species.Unown ||
+                source.MetLevel < slot.LevelMin || source.MetLevel > slot.LevelMax ||
+                slot.Form != 0 || slot.Species == (ushort)Species.Unown ||
                 PersonalTable.HGSS[slot.Species].FormCount > 1)
                 return null;
             bool hgss = slot.Version is GameVersion.HG or GameVersion.SS;
-            if ((!hgss && slot.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
-                (hgss ? MethodK.IsLevelRand(slot) : MethodJ.IsLevelRand(slot)))
+            if (!hgss && slot.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+                return null;
+            bool randomLevel = hgss ? MethodK.IsLevelRand(slot) : MethodJ.IsLevelRand(slot);
+            if (slot.Type == SlotType4.Grass)
+            {
+                if (slot.LevelMin != slot.LevelMax || randomLevel)
+                    return null;
+            }
+            else if (!IsVerifiedGen4FishingSlot(slot) || !randomLevel ||
+                !(hgss ? MethodK.IsEncounterCheckApplicable(slot.Type) : MethodJ.IsEncounterCheckApplicable(slot.Type)))
                 return null;
         }
 
@@ -2241,8 +2250,8 @@ public static class APILegality
                 if (score >= bestScore)
                     continue;
 
-                if (wild && original.EncounterOriginal is EncounterSlot4 grass &&
-                    !HasNativeGen4GrassFrame(grass, pid, iv))
+                if (wild && original.EncounterOriginal is EncounterSlot4 slot &&
+                    !HasNativeGen4WildFrame(slot, pid, iv, source.MetLevel))
                     continue;
 
                 var candidate = identityCandidate.Clone();
@@ -2275,9 +2284,9 @@ public static class APILegality
     }
 
     // Verify the exact PID/IV pair against the same native lead recovery
-    // used by the shared fixed-level Method J/K core. Multiple correlated
-    // seeds can yield the same pair, so accept any legal frame.
-    private static bool HasNativeGen4GrassFrame(EncounterSlot4 enc, uint pid, uint iv)
+    // used by the shared Method J/K core. Fishing consumes the bite
+    // and level calls even for a fixed-level slot.
+    private static bool HasNativeGen4WildFrame(EncounterSlot4 enc, uint pid, uint iv, byte level)
     {
         bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
         Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
@@ -2289,8 +2298,24 @@ public static class APILegality
             uint replay = origin;
             if (ClassicEraRNG.GetSequentialPID(ref replay) != pid || replay != state)
                 continue;
-            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
-            if (lead.IsValid)
+            if (enc.Type == SlotType4.Grass)
+            {
+                var grass = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+                if (grass.IsValid)
+                    return true;
+                continue;
+            }
+            var exact = new Gen4CaptureLevel(level, level);
+            var lead = hgss ? MethodK.GetSeed(enc, origin, exact) : MethodJ.GetSeed(enc, origin, exact);
+            if (!lead.IsValid)
+                continue;
+            uint roll = hgss
+                ? MethodK.SkipToLevelRand(enc, lead.Seed, lead.Lead)
+                : MethodJ.SkipToLevelRand(enc, lead.Seed);
+            uint actual = hgss
+                ? MethodK.GetRandomLevel(enc, roll >> 16, lead.Lead)
+                : MethodJ.GetRandomLevel(enc, roll >> 16, lead.Lead);
+            if (actual == level)
                 return true;
         }
         return false;
