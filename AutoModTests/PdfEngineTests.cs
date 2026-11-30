@@ -50,6 +50,26 @@ public class PdfEngineTests
     }
 
     [Theory]
+    [InlineData(PdfPerformanceStrategy.Automatic, 299, "Normal")]
+    [InlineData(PdfPerformanceStrategy.Automatic, 300, "LazyWithCache")]
+    [InlineData(PdfPerformanceStrategy.Automatic, 6000, "LazyWithCache")]
+    [InlineData(PdfPerformanceStrategy.Automatic, 6001, "Lazy")]
+    [InlineData(PdfPerformanceStrategy.Fast, 299, "Normal")]
+    [InlineData(PdfPerformanceStrategy.Fast, 300, "LazyWithCache")]
+    [InlineData(PdfPerformanceStrategy.Fast, 6001, "LazyWithCache")]
+    [InlineData(PdfPerformanceStrategy.LowMemory, 1, "Lazy")]
+    [InlineData(PdfPerformanceStrategy.LowMemory, 6001, "Lazy")]
+    public void QuestPDF_UserStrategy_ResolvesLayout(PdfPerformanceStrategy strategy, int count, string expected)
+    {
+        var options = new BoxReportOptions { PdfStrategy = strategy };
+        var generator = new BoxReportGenerator(options, Path.GetTempPath());
+        generator.ResolveQuestPdfLayout(count).ToString().Should().Be(expected);
+        generator.PdfLayoutOverride = QuestPdfLayoutMode.Normal;
+        generator.ResolveQuestPdfLayout(count).Should().Be(QuestPdfLayoutMode.Normal);
+        new BoxReportOptions().PdfStrategy.Should().Be(PdfPerformanceStrategy.Automatic);
+    }
+
+    [Theory]
     [InlineData(299, "Automatic")]
     [InlineData(300, "Automatic")]
     [InlineData(300, "Normal")]

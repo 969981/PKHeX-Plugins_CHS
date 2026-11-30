@@ -1,0 +1,81 @@
+name: Box report PDF large strategy comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-pdf-large-strategy.yml'
+      - 'AutoLegalityMod/GUI/BoxReport/BoxReportGenerator.QuestPDF.cs'
+      - 'AutoLegalityMod/GUI/BoxReport/BoxReportOptions.cs'
+      - 'AutoModTests/BoxReportPerformanceTests.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: pdf
+      BOX_REPORT_MODE: pipeline
+      BOX_REPORT_FIXTURE: mixed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build once
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Measure public strategies with rotated order and verify document content
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'pdf-large-strategy'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          $strategies = @('Automatic', 'Fast', 'LowMemory')
+          foreach ($repeat in 1..3) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            foreach ($count in @(6000, 10000)) {
+              $env:BOX_REPORT_COUNT = "$count"
+              foreach ($offset in 0..2) {
+                $strategy = $strategies[($repeat - 1 + $offset) % 3]
+                $env:BOX_REPORT_PDF_STRATEGY = $strategy
+                dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                $csv = Join-Path $env:BOX_REPORT_RESULTS "pdf-pipeline-$count-$strategy-$repeat.csv"
+                if (!(Test-Path $csv)) { throw "Missing result $csv" }
+                Get-Content $csv
+              }
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter 'pdf-pipeline-*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 18) { throw "Expected 18 results" }
+          foreach ($g in ($rows | Group-Object count)) {
+            if (@($g.Group.pages | Sort-Object -Unique).Count -ne 1) { throw "Page count mismatch for $($g.Name)" }
+            if (@($g.Group.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw "Extracted content mismatch for $($g.Name)" }
+            foreach ($row in $g.Group) {
+              if ([int]$row.entries -ne [int]$row.count) { throw "Entry count mismatch" }
+              $expected = if ($row.strategy -eq 'LowMemory' -or ($row.strategy -eq 'Automatic' -and [int]$row.count -gt 6000)) { 'Lazy' } else { 'LazyWithCache' }
+              if ($row.layout -ne $expected) { throw "Unexpected layout for $($row.strategy)" }
+            }
+          }
+          $rows | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'all.csv') -NoTypeInformation
+          $summary = foreach ($g in ($rows | Group-Object count,strategy)) {
+            $r = @($g.Group)
+            if ($r.Count -ne 3) { throw "Expected three repeats" }
+            $ms = @($r | ForEach-Object { [double]$_.elapsed_ms } | Sort-Object)
+            $peak = @($r | ForEach-Object { [long]$_.sampled_peak_working_set_bytes } | Sort-Object)
+            $size = @($r | ForEach-Object { [long]$_.file_bytes } | Sort-Object)
+            [pscustomobject]@{ count = $r[0].count; strategy = $r[0].strategy; layout = $r[0].layout; median_ms = $ms[1]; median_peak_bytes = $peak[1]; max_peak_bytes = $peak[2]; median_file_bytes = $size[1]; pages = $r[0].pages; entries = $r[0].entries }
+          }
+          $summary | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'summary.csv') -NoTypeInformation
+          $summary | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-large-strategy
+          path: pdf-large-strategy
+          if-no-files-found: warn

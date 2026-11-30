@@ -22,6 +22,7 @@ public partial class BoxReportDialog : Form
     private readonly CheckBox _chkAdvancedRng = new();
     private readonly CheckBox _chkAdvancedEncounter = new();
     private readonly CheckBox _chkAdvancedLegality = new();
+    private readonly ComboBox _pdfStrategy = new();
     private readonly ProgressBar _exportProgress = new();
     private readonly Label _exportStatus = new();
     private CancellationTokenSource? _exportCancellation;
@@ -39,6 +40,7 @@ public partial class BoxReportDialog : Form
         InitializeContentTabs();
         InitializeLanguageComboBox(BoxReportGenerator.GetDefaultLanguageId(_saveProvider.SAV));
         InitializeImageOptions();
+        InitializePdfStrategy();
         InitializePdfAvailabilityState();
         InitializeBoxRangeControls();
         UpdateImageOptionsState();
@@ -148,6 +150,21 @@ public partial class BoxReportDialog : Form
         CB_ImageFormat.SelectedIndex = 0;
     }
 
+    private void InitializePdfStrategy()
+    {
+        LBL_PdfEngine.Text = "PDF 性能策略：";
+        _pdfStrategy.DropDownStyle = ComboBoxStyle.DropDownList;
+        _pdfStrategy.Location = new Point(120, 0);
+        _pdfStrategy.Width = 300;
+        _pdfStrategy.AccessibleName = "PDF 性能策略";
+        _pdfStrategy.Items.Add(new ComboItem("自动（推荐）", (int)PdfPerformanceStrategy.Automatic));
+        _pdfStrategy.Items.Add(new ComboItem("高速（可能占用更多内存）", (int)PdfPerformanceStrategy.Fast));
+        _pdfStrategy.Items.Add(new ComboItem("低内存（可能耗时更长）", (int)PdfPerformanceStrategy.LowMemory));
+        _pdfStrategy.SelectedIndex = 0;
+        PNL_PdfOptions.Controls.Add(_pdfStrategy);
+        PNL_PdfOptions.Height = Math.Max(PNL_PdfOptions.Height, _pdfStrategy.PreferredHeight + 2);
+    }
+
     /// <summary>
     /// Probes QuestPDF availability and adjusts UI accordingly.
     /// 探测 QuestPDF 可用性并相应调整 UI。
@@ -158,6 +175,7 @@ public partial class BoxReportDialog : Form
         {
             var reason = QuestPdfHelper.UnavailableReason ?? "native library load failure";
             _questPdfTooltip = new ToolTip { AutoPopDelay = 15000 };
+            _pdfStrategy.Enabled = false;
             CHK_PDF.Enabled = false;
             CHK_PDF.Checked = false;
             LBL_PdfEngine.Text = "QuestPDF 当前不可用";
@@ -403,6 +421,8 @@ public partial class BoxReportDialog : Form
             ExportMarkdown = CHK_Markdown.Checked,
             ExportPNG = CHK_PNG.Checked,
             ExportPDF = CHK_PDF.Checked,
+            PdfStrategy = _pdfStrategy.SelectedItem is ComboItem strategy
+                ? (PdfPerformanceStrategy)strategy.Value : PdfPerformanceStrategy.Automatic,
             ExportDOCX = CHK_DOCX.Checked,
             ExportExcel = CHK_Excel.Checked,
             ExcelIncludeImages = CHK_ExcelImages.Checked,

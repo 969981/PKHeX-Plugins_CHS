@@ -43,6 +43,10 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         var layoutText = Environment.GetEnvironmentVariable("BOX_REPORT_PDF_LAYOUT");
         var layout = layoutText is null ? QuestPdfLayoutMode.Automatic : Enum.Parse<QuestPdfLayoutMode>(layoutText, true);
         var repeat = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1", CultureInfo.InvariantCulture);
+        var strategyText = Environment.GetEnvironmentVariable("BOX_REPORT_PDF_STRATEGY");
+        var strategy = strategyText is null ? PdfPerformanceStrategy.Automatic : Enum.Parse<PdfPerformanceStrategy>(strategyText, true);
+        if (strategyText is not null && (format != "pdf" || mode != "pipeline" || layoutText is not null))
+            throw new ArgumentException("User strategy benchmarks require the PDF pipeline without a layout override");
         if (layoutText is not null && (format != "pdf" || layout == QuestPdfLayoutMode.Automatic))
             throw new ArgumentException("Explicit layouts require PDF and a concrete strategy");
         var fixture = Environment.GetEnvironmentVariable("BOX_REPORT_FIXTURE");
@@ -67,6 +71,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             var options = new BoxReportOptions
             {
                 LanguageId = 2, ExportPDF = format == "pdf", ExportDOCX = format == "docx",
+                PdfStrategy = strategy,
                 ExportExcel = format == "xlsx" || imageExcel, ExportMarkdown = false, ExportPNG = pagedPng,
                 ImageLayout = format == "png-single" ? ImageReportLayout.SingleColumn : ImageReportLayout.Grid,
                 IncludeSprite = true, ExcelIncludeImages = imageExcel, IncludeSummary = true,
@@ -172,6 +177,8 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             size.Should().BeGreaterThan(0);
             int placements = 0, uniqueMedia = 0, maxWidth = 0, maxHeight = 0;
             long maxRawBitmap = 0, actualMaxRawBitmap = 0;
+            int pdfPages = 0, pdfEntries = 0;
+            string pdfContentHash = "";
             if (pagedPng)
             {
                 int generationHeight = 0;
@@ -214,7 +221,24 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 var header = new byte[4];
                 file.ReadExactly(header);
                 if (format == "pdf")
+                {
                     System.Text.Encoding.ASCII.GetString(header).Should().Be("%PDF");
+                    if (strategyText is not null)
+                    {
+                        // Validate outside the timed/peak-memory interval; strip only the dynamic timestamp.
+                        using var pdf = UglyToad.PdfPig.PdfDocument.Open(path);
+                        pdfPages = pdf.NumberOfPages;
+                        var extracted = string.Join("\n", pdf.GetPages().Select(page =>
+                            UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page)));
+                        var normalized = System.Text.RegularExpressions.Regex.Replace(extracted, @"\s+", "");
+                        normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\d{4}-\d{2}-\d{2}\d{2}:\d{2}:\d{2}", "<timestamp>");
+                        var ids = System.Text.RegularExpressions.Regex.Matches(normalized, @"#(\d{4})(?=\D)")
+                            .Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
+                        ids.Should().Equal(input.Select(pk => (int)pk.Species), "each report entry must appear once and in order");
+                        pdfEntries = ids.Length;
+                        pdfContentHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)));
+                    }
+                }
                 else
                     header.Take(2).Should().Equal((byte)'P', (byte)'K');
                 if (imageExcel)
@@ -239,6 +263,13 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 output.WriteLine("IMAGE_REPORT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
                     csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes,image_draw_ms,image_encode_ms,bitmap_bits,actual_bitmap_bytes\n" + csv + "\n");
+            }
+            else if (strategyText is not null)
+            {
+                csv += FormattableString.Invariant($",{strategy},{generator.ResolveQuestPdfLayout(count)},{repeat},{pdfPages},{pdfEntries},{pdfContentHash}");
+                output.WriteLine("PDF_STRATEGY_BENCHMARK " + csv);
+                File.WriteAllText(Path.Combine(resultDir, $"pdf-pipeline-{count}-{strategy}-{repeat}.csv"),
+                    csvHeader + ",strategy,layout,repeat,pages,entries,content_sha256\n" + csv + "\n");
             }
             else if (layoutText is not null)
             {

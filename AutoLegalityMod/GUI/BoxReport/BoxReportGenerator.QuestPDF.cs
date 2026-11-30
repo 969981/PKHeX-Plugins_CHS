@@ -28,10 +28,20 @@ public partial class BoxReportGenerator
 
     internal QuestPdfLayoutMode PdfLayoutOverride { get; set; } = QuestPdfLayoutMode.Automatic;
 
-    private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary) =>
-        GenerateQuestPdfWithLayout(entries, path, summary, PdfLayoutOverride);
+    internal QuestPdfLayoutMode ResolveQuestPdfLayout(int count) =>
+        PdfLayoutOverride != QuestPdfLayoutMode.Automatic ? PdfLayoutOverride : _options.PdfStrategy switch
+        {
+            PdfPerformanceStrategy.Automatic => SelectQuestPdfLayout(count),
+            PdfPerformanceStrategy.Fast => count < QuestPdfLazyEntryThreshold
+                ? QuestPdfLayoutMode.Normal : QuestPdfLayoutMode.LazyWithCache,
+            PdfPerformanceStrategy.LowMemory => QuestPdfLayoutMode.Lazy,
+            _ => throw new ArgumentOutOfRangeException(nameof(_options.PdfStrategy)),
+        };
 
-    // Internal comparison seam; the public report options remain unchanged.
+    private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary) =>
+        GenerateQuestPdfWithLayout(entries, path, summary, ResolveQuestPdfLayout(entries.Count));
+
+    // Internal comparison seam; explicit layout bypasses user strategy.
     internal void GenerateQuestPdfWithLayout(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
         QuestPdfLayoutMode mode)
     {
