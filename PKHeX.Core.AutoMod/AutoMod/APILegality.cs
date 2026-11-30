@@ -537,6 +537,14 @@ public static class APILegality
     {
         set = GetEffectiveTemplate(set, dest.Generation);
 
+        // Resolve the requested species/form before normalizing gender.
+        // Blank PK5 personal data is not the requested species' personal data.
+        if (template is PK5)
+        {
+            template.Species = Math.Min(template.MaxSpeciesID, set.Species);
+            template.Form = set.Form;
+        }
+
         RegenSet regen;
         if (set is RegenTemplate t)
         {
