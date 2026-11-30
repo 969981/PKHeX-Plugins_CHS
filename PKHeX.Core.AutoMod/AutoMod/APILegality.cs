@@ -632,11 +632,11 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
-            // Native ordinary genderless static shiny pilot. The indexed
-            // helper performs the full request and encounter eligibility checks.
-            bool bestGen4Shiny = optimizeConstrainedIVs && dest.Generation == 4 &&
-                !batchedit && !regen.SeedFilters.Any() && set.Shiny &&
-                regen.Extra.ShinyType == Shiny.Always &&
+            // Native ordinary genderless static pilot. The bounded helpers
+            // perform full request and encounter eligibility checks.
+            bool bestGen4Static = optimizeConstrainedIVs && dest.Generation == 4 &&
+                !batchedit && !regen.SeedFilters.Any() &&
+                (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
                 enc is EncounterStatic4 { Species: 150 or 250 or 480 or 482 } &&
                 requestedCriteria.IsSpecifiedIVsAll() &&
                 requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
@@ -646,7 +646,7 @@ public static class APILegality
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4)
-                audit($"Gen4 dispatch eligibility={bestGen4Shiny} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+                audit($"Gen4 dispatch eligibility={bestGen4Static} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
@@ -666,10 +666,12 @@ public static class APILegality
                     optimized = requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31
                         ? TryGenerateClassicNegaiBoshiAntiXBestIV(enc, tr, requestedCriteria, out _, out _)
                         : TryGenerateClassicNegaiBoshiAntiXCompetitiveIV(enc, tr, requestedCriteria, out _, out _);
-                PK4? optimizedGen4 = bestGen4Shiny && attempt == 0
-                    ? TryGenerateGen4StaticMethod1BestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                PK4? optimizedGen4 = bestGen4Static && attempt == 0
+                    ? set.Shiny
+                        ? TryGenerateGen4StaticMethod1BestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                        : TryGenerateGen4StaticMethod1BestNonshiny(enc, tr, requestedCriteria, out _, out _)
                     : null;
-                if (bestGen4Shiny && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                if (bestGen4Static && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
@@ -800,7 +802,7 @@ public static class APILegality
                     optimizedPK.OriginalTrainerGender != tr.Gender ||
                     la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
                     continue; // retry using the old path if shared edits changed the candidate
-                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || !optimized4.IsShiny || optimized4.Gender != 2 ||
+                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || optimized4.IsShiny != set.Shiny || optimized4.Gender != 2 ||
                     optimized4.PID != optimizedPID || (optimized4.IV32 & 0x3FFFFFFF) != optimizedIV ||
                     optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
                     MethodFinder.Analyze(optimized4).Type != PIDType.Method_1 ||
