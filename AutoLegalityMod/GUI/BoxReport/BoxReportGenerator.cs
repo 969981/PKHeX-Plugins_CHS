@@ -29,6 +29,7 @@ public partial class BoxReportGenerator
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
     internal bool DisableStreamingMarkdownForBenchmark { get; set; }
+    internal bool DisableStreamingExcelForBenchmark { get; set; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
@@ -149,6 +150,22 @@ public partial class BoxReportGenerator
                 GenerateStreamingMarkdown(CollectEntries(), mdPath, summary, () => progress?.Report(80), cancellationToken);
                 markdownPublished = true;
                 result.GeneratedFiles.Add(mdPath);
+                progress?.Report(100);
+                result.Warnings.AddRange(_warnings);
+                return result;
+            }
+
+            // Generation-specific columns depend on collected data; retain the existing
+            // path for them and for drawing/media placement until those are streamed.
+            if (_options.ExportExcel && !_options.ExportMarkdown && !_options.ExportPDF &&
+                !_options.ExportDOCX && !_options.ExportPNG && !_options.IncludeGameSpecific &&
+                !(_options.ExcelIncludeImages && _options.IncludeSprite) && !DisableStreamingExcelForBenchmark)
+            {
+                var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
+                WriteReportFile(xlsxPath, tempPath =>
+                    GenerateStreamingExcel(CollectEntries(), tempPath, summary, () => progress?.Report(80), cancellationToken),
+                    cancellationToken);
+                result.GeneratedFiles.Add(xlsxPath);
                 progress?.Report(100);
                 result.Warnings.AddRange(_warnings);
                 return result;

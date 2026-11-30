@@ -114,15 +114,38 @@ public class BoxReportGeneratorTests_BoundedStrings
                 pk.SetNickname($"N{i:D6}");
                 return (PKM)pk;
             }).ToList();
-            var generator = new BoxReportGenerator(options, dir.FullName);
+            var mode = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING_EXCEL");
+            if (mode is not null) options.IncludeGameSpecific = false;
+            var generator = new BoxReportGenerator(options, dir.FullName)
+            {
+                DisableStreamingExcelForBenchmark = mode == "materialized",
+            };
             var warm = generator.GenerateReport(input.Take(100).ToList(), new SAV9SV());
             foreach (var file in warm.GeneratedFiles) File.Delete(file);
             GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            process.Refresh();
+            long startWorkingSet = process.WorkingSet64;
+            long peak = startWorkingSet;
+            using var stop = new System.Threading.ManualResetEventSlim(false);
+            var sampler = new System.Threading.Thread(() =>
+            {
+                using var sample = System.Diagnostics.Process.GetCurrentProcess();
+                while (!stop.Wait(20))
+                {
+                    sample.Refresh();
+                    peak = Math.Max(peak, sample.WorkingSet64);
+                }
+            }) { IsBackground = true };
+            sampler.Start();
             long before = GC.GetTotalAllocatedBytes(true);
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            var result = generator.GenerateReport(input, new SAV9SV());
-            timer.Stop();
+            BoxReportResult result;
+            try { result = generator.GenerateReport(input, new SAV9SV()); }
+            finally { timer.Stop(); stop.Set(); sampler.Join(); }
             long allocated = GC.GetTotalAllocatedBytes(true) - before;
+            process.Refresh();
+            peak = Math.Max(peak, process.WorkingSet64);
             result.ProcessedCount.Should().Be(count);
             result.FailedCount.Should().Be(0);
             string filePath = result.GeneratedFiles.Single();
@@ -166,9 +189,18 @@ public class BoxReportGeneratorTests_BoundedStrings
             strings.Root!.Attribute("count")!.Value.Should().Be(shared.ToString());
             string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
             Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, $"bounded-excel-{count}.csv"),
-                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs\n" +
-                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline}\n"));
+            var manifest = new System.Collections.Generic.List<string>();
+            foreach (var entry in zip.Entries.OrderBy(e => e.FullName, StringComparer.Ordinal))
+            {
+                using var stream = entry.Open();
+                manifest.Add(entry.FullName + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)));
+            }
+            string signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", manifest))));
+            var repeat = Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1";
+            string filename = mode is null ? $"bounded-excel-{count}.csv" : $"bounded-excel-{count}-{mode}-{repeat}.csv";
+            File.WriteAllText(Path.Combine(output, filename),
+                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs,strategy,start_working_set_bytes,sampled_peak_working_set_bytes,content_sha256\n" +
+                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline},{mode ?? "default"},{startWorkingSet},{peak},{signature}\n"));
         }
         finally { dir.Delete(true); }
     }
