@@ -274,6 +274,92 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         Assert.Equal(before, source.Data.ToArray());
         output.WriteLine($"CT-012 wild attributes={name} method={method} accepted={attributeAccepted}/{targets.Count}");
+        // Independent exhaustive comparison for exact or distance-one
+        // single-stat candidates. Do not use the production reversal APIs.
+        var nearest = new Dictionary<(bool Shiny, Nature Nature, int Gender), int>();
+        foreach (var target in validPids.Values)
+            nearest[target] = 0;
+        uint originalIV = source.IV32;
+        for (int stat = 0; stat < 6; stat++)
+        {
+            int shift = stat * 5;
+            int current = (int)((originalIV >> shift) & 31);
+            if (current == 0)
+                continue;
+            foreach (int delta in new[] { -1, 1 })
+            {
+                int value = current + delta;
+                if ((uint)value > 31)
+                    continue;
+                var template = (PK3)source.Clone();
+                template.IV32 = (originalIV & ~(31u << shift)) | ((uint)value << shift);
+                foreach (uint pid in IndependentGen3IVPidOracle(template, method))
+                {
+                    if ((pid & 1) != (source.PID & 1))
+                        continue;
+                    var probe = (PK3)template.Clone();
+                    probe.PID = pid;
+                    probe.ResetPartyStats();
+                    probe.RefreshChecksum();
+                    if (probe.Form != source.Form || probe.Ability != source.Ability ||
+                        MethodFinder.Analyze(probe).Type != method)
+                        continue;
+                    var check = new LegalityAnalysis(probe);
+                    if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                        continue;
+                    var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+                    nearest.TryAdd(target, 1);
+                }
+            }
+        }
+        nearest.Remove((source.IsShiny, source.Nature, source.Gender));
+        var closestTargets = new HashSet<(bool Shiny, Nature Nature, int Gender)>(targets);
+        closestTargets.UnionWith(nearest.Keys);
+        int adjusted = 0, exactCount = 0;
+        foreach (var target in closestTargets)
+        {
+            bool expected = nearest.TryGetValue(target, out int distance);
+            var result = APILegality.TryChangeNativeGen3AttributesClosest(source,
+                target.Shiny, target.Nature, target.Gender, 1, out int patterns, out int searched);
+            Assert.InRange(patterns, 1, 13);
+            Assert.InRange(searched, 0, patterns * 32);
+            Assert.Equal(expected, result is not null);
+            if (result is null)
+                continue;
+            var pk = (PK3)result;
+            int changes = 0, actualDistance = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((originalIV >> (stat * 5)) & 31);
+                int newIV = (int)((pk.IV32 >> (stat * 5)) & 31);
+                if (oldIV == 0)
+                    Assert.Equal(0, newIV);
+                if (oldIV != newIV)
+                    changes++;
+                actualDistance += Math.Abs(oldIV - newIV);
+            }
+            Assert.InRange(changes, 0, 1);
+            Assert.Equal(distance, actualDistance);
+            Assert.Equal(originalIV & 0xC0000000u, pk.IV32 & 0xC0000000u);
+            Assert.Equal(source.ID32, pk.ID32);
+            Assert.Equal(target.Shiny, pk.IsShiny);
+            Assert.Equal(target.Nature, pk.Nature);
+            Assert.Equal(target.Gender, (int)pk.Gender);
+            Assert.Equal(source.Ability, pk.Ability);
+            var final = new LegalityAnalysis(pk);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            if (distance == 1)
+                adjusted++;
+            else
+                exactCount++;
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(APILegality.TryChangeNativeGen3AttributesClosest(source,
+            !source.IsShiny, source.Nature, source.Gender, 32, out int invalidPatterns, out _));
+        Assert.Equal(0, invalidPatterns);
+        output.WriteLine($"CT-015 nearest Gen3 fixture={name} exact={exactCount} adjusted={adjusted} total={closestTargets.Count}");
+
         output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
     }
 
