@@ -43,6 +43,14 @@ public class BoxReportGeneratorTests_MarkdownBenchmark(ITestOutputHelper output)
                 LanguageId = 2,
             };
             var generator = new BoxReportGenerator(options, directory.FullName);
+            var streaming = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING");
+            if (streaming is not null)
+            {
+                // This source is also copied to historical versions without the new test seam.
+                var toggle = typeof(BoxReportGenerator).GetProperty("DisableStreamingMarkdownForBenchmark",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                toggle.SetValue(generator, streaming == "materialized");
+            }
             var sav = new SAV9SV();
             var warm = generator.GenerateReport(input.Take(156).ToList(), sav);
             warm.ProcessedCount.Should().Be(156);
@@ -51,11 +59,30 @@ public class BoxReportGeneratorTests_MarkdownBenchmark(ITestOutputHelper output)
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
+            using var process = Process.GetCurrentProcess();
+            process.Refresh();
+            long startWorkingSet = process.WorkingSet64;
+            long peak = startWorkingSet;
+            using var stop = new System.Threading.ManualResetEventSlim(false);
+            var sampler = new System.Threading.Thread(() =>
+            {
+                using var sample = Process.GetCurrentProcess();
+                while (!stop.Wait(20))
+                {
+                    sample.Refresh();
+                    peak = Math.Max(peak, sample.WorkingSet64);
+                }
+            }) { IsBackground = true };
+            sampler.Start();
             long before = GC.GetTotalAllocatedBytes(precise: true);
-            long start = Stopwatch.GetTimestamp();
-            var result = generator.GenerateReport(input, sav);
-            double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var timer = Stopwatch.StartNew();
+            BoxReportResult result;
+            try { result = generator.GenerateReport(input, sav); }
+            finally { timer.Stop(); stop.Set(); sampler.Join(); }
+            double elapsed = timer.Elapsed.TotalMilliseconds;
             long allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+            process.Refresh();
+            peak = Math.Max(peak, process.WorkingSet64);
 
             result.ProcessedCount.Should().Be(count);
             result.FailedCount.Should().Be(0);
@@ -90,10 +117,10 @@ public class BoxReportGeneratorTests_MarkdownBenchmark(ITestOutputHelper output)
             long assetBytes = files.Sum(p => new FileInfo(p).Length);
             long markdownBytes = new FileInfo(markdown).Length;
             string contentHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-            var row = FormattableString.Invariant($"{version},{fixture},{count},{repeat},{types},{species},{elapsed:F3},{allocated},{references},{files.Length},{uniqueContent},{assetBytes},{markdownBytes},{contentHash}");
+            var row = FormattableString.Invariant($"{version},{fixture},{count},{repeat},{types},{species},{elapsed:F3},{allocated},{references},{files.Length},{uniqueContent},{assetBytes},{markdownBytes},{contentHash},{streaming ?? "default"},{startWorkingSet},{peak}");
             output.WriteLine("MARKDOWN_ASSET_BENCHMARK " + row);
             File.WriteAllText(Path.Combine(resultDir, $"{version}-{fixture}-{count}-{repeat}.csv"),
-                "version,fixture,count,repeat,pkm_types,species,elapsed_ms,allocated_bytes,references,asset_files,unique_content,asset_bytes,markdown_bytes,content_sha256\n" + row + "\n");
+                "version,fixture,count,repeat,pkm_types,species,elapsed_ms,allocated_bytes,references,asset_files,unique_content,asset_bytes,markdown_bytes,content_sha256,strategy,start_working_set_bytes,sampled_peak_working_set_bytes\n" + row + "\n");
         }
         finally { directory.Delete(true); }
     }
