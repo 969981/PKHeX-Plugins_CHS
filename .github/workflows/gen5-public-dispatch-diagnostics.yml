@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   focused:
@@ -54,4 +55,41 @@ jobs:
         with:
           name: gen5-dispatch-${{ matrix.core }}-${{ matrix.encounter }}
           path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS/gen5-dispatch-results
+          if-no-files-found: warn
+
+  analyze-previous-hang:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        encounter: [Wild, Static]
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install managed dump analyzer
+        run: dotnet tool install --global dotnet-dump
+      - uses: actions/download-artifact@v4
+        with:
+          name: gen5-dispatch-fallback-${{ matrix.encounter }}
+          run-id: 46361632215
+          github-token: ${{ github.token }}
+          path: previous-dump
+      - name: Inspect all managed thread stacks and test sequence
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force analysis | Out-Null
+          Get-ChildItem previous-dump -Recurse -Filter 'Sequence_*.xml' | ForEach-Object {
+            Get-Content $_.FullName | Tee-Object -FilePath analysis/sequence.txt
+          }
+          $dump = Get-ChildItem previous-dump -Recurse -Filter '*.dmp' | Select-Object -First 1
+          if (!$dump) { throw 'No prior hang dump found' }
+          dotnet-dump analyze $dump.FullName -c "clrthreads" -c "clrstack -all" -c "syncblk" -c "exit" 2>&1 | Tee-Object -FilePath analysis/managed-stacks.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gen5-hang-analysis-${{ matrix.encounter }}
+          path: analysis
           if-no-files-found: warn
