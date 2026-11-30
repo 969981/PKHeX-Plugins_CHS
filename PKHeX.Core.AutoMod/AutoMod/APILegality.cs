@@ -715,15 +715,21 @@ public static class APILegality
                 if (bestGen4Grass && attempt == 0)
                     optimizedGen4 = set.Shiny
                         ? TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, requestedCriteria, out _, out _);
+                        : requestedCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(requestedCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, requestedCriteria, out _, out _)
+                            : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, requestedCriteria, out _, out _);
                 if (bestGen4Surf && attempt == 0)
                     optimizedGen4 = set.Shiny
                         ? TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                        : requestedCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(requestedCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, requestedCriteria, out _, out _)
+                            : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
                 if (bestGen4Fishing && attempt == 0)
                     optimizedGen4 = set.Shiny
                         ? TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
-                        : TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                        : requestedCriteria.IsSpecifiedHiddenPower() && IsGen4SurfOptimumRequest(requestedCriteria)
+                            ? TryGenerateGen4WildBestNonshinyFourDeficit(enc, tr, requestedCriteria, out _, out _)
+                            : TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
                 if ((bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
