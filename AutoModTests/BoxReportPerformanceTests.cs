@@ -35,6 +35,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
         TestUtil.InitializePKHeXEnvironment();
         var format = Environment.GetEnvironmentVariable("BOX_REPORT_FORMAT") ?? "pdf";
         var mode = Environment.GetEnvironmentVariable("BOX_REPORT_MODE") ?? "pipeline";
+        var docxMode = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING_DOCX");
         bool imageExcel = format == "xlsx-images";
         bool pagedPng = format is "png-grid" or "png-single";
         bool extended = imageExcel || pagedPng;
@@ -87,6 +88,7 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
             {
                 PdfLayoutOverride = layout,
                 UseRgb24PngForBenchmark = rgb24,
+                DisableStreamingDocxForBenchmark = docxMode == "materialized",
             };
             var sav = new SAV9SV();
             List<PKM> input = [];
@@ -263,6 +265,33 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                 output.WriteLine("IMAGE_REPORT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"),
                     csvHeader + ",files,image_placements,unique_media,max_width,max_height,max_raw_bitmap_bytes,image_draw_ms,image_encode_ms,bitmap_bits,actual_bitmap_bytes\n" + csv + "\n");
+            }
+            else if (docxMode is not null)
+            {
+                using var archive = ZipFile.OpenRead(paths.Single());
+                var manifest = new List<string>();
+                foreach (var part in archive.Entries.OrderBy(e => e.FullName, StringComparer.Ordinal))
+                {
+                    using var content = part.Open();
+                    if (part.FullName == "word/document.xml")
+                    {
+                        // Normalize only the summary timestamp; stream the remaining lines into the digest.
+                        using var reader = new StreamReader(content);
+                        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                        string? line;
+                        while ((line = reader.ReadLine()) != null)
+                        {
+                            line = System.Text.RegularExpressions.Regex.Replace(line, @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>");
+                            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(line + "\n"));
+                        }
+                        manifest.Add(part.FullName + ":" + Convert.ToHexString(hash.GetHashAndReset()));
+                    }
+                    else manifest.Add(part.FullName + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)));
+                }
+                var signature = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("\n", manifest))));
+                csv += FormattableString.Invariant($",{docxMode},{repeat},{signature}");
+                output.WriteLine("DOCX_STREAM_BENCHMARK " + csv);
+                File.WriteAllText(Path.Combine(resultDir, $"docx-pipeline-{count}-{docxMode}-{repeat}.csv"), csvHeader + ",strategy,repeat,content_sha256\n" + csv + "\n");
             }
             else if (strategyText is not null)
             {
