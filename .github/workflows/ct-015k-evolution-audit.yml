@@ -1,0 +1,42 @@
+name: CT-015K historical evolution audit
+
+on:
+  push:
+    branches: [test/custom-tools-gen4-evolution-ability-coverage]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical-evolution:
+    name: Historical evolution / ${{ matrix.core }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fallback, source]
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run native evolution coverage and attribute regressions
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~Gen4EvolutionAbilitySlotCoverageAudit|FullyQualifiedName~Gen4DifferentRatioEvolvedHistoricalAttributesAudit|FullyQualifiedName~Gen4EvolvedNativeHistoricalAttributesPreserveOriginalEncounter" --logger "console;verbosity=detailed" --logger "trx;LogFileName=historical-evolution.trx" --results-directory "${{ github.workspace }}/historical-evolution-results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ct-015k-evolution-${{ matrix.core }}
+          path: historical-evolution-results/
