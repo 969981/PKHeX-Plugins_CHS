@@ -1,0 +1,76 @@
+name: Box report mixed generation performance
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-mixed-performance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [docx, pdf, xlsx-images, png-grid]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_FORMAT: ${{ matrix.format }}
+      BOX_REPORT_FIXTURE: mixed
+      BOX_REPORT_MODE: pipeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure same-runner mixed exports
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'mixed-report-benchmarks'
+          $source = 'AutoLegalityMod/GUI/BoxReport/BoxReportGenerator.DOCX.cs'
+          $baseline = '1a9cff996590fd1e120fb96f0ab1b2d22d1ca35c'
+          function Measure-Profile($variant, $repeat) {
+            $env:BOX_REPORT_RESULTS = Join-Path $root "$variant-$repeat"
+            New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+            foreach ($count in @(1000, 6000)) {
+              $env:BOX_REPORT_COUNT = "$count"
+              dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter 'FullyQualifiedName~BoxReportPerformanceTests.MeasureExport' --logger 'console;verbosity=detailed'
+              if ($LASTEXITCODE -ne 0) { throw "Benchmark failed: $variant/$repeat/$count" }
+              $csv = Join-Path $env:BOX_REPORT_RESULTS "$env:BOX_REPORT_FORMAT-pipeline-$count.csv"
+              if (!(Test-Path $csv)) { throw "Missing result $csv" }
+              Write-Host "MIXED_RESULT $variant $repeat"
+              Get-Content $csv
+            }
+          }
+          if ($env:BOX_REPORT_FORMAT -eq 'docx') {
+            git fetch --no-tags --depth=1 origin $baseline
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $variants = @('baseline', 'optimized', 'optimized', 'baseline')
+            $repeats = @{ baseline = 0; optimized = 0 }
+            foreach ($variant in $variants) {
+              $ref = if ($variant -eq 'baseline') { $baseline } else { 'HEAD' }
+              git restore --source=$ref -- $source
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              dotnet build AutoModTests/AutoModTests.csproj -c Release
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $repeats[$variant]++
+              Measure-Profile $variant $repeats[$variant]
+            }
+            git restore --source=HEAD -- $source
+          } else {
+            dotnet build AutoModTests/AutoModTests.csproj -c Release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Measure-Profile optimized 1
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mixed-report-${{ matrix.format }}
+          path: mixed-report-benchmarks
+          if-no-files-found: warn
