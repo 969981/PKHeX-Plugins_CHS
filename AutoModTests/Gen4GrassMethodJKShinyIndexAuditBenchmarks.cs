@@ -893,6 +893,91 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         Console.WriteLine($"Gen4 wild unified total={cases} singleMisses={singleMisses} recovered={recovered} hits={hits} cacheBuilds={cacheBuilds} cacheHits={cacheHits}");
     }
 
+    [Fact]
+    public static void GrassFightingDualZeroThreeDeficitAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0, hits = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var finder = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            ushort species = hgss ? (ushort)16 : (ushort)399;
+            var enc = EncounterMovesetGenerator.GenerateEncounters(new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                finder, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                .First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass &&
+                    e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                    e.LevelMin == e.LevelMax && !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)));
+            foreach (uint xor in new uint[] { 0, 65535, 58376 })
+            {
+                ushort tid = (ushort)(10000 + cases);
+                var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ xor) };
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Never, Nature = Nature.Timid, Ability = AbilityPermission.OnlySecond,
+                    IV_HP = 31, IV_ATK = 0, IV_DEF = 31, IV_SPE = 0, IV_SPA = 31, IV_SPD = 31,
+                    HiddenPowerType = 0, LevelMin = enc.LevelMin, LevelMax = enc.LevelMax, Mutations = 0,
+                };
+                APILegality.TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(enc, trainer, request, out _, out _).Should().BeNull();
+                var watch = Stopwatch.StartNew();
+                var pk = APILegality.TryGenerateGen4GrassFightingDualZeroThreeDeficit(enc, trainer, request, out int patterns, out int states);
+                double ms = watch.Elapsed.TotalMilliseconds;
+                // Independent oracle: choose the only remaining perfect
+                // stat, enumerate all values of other stats, and let native
+                // Hidden Power and exact reversal reject mismatches.
+                int expected = -1, oracleVectors = 0;
+                int[] stats = [0, 2, 4, 5];
+                foreach (int perfect in stats)
+                {
+                    var other = stats.Where(i => i != perfect).ToArray();
+                    var iv = new int[6];
+                    iv[perfect] = 31;
+                    for (int x = 0; x < 31; x++)
+                    for (int y = 0; y < 31; y++)
+                    for (int z = 0; z < 31; z++)
+                    {
+                        iv[other[0]] = x; iv[other[1]] = y; iv[other[2]] = z;
+                        uint packed = (uint)(iv[0] | iv[2] << 10 | iv[4] << 20 | iv[5] << 25);
+                        if (!request.IsSatisfiedHiddenPower(packed))
+                            continue;
+                        oracleVectors++;
+                        var q = request with
+                        {
+                            IV_HP = (sbyte)iv[0], IV_DEF = (sbyte)iv[2],
+                            IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                        };
+                        var candidate = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, q, out _);
+                        if (candidate is not null) expected = Math.Max(expected, Score(candidate));
+                    }
+                }
+                (pk is null ? -1 : Score(pk)).Should().Be(expected);
+                oracleVectors.Should().Be(8192);
+                patterns.Should().BeInRange(1, oracleVectors);
+                states.Should().BeLessThanOrEqualTo(patterns * 6);
+                if (pk is not null)
+                {
+                    hits++;
+                    pk.ID32.Should().Be(trainer.ID32);
+                    pk.IV_ATK.Should().Be(0); pk.IV_SPE.Should().Be(0);
+                    pk.IsShiny.Should().BeFalse();
+                    pk.Nature.Should().Be(Nature.Timid);
+                    (pk.PID & 1).Should().Be(1u);
+                    pk.MetLevel.Should().Be(enc.LevelMin);
+                    request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                    new LegalityAnalysis(pk).Valid.Should().BeTrue();
+                }
+                cases++;
+                Console.WriteLine($"Gen4 grass fighting three deficit version={version} xor={xor} score={expected} patterns={patterns} states={states} oracleVectors={oracleVectors} ms={ms:F3}");
+            }
+        }
+        cases.Should().Be(15);
+        Console.WriteLine($"Gen4 grass fighting three deficit total={cases} hits={hits}");
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
