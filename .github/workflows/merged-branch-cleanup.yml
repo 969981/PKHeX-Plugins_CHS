@@ -31,6 +31,9 @@ jobs:
           gh api --paginate "repos/$REPO/pulls?state=closed&base=develop&per_page=100" | jq -s 'add // []' > closed.json
           gh api --paginate "repos/$REPO/branches?protected=true&per_page=100" | jq -s 'add // []' > protected.json
           jq -r --arg repo "$REPO" '[.[] | select(.merged_at != null and .head.repo.full_name == $repo and .base.ref == "develop")] | group_by(.head.ref) | map(max_by(.merged_at)) | .[] | [.number,.head.ref,.head.sha] | @tsv' closed.json > candidates.tsv
+          # Independently verified legacy branches without a dedicated merged PR.
+          # The exact expected SHA and ancestor/lease checks below still apply.
+          printf '%s\t%s\t%s\n' legacy perf/classic-channel-rng 80013fdc6a939d4256206dc8f1865f2015d9e919 legacy perf/classic-egg-pid f2d6336893c17154a09b7af179a2b1b72060f531 legacy perf/classic-egg-telemetry c237c6bf8044c5d92fa4474dab2a90687069bda8 >> candidates.tsv
           printf 'Develop snapshot: %s\n' "$develop"
           deleted=0
           skipped=0
@@ -38,7 +41,7 @@ jobs:
           while IFS=$'\t' read -r pr branch expected; do
             [[ -n "$branch" ]] || continue
             if [[ "$branch" == "$default" || "$branch" == develop || "$branch" == master || "$branch" == main || "$branch" == SantaALM || "$branch" == cherrytree || "$branch" == standalone || "$branch" == ci/merged-branch-cleanup ]] ||
-               [[ ! "$branch" =~ ^(research|perf|fix|feat|refactor|ci)/ ]] ||
+               [[ ! "$branch" =~ ^(research|perf|fix|feat|refactor|ci|test)/ ]] ||
                ! git check-ref-format "refs/heads/$branch" ||
                jq -e --arg b "$branch" 'any(.[]; .name == $b)' protected.json >/dev/null; then
               echo "SKIP protected/special #$pr $branch"
