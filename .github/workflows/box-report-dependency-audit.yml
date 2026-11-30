@@ -44,6 +44,8 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "Package audit failed: $name/$kind" }
               $parsed = Get-Content $output -Raw | ConvertFrom-Json -ErrorAction Stop
               if ($null -eq $parsed.projects) { throw "Missing project data in $output" }
+              Write-Host "PACKAGE_AUDIT $name $kind"
+              Get-Content $output -Raw
             }
             Copy-Item (Join-Path (Split-Path $project) 'obj/project.assets.json') (Join-Path $root "$name-assets.json")
           }
