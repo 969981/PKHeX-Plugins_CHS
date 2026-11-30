@@ -79,6 +79,7 @@ public partial class BoxReportGenerator
 
         // Initialize data collector
         var collector = new ReportDataCollector(_languageId);
+        var collectionPlan = ReportCollectionPlan.ForOptions(_options);
 
         // Generate summary if enabled
         ReportSummary? summary = null;
@@ -104,7 +105,7 @@ public partial class BoxReportGenerator
                     legality = ReportDataCollector.AnalyzeLegality(pk);
                     ReportDataCollector.CountLegality(summary, legality.Value);
                 }
-                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality);
+                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan);
                 entries.Add(entry);
             }
             catch (Exception ex)
@@ -221,13 +222,13 @@ public partial class BoxReportGenerator
     /// 为单只宝可梦构建报告条目。
     /// </summary>
     private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex, int slotIndex,
-        ReportDataCollector.ReportLegalityResult? legality)
+        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan)
     {
         // Use collector for comprehensive data collection
-        var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality);
+        var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality, collectionPlan);
 
         // Keep the sprite in memory for image-capable exporters such as PDF, PNG, and DOCX.
-        if (_options.IncludeSprite)
+        if (collectionPlan.Sprite)
         {
             try
             {
