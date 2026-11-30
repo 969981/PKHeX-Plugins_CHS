@@ -2451,6 +2451,8 @@ public static class APILegality
             criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
             return null;
         CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) == int.MaxValue)
+            return null;
 
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
         var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
@@ -2603,8 +2605,11 @@ public static class APILegality
     private static PK4? TryGenerateGen4RandomLevelBestShinyCore(EncounterSlot4 enc,
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out bool cacheHit, out int pidKeys, out int vectors)
     {
-        vectors = 0;
+        cacheHit = false;
+        pidKeys = vectors = 0;
         CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) == int.MaxValue)
+            return null;
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
         var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
 
