@@ -1941,7 +1941,7 @@ public static class APILegality
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
             source.Species != enc.Species || source.Form != enc.Form ||
             source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
-            enc.Type is not (SlotType4.Grass or SlotType4.Surf))
+            (enc.Type is not (SlotType4.Grass or SlotType4.Surf) && !IsVerifiedGen4FishingSlot(enc)))
             return null;
         var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
             TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
@@ -1993,9 +1993,12 @@ public static class APILegality
         }
         catch (LegalizationDeadlineException) { return null; }
 
-        PK4? Solve(EncounterCriteria request, out int count) => enc.Type == SlotType4.Surf
-            ? TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4)
-            : TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4);
+        PK4? Solve(EncounterCriteria request, out int count) => enc.Type switch
+        {
+            SlotType4.Surf => TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4),
+            SlotType4.Grass => TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4),
+            _ => TryGenerateGen4FishingMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4),
+        };
     }
 
     /// <summary>
@@ -2593,11 +2596,11 @@ public static class APILegality
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
-    // Research-only ordinary fishing, including fixed-level slots which
+    // Ordinary fishing, including fixed-level slots which
     // still consume a native random level call. Exclude special tile/Safari
     // logic; the native J/K reverse frame validates the bite activation.
     internal static PK4? TryGenerateGen4FishingMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc ||
@@ -2618,7 +2621,7 @@ public static class APILegality
             : !MethodJ.IsLevelRand(enc) || !MethodJ.IsEncounterCheckApplicable(enc.Type))
             return null;
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
-            new Gen4CaptureLevel(level, level), out searched);
+            new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
