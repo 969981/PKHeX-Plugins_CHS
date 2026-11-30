@@ -1907,6 +1907,61 @@ public static class APILegality
         return null;
     }
 
+    // Research-only regular grass optimum within the exact + one-deficit
+    // search domain. A found optimum has maximal perfect count and sum;
+    // a miss does not exclude solutions requiring multiple lowered IVs.
+    internal static PK4? TryGenerateGen4GrassMethodJKBestNonshiny(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None ||
+            enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown ||
+            enc.Form != 0 || PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || criteria.Shiny != Shiny.Never ||
+            !criteria.IsSpecifiedNature() || criteria.IV_HP != 31 ||
+            criteria.IV_DEF != 31 || criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if ((hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+        CheckSearchBudget();
+        patterns++;
+        var exact = TryGenerateGen4GrassMethodJKExact(enc, trainer, criteria, out int count);
+        searched += count;
+        if (exact is not null)
+            return exact;
+        for (int deficit = 1; deficit <= 31; deficit++)
+        {
+            sbyte iv = (sbyte)(31 - deficit);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                    continue;
+                CheckSearchBudget();
+                var request = stat switch
+                {
+                    0 => criteria with { IV_HP = iv },
+                    1 => criteria with { IV_ATK = iv },
+                    2 => criteria with { IV_DEF = iv },
+                    3 => criteria with { IV_SPE = iv },
+                    4 => criteria with { IV_SPA = iv },
+                    _ => criteria with { IV_SPD = iv },
+                };
+                patterns++;
+                var pk = TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count);
+                searched += count;
+                if (pk is not null)
+                    return pk;
+            }
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();

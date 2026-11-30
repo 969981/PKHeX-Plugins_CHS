@@ -254,3 +254,7 @@ Baseline: 4c553edadd1bddeda019a74ff04e4e6a82ec7e77.
 
 ## Phase 60 — Method J/K first compile correction
 - #24 686e4cf dual specialist 372/372 and matrix 18/18 passed; merged 29a32ea, tree identical. #26 b72ca70 specialist 46331324749 failed compilation in both modes with CS0103 for ReadOnlyMemory in LivingDexFullSeriesTests.cs:1851. Qualify System.ReadOnlyMemory explicitly; do not alter solver or test assertions. No runtime evidence yet; old matrix compile failures cannot be treated as generation regressions. Fresh specialist and matrix required.
+
+## Phase 61 — ordinary grass J/K competitive constraints and bounded nonshiny optimum
+- #25 864a0c8 380/380 specialist and matrix 18/18 passed; merged db4aab0, tree identical. #26 340cf78 fallback specialist 191/191 passed, 64 exact / 2 negative, max 5 states, 14.245 ms; Pt Bidoof location 16 slot 1 level 2, HG Pidgey location 149 slot 0 level 2. Source and matrix incomplete at preparation.
+- New research-only ordinary grass nonshiny helper searches exact then one target-31 deficit, keeps hard zeroes, delegates J/K source checks to exact helper. 64 positive exact shiny/nonshiny synthetic identity cases with explicit ability/gender/HP and 64 incompatible HP rejections per Core. 200 nature/mask rows per Core compared against exhaustive stat-first ordering oracle over the same bounded domain using the exact helper (not independent Core frame proof); bounded misses explicitly tracked, not treated as impossible. No production dispatch. Require parent independent acceptance and fresh CI.
