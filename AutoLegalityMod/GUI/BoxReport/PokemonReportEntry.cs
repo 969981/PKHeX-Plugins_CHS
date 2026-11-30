@@ -90,6 +90,7 @@ public class PokemonReportEntry
     public byte GenderValue { get; set; }
 
     public GenerationSpecificStats? GenerationStats { get; set; }
+    public GenerationFieldCapabilities FieldCapabilities { get; set; } = GenerationFieldCapabilities.Modern;
 
     // IVs
     public int IV_HP { get; set; }

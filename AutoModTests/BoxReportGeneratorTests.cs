@@ -26,6 +26,53 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void GenerationFieldCapabilities_UsesNativeStorageMechanics()
+    {
+        foreach (var pk in new PKM[] { new PK1(), new PK2() })
+        {
+            var caps = GenerationFieldCapabilities.FromPokemon(pk);
+            caps.Nature.Should().BeFalse();
+            caps.Ability.Should().BeFalse();
+            caps.Characteristic.Should().BeFalse();
+            caps.ModernIV.Should().BeFalse();
+            caps.ModernEV.Should().BeFalse();
+        }
+        foreach (var pk in new PKM[] { new PB7(), new PA8() })
+        {
+            var caps = GenerationFieldCapabilities.FromPokemon(pk);
+            caps.Nature.Should().BeTrue();
+            caps.Ability.Should().BeFalse();
+            caps.ModernIV.Should().BeTrue();
+            caps.ModernEV.Should().BeFalse();
+        }
+        var modern = GenerationFieldCapabilities.FromPokemon(new PK9());
+        modern.Should().Be(GenerationFieldCapabilities.Modern);
+    }
+
+    [Fact]
+    public void GenerateReport_Markdown_LegacyDoesNotDisplayModernFields()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var pk = new PK2 { Species = 25, DV16 = 0xABCD };
+            pk.CurrentLevel = 50;
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, ExportPDF = false, ExportMarkdown = true,
+                IncludeBasicInfo = true, IncludeGameSpecific = true, IncludeSprite = false,
+                IncludeSummary = false, IncludeLegalityReport = false,
+            };
+            var result = new BoxReportGenerator(options, directory.FullName).GenerateReport([pk], CreateBlankSave());
+            result.FailedCount.Should().Be(0);
+            var md = File.ReadAllText(result.GeneratedFiles.Single());
+            md.Should().Contain("DV (HP/ATK/DEF/SPC/SPE)").And.Contain("5/10/11/13/12");
+            md.Should().NotContain("**Nature**").And.NotContain("**Ability**").And.NotContain("**IVs**").And.NotContain("**EVs**");
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public void GenerationStats_CollectsLegacyDvsAwakeningAndEffectiveGanbaru()
     {
         var gb = new PK2 { Species = 25, DV16 = 0xABCD, EV_HP = 65535, EV_ATK = 12345, EV_SPC = 45678 };

@@ -110,6 +110,7 @@ public class ReportDataCollector
         var needs = plan ?? ReportCollectionPlan.Full;
         var entry = new PokemonReportEntry
         {
+            FieldCapabilities = GenerationFieldCapabilities.FromPokemon(pk),
             Species = pk.Species,
             Form = pk.Form,
             SpeciesName = SpeciesName.GetSpeciesName(pk.Species, _languageId),
