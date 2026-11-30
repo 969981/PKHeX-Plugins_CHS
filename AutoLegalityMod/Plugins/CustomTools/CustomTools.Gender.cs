@@ -110,13 +110,25 @@ public partial class CustomTools
 
     private void RunGenderBatch(SaveFile sav, string operation, Func<PKM, byte> target)
     {
+        var mode = SelectHistoricalAttributeMode(true);
+        if (mode is null)
+            return;
         int? changed = RunStagedCandidateBatch(sav, operation, (source, _) =>
-            GetGenderCandidate(source, target(source)));
+            GetGenderCandidate(source, target(source), mode.Value));
         if (changed is null)
             return;
         if (changed > 0)
             SaveFileEditor.ReloadSlots();
         WinFormsUtil.Alert($"{operation}完成！实际修改：{changed} 只。");
+    }
+
+    internal static PKM? GetGenderCandidate(PKM source, byte target, HistoricalAttributeMode mode)
+    {
+        if (target > 1 || source.Gender == target || !HasDualGender(source) || source.IsEgg)
+            return null;
+        return source is PK3 or PK4
+            ? GetHistoricalAttributeCandidate(source, source.IsShiny, source.Nature, target, mode)
+            : GetGenderCandidate(source, target);
     }
 
     internal static PKM? GetGenderCandidate(PKM source, byte target)
