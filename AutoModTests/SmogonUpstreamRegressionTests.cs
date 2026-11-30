@@ -130,6 +130,9 @@ public static class SmogonUpstreamRegressionTests
             Assert.Equal(row.Config, Assert.Single(initial.SetConfig));
             Assert.Equal((ushort)25, Assert.Single(initial.Sets).Species);
             Assert.Equal(Nature.Bold, initial.Sets[0].Nature);
+            Assert.Single(initial.SelectSets("OU"));
+            Assert.Empty(initial.SelectSets("VGC"));
+            Assert.Single(initial.SelectSets(null));
 
             now = now.AddDays(8);
             var stale = new SmogonSetGenerator(source, true, cache);
@@ -158,4 +161,19 @@ public static class SmogonUpstreamRegressionTests
                 Directory.Delete(dir, recursive: true);
         }
     }
+    [Theory]
+    [InlineData("OU", "OU", true)]
+    [InlineData("OU", "ou", true)]
+    [InlineData("Doubles OU", "OU", false)]
+    [InlineData("Ubers", "UU", false)]
+    [InlineData("VGC 2025 Regulation G", "VGC", true)]
+    [InlineData("VGC-2025", "VGC", true)]
+    [InlineData("VGCX", "VGC", false)]
+    [InlineData("OU", null, true)]
+    [InlineData("Inheritance", null, false)]
+    [InlineData("BH", "BH", false)]
+    [InlineData("", null, false)]
+    public static void BattleFormatSelectionRespectsBoundaries(string format, string? preference, bool expected)
+        => Assert.Equal(expected, SmogonSetGenerator.MatchesFormat(format, preference));
+
 }
