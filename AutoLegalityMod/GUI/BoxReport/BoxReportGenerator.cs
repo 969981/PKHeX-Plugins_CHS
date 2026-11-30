@@ -85,7 +85,7 @@ public partial class BoxReportGenerator
         if (_options.IncludeSummary)
         {
             var pkList = pkListWithLocation.ConvertAll(x => x.pk);
-            summary = collector.GenerateSummary(pkList, sav);
+            summary = collector.GenerateSummary(pkList, sav, countLegality: false);
         }
 
         // Collect report entries with location info
@@ -96,7 +96,15 @@ public partial class BoxReportGenerator
             var (pk, boxIndex, slotIndex) = pkListWithLocation[index];
             try
             {
-                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex);
+                // Count every input slot even when detailed collection fails.
+                // Reuse the same analysis for the entry rather than analyzing twice.
+                ReportDataCollector.ReportLegalityResult? legality = null;
+                if (summary != null)
+                {
+                    legality = ReportDataCollector.AnalyzeLegality(pk);
+                    ReportDataCollector.CountLegality(summary, legality.Value);
+                }
+                var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality);
                 entries.Add(entry);
             }
             catch (Exception ex)
@@ -212,10 +220,11 @@ public partial class BoxReportGenerator
     /// Builds a report entry for a single Pokémon.
     /// 为单只宝可梦构建报告条目。
     /// </summary>
-    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex = -1, int slotIndex = -1)
+    private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex, int slotIndex,
+        ReportDataCollector.ReportLegalityResult? legality)
     {
         // Use collector for comprehensive data collection
-        var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex);
+        var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality);
 
         // Keep the sprite in memory for image-capable exporters such as PDF, PNG, and DOCX.
         if (_options.IncludeSprite)

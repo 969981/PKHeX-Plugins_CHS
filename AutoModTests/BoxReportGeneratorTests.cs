@@ -82,6 +82,32 @@ public class BoxReportGeneratorTests
     /// </summary>
     private static SaveFile CreateBlankSave() => new SAV9SV();
 
+    [Fact]
+    public void ReportDataCollector_ReusesLegalityForSummaryAndEntry()
+    {
+        var pk = CreateTestPikachu();
+        var sav = CreateBlankSave();
+        var collector = new ReportDataCollector(2);
+        List<PKM> input = [pk, pk];
+        var original = collector.GenerateSummary(input, sav);
+        var optimized = collector.GenerateSummary(input, sav, countLegality: false);
+        foreach (var item in input)
+        {
+            var analysis = ReportDataCollector.AnalyzeLegality(item);
+            ReportDataCollector.CountLegality(optimized, analysis);
+            var reused = collector.CollectPokemonData(item, sav, -1, -1, analysis);
+            var independent = collector.CollectPokemonData(item, sav);
+            reused.IsLegal.Should().Be(independent.IsLegal);
+            reused.LegalityReportSimple.Should().Be(independent.LegalityReportSimple);
+            reused.LegalityReportVerbose.Should().Be(independent.LegalityReportVerbose);
+            reused.EncounterName.Should().Be(independent.EncounterName);
+            reused.EncounterType.Should().Be(independent.EncounterType);
+        }
+        optimized.TotalCount.Should().Be(original.TotalCount);
+        optimized.LegalCount.Should().Be(original.LegalCount);
+        optimized.IllegalCount.Should().Be(original.IllegalCount);
+    }
+
     /// <summary>
     /// Tests the language code conversion.
     /// 测试语言代码转换。
