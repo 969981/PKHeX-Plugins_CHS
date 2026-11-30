@@ -663,8 +663,20 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
+            // Narrow native Surf pilot: only tested ordinary locations.
+            // Preserve all existing strict, transfer, seed and batch paths.
+            bool bestGen4Surf = optimizeConstrainedIVs && dest.Generation == 4 &&
+                !batchedit && !regen.SeedFilters.Any() &&
+                (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
+                enc is EncounterSlot4 surf && IsNativeGen4SurfDestination(surf.Version, dest.Version) &&
+                surf.Species == set.Species && surf.Form == set.Form &&
+                IsVerifiedGen4SurfSlot(surf) &&
+                IsGen4SurfOptimumRequest(requestedCriteria) &&
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
+
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
-                audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+                audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
@@ -693,7 +705,11 @@ public static class APILegality
                     optimizedGen4 = set.Shiny
                         ? TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
                         : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, requestedCriteria, out _, out _);
-                if ((bestGen4Static || bestGen4Grass) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                if (bestGen4Surf && attempt == 0)
+                    optimizedGen4 = set.Shiny
+                        ? TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                        : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                if ((bestGen4Static || bestGen4Grass || bestGen4Surf) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
@@ -835,7 +851,7 @@ public static class APILegality
                         optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
                         MethodFinder.Analyze(optimized4).Type != PIDType.Method_1)
                         continue;
-                    if (bestGen4Grass)
+                    if (bestGen4Grass || bestGen4Surf)
                     {
                         if (enc is not EncounterSlot4 requestedSlot || la.EncounterOriginal is not EncounterSlot4 actualSlot ||
                             actualSlot.Species != requestedSlot.Species || actualSlot.Form != requestedSlot.Form ||
@@ -843,7 +859,7 @@ public static class APILegality
                             actualSlot.Type != requestedSlot.Type || optimized4.MetLevel != optimizedLevel ||
                             actualSlot.LevelMin > optimizedLevel || actualSlot.LevelMax < optimizedLevel)
                             continue;
-                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 grass dispatch accepted valid={la.Valid} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} score={GetConstrainedIVScore(pk, set)}");
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Surf ? "surf" : "grass")} dispatch accepted valid={la.Valid} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} score={GetConstrainedIVScore(pk, set)}");
                     }
                     else if (optimized4.Gender != 2 ||
                         enc is not EncounterStatic4 requested4 || la.EncounterOriginal is not EncounterStatic4 actual4 ||
@@ -869,10 +885,10 @@ public static class APILegality
                     // A proven global score ceiling can stop the entire
                     // search, not merely this encounter. Do not use the
                     // encounter-local optimum as a global ceiling.
-                    if (bestGen4Grass && optimizedGen4 is not null &&
+                    if ((bestGen4Grass || bestGen4Surf) && optimizedGen4 is not null &&
                         score == GetConstrainedIVScoreUpperBound(set))
                     {
-                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 grass dispatch ceiling={score}");
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
                         satisfied = LegalizationResult.Regenerated;
                         return pk;
                     }
@@ -2551,6 +2567,34 @@ public static class APILegality
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
+    // Research-only ordinary fishing, including fixed-level slots which
+    // still consume a native random level call. Exclude special tile/Safari
+    // logic; the native J/K reverse frame validates the bite activation.
+    internal static PK4? TryGenerateGen4FishingMethodJKExact(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc ||
+            enc.Type is not (SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod) ||
+            enc.Parent.IsCoronetFeebasArea || enc.LevelMin > enc.LevelMax ||
+            level < enc.LevelMin || level > enc.LevelMax ||
+            enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || criteria.Mutations != 0 || !criteria.IsSpecifiedIVsAll() ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(level))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? !MethodK.IsLevelRand(enc) || !MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || !MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return null;
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(level, level), out searched);
+    }
+
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? captureLevels, out int searched, PK4? nativeSource = null)
     {
@@ -2971,9 +3015,22 @@ public static class APILegality
         return null;
     }
 
-    // Research-only: ordinary Surf with native random capture levels.
-    // No production dispatch, no activation-roll encounters, no mutation
-    // approximation. Preserve the complete raw shiny IV domain.
+    // Public pilot allowlist for audited ordinary random-level Surf slots.
+    // No activation-roll encounters or mutation approximation.
+    // SAV4DP exposes the shared DP save format, not an individual ROM.
+    // The encounter still carries the exact origin version and is checked
+    // again after the common edit pipeline. Do not broaden to other families.
+    internal static bool IsNativeGen4SurfDestination(GameVersion origin, GameVersion destination) =>
+        origin == destination ||
+        destination == GameVersion.DP && origin is (GameVersion.D or GameVersion.P) ||
+        destination == GameVersion.HGSS && origin is (GameVersion.HG or GameVersion.SS);
+
+    private static bool IsVerifiedGen4SurfSlot(EncounterSlot4 enc) =>
+        enc.Type == SlotType4.Surf && enc.Form == 0 && enc.Species == 72 &&
+        enc.SlotNumber == 0 && enc.FixedBall == Ball.None && !enc.IsRerollMinimum31 &&
+        (enc.Version is (GameVersion.D or GameVersion.P or GameVersion.Pt) && enc.Location == 7 && enc.LevelMin == 20 && enc.LevelMax == 30 ||
+         enc.Version is (GameVersion.HG or GameVersion.SS) && enc.Location == 126 && enc.LevelMin == 15 && enc.LevelMax == 25);
+
     private static bool IsGen4SurfRangeEligible(EncounterSlot4 enc, ITrainerInfo trainer,
         EncounterCriteria criteria, out bool hgss)
     {
@@ -3003,6 +3060,27 @@ public static class APILegality
             new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out searched);
     }
 
+    private static bool IsGen4FishingRangeEligible(EncounterSlot4 enc, ITrainerInfo trainer,
+        EncounterCriteria criteria, out bool hgss)
+    {
+        hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if ((!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
+            enc.Type is not (SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod) ||
+            enc.Parent.IsCoronetFeebasArea || enc.LevelMin > enc.LevelMax || enc.FixedBall != Ball.None ||
+            enc.IsRerollMinimum31 || enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+            criteria.Mutations != 0 || criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            !criteria.IsSpecifiedIVsAll())
+            return false;
+        if (hgss ? !MethodK.IsLevelRand(enc) || !MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || !MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return false;
+        for (int level = enc.LevelMin; level <= enc.LevelMax; level++)
+            if (!criteria.IsSpecifiedLevelRange() || criteria.IsSatisfiedLevelRange((byte)level))
+                return true;
+        return false;
+    }
+
     private static bool IsGen4SurfOptimumRequest(EncounterCriteria criteria) =>
         criteria.IsSpecifiedNature() && (uint)criteria.Nature < 25 && criteria.Mutations == 0 &&
         criteria.IV_HP == 31 && criteria.IV_DEF == 31 && criteria.IV_SPA == 31 && criteria.IV_SPD == 31 &&
@@ -3016,6 +3094,24 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Always ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
+        return TryGenerateGen4RandomLevelBestShinyCore(enc, trainer, criteria, hgss, out cacheHit, out pidKeys, out vectors);
+    }
+
+    internal static PK4? TryGenerateGen4FishingMethodJKBestShinyIndexed(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out bool cacheHit, out int pidKeys, out int vectors)
+    {
+        cacheHit = false;
+        pidKeys = vectors = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Always ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4FishingRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        return TryGenerateGen4RandomLevelBestShinyCore(enc, trainer, criteria, hgss, out cacheHit, out pidKeys, out vectors);
+    }
+
+    private static PK4? TryGenerateGen4RandomLevelBestShinyCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out bool cacheHit, out int pidKeys, out int vectors)
+    {
+        vectors = 0;
         CheckSearchBudget();
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
         var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
@@ -3051,6 +3147,13 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
+        return TryGenerateGen4RandomLevelSingleDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+    }
+
+    private static PK4? TryGenerateGen4RandomLevelSingleDeficitCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
         var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
         patterns++;
         var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
@@ -3094,7 +3197,23 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
-        var best = TryGenerateGen4SurfMethodJKBestNonshiny(enc, trainer, criteria, out patterns, out searched);
+        return TryGenerateGen4RandomLevelTwoDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+    }
+
+    internal static PK4? TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4FishingRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        return TryGenerateGen4RandomLevelTwoDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+    }
+
+    private static PK4? TryGenerateGen4RandomLevelTwoDeficitCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out int patterns, out int searched)
+    {
+        var best = TryGenerateGen4RandomLevelSingleDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
         if (best is not null)
             return best;
 
