@@ -309,7 +309,7 @@ public partial class BoxReportGenerator
                 table.Cell().Row(2).Column(6).AlignCenter().Text($"{entry.BaseStats.SPD}").FontSize(7);
                 table.Cell().Row(2).Column(7).AlignCenter().Text($"{entry.BaseStats.SPE}").FontSize(7);
 
-                int statRow = 3;
+                uint statRow = 3;
                 if (entry.FieldCapabilities.ModernIV)
                 {
                     // IVs
