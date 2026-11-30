@@ -2018,10 +2018,33 @@ public static class APILegality
     /// result on deadline rather than claiming a partially searched optimum.
     /// </summary>
     public static PKM? TryRepairNativeHistoricalOTClosestIV(PKM source, PKM identityCandidate,
-        ITrainerInfo trainer, out int pidKeys, out int correlatedStates)
+        ITrainerInfo trainer, out int pidKeys, out int correlatedStates) =>
+        TryFindNativeHistoricalShinyClosestIV(source, identityCandidate, trainer, source.Nature,
+            source.Gender, true, out pidKeys, out correlatedStates);
+
+    /// <summary>
+    /// Explicit full shiny-PID-domain nearest IV search for ordinary native
+    /// Method 1 statics. Keep the trainer, encounter and zero IV locks.
+    /// </summary>
+    public static PKM? TryChangeNativeStaticShinyClosestIV(PKM source, Nature nature, int gender,
+        out int pidKeys, out int correlatedStates)
     {
         pidKeys = correlatedStates = 0;
-        if (Timeout <= 0 || source is not (PK3 or PK4) || !source.IsShiny ||
+        if (source is not (PK3 or PK4) || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        return TryFindNativeHistoricalShinyClosestIV(source, source, trainer, nature, gender,
+            false, out pidKeys, out correlatedStates);
+    }
+
+    private static PKM? TryFindNativeHistoricalShinyClosestIV(PKM source, PKM identityCandidate,
+        ITrainerInfo trainer, Nature nature, int gender, bool requireOriginalShiny,
+        out int pidKeys, out int correlatedStates)
+    {
+        pidKeys = correlatedStates = 0;
+        if (Timeout <= 0 || source is not (PK3 or PK4) || (requireOriginalShiny && !source.IsShiny) ||
             source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
             source.GetType() != identityCandidate.GetType() || trainer.Generation != source.Format ||
             source.Version != trainer.Version || source.Version != identityCandidate.Version ||
@@ -2045,14 +2068,14 @@ public static class APILegality
         try
         {
             var index = GetHistoricalIVIndex(xor, out pidKeys);
-            var frames = index.Buckets[(int)source.Nature * 2 + (int)(source.PID & 1)];
+            var frames = index.Buckets[(int)nature * 2 + (int)(source.PID & 1)];
             int inspected = 0;
             foreach (var frame in frames)
             {
                 if ((inspected++ & 1023) == 0)
                     CheckSearchBudget();
                 uint pid = frame.PID;
-                if (EntityGender.GetFromPID(source.Species, pid) != source.Gender)
+                if (EntityGender.GetFromPID(source.Species, pid) != gender)
                     continue;
                 correlatedStates++;
                 uint iv = frame.IV;
@@ -2081,11 +2104,14 @@ public static class APILegality
                 if (candidate is PK3 pk3)
                     pk3.IV32 = (pk3.IV32 & 0xC0000000) | iv;
                 else if (candidate is PK4 pk4)
+                {
                     pk4.IV32 = (pk4.IV32 & 0xC0000000) | iv;
+                    pk4.Gender = (byte)gender;
+                }
                 candidate.ResetPartyStats();
                 candidate.RefreshChecksum();
-                if (!candidate.IsShiny || candidate.Nature != source.Nature ||
-                    candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+                if (!candidate.IsShiny || candidate.Nature != nature ||
+                    candidate.Gender != gender || candidate.Ability != source.Ability ||
                     candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
                     continue;
                 var final = new LegalityAnalysis(candidate);
