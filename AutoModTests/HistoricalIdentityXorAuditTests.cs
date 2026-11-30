@@ -2060,7 +2060,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(twoSolved, twoDistanceHistogram.Sum());
         Assert.InRange(twoFullyCovered, fullyCovered, ordinaryCount - formExcluded - noWitness - domainExcluded);
         output.WriteLine($"CT-015K16J coverage version={version} requested={twoRequests} recovered={twoSolved} remaining={twoMiss} fullyCoveredPairs={twoFullyCovered}");
-        output.WriteLine($"CT-015K16J distances version={version} histogram={string.Join(\",\", twoDistanceHistogram)}");
+        output.WriteLine($"CT-015K16J distances version={version} histogram={string.Join(",", twoDistanceHistogram)}");
         Assert.Equal(natureRequests, perNatureRequests.Sum());
         Assert.Equal(natureExact + natureNearest, perNatureSolved.Sum());
         for (int n = 0; n < 25; n++)
