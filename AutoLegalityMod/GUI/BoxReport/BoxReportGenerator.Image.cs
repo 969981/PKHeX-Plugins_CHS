@@ -21,6 +21,9 @@ public partial class BoxReportGenerator
     private const int ImageMargin = 18;
     private const int ImageGap = 12;
 
+    // Optional benchmark observer; no timing or callback work for ordinary exports.
+    internal Action<TimeSpan, TimeSpan>? ImagePageMeasured { get; set; }
+
     private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary, int generationHeight)
     {
         int columns = _options.ImageLayout == ImageReportLayout.SingleColumn ? 1 : 3;
@@ -86,6 +89,8 @@ public partial class BoxReportGenerator
             (long)totalWidth * totalHeight * 4 > ImageMaxBitmapBytes)
             throw new InvalidOperationException("Image report page exceeds bitmap limits.");
 
+        var observer = ImagePageMeasured;
+        long drawStart = observer is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         using var bitmap = new Bitmap(totalWidth, totalHeight, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.Clear(Color.FromArgb(245, 248, 252));
@@ -99,6 +104,18 @@ public partial class BoxReportGenerator
         using var normalFont = new Font("Microsoft YaHei", 9);
         using var smallFont = new Font("Microsoft YaHei", 8);
         using var tinyFont = new Font("Microsoft YaHei", 7);
+        using var textFormat = new StringFormat
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap,
+        };
+        using var legalBorder = new Pen(Color.LightGray, 1);
+        using var illegalBorder = new Pen(Color.Red, 2);
+        using var legalStatus = new SolidBrush(Color.FromArgb(31, 78, 121));
+        using var illegalStatus = new SolidBrush(Color.FromArgb(170, 45, 45));
+        using var spriteAreaBrush = new SolidBrush(Color.FromArgb(242, 246, 250));
 
         using (var headerBrush = new SolidBrush(Color.FromArgb(31, 78, 121)))
             g.FillRectangle(headerBrush, 0, 0, totalWidth, headerHeight);
@@ -108,22 +125,22 @@ public partial class BoxReportGenerator
         g.DrawString(pageTitle, titleFont, Brushes.White, margin, yPos);
         yPos += 34;
         using var headerTextBrush = new SolidBrush(Color.FromArgb(210, 225, 238));
-        DrawTextFit(g, $"{text.GeneratedAt}: {(summary?.GeneratedAt ?? DateTime.Now):yyyy-MM-dd HH:mm:ss}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+        DrawTextFit(g, textFormat, $"{text.GeneratedAt}: {(summary?.GeneratedAt ?? DateTime.Now):yyyy-MM-dd HH:mm:ss}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
         yPos += 24;
 
         if (summary != null && _options.IncludeSummary)
         {
-            DrawTextFit(g, $"{text.Trainer}: {summary.TrainerName} ({summary.TrainerGender}) | {text.GameVersion}: {summary.GameVersion} | {text.Language}: {summary.Language}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+            DrawTextFit(g, textFormat, $"{text.Trainer}: {summary.TrainerName} ({summary.TrainerGender}) | {text.GameVersion}: {summary.GameVersion} | {text.Language}: {summary.Language}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
             yPos += 22;
-            DrawTextFit(g, $"{text.TotalPokemon}: {summary.TotalCount} | {text.Shiny}: {summary.ShinyCount} | {text.Legal}: {summary.LegalCount} | {text.Illegal}: {summary.IllegalCount}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+            DrawTextFit(g, textFormat, $"{text.TotalPokemon}: {summary.TotalCount} | {text.Shiny}: {summary.ShinyCount} | {text.Legal}: {summary.LegalCount} | {text.Illegal}: {summary.IllegalCount}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
             yPos += 22;
-            DrawTextFit(g, $"{text.Male}: {summary.MaleCount} | {text.Female}: {summary.FemaleCount} | {text.Genderless}: {summary.GenderlessCount}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+            DrawTextFit(g, textFormat, $"{text.Male}: {summary.MaleCount} | {text.Female}: {summary.FemaleCount} | {text.Genderless}: {summary.GenderlessCount}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
             yPos += 20;
             yPos += 10;
         }
         else
         {
-            DrawTextFit(g, $"{text.TotalPokemon}: {entries.Count}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+            DrawTextFit(g, textFormat, $"{text.TotalPokemon}: {entries.Count}", normalFont, Brushes.White, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
             yPos += 20;
         }
 
@@ -150,23 +167,18 @@ public partial class BoxReportGenerator
             }
             else
             {
-                using var cardBrush = new SolidBrush(Color.White);
-                g.FillPath(cardBrush, cardPath);
+                g.FillPath(Brushes.White, cardPath);
             }
 
             // Card border - red for illegal
-            using var borderPen = new Pen(entry.IsLegal ? Color.LightGray : Color.Red, entry.IsLegal ? 1 : 2);
-            g.DrawPath(borderPen, cardPath);
-
-            using var statusBrush = new SolidBrush(entry.IsLegal ? Color.FromArgb(31, 78, 121) : Color.FromArgb(170, 45, 45));
-            g.FillRectangle(statusBrush, x + 1, y + 1, cardWidth - 2, 30);
+            g.DrawPath(entry.IsLegal ? legalBorder : illegalBorder, cardPath);
+            g.FillRectangle(entry.IsLegal ? legalStatus : illegalStatus, x + 1, y + 1, cardWidth - 2, 30);
 
             // Sprite area (left side)
             int spriteX = x + 8;
             int spriteY = y + 42;
 
-            using (var spriteAreaBrush = new SolidBrush(Color.FromArgb(242, 246, 250)))
-                g.FillRectangle(spriteAreaBrush, spriteX - 2, spriteY - 2, spriteSize + 4, spriteSize + 4);
+            g.FillRectangle(spriteAreaBrush, spriteX - 2, spriteY - 2, spriteSize + 4, spriteSize + 4);
 
             if (_options.IncludeSprite && entry.SpriteImage != null)
             {
@@ -195,7 +207,7 @@ public partial class BoxReportGenerator
             var shinyMark = entry.IsShiny ? " ★" : "";
             var alphaMark = entry.IsAlpha ? " α" : "";
             var formPart = !string.IsNullOrEmpty(entry.FormName) ? $" ({entry.FormName})" : "";
-            DrawTextFit(g, $"#{entry.Species:D4} {entry.SpeciesName}{formPart}{shinyMark}{alphaMark}", nameFont, Brushes.White, new RectangleF(x + 14, y + 7, cardWidth - 28, 18));
+            DrawTextFit(g, textFormat, $"#{entry.Species:D4} {entry.SpeciesName}{formPart}{shinyMark}{alphaMark}", nameFont, Brushes.White, new RectangleF(x + 14, y + 7, cardWidth - 28, 18));
             textY = y + 42;
 
             // Level, Gender, Type icons
@@ -223,33 +235,33 @@ public partial class BoxReportGenerator
                     var nature = entry.FieldCapabilities.Nature ? $"{text.Nature}: {natureStr}" : "";
                     var ability = entry.FieldCapabilities.Ability ? $"{text.Ability}: {entry.Ability}" : "";
                     var separator = nature.Length > 0 && ability.Length > 0 ? " | " : "";
-                    DrawTextFit(g, nature + separator + ability, smallFont, Brushes.Black, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, nature + separator + ability, smallFont, Brushes.Black, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 14;
                 }
 
                 if (entry.FieldCapabilities.ModernIV)
                 {
                     // IVs
-                    DrawTextFit(g, $"IVs: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}", smallFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"IVs: {entry.IV_HP}/{entry.IV_ATK}/{entry.IV_DEF}/{entry.IV_SPA}/{entry.IV_SPD}/{entry.IV_SPE}", smallFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 14;
                 }
 
                 if (entry.FieldCapabilities.ModernEV)
                 {
                     // EVs
-                    DrawTextFit(g, $"EVs: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}", smallFont, Brushes.DarkGreen, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"EVs: {entry.EV_HP}/{entry.EV_ATK}/{entry.EV_DEF}/{entry.EV_SPA}/{entry.EV_SPD}/{entry.EV_SPE}", smallFont, Brushes.DarkGreen, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 14;
                 }
 
                 // Held item
                 if (!string.IsNullOrEmpty(entry.HeldItem))
                 {
-                    DrawTextFit(g, $"{text.HeldItem}: {entry.HeldItem}", smallFont, Brushes.DarkOrange, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"{text.HeldItem}: {entry.HeldItem}", smallFont, Brushes.DarkOrange, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 14;
                 }
 
                 // Ball
-                DrawTextFit(g, $"{text.Ball}: {entry.Ball} | {text.Trainer}: {entry.OT} ({entry.OriginalTrainerGender})", tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                DrawTextFit(g, textFormat, $"{text.Ball}: {entry.Ball} | {text.Trainer}: {entry.OT} ({entry.OriginalTrainerGender})", tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                 textY += 12;
             }
 
@@ -308,14 +320,14 @@ public partial class BoxReportGenerator
                     sizeText.Add($"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}");
                 if (sizeText.Count != 0)
                 {
-                    DrawTextFit(g, string.Join(" | ", sizeText), tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, string.Join(" | ", sizeText), tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
 
                 if (!string.IsNullOrEmpty(entry.TeraTypeCurrentName))
                 {
                     var teraStr = entry.HasTeraTypeOverride ? $"{text.TeraType}: {entry.TeraTypeOriginalName}→{entry.TeraTypeCurrentName}" : $"{text.TeraType}: {entry.TeraTypeCurrentName}";
-                    DrawTextFit(g, teraStr, tinyFont, Brushes.Purple, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, teraStr, tinyFont, Brushes.Purple, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
             }
@@ -323,38 +335,38 @@ public partial class BoxReportGenerator
             // Additional info
             if (_options.IncludeAdditionalInfo)
             {
-                DrawTextFit(g, $"{text.OriginGame}: {entry.OriginGame} | {text.MetLevel}: Lv.{entry.MetLevel}", tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                DrawTextFit(g, textFormat, $"{text.OriginGame}: {entry.OriginGame} | {text.MetLevel}: Lv.{entry.MetLevel}", tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                 textY += 12;
             }
 
             var includeDetailed = _options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality);
             if (_options.HasRenderableAdvanced(entry))
             {
-                DrawTextFit(g, text.AdvancedInfo, tinyFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                DrawTextFit(g, textFormat, text.AdvancedInfo, tinyFont, Brushes.DarkBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                 textY += 13;
 
                 if (_options.Has(ReportAdvancedFields.Identity))
                 {
-                    DrawTextFit(g, $"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"PID: {entry.PID:X8} | EC: {entry.EncryptionConstant:X8}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
-                    DrawTextFit(g, $"TID/SID/TSV: {entry.TID}/{entry.SID}/{entry.TSV}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"TID/SID/TSV: {entry.TID}/{entry.SID}/{entry.TSV}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                     if (entry.HomeTracker > 0)
                     {
-                    DrawTextFit(g, $"{text.HomeTracker}: {entry.HomeTracker}", tinyFont, Brushes.Teal, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"{text.HomeTracker}: {entry.HomeTracker}", tinyFont, Brushes.Teal, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                         textY += 12;
                     }
                 }
 
                 if (_options.Has(ReportAdvancedFields.Rng) && !string.IsNullOrEmpty(entry.PIDIVMethod))
                 {
-                    DrawTextFit(g, $"RNG: {entry.PIDIVMethod}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"RNG: {entry.PIDIVMethod}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
 
                 if (_options.Has(ReportAdvancedFields.Encounter) && (!string.IsNullOrEmpty(entry.EncounterName) || !string.IsNullOrEmpty(entry.EncounterType)))
                 {
-                    DrawTextFit(g, $"{text.Encounter}: {entry.EncounterName} {entry.EncounterType}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, textFormat, $"{text.Encounter}: {entry.EncounterName} {entry.EncounterType}", tinyFont, Brushes.DarkSlateBlue, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
 
@@ -362,7 +374,7 @@ public partial class BoxReportGenerator
                 {
                     foreach (var line in entry.LegalityReportVerbose.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Take(3))
                     {
-                        DrawTextFit(g, line.Trim(), tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                        DrawTextFit(g, textFormat, line.Trim(), tinyFont, Brushes.Gray, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                         textY += 12;
                     }
                 }
@@ -385,15 +397,26 @@ public partial class BoxReportGenerator
                     int separator = line.IndexOf(": ", StringComparison.Ordinal);
                     var label = separator >= 0 ? line[..separator] : line;
                     var value = separator >= 0 ? line[(separator + 2)..] : "";
-                    DrawTextFit(g, label, tinyFont, Brushes.DarkCyan, new RectangleF(x + 12, statY, cardWidth - 24, 14));
-                    DrawTextFit(g, value, smallFont, Brushes.Black, new RectangleF(x + 12, statY + 13, cardWidth - 24, 15));
+                    DrawTextFit(g, textFormat, label, tinyFont, Brushes.DarkCyan, new RectangleF(x + 12, statY, cardWidth - 24, 14));
+                    DrawTextFit(g, textFormat, value, smallFont, Brushes.Black, new RectangleF(x + 12, statY + 13, cardWidth - 24, 15));
                     statY += 28;
                 }
             }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        SaveImage(bitmap, path, _options.ImageFormat);
+        if (observer is null)
+        {
+            SaveImage(bitmap, path, _options.ImageFormat);
+        }
+        else
+        {
+            long encodeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            SaveImage(bitmap, path, _options.ImageFormat);
+            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+            observer(System.Diagnostics.Stopwatch.GetElapsedTime(drawStart, encodeStart),
+                System.Diagnostics.Stopwatch.GetElapsedTime(encodeStart, end));
+        }
     }
 
     private static void SaveImage(Bitmap bitmap, string path, ImageReportFormat format)
@@ -434,17 +457,8 @@ public partial class BoxReportGenerator
         return rows * 12 + 8;
     }
 
-    private static void DrawTextFit(Graphics g, string text, Font font, Brush brush, RectangleF bounds)
-    {
-        using var format = new StringFormat
-        {
-            Alignment = StringAlignment.Near,
-            LineAlignment = StringAlignment.Center,
-            Trimming = StringTrimming.EllipsisCharacter,
-            FormatFlags = StringFormatFlags.NoWrap,
-        };
-        g.DrawString(text, font, brush, bounds, format);
-    }
+    private static void DrawTextFit(Graphics g, StringFormat format, string text, Font font, Brush brush, RectangleF bounds)
+        => g.DrawString(text, font, brush, bounds, format);
 
     private static GraphicsPath CreateRoundedRectangle(Rectangle bounds, int radius)
     {

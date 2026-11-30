@@ -411,12 +411,20 @@ public class BoxReportGeneratorTests
                 ImageLayout = ImageReportLayout.SingleColumn,
             };
             var generator = new BoxReportGenerator(options, directory.FullName);
+            int measured = 0;
+            generator.ImagePageMeasured = (draw, encode) =>
+            {
+                draw.Should().BeGreaterThan(TimeSpan.Zero);
+                encode.Should().BeGreaterThan(TimeSpan.Zero);
+                measured++;
+            };
             int capacity = generator.GetImagePageCapacity(false);
             var input = Enumerable.Range(0, capacity + 1).Select(_ => CreateTestPikachu()).ToList();
             var result = generator.GenerateReport(input, CreateBlankSave());
             result.ProcessedCount.Should().Be(capacity + 1);
             result.FailedCount.Should().Be(0);
             result.GeneratedFiles.Should().HaveCount(2);
+            measured.Should().Be(2);
             result.GeneratedFiles[0].Should().EndWith("_part001.png");
             result.GeneratedFiles[1].Should().EndWith("_part002.png");
             using var first = Image.FromFile(result.GeneratedFiles[0]);
