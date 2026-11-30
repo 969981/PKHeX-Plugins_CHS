@@ -1972,6 +1972,34 @@ public static class APILegality
         return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched);
     }
 
+    // Research-only ordinary fishing, including fixed-level slots which
+    // still consume a native random level call. Exclude special tile/Safari
+    // logic; the native J/K reverse frame validates the bite activation.
+    internal static PK4? TryGenerateGen4FishingMethodJKExact(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+    {
+        searched = 0;
+        if (encounter is not EncounterSlot4 enc ||
+            enc.Type is not (SlotType4.Old_Rod or SlotType4.Good_Rod or SlotType4.Super_Rod) ||
+            enc.Parent.IsCoronetFeebasArea || enc.LevelMin > enc.LevelMax ||
+            level < enc.LevelMin || level > enc.LevelMax ||
+            enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 ||
+            trainer.Generation != 4 || criteria.Mutations != 0 || !criteria.IsSpecifiedIVsAll() ||
+            criteria.Shiny is not (Shiny.Always or Shiny.Never) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(level))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? !MethodK.IsLevelRand(enc) || !MethodK.IsEncounterCheckApplicable(enc.Type)
+            : !MethodJ.IsLevelRand(enc) || !MethodJ.IsEncounterCheckApplicable(enc.Type))
+            return null;
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(level, level), out searched);
+    }
+
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? captureLevels, out int searched)
     {
