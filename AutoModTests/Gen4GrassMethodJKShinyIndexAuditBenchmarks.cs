@@ -499,6 +499,25 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                     int nonExpected = FullSingleDeficitScore(enc, trainer, nonRequest, level);
                     (non is null ? -1 : Score(non)).Should().Be(nonExpected);
                     states.Should().BeLessThanOrEqualTo(patterns * 6);
+                    var expanded = APILegality.TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, trainer, nonRequest,
+                        out int expandedPatterns, out int expandedStates);
+                    int expandedExpected = nonExpected >= 0 ? nonExpected : FullTwoDeficitScore(enc, trainer, nonRequest, level);
+                    (expanded is null ? -1 : Score(expanded)).Should().Be(expandedExpected);
+                    expandedStates.Should().BeLessThanOrEqualTo(expandedPatterns * 6);
+                    if (expanded is not null)
+                    {
+                        expanded.ID32.Should().Be(trainer.ID32);
+                        expanded.IsShiny.Should().BeFalse();
+                        expanded.Nature.Should().Be(nonRequest.Nature);
+                        expanded.MetLevel.Should().Be(level);
+                        if (nonRequest.IV_ATK == 0) expanded.IV_ATK.Should().Be(0);
+                        if (nonRequest.IV_SPE == 0) expanded.IV_SPE.Should().Be(0);
+                        nonRequest.IsSatisfiedAbility((int)(expanded.PID & 1)).Should().BeTrue();
+                        if (nonRequest.IsSpecifiedHiddenPower())
+                            nonRequest.IsSatisfiedHiddenPower(expanded.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                        new LegalityAnalysis(expanded).Valid.Should().BeTrue();
+                    }
+                    Console.WriteLine($"Gen4 Surf two deficit version={version} species={enc.Species} xor={xor} mask={mask} singleScore={nonExpected} expandedScore={expandedExpected} patterns={expandedPatterns} states={expandedStates}");
                     if (non is not null)
                     {
                         non.ID32.Should().Be(trainer.ID32);
@@ -551,6 +570,40 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                 var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
                 if (pk is not null)
                     best = Math.Max(best, Score(pk));
+            }
+        }
+        return best;
+    }
+
+    // Independently enumerate every pair of lowered target stats without
+    // using the optimized total-deficit ordering or parity prefilter.
+    private static int FullTwoDeficitScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria, byte level)
+    {
+        int[] target = [criteria.IV_HP, criteria.IV_ATK, criteria.IV_DEF, criteria.IV_SPE, criteria.IV_SPA, criteria.IV_SPD];
+        int best = -1;
+        for (int i = 0; i < 6; i++)
+        {
+            if (target[i] != 31)
+                continue;
+            for (int j = i + 1; j < 6; j++)
+            {
+                if (target[j] != 31)
+                    continue;
+                var iv = (int[])target.Clone();
+                for (int x = 0; x < 31; x++)
+                for (int y = 0; y < 31; y++)
+                {
+                    iv[i] = x;
+                    iv[j] = y;
+                    var q = criteria with
+                    {
+                        IV_HP = (sbyte)iv[0], IV_ATK = (sbyte)iv[1], IV_DEF = (sbyte)iv[2],
+                        IV_SPE = (sbyte)iv[3], IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                    };
+                    var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
+                    if (pk is not null)
+                        best = Math.Max(best, Score(pk));
+                }
             }
         }
         return best;
