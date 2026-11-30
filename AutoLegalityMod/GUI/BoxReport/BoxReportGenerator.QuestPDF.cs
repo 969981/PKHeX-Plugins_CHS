@@ -16,11 +16,22 @@ public partial class BoxReportGenerator
     /// 使用 QuestPDF 生成 PDF 报告。
     /// </summary>
     internal const int QuestPdfLazyEntryThreshold = 300;
+    internal const int QuestPdfCachedEntryLimit = 6000;
+
+    // Use cached lazy layout within the measured range; retain low-memory layout beyond it.
+    internal static QuestPdfLayoutMode SelectQuestPdfLayout(int count) => count switch
+    {
+        < QuestPdfLazyEntryThreshold => QuestPdfLayoutMode.Normal,
+        <= QuestPdfCachedEntryLimit => QuestPdfLayoutMode.LazyWithCache,
+        _ => QuestPdfLayoutMode.Lazy,
+    };
+
+    internal QuestPdfLayoutMode PdfLayoutOverride { get; set; } = QuestPdfLayoutMode.Automatic;
 
     private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary) =>
-        GenerateQuestPdfWithLayout(entries, path, summary, QuestPdfLayoutMode.Automatic);
+        GenerateQuestPdfWithLayout(entries, path, summary, PdfLayoutOverride);
 
-    // Internal comparison seam; the public report options and default remain unchanged.
+    // Internal comparison seam; the public report options remain unchanged.
     internal void GenerateQuestPdfWithLayout(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
         QuestPdfLayoutMode mode)
     {
@@ -30,7 +41,7 @@ public partial class BoxReportGenerator
         var fontFamilies = QuestPdfHelper.GetFontFamilies(_languageId);
         var images = new QuestPdfImageCache();
         if (mode == QuestPdfLayoutMode.Automatic)
-            mode = entries.Count >= QuestPdfLazyEntryThreshold ? QuestPdfLayoutMode.Lazy : QuestPdfLayoutMode.Normal;
+            mode = SelectQuestPdfLayout(entries.Count);
 
         // License is already configured by QuestPdfHelper.Probe()
 
