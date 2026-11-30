@@ -2016,6 +2016,14 @@ public static class APILegality
 
     // Research-only fixed-identity shiny search. Every shiny PID key is
     // visited; native J/K frame and final source legality are mandatory.
+    // Native fixed nature and no mutations: pinned Core's predicate is
+    // exactly PID modulo 25. Avoid repeated Enum.HasFlag on the hot path;
+    // preserve upstream semantics for every other criteria combination.
+    internal static bool IsGen4ShinyScanNatureSatisfied(EncounterCriteria criteria, uint pid) =>
+        criteria.Mutations == 0 && (uint)criteria.Nature < 25
+            ? pid % 25 == (uint)criteria.Nature
+            : criteria.IsSatisfiedNature(pid);
+
     internal static PK4? TryGenerateGen4GrassMethodJKBestShiny(IEncounterable encounter,
         ITrainerInfo trainer, EncounterCriteria criteria, out int pidKeys, out int searched)
     {
@@ -2049,7 +2057,7 @@ public static class APILegality
             uint low = key >> 3;
             uint high = low ^ xor ^ (key & 7);
             uint pid = (high << 16) | low;
-            if (!criteria.IsSatisfiedNature(pid) ||
+            if (!IsGen4ShinyScanNatureSatisfied(criteria, pid) ||
                 criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)) ||
                 criteria.IsSpecifiedGender() && !criteria.IsSatisfiedGender(EntityGender.GetFromPIDAndRatio(pid, pi.Gender)))
                 continue;
