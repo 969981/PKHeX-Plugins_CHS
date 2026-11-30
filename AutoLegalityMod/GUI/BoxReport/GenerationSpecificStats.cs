@@ -7,7 +7,7 @@ namespace AutoModPlugins.GUI;
 /// <summary>Values in their native generation semantics, independent of modern IV/EV columns.</summary>
 public sealed record GenerationSpecificStats
 {
-    public const int ColumnCount = 13;
+    public const int ColumnCount = 14;
     public string? DVs { get; init; }
     public string? StatExperience { get; init; }
     public string? Awakening { get; init; }
@@ -22,21 +22,34 @@ public sealed record GenerationSpecificStats
     public int? ObedienceLevel { get; init; }
     public int? PlusMoveCount { get; init; }
     public string? StoredAbility { get; init; }
+    public string? CurrentPlusMoves { get; init; }
 
-    internal static GenerationSpecificStats? FromPokemon(PKM pk, string[]? typeNames = null)
+    internal static GenerationSpecificStats? FromPokemon(PKM pk, string[]? typeNames = null, string[]? moveNames = null)
     {
         var stats = CollectNative(pk);
         if (pk is PA9 za)
         {
             var permit = (IPermitPlus)za.PersonalInfo;
+            var indexes = permit.PlusMoveIndexes;
             int count = 0;
-            for (int i = 0; i < permit.PlusCountUsed; i++)
+            int used = Math.Min(permit.PlusCountUsed, indexes.Length);
+            for (int i = 0; i < used; i++)
                 if (za.GetMovePlusFlag(i)) count++;
+            List<string> currentPlus = [];
+            foreach (ushort move in new ushort[] { za.Move1, za.Move2, za.Move3, za.Move4 })
+            {
+                if (move == 0) continue;
+                int index = indexes.IndexOf(move);
+                if (index < 0 || index >= used || !za.GetMovePlusFlag(index)) continue;
+                string name = moveNames != null && move < moveNames.Length ? moveNames[move] : ((Move)move).ToString();
+                if (!currentPlus.Contains(name)) currentPlus.Add(name);
+            }
             stats = (stats ?? new()) with
             {
                 ObedienceLevel = za.ObedienceLevel,
                 PlusMoveCount = count,
                 StoredAbility = $"{za.Ability} / {za.AbilityNumber}",
+                CurrentPlusMoves = currentPlus.Count == 0 ? null : string.Join(" / ", currentPlus),
             };
         }
         // Classic IV/DV-derived Hidden Power, not the different PLA move mechanic.
@@ -97,9 +110,9 @@ public sealed record GenerationSpecificStats
 
     internal static string[] GetColumnLabels(int language) => language switch
     {
-        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV", "听话等级（存储值）", "招式 Plus 记录数", "存储特性（ID / 槽位）"],
-        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV", "聽話等級（儲存值）", "招式 Plus 紀錄數", "儲存特性（ID / 欄位）"],
-        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs", "Obedience level (stored)", "Plus move records", "Stored ability (ID / slot)"],
+        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV", "听话等级（存储值）", "招式 Plus 记录数", "存储特性（ID / 槽位）", "当前 Plus 招式"],
+        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV", "聽話等級（儲存值）", "招式 Plus 紀錄數", "儲存特性（ID / 欄位）", "目前 Plus 招式"],
+        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs", "Obedience level (stored)", "Plus move records", "Stored ability (ID / slot)", "Current Plus moves"],
     };
 
     internal string[] GetColumnValues() => [DVs ?? "", StatExperience ?? "", Awakening ?? "",
@@ -107,7 +120,7 @@ public sealed record GenerationSpecificStats
         HiddenPowerType ?? "", HiddenPowerDamage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
         HyperTraining ?? "", EffectiveIVs ?? "",
         ObedienceLevel?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
-        PlusMoveCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", StoredAbility ?? ""];
+        PlusMoveCount?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", StoredAbility ?? "", CurrentPlusMoves ?? ""];
 
     internal IEnumerable<string> GetDisplayLines(int language)
     {

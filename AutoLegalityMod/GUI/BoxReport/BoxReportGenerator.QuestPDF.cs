@@ -410,7 +410,7 @@ public partial class BoxReportGenerator
         var parts = new List<string>();
         if ((entry.HasScale || entry.Scale > 0))
             parts.Add($"{text.Scale}: {entry.Scale}");
-        else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
+        if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
             parts.Add($"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}");
 
         if (parts.Count > 0)

@@ -301,14 +301,14 @@ public partial class BoxReportGenerator
             // Game-specific info (Size/Scale)
             if (_options.IncludeGameSpecific)
             {
-                if ((entry.HasScale || entry.Scale > 0))
+                var sizeText = new List<string>(2);
+                if (entry.HasScale || entry.Scale > 0)
+                    sizeText.Add($"{text.Scale}: {entry.Scale}");
+                if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                    sizeText.Add($"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}");
+                if (sizeText.Count != 0)
                 {
-                    DrawTextFit(g, $"{text.Scale}: {entry.Scale}", tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
-                    textY += 12;
-                }
-                else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
-                {
-                    DrawTextFit(g, $"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}", tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
+                    DrawTextFit(g, string.Join(" | ", sizeText), tinyFont, Brushes.DarkCyan, new RectangleF(textX, textY, cardWidth - (textX - x) - 14, 14));
                     textY += 12;
                 }
 

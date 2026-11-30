@@ -36,6 +36,9 @@ public class BoxReportGeneratorTests
             Tracker = 12345678901234567890UL,
         };
         pk.CurrentLevel = 50;
+        var indexes = ((IPermitPlus)pk.PersonalInfo).PlusMoveIndexes;
+        pk.Move1 = indexes[0];
+        pk.Move2 = indexes[1];
         pk.SetMovePlusFlag(0);
         pk.SetMovePlusFlag(339);
         pk.SetMovePlusFlag(340); // outside the original used range, not counted
@@ -52,6 +55,7 @@ public class BoxReportGeneratorTests
         stats.StoredAbility.Should().Be("9 / 1");
         stats.ObedienceLevel.Should().Be(50);
         stats.PlusMoveCount.Should().Be(2);
+        stats.CurrentPlusMoves.Should().Be(GameInfo.GetStrings("en").movelist[indexes[0]]);
         stats.HyperTraining.Should().Be("HP");
         stats.EffectiveIVs.Should().StartWith("31/");
         stats.HiddenPowerType.Should().BeNull();
@@ -256,7 +260,7 @@ public class BoxReportGeneratorTests
         try
         {
             List<PKM> input = [new PK1(), new PK2(), new PK3(), new PK4(), new PK5(),
-                new PK6(), new PK7(), new PB7(), new PK8(), new PB8(), new PA8(), new PK9()];
+                new PK6(), new PK7(), new PB7(), new PK8(), new PB8(), new PA8(), new PK9(), new PA9 { Version = GameVersion.ZA }];
             foreach (var pk in input)
             {
                 pk.Species = 25;
@@ -275,7 +279,7 @@ public class BoxReportGeneratorTests
             ((IAwakened)input[7]).AV_HP = 200;
             ((ICombatPower)input[7]).Stat_CP = 1234;
             ((IGanbaru)input[10]).GV_HP = 7;
-            var modern = (PK9)input[^1];
+            var modern = input.OfType<PK9>().Single();
             modern.TeraTypeOriginal = MoveType.Normal;
             modern.TeraTypeOverride = (MoveType)TeraTypeUtil.Stellar;
             ((IScaledSize3)modern).Scale = 0;
@@ -294,6 +298,8 @@ public class BoxReportGeneratorTests
             var md = File.ReadAllText(report.GeneratedFiles.Single(p => p.EndsWith(".md")));
             md.Should().Contain("Stellar").And.Contain("12345678901234567890");
             md.Should().Contain("DV (HP/ATK/DEF/SPC/SPE)").And.Contain("AV").And.Contain("CP: 1234").And.Contain("GV (raw)").And.Contain("Effort levels");
+            md.Should().Contain("Plus move records: 0");
+            report.ProcessedCount.Should().Be(13);
             using var zip = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".docx")));
             using var document = zip.GetEntry("word/document.xml")!.Open();
             var xml = XDocument.Load(document);
