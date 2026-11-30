@@ -1424,22 +1424,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(search.GetType(), source.GetType());
         Assert.Equal(version, source.Version);
         ht.HyperTrainFlags = 0;
-        source.CurrentLevel = (byte)threshold;
-        source.ResetPartyStats();
-        if (source is ICombatPower cp)
-            cp.ResetCP();
-        source.RefreshChecksum();
+        LevelFixture(source, threshold);
         var original = new LegalityAnalysis(source);
         Assert.True(original.Valid, original.Report());
         Assert.True(source.IsHyperTrainingAvailable(original.Info.EvoChainsAllGens));
         Assert.Equal(threshold, ht.GetHyperTrainMinLevel(original.Info.EvoChainsAllGens, source.Context));
 
         var below = source.Clone();
-        below.CurrentLevel = (byte)(threshold - 1);
-        below.ResetPartyStats();
-        if (below is ICombatPower belowCP)
-            belowCP.ResetCP();
-        below.RefreshChecksum();
+        LevelFixture(below, threshold - 1);
         var belowAnalysis = new LegalityAnalysis(below);
         Assert.True(belowAnalysis.Valid, belowAnalysis.Report());
         Assert.False(below.IsHyperTrainingAvailable(belowAnalysis.Info.EvoChainsAllGens));
@@ -1450,11 +1442,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         for (int retry = 0; source.IVTotal == 186 && retry < 16; retry++)
         {
             source = encounter.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
-            source.CurrentLevel = (byte)threshold;
-            source.ResetPartyStats();
-            if (source is ICombatPower retryCP)
-                retryCP.ResetCP();
-            source.RefreshChecksum();
+            LevelFixture(source, threshold);
         }
         Assert.NotEqual(186, source.IVTotal);
         original = new LegalityAnalysis(source);
@@ -1479,6 +1467,24 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Null(CustomTools.GetHyperTrainingCandidate(candidate, false));
         Assert.Equal(before, source.Data.ToArray());
         output.WriteLine($"CT-018D native HT version={version} minimum={threshold} belowRejected=True");
+
+        // Leveling changes game-specific progression fields, independently
+        // of Hyper Training. Construct a legal level-up fixture first.
+        static void LevelFixture(PKM pk, int level)
+        {
+            pk.CurrentLevel = (byte)level;
+            if (pk is PB7 pb)
+                pb.AwakeningMinimum();
+            if (pk is PA9 pa)
+            {
+                var (_, plus) = LearnSource9ZA.GetLearnsetAndPlus(pa.Species, pa.Form);
+                pa.SetPlusFlagsEncounter(PersonalTable.ZA[pa.Species, pa.Form], plus, (byte)level);
+            }
+            pk.ResetPartyStats();
+            if (pk is ICombatPower cp)
+                cp.ResetCP();
+            pk.RefreshChecksum();
+        }
     }
 
     [Fact]
