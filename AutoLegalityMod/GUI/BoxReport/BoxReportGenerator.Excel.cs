@@ -24,7 +24,7 @@ public partial class BoxReportGenerator
     {
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
         var images = new Dictionary<int, int>(); // row index -> unique media ID
-        var imageCache = new ReportImageCache();
+        var imageCache = new ReportImageCache(_sharedReportImages);
 
         if (includeImages)
         {
