@@ -1370,6 +1370,34 @@ public class BoxReportGeneratorTests
     }
 
     [Fact]
+    public void GenerateReport_Markdown_DuplicatePidDoesNotOverwriteSprite()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var pk = CreateTestPikachu();
+            var second = CreateTestPikachu();
+            second.PID = pk.PID;
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportMarkdown = true, IncludeSprite = true,
+                IncludeSummary = false, IncludeBasicInfo = false, IncludeRibbons = false,
+            };
+            var report = new BoxReportGenerator(options, dir.FullName).GenerateReport([pk, second], CreateBlankSave());
+            report.ProcessedCount.Should().Be(2);
+            var markdown = File.ReadAllText(report.GeneratedFiles.Single());
+            var assets = Directory.GetDirectories(dir.FullName).Single();
+            var first = $"{pk.Species}_{pk.PID:X8}.png";
+            var other = $"{pk.Species}_{pk.PID:X8}_2.png";
+            File.Exists(Path.Combine(assets, first)).Should().BeTrue();
+            File.Exists(Path.Combine(assets, other)).Should().BeTrue();
+            markdown.Should().Contain($"/{first}");
+            markdown.Should().Contain($"/{other}");
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void GenerateReport_Markdown_UsesContentsAndStructuredEntrySections()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"BoxReport_Test_{Guid.NewGuid():N}");
@@ -1397,6 +1425,12 @@ public class BoxReportGeneratorTests
 
             markdown.Should().Contain("### 目录");
             markdown.Should().Contain("<a id=\"pokemon-25-");
+            var anchors = System.Text.RegularExpressions.Regex.Matches(markdown, "id=\"(pokemon-[^\"]+)\"")
+                .Select(m => m.Groups[1].Value).ToArray();
+            anchors.Should().HaveCount(2);
+            anchors.Distinct().Should().HaveCount(2);
+            foreach (var anchor in anchors)
+                markdown.Should().Contain($"(#{anchor})");
             markdown.Should().Contain("| 宝可梦总数 | 闪光 | 合法 | 非法 |");
             markdown.Should().Contain("### 基础信息");
             markdown.Should().Contain("### 招式");
