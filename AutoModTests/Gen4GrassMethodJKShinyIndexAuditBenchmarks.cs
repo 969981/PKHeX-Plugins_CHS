@@ -922,7 +922,9 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                     IV_HP = 31, IV_ATK = 0, IV_DEF = 31, IV_SPE = 0, IV_SPA = 31, IV_SPD = 31,
                     HiddenPowerType = 0, LevelMin = enc.LevelMin, LevelMax = enc.LevelMax, Mutations = 0,
                 };
-                APILegality.TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(enc, trainer, request, out _, out _).Should().BeNull();
+                APILegality.TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(enc, trainer, request, out int impossiblePatterns, out int impossibleStates).Should().BeNull();
+                impossiblePatterns.Should().Be(0);
+                impossibleStates.Should().Be(0);
                 var watch = Stopwatch.StartNew();
                 var pk = APILegality.TryGenerateGen4GrassFightingDualZeroThreeDeficit(enc, trainer, request, out int patterns, out int states);
                 double ms = watch.Elapsed.TotalMilliseconds;
@@ -976,6 +978,160 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         }
         cases.Should().Be(15);
         Console.WriteLine($"Gen4 grass fighting three deficit total={cases} hits={hits}");
+    }
+
+    [Fact]
+    public static void WildHiddenPowerParityLowerBoundAllMasksAudit()
+    {
+        int cases = 0, impossible = 0, overTwo = 0, maxFinite = 0;
+        for (int mask = 0; mask < 4; mask++)
+        for (int hp = 0; hp < 16; hp++)
+        {
+            var q = EncounterCriteria.Unrestricted with
+            {
+                Nature = Nature.Modest, Shiny = Shiny.Never, Mutations = 0,
+                IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                HiddenPowerType = (sbyte)hp,
+            };
+            int[] target = [q.IV_HP, q.IV_ATK, q.IV_DEF, q.IV_SPE, q.IV_SPA, q.IV_SPD];
+            int expected = int.MaxValue;
+            // Independent oracle: test each subset of actual 31 -> 30
+            // edits, packing the result and using the upstream HP predicate.
+            for (int subset = 0; subset < 64; subset++)
+            {
+                uint packed = 0;
+                int edits = 0;
+                bool invalid = false;
+                for (int i = 0; i < 6; i++)
+                {
+                    int v = target[i];
+                    if ((subset & (1 << i)) != 0)
+                    {
+                        if (v == 0) { invalid = true; break; }
+                        v--; edits++;
+                    }
+                    packed |= (uint)v << (5 * i);
+                }
+                if (!invalid && q.IsSatisfiedHiddenPower(packed))
+                    expected = Math.Min(expected, edits);
+            }
+            int actual = APILegality.GetGen4WildHiddenPowerMinimumDeficits(q);
+            actual.Should().Be(expected, $"mask={mask} hp={hp}");
+            APILegality.GetGen4WildHiddenPowerMinimumDeficits(q with { HiddenPowerType = -1 }).Should().Be(0);
+            if (actual == int.MaxValue) impossible++;
+            else
+            {
+                maxFinite = Math.Max(maxFinite, actual);
+                if (actual > 2) overTwo++;
+            }
+            cases++;
+            Console.WriteLine($"Gen4 wild HP parity mask={mask} type={hp} minDeficits={(actual == int.MaxValue ? -1 : actual)}");
+        }
+        cases.Should().Be(64);
+        Console.WriteLine($"Gen4 wild HP parity total={cases} impossible={impossible} overTwo={overTwo} maxFinite={maxFinite}");
+    }
+
+    [Fact]
+    public static void WildThreeDeficitParityAndNativeEncounterAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int cases = 0, hits = 0, rejected = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod })
+            {
+                ushort species = type == SlotType4.Grass ? (hgss ? (ushort)16 : (ushort)399) :
+                    type == SlotType4.Surf ? (ushort)72 : (ushort)129;
+                var enc = EncounterMovesetGenerator.GenerateEncounters(new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                    .First(e => e.Species == species && e.Version == version && e.Type == type &&
+                        e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        !e.Parent.IsCoronetFeebasArea && (type == SlotType4.Grass
+                            ? e.LevelMin == e.LevelMax && !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e))
+                            : (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                              (type != SlotType4.Surf || e.LevelMin < e.LevelMax)));
+                foreach (sbyte hp in new sbyte[] { 0, 3 })
+                {
+                    byte level = hp == 0 ? enc.LevelMin : enc.LevelMax;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Never, Nature = Nature.Timid, Ability = AbilityPermission.OnlySecond,
+                        IV_HP = 31, IV_ATK = 0, IV_DEF = 31, IV_SPE = 0, IV_SPA = 31, IV_SPD = 31,
+                        HiddenPowerType = hp, LevelMin = level, LevelMax = level, Mutations = 0,
+                    };
+                    APILegality.GetGen4WildHiddenPowerMinimumDeficits(request).Should().Be(3);
+                    var watch = Stopwatch.StartNew();
+                    var pk = APILegality.TryGenerateGen4WildBestNonshinyThreeDeficit(enc, trainer, request, out int patterns, out int states);
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    int expected = -1, oracleVectors = 0;
+                    int[] stats = [0, 2, 4, 5];
+                    // Enumerate all three-deficit values in an independent
+                    // order, using the native Hidden Power predicate.
+                    foreach (int perfect in stats)
+                    {
+                        var other = stats.Where(i => i != perfect).ToArray();
+                        var iv = new int[6];
+                        iv[perfect] = 31;
+                        for (int x = 0; x < 31; x++)
+                        for (int y = 0; y < 31; y++)
+                        for (int z = 0; z < 31; z++)
+                        {
+                            iv[other[0]] = x; iv[other[1]] = y; iv[other[2]] = z;
+                            uint packed = (uint)(iv[0] | iv[2] << 10 | iv[4] << 20 | iv[5] << 25);
+                            if (!request.IsSatisfiedHiddenPower(packed)) continue;
+                            oracleVectors++;
+                            var q = request with
+                            {
+                                IV_HP = (sbyte)iv[0], IV_DEF = (sbyte)iv[2],
+                                IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
+                            };
+                            var candidate = ExactWildOracle(enc, trainer, q, level);
+                            if (candidate is not null) expected = Math.Max(expected, Score(candidate));
+                        }
+                    }
+                    (pk is null ? -1 : Score(pk)).Should().Be(expected);
+                    patterns.Should().BeInRange(1, oracleVectors);
+                    states.Should().BeLessThanOrEqualTo(patterns * 6);
+                    if (pk is not null)
+                    {
+                        hits++;
+                        pk.ID32.Should().Be(trainer.ID32);
+                        pk.IsShiny.Should().BeFalse();
+                        pk.Nature.Should().Be(request.Nature);
+                        pk.IV_ATK.Should().Be(0);
+                        pk.IV_SPE.Should().Be(0);
+                        (pk.PID & 1).Should().Be(1u);
+                        pk.MetLevel.Should().Be(level);
+                        request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+                        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                        var la = new LegalityAnalysis(pk);
+                        la.Valid.Should().BeTrue(la.Report());
+                        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                        matched.Version.Should().Be(version);
+                        matched.Location.Should().Be(enc.Location);
+                        matched.Type.Should().Be(type);
+                    }
+                    cases++;
+                    Console.WriteLine($"Gen4 wild three deficit version={version} type={type} hp={hp} score={expected} patterns={patterns} states={states} oracleVectors={oracleVectors} ms={ms:F3}");
+                    // Poison is mathematically impossible with both hard zeroes.
+                    APILegality.TryGenerateGen4WildBestNonshinyThreeDeficit(enc, trainer,
+                        request with { HiddenPowerType = 2 }, out int noPatterns, out int noStates).Should().BeNull();
+                    noPatterns.Should().Be(0); noStates.Should().Be(0);
+                    rejected++;
+                }
+            }
+        }
+        cases.Should().Be(30);
+        rejected.Should().Be(30);
+        Console.WriteLine($"Gen4 wild three deficit total={cases} hits={hits} rejected={rejected}");
     }
 
     private static int Score(PK4 pk)

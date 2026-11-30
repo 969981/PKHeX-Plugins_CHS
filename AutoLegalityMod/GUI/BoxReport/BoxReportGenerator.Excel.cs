@@ -62,8 +62,8 @@ public partial class BoxReportGenerator
 
             // xl/sharedStrings.xml + xl/worksheets/sheet1.xml (data sheet)
             var sharedStrings = new SharedStringTable();
-            var dataSheet = GenerateExcelDataSheet(entries, sharedStrings);
-            WriteEntry(archive, "xl/worksheets/sheet1.xml", dataSheet);
+            using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
+                WriteExcelDataSheet(writer, entries, sharedStrings, images.Count > 0);
 
             // Images: drawing + media + rels
             if (images.Count > 0)
@@ -89,7 +89,8 @@ public partial class BoxReportGenerator
                 WriteEntry(archive, "xl/worksheets/sheet2.xml", summarySheet);
             }
 
-            WriteEntry(archive, "xl/sharedStrings.xml", sharedStrings.ToXml());
+            using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
+                sharedStrings.WriteXml(writer);
 
             // xl/workbook.xml
             WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
@@ -103,7 +104,7 @@ public partial class BoxReportGenerator
         writer.Write(content);
     }
 
-    private string GenerateExcelDataSheet(List<PokemonReportEntry> entries, SharedStringTable sst)
+    private void WriteExcelDataSheet(TextWriter writer, List<PokemonReportEntry> entries, SharedStringTable sst, bool hasImages)
     {
         var text = ReportText;
         var sb = new StringBuilder();
@@ -160,6 +161,8 @@ public partial class BoxReportGenerator
             sb.Append($"""<c r="{col}1" t="s" s="{ExcelStyleHeader}"><v>{sst.GetIndex(headers[c])}</v></c>""");
         }
         sb.AppendLine("</row>");
+        writer.Write(sb);
+        sb.Clear();
 
         // Data rows
         int row = 2;
@@ -285,6 +288,8 @@ public partial class BoxReportGenerator
                 AppendStrCell(sb, row, ref c, sst, e.LegalityReportVerbose, ExcelStyleWrap);
 
             sb.AppendLine("</row>");
+            writer.Write(sb);
+            sb.Clear();
             row++;
             seq++;
         }
@@ -293,10 +298,10 @@ public partial class BoxReportGenerator
         // Auto filter on the header row
         sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headers.Length - 1)}{row - 1}"/>""");
         // Drawing reference (images) — must appear after sheetData and autoFilter
-        if (includeImages)
+        if (hasImages)
             sb.AppendLine("""<drawing r:id="rId1"/>""");
         sb.AppendLine("</worksheet>");
-        return sb.ToString();
+        writer.Write(sb);
     }
 
     private string GenerateExcelSummarySheet(ReportSummary summary, SharedStringTable sst)
@@ -586,9 +591,11 @@ internal class SharedStringTable
 {
     private readonly Dictionary<string, int> _map = [];
     private readonly List<string> _list = [];
+    private long _referenceCount;
 
     public int GetIndex(string value)
     {
+        _referenceCount++;
         if (_map.TryGetValue(value, out var idx))
             return idx;
         idx = _list.Count;
@@ -599,15 +606,23 @@ internal class SharedStringTable
 
     public string ToXml()
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-        sb.AppendLine($"""<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{_list.Count}" uniqueCount="{_list.Count}">""");
+        using var writer = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        WriteXml(writer);
+        return writer.ToString();
+    }
+
+    internal void WriteXml(TextWriter writer)
+    {
+        writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        writer.WriteLine($"""<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="{_referenceCount}" uniqueCount="{_list.Count}">""");
         foreach (var s in _list)
         {
             var escaped = System.Security.SecurityElement.Escape(s);
-            sb.AppendLine($"""  <si><t>{escaped}</t></si>""");
+            if (s.Length != s.Trim().Length)
+                writer.WriteLine($"""  <si><t xml:space="preserve">{escaped}</t></si>""");
+            else
+                writer.WriteLine($"""  <si><t>{escaped}</t></si>""");
         }
-        sb.AppendLine("</sst>");
-        return sb.ToString();
+        writer.WriteLine("</sst>");
     }
 }

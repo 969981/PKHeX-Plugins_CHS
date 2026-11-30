@@ -83,6 +83,57 @@ public class BoxReportGeneratorTests
     private static SaveFile CreateBlankSave() => new SAV9SV();
 
     [Fact]
+    public void ReportCollectionPlan_ExcelWithoutImagesSkipsUnusedImageAndAdvancedData()
+    {
+        var options = new BoxReportOptions
+        {
+            ExportPDF = false, ExportExcel = true, ExcelIncludeImages = false,
+            IncludeSprite = true, VerboseLegalityReport = false,
+        };
+        var plan = ReportCollectionPlan.ForOptions(options);
+        plan.Sprite.Should().BeFalse();
+        plan.TypeIcons.Should().BeFalse();
+        plan.ItemIcons.Should().BeFalse();
+        plan.BallIcons.Should().BeFalse();
+        plan.TeraIcons.Should().BeFalse();
+        plan.MoveIcons.Should().BeFalse();
+        plan.RibbonIcons.Should().BeFalse();
+        plan.VerboseLegality.Should().BeFalse();
+        plan.Rng.Should().BeFalse();
+        plan.Encounter.Should().BeFalse();
+
+        var collector = new ReportDataCollector(2);
+        var pk = CreateTestPikachu();
+        var sav = CreateBlankSave();
+        var full = collector.CollectPokemonData(pk, sav);
+        var lean = collector.CollectPokemonData(pk, sav, -1, -1, null, plan);
+        lean.IsLegal.Should().Be(full.IsLegal);
+        lean.LegalityReportSimple.Should().Be(full.LegalityReportSimple);
+        lean.RibbonCount.Should().Be(full.RibbonCount);
+        lean.Moves!.Select(m => m.MoveId).Should().Equal(full.Moves!.Select(m => m.MoveId));
+        lean.Type1Icon.Should().BeNull();
+        lean.BallIcon.Should().BeNull();
+        lean.Moves!.Should().OnlyContain(m => m.TypeIcon == null);
+        lean.PIDIVMethod.Should().BeEmpty();
+        lean.EncounterName.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReportCollectionPlan_CombinedFormatsPreserveRequestedFeatures()
+    {
+        var options = new BoxReportOptions
+        {
+            ExportPDF = true, ExportDOCX = true, ExportExcel = true,
+            IncludeSprite = true, IncludeBasicInfo = true, IncludeMoves = true,
+            IncludeRibbons = true, IncludeGameSpecific = true,
+            AdvancedFields = ReportAdvancedFields.Rng | ReportAdvancedFields.Encounter |
+                ReportAdvancedFields.DetailedLegality,
+        };
+        var plan = ReportCollectionPlan.ForOptions(options);
+        plan.Should().Be(ReportCollectionPlan.Full);
+    }
+
+    [Fact]
     public void ReportDataCollector_ReusesLegalityForSummaryAndEntry()
     {
         var pk = CreateTestPikachu();

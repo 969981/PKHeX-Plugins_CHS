@@ -675,15 +675,16 @@ public static class APILegality
                 (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
-            // Ordinary fishing pilot: only exact 6V targets on audited
-            // native slots. Broader competitive-zero dispatch follows separate CI.
+            // Ordinary fishing pilot: audited native slots, preserve hard
+            // competitive zeroes only under the explicit opt-in strategy.
             bool bestGen4Fishing = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() &&
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
                 enc is EncounterSlot4 fishing && IsNativeGen4SurfDestination(fishing.Version, dest.Version) &&
                 fishing.Species == set.Species && fishing.Form == set.Form &&
                 IsVerifiedGen4FishingSlot(fishing) && IsGen4SurfOptimumRequest(requestedCriteria) &&
-                requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31;
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
                 audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
@@ -3241,12 +3242,39 @@ public static class APILegality
             new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out patterns, out searched);
     }
 
+    // Lower bound on lost perfect stats forced solely by Hidden Power
+    // parity. It says nothing about the existence of a native RNG frame.
+    // int.MaxValue means the type is impossible with the hard zeroes.
+    internal static int GetGen4WildHiddenPowerMinimumDeficits(EncounterCriteria criteria)
+    {
+        // Leave all nonstandard/mutation-bearing requests on the old path.
+        if (!IsGen4SurfOptimumRequest(criteria) || !criteria.IsSpecifiedHiddenPower())
+            return 0;
+        int type = criteria.HiddenPowerType;
+        if ((uint)type >= 16)
+            return int.MaxValue;
+        int target = 63;
+        if (criteria.IV_ATK == 0) target &= ~(1 << 1);
+        if (criteria.IV_SPE == 0) target &= ~(1 << 3);
+        int best = int.MaxValue;
+        for (int parity = 0; parity < 64; parity++)
+        {
+            if ((parity & ~target) != 0 || parity * 15 / 63 != type)
+                continue;
+            int count = System.Numerics.BitOperations.PopCount((uint)(target ^ parity));
+            if (count < best) best = count;
+        }
+        return best;
+    }
+
     private static PK4? TryGenerateGen4WildSingleDeficitCore(EncounterSlot4 enc,
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
         out int patterns, out int searched)
     {
         patterns = searched = 0;
         CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 1)
+            return null;
         patterns++;
         var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
         searched += count;
@@ -3308,6 +3336,10 @@ public static class APILegality
         ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
         out int patterns, out int searched)
     {
+        patterns = searched = 0;
+        CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 2)
+            return null;
         var best = TryGenerateGen4WildSingleDeficitCore(enc, trainer, criteria, hgss, levels, out patterns, out searched);
         if (best is not null)
             return best;
@@ -3350,6 +3382,111 @@ public static class APILegality
                         if (pk is not null)
                             return pk;
                     }
+                }
+            }
+        }
+        return null;
+    }
+
+    // Research-only shared wild search through three lowered perfect stats.
+    // A hit is optimal in the perfect-count/IV-sum order; a miss is bounded.
+    internal static PK4? TryGenerateGen4WildBestNonshinyThreeDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
+            !IsGen4SurfOptimumRequest(criteria))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        Gen4CaptureLevel? levels = null;
+        if (enc.Type == SlotType4.Grass)
+        {
+            if ((!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
+                enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+                enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+                PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+                (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
+                criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+                return null;
+        }
+        else
+        {
+            if (enc.Type == SlotType4.Surf
+                ? !IsGen4SurfRangeEligible(enc, trainer, criteria, out hgss)
+                : !IsGen4FishingRangeEligible(enc, trainer, criteria, out hgss))
+                return null;
+            levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        }
+
+        CheckSearchBudget();
+        if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 3)
+            return null;
+        var best = TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss, levels, out patterns, out searched);
+        if (best is not null)
+            return best;
+
+        uint target = (uint)criteria.IV_HP | ((uint)criteria.IV_ATK << 5) |
+            ((uint)criteria.IV_DEF << 10) | ((uint)criteria.IV_SPE << 15) |
+            ((uint)criteria.IV_SPA << 20) | ((uint)criteria.IV_SPD << 25);
+        int initialParity = 63;
+        if (criteria.IV_ATK == 0) initialParity &= ~(1 << 1);
+        if (criteria.IV_SPE == 0) initialParity &= ~(1 << 3);
+        ulong allowedFlips = ulong.MaxValue;
+        if (criteria.IsSpecifiedHiddenPower())
+        {
+            allowedFlips = 0;
+            for (int flips = 0; flips < 64; flips++)
+                if ((flips & ~initialParity) == 0 &&
+                    (initialParity ^ flips) * 15 / 63 == criteria.HiddenPowerType)
+                    allowedFlips |= 1UL << flips;
+        }
+
+        // Every triple loses exactly three perfect stats. Ascending deficit
+        // sum is descending score. Hard zeroes never participate.
+        for (int total = 3; total <= 93; total++)
+        {
+            CheckSearchBudget();
+            for (int i = 0; i < 4; i++)
+            for (int j = i + 1; j < 5; j++)
+            for (int k = j + 1; k < 6; k++)
+            {
+                int triple = (1 << i) | (1 << j) | (1 << k);
+                if ((triple & ~initialParity) != 0)
+                    continue;
+                // A triple can only flip parity bits belonging to itself.
+                bool possible = false;
+                for (int sub = triple; ; sub = (sub - 1) & triple)
+                {
+                    if ((allowedFlips & (1UL << sub)) != 0)
+                    {
+                        possible = true;
+                        break;
+                    }
+                    if (sub == 0) break;
+                }
+                if (!possible)
+                    continue;
+                for (int a = Math.Max(1, total - 62); a <= Math.Min(31, total - 2); a++)
+                for (int b = Math.Max(1, total - a - 31); b <= Math.Min(31, total - a - 1); b++)
+                {
+                    int d = total - a - b;
+                    int flips = ((a & 1) << i) | ((b & 1) << j) | ((d & 1) << k);
+                    if ((allowedFlips & (1UL << flips)) == 0)
+                        continue;
+                    CheckSearchBudget();
+                    uint iv = target - ((uint)a << (i * 5)) -
+                        ((uint)b << (j * 5)) - ((uint)d << (k * 5));
+                    var request = criteria with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                        IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    patterns++;
+                    var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out int count);
+                    searched += count;
+                    if (pk is not null)
+                        return pk;
                 }
             }
         }

@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
-using SysImageFormat = System.Drawing.Imaging.ImageFormat;
 
 namespace AutoModPlugins.GUI;
 
@@ -15,10 +13,14 @@ public partial class BoxReportGenerator
     /// Generates a PDF report using QuestPDF.
     /// 使用 QuestPDF 生成 PDF 报告。
     /// </summary>
+    internal const int QuestPdfLazyEntryThreshold = 300;
+
     private void GenerateQuestPDF(List<PokemonReportEntry> entries, string path, ReportSummary? summary)
     {
         var text = ReportText;
         var fontFamilies = QuestPdfHelper.GetFontFamilies(_languageId);
+        var images = new QuestPdfImageCache();
+        var useLazy = entries.Count >= QuestPdfLazyEntryThreshold;
 
         // License is already configured by QuestPdfHelper.Probe()
 
@@ -43,7 +45,11 @@ public partial class BoxReportGenerator
 
                     foreach (var entry in entries)
                     {
-                        col.Item().Element(c => ComposeQuestEntry(c, entry));
+                        var item = col.Item();
+                        if (useLazy)
+                            item.Lazy(c => ComposeQuestEntry(c, entry, images));
+                        else
+                            item.Element(c => ComposeQuestEntry(c, entry, images));
                         col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten2);
                     }
                 });
@@ -85,7 +91,7 @@ public partial class BoxReportGenerator
         col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten2);
     }
 
-    private void ComposeQuestEntry(IContainer container, PokemonReportEntry entry)
+    private void ComposeQuestEntry(IContainer container, PokemonReportEntry entry, QuestPdfImageCache images)
     {
         var text = ReportText;
 
@@ -104,10 +110,8 @@ public partial class BoxReportGenerator
                 {
                     try
                     {
-                        using var ms = new MemoryStream();
-                        entry.SpriteImage.Save(ms, SysImageFormat.Png);
-                        var bytes = ms.ToArray();
-                        row.ConstantItem(55).AlignMiddle().Image(bytes).FitArea();
+                        var image = images.GetOrAdd(entry.SpriteImage);
+                        row.ConstantItem(55).AlignMiddle().Image(image).FitArea();
                     }
                     catch
                     {
@@ -129,10 +133,10 @@ public partial class BoxReportGenerator
             });
 
             // Types
-            ComposeQuestTypeRow(col, entry);
+            ComposeQuestTypeRow(col, entry, images);
 
             if (_options.IncludeBasicInfo)
-                ComposeQuestBasicInfo(col, entry);
+                ComposeQuestBasicInfo(col, entry, images);
 
             ComposeQuestAdvancedInfo(col, entry);
 
@@ -153,14 +157,14 @@ public partial class BoxReportGenerator
                 ComposeQuestAdditionalInfo(col, entry);
 
             if (_options.IncludeRibbons && entry.RibbonInfos != null && entry.RibbonInfos.Count > 0)
-                ComposeQuestRibbons(col, entry);
+                ComposeQuestRibbons(col, entry, images);
 
             if (_options.IncludeLegalityReport)
                 ComposeQuestLegality(col, entry);
         });
     }
 
-    private void ComposeQuestTypeRow(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestTypeRow(ColumnDescriptor col, PokemonReportEntry entry, QuestPdfImageCache images)
     {
         var text = ReportText;
         col.Item().Row(row =>
@@ -170,9 +174,8 @@ public partial class BoxReportGenerator
             {
                 try
                 {
-                    using var ms = new MemoryStream();
-                    entry.Type1Icon.Save(ms, SysImageFormat.Png);
-                    row.ConstantItem(28).Height(12).Image(ms.ToArray()).FitArea();
+                    var image = images.GetOrAdd(entry.Type1Icon);
+                    row.ConstantItem(28).Height(12).Image(image).FitArea();
                 }
                 catch { }
             }
@@ -184,9 +187,8 @@ public partial class BoxReportGenerator
                 {
                     try
                     {
-                        using var ms = new MemoryStream();
-                        entry.Type2Icon.Save(ms, SysImageFormat.Png);
-                        row.ConstantItem(28).Height(12).Image(ms.ToArray()).FitArea();
+                        var image = images.GetOrAdd(entry.Type2Icon);
+                    row.ConstantItem(28).Height(12).Image(image).FitArea();
                     }
                     catch { }
                 }
@@ -195,7 +197,7 @@ public partial class BoxReportGenerator
         });
     }
 
-    private void ComposeQuestBasicInfo(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestBasicInfo(ColumnDescriptor col, PokemonReportEntry entry, QuestPdfImageCache images)
     {
         var text = ReportText;
         var statLabels = GetReportStatLabels();
@@ -220,9 +222,8 @@ public partial class BoxReportGenerator
                 {
                     try
                     {
-                        using var ms = new MemoryStream();
-                        entry.HeldItemIcon.Save(ms, SysImageFormat.Png);
-                        row.ConstantItem(16).Height(16).AlignMiddle().Image(ms.ToArray()).FitArea();
+                        var image = images.GetOrAdd(entry.HeldItemIcon);
+                    row.ConstantItem(16).Height(16).AlignMiddle().Image(image).FitArea();
                     }
                     catch { }
                 }
@@ -234,9 +235,8 @@ public partial class BoxReportGenerator
             {
                 try
                 {
-                    using var ms = new MemoryStream();
-                    entry.BallIcon.Save(ms, SysImageFormat.Png);
-                    row.ConstantItem(16).Height(16).AlignMiddle().Image(ms.ToArray()).FitArea();
+                    var image = images.GetOrAdd(entry.BallIcon);
+                    row.ConstantItem(16).Height(16).AlignMiddle().Image(image).FitArea();
                 }
                 catch { }
             }
@@ -399,7 +399,7 @@ public partial class BoxReportGenerator
         col.Item().Text($"{text.MetDate}: {dateStr} | {text.Friendship}: {entry.Friendship}{fateful}").FontSize(8).FontColor(Colors.Grey.Medium);
     }
 
-    private void ComposeQuestRibbons(ColumnDescriptor col, PokemonReportEntry entry)
+    private void ComposeQuestRibbons(ColumnDescriptor col, PokemonReportEntry entry, QuestPdfImageCache images)
     {
         var text = ReportText;
         col.Item().Text($"{text.Ribbons}({entry.RibbonCount}): ").FontSize(8).FontColor(Colors.Orange.Darken2);
@@ -412,17 +412,14 @@ public partial class BoxReportGenerator
                     if (ribbon.Icon == null)
                         return null;
 
-                    using var ms = new MemoryStream();
-                    ribbon.Icon.Save(ms, SysImageFormat.Png);
-                    return ms.ToArray();
+                    return images.GetOrAdd(ribbon.Icon);
                 }
                 catch
                 {
                     return null;
                 }
             })
-            .Where(bytes => bytes != null)
-            .Cast<byte[]>()
+            .OfType<QuestPDF.Infrastructure.Image>()
             .ToList();
 
         const int iconsPerRow = 12;
@@ -430,8 +427,8 @@ public partial class BoxReportGenerator
         {
             col.Item().Row(row =>
             {
-                foreach (var imageBytes in chunk)
-                    row.ConstantItem(16).Height(16).Image(imageBytes).FitArea();
+                foreach (var image in chunk)
+                    row.ConstantItem(16).Height(16).Image(image).FitArea();
             });
         }
 

@@ -114,7 +114,7 @@ public partial class BoxReportGenerator
             var documentEntry = archive.CreateEntry("word/document.xml");
             using (var writer = new StreamWriter(documentEntry.Open(), Encoding.UTF8))
             {
-                writer.Write(GenerateDocxContent(entries, summary, images));
+                WriteDocxContent(writer, entries, summary, images);
             }
 
             // word/styles.xml
@@ -225,7 +225,7 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private string GenerateDocxContent(List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, int> images)
+    private void WriteDocxContent(TextWriter writer, List<PokemonReportEntry> entries, ReportSummary? summary, Dictionary<string, int> images)
     {
         var text = ReportText;
         // Build image ID mapping
@@ -253,17 +253,22 @@ public partial class BoxReportGenerator
             sb.AppendLine(CreateDocxSummaryTable(summary, text));
         }
 
+        writer.Write(sb);
+        sb.Clear();
+
         // Individual entries
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
         {
             var entry = entries[entryIndex];
             GenerateDocxEntry(sb, entry, entryIndex, imageIds, text);
+            writer.Write(sb);
+            sb.Clear();
         }
 
         sb.AppendLine("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"900\" w:right=\"900\" w:bottom=\"900\" w:left=\"900\" w:header=\"450\" w:footer=\"450\" w:gutter=\"0\"/><w:cols w:num=\"1\"/></w:sectPr>");
         sb.AppendLine("</w:body>");
         sb.AppendLine("</w:document>");
-        return sb.ToString();
+        writer.Write(sb);
     }
 
     private void GenerateDocxEntry(StringBuilder sb, PokemonReportEntry entry, int entryIndex, Dictionary<string, int> imageIds, BoxReportText text)

@@ -101,8 +101,9 @@ public class ReportDataCollector
     }
 
     internal PokemonReportEntry CollectPokemonData(PKM pk, SaveFile sav, int boxIndex, int slotIndex,
-        ReportLegalityResult? precomputedLegality)
+        ReportLegalityResult? precomputedLegality, ReportCollectionPlan? plan = null)
     {
+        var needs = plan ?? ReportCollectionPlan.Full;
         var entry = new PokemonReportEntry
         {
             Species = pk.Species,
@@ -186,7 +187,7 @@ public class ReportDataCollector
         };
 
         // Moves
-        CollectMoveData(pk, entry);
+        CollectMoveData(pk, entry, needs.MoveIcons);
 
         // Base stats
         CollectBaseStats(pk, entry);
@@ -202,10 +203,11 @@ public class ReportDataCollector
         CollectGameSpecificData(pk, entry);
 
         // Ribbons
-        CollectRibbonData(pk, entry);
+        CollectRibbonData(pk, entry, needs.RibbonIcons);
 
         // Icons
-        CollectIconData(pk, entry);
+        if (needs.TypeIcons || needs.ItemIcons || needs.BallIcons || needs.TeraIcons)
+            CollectIconData(pk, entry, needs);
 
         // Legality
         try
@@ -216,9 +218,10 @@ public class ReportDataCollector
                 throw new InvalidOperationException(legality.Error ?? "Legality analysis failed.");
             entry.IsLegal = la.Valid;
             entry.LegalityReportSimple = la.Valid ? "✅ 合法 (Legal)" : "❌ 不合法 (Illegal)";
-            entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);
+            if (needs.VerboseLegality)
+                entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);
 
-            if (la.EncounterOriginal is { } encounter)
+            if (needs.Encounter && la.EncounterOriginal is { } encounter)
             {
                 entry.EncounterName = encounter.Name ?? "";
                 entry.EncounterType = encounter.GetType().Name;
@@ -233,7 +236,8 @@ public class ReportDataCollector
 
         try
         {
-            entry.PIDIVMethod = MethodFinder.Analyze(pk).Type.ToString();
+            if (needs.Rng)
+                entry.PIDIVMethod = MethodFinder.Analyze(pk).Type.ToString();
         }
         catch
         {
@@ -249,33 +253,35 @@ public class ReportDataCollector
         return index >= 0 && index < _strings.characteristics.Length ? _strings.characteristics[index] : "";
     }
 
-    private void CollectIconData(PKM pk, PokemonReportEntry entry)
+    private void CollectIconData(PKM pk, PokemonReportEntry entry, ReportCollectionPlan needs)
     {
         try
         {
             // Type icons
-            entry.Type1Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type1);
-            if (!string.IsNullOrEmpty(entry.Type2Name))
+            if (needs.TypeIcons)
+                entry.Type1Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type1);
+            if (needs.TypeIcons && !string.IsNullOrEmpty(entry.Type2Name))
             {
                 entry.Type2Icon = TypeSpriteUtil.GetTypeSpriteIcon((byte)entry.Type2);
             }
 
             // Tera type icons (SV)
-            if (entry.TeraTypeOriginal > 0)
+            if (needs.TeraIcons && entry.TeraTypeOriginal > 0)
             {
                 entry.TeraTypeOriginalIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeOriginal);
             }
-            if (entry.TeraTypeCurrent > 0)
+            if (needs.TeraIcons && entry.TeraTypeCurrent > 0)
             {
                 entry.TeraTypeCurrentIcon = TypeSpriteUtil.GetTypeSpriteIcon(entry.TeraTypeCurrent);
             }
 
             // Ball icon
-            entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
+            if (needs.BallIcons)
+                entry.BallIcon = SpriteUtil.GetBallSprite((byte)entry.BallId);
 
             // Held item icon - use SpriteItem for correct old-gen ID conversion
             // Note: Resources use 'aitem_' or 'bitem_' prefix, not plain 'item_'
-            if (entry.HeldItemId > 0)
+            if (needs.ItemIcons && entry.HeldItemId > 0)
             {
                 entry.HeldItemIcon = SpriteUtil.GetItemSpriteA(pk.SpriteItem)
                     ?? SpriteUtil.GetItemSprite(pk.SpriteItem);
@@ -287,15 +293,15 @@ public class ReportDataCollector
         }
     }
 
-    private void CollectMoveData(PKM pk, PokemonReportEntry entry)
+    private void CollectMoveData(PKM pk, PokemonReportEntry entry, bool includeIcons)
     {
         var context = pk.Context;
         entry.Moves =
         [
-            CreateMoveInfo(pk.Move1, pk.Move1_PP, pk.GetMovePP(pk.Move1, pk.Move1_PPUps), pk.Move1_PPUps, context),
-            CreateMoveInfo(pk.Move2, pk.Move2_PP, pk.GetMovePP(pk.Move2, pk.Move2_PPUps), pk.Move2_PPUps, context),
-            CreateMoveInfo(pk.Move3, pk.Move3_PP, pk.GetMovePP(pk.Move3, pk.Move3_PPUps), pk.Move3_PPUps, context),
-            CreateMoveInfo(pk.Move4, pk.Move4_PP, pk.GetMovePP(pk.Move4, pk.Move4_PPUps), pk.Move4_PPUps, context),
+            CreateMoveInfo(pk.Move1, pk.Move1_PP, pk.GetMovePP(pk.Move1, pk.Move1_PPUps), pk.Move1_PPUps, context, includeIcons),
+            CreateMoveInfo(pk.Move2, pk.Move2_PP, pk.GetMovePP(pk.Move2, pk.Move2_PPUps), pk.Move2_PPUps, context, includeIcons),
+            CreateMoveInfo(pk.Move3, pk.Move3_PP, pk.GetMovePP(pk.Move3, pk.Move3_PPUps), pk.Move3_PPUps, context, includeIcons),
+            CreateMoveInfo(pk.Move4, pk.Move4_PP, pk.GetMovePP(pk.Move4, pk.Move4_PPUps), pk.Move4_PPUps, context, includeIcons),
         ];
 
         // Relearn moves (if available)
@@ -308,7 +314,7 @@ public class ReportDataCollector
         ];
     }
 
-    private MoveInfo CreateMoveInfo(ushort moveId, int currentPP, int maxPP, int ppUps, EntityContext context)
+    private MoveInfo CreateMoveInfo(ushort moveId, int currentPP, int maxPP, int ppUps, EntityContext context, bool includeIcons)
     {
         var info = new MoveInfo
         {
@@ -328,7 +334,8 @@ public class ReportDataCollector
             // Get move type icon
             try
             {
-                info.TypeIcon = TypeSpriteUtil.GetTypeSpriteIconSmall(moveType);
+                if (includeIcons)
+                    info.TypeIcon = TypeSpriteUtil.GetTypeSpriteIconSmall(moveType);
             }
             catch { }
         }
@@ -442,7 +449,7 @@ public class ReportDataCollector
         }
     }
 
-    private void CollectRibbonData(PKM pk, PokemonReportEntry entry)
+    private void CollectRibbonData(PKM pk, PokemonReportEntry entry, bool includeIcons)
     {
         if (pk is IRibbonIndex ribbonIndex)
         {
@@ -475,7 +482,8 @@ public class ReportDataCollector
                     // Get ribbon icon
                     try
                     {
-                        ribbonInfo.Icon = RibbonSpriteUtil.GetRibbonSprite(i);
+                        if (includeIcons)
+                            ribbonInfo.Icon = RibbonSpriteUtil.GetRibbonSprite(i);
                     }
                     catch { }
 

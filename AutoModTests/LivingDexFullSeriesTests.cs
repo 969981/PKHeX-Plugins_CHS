@@ -2498,39 +2498,129 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
-    [InlineData(D, SlotType4.Old_Rod, true)]
-    [InlineData(D, SlotType4.Old_Rod, false)]
-    [InlineData(D, SlotType4.Good_Rod, true)]
-    [InlineData(D, SlotType4.Good_Rod, false)]
-    [InlineData(D, SlotType4.Super_Rod, true)]
-    [InlineData(D, SlotType4.Super_Rod, false)]
-    [InlineData(P, SlotType4.Old_Rod, true)]
-    [InlineData(P, SlotType4.Old_Rod, false)]
-    [InlineData(P, SlotType4.Good_Rod, true)]
-    [InlineData(P, SlotType4.Good_Rod, false)]
-    [InlineData(P, SlotType4.Super_Rod, true)]
-    [InlineData(P, SlotType4.Super_Rod, false)]
-    [InlineData(Pt, SlotType4.Old_Rod, true)]
-    [InlineData(Pt, SlotType4.Old_Rod, false)]
-    [InlineData(Pt, SlotType4.Good_Rod, true)]
-    [InlineData(Pt, SlotType4.Good_Rod, false)]
-    [InlineData(Pt, SlotType4.Super_Rod, true)]
-    [InlineData(Pt, SlotType4.Super_Rod, false)]
-    [InlineData(HG, SlotType4.Old_Rod, true)]
-    [InlineData(HG, SlotType4.Old_Rod, false)]
-    [InlineData(HG, SlotType4.Good_Rod, true)]
-    [InlineData(HG, SlotType4.Good_Rod, false)]
-    [InlineData(HG, SlotType4.Super_Rod, true)]
-    [InlineData(HG, SlotType4.Super_Rod, false)]
-    [InlineData(SS, SlotType4.Old_Rod, true)]
-    [InlineData(SS, SlotType4.Old_Rod, false)]
-    [InlineData(SS, SlotType4.Good_Rod, true)]
-    [InlineData(SS, SlotType4.Good_Rod, false)]
-    [InlineData(SS, SlotType4.Super_Rod, true)]
-    [InlineData(SS, SlotType4.Super_Rod, false)]
-    public static void Gen4FishingMethodJKPublicDispatch(GameVersion version, SlotType4 rod, bool shiny)
+    [InlineData(D, SlotType4.Old_Rod, true, 0)]
+    [InlineData(D, SlotType4.Old_Rod, true, 1)]
+    [InlineData(D, SlotType4.Old_Rod, true, 2)]
+    [InlineData(D, SlotType4.Old_Rod, true, 3)]
+    [InlineData(D, SlotType4.Old_Rod, false, 0)]
+    [InlineData(D, SlotType4.Old_Rod, false, 1)]
+    [InlineData(D, SlotType4.Old_Rod, false, 2)]
+    [InlineData(D, SlotType4.Old_Rod, false, 3)]
+    [InlineData(D, SlotType4.Good_Rod, true, 0)]
+    [InlineData(D, SlotType4.Good_Rod, true, 1)]
+    [InlineData(D, SlotType4.Good_Rod, true, 2)]
+    [InlineData(D, SlotType4.Good_Rod, true, 3)]
+    [InlineData(D, SlotType4.Good_Rod, false, 0)]
+    [InlineData(D, SlotType4.Good_Rod, false, 1)]
+    [InlineData(D, SlotType4.Good_Rod, false, 2)]
+    [InlineData(D, SlotType4.Good_Rod, false, 3)]
+    [InlineData(D, SlotType4.Super_Rod, true, 0)]
+    [InlineData(D, SlotType4.Super_Rod, true, 1)]
+    [InlineData(D, SlotType4.Super_Rod, true, 2)]
+    [InlineData(D, SlotType4.Super_Rod, true, 3)]
+    [InlineData(D, SlotType4.Super_Rod, false, 0)]
+    [InlineData(D, SlotType4.Super_Rod, false, 1)]
+    [InlineData(D, SlotType4.Super_Rod, false, 2)]
+    [InlineData(D, SlotType4.Super_Rod, false, 3)]
+    [InlineData(P, SlotType4.Old_Rod, true, 0)]
+    [InlineData(P, SlotType4.Old_Rod, true, 1)]
+    [InlineData(P, SlotType4.Old_Rod, true, 2)]
+    [InlineData(P, SlotType4.Old_Rod, true, 3)]
+    [InlineData(P, SlotType4.Old_Rod, false, 0)]
+    [InlineData(P, SlotType4.Old_Rod, false, 1)]
+    [InlineData(P, SlotType4.Old_Rod, false, 2)]
+    [InlineData(P, SlotType4.Old_Rod, false, 3)]
+    [InlineData(P, SlotType4.Good_Rod, true, 0)]
+    [InlineData(P, SlotType4.Good_Rod, true, 1)]
+    [InlineData(P, SlotType4.Good_Rod, true, 2)]
+    [InlineData(P, SlotType4.Good_Rod, true, 3)]
+    [InlineData(P, SlotType4.Good_Rod, false, 0)]
+    [InlineData(P, SlotType4.Good_Rod, false, 1)]
+    [InlineData(P, SlotType4.Good_Rod, false, 2)]
+    [InlineData(P, SlotType4.Good_Rod, false, 3)]
+    [InlineData(P, SlotType4.Super_Rod, true, 0)]
+    [InlineData(P, SlotType4.Super_Rod, true, 1)]
+    [InlineData(P, SlotType4.Super_Rod, true, 2)]
+    [InlineData(P, SlotType4.Super_Rod, true, 3)]
+    [InlineData(P, SlotType4.Super_Rod, false, 0)]
+    [InlineData(P, SlotType4.Super_Rod, false, 1)]
+    [InlineData(P, SlotType4.Super_Rod, false, 2)]
+    [InlineData(P, SlotType4.Super_Rod, false, 3)]
+    [InlineData(Pt, SlotType4.Old_Rod, true, 0)]
+    [InlineData(Pt, SlotType4.Old_Rod, true, 1)]
+    [InlineData(Pt, SlotType4.Old_Rod, true, 2)]
+    [InlineData(Pt, SlotType4.Old_Rod, true, 3)]
+    [InlineData(Pt, SlotType4.Old_Rod, false, 0)]
+    [InlineData(Pt, SlotType4.Old_Rod, false, 1)]
+    [InlineData(Pt, SlotType4.Old_Rod, false, 2)]
+    [InlineData(Pt, SlotType4.Old_Rod, false, 3)]
+    [InlineData(Pt, SlotType4.Good_Rod, true, 0)]
+    [InlineData(Pt, SlotType4.Good_Rod, true, 1)]
+    [InlineData(Pt, SlotType4.Good_Rod, true, 2)]
+    [InlineData(Pt, SlotType4.Good_Rod, true, 3)]
+    [InlineData(Pt, SlotType4.Good_Rod, false, 0)]
+    [InlineData(Pt, SlotType4.Good_Rod, false, 1)]
+    [InlineData(Pt, SlotType4.Good_Rod, false, 2)]
+    [InlineData(Pt, SlotType4.Good_Rod, false, 3)]
+    [InlineData(Pt, SlotType4.Super_Rod, true, 0)]
+    [InlineData(Pt, SlotType4.Super_Rod, true, 1)]
+    [InlineData(Pt, SlotType4.Super_Rod, true, 2)]
+    [InlineData(Pt, SlotType4.Super_Rod, true, 3)]
+    [InlineData(Pt, SlotType4.Super_Rod, false, 0)]
+    [InlineData(Pt, SlotType4.Super_Rod, false, 1)]
+    [InlineData(Pt, SlotType4.Super_Rod, false, 2)]
+    [InlineData(Pt, SlotType4.Super_Rod, false, 3)]
+    [InlineData(HG, SlotType4.Old_Rod, true, 0)]
+    [InlineData(HG, SlotType4.Old_Rod, true, 1)]
+    [InlineData(HG, SlotType4.Old_Rod, true, 2)]
+    [InlineData(HG, SlotType4.Old_Rod, true, 3)]
+    [InlineData(HG, SlotType4.Old_Rod, false, 0)]
+    [InlineData(HG, SlotType4.Old_Rod, false, 1)]
+    [InlineData(HG, SlotType4.Old_Rod, false, 2)]
+    [InlineData(HG, SlotType4.Old_Rod, false, 3)]
+    [InlineData(HG, SlotType4.Good_Rod, true, 0)]
+    [InlineData(HG, SlotType4.Good_Rod, true, 1)]
+    [InlineData(HG, SlotType4.Good_Rod, true, 2)]
+    [InlineData(HG, SlotType4.Good_Rod, true, 3)]
+    [InlineData(HG, SlotType4.Good_Rod, false, 0)]
+    [InlineData(HG, SlotType4.Good_Rod, false, 1)]
+    [InlineData(HG, SlotType4.Good_Rod, false, 2)]
+    [InlineData(HG, SlotType4.Good_Rod, false, 3)]
+    [InlineData(HG, SlotType4.Super_Rod, true, 0)]
+    [InlineData(HG, SlotType4.Super_Rod, true, 1)]
+    [InlineData(HG, SlotType4.Super_Rod, true, 2)]
+    [InlineData(HG, SlotType4.Super_Rod, true, 3)]
+    [InlineData(HG, SlotType4.Super_Rod, false, 0)]
+    [InlineData(HG, SlotType4.Super_Rod, false, 1)]
+    [InlineData(HG, SlotType4.Super_Rod, false, 2)]
+    [InlineData(HG, SlotType4.Super_Rod, false, 3)]
+    [InlineData(SS, SlotType4.Old_Rod, true, 0)]
+    [InlineData(SS, SlotType4.Old_Rod, true, 1)]
+    [InlineData(SS, SlotType4.Old_Rod, true, 2)]
+    [InlineData(SS, SlotType4.Old_Rod, true, 3)]
+    [InlineData(SS, SlotType4.Old_Rod, false, 0)]
+    [InlineData(SS, SlotType4.Old_Rod, false, 1)]
+    [InlineData(SS, SlotType4.Old_Rod, false, 2)]
+    [InlineData(SS, SlotType4.Old_Rod, false, 3)]
+    [InlineData(SS, SlotType4.Good_Rod, true, 0)]
+    [InlineData(SS, SlotType4.Good_Rod, true, 1)]
+    [InlineData(SS, SlotType4.Good_Rod, true, 2)]
+    [InlineData(SS, SlotType4.Good_Rod, true, 3)]
+    [InlineData(SS, SlotType4.Good_Rod, false, 0)]
+    [InlineData(SS, SlotType4.Good_Rod, false, 1)]
+    [InlineData(SS, SlotType4.Good_Rod, false, 2)]
+    [InlineData(SS, SlotType4.Good_Rod, false, 3)]
+    [InlineData(SS, SlotType4.Super_Rod, true, 0)]
+    [InlineData(SS, SlotType4.Super_Rod, true, 1)]
+    [InlineData(SS, SlotType4.Super_Rod, true, 2)]
+    [InlineData(SS, SlotType4.Super_Rod, true, 3)]
+    [InlineData(SS, SlotType4.Super_Rod, false, 0)]
+    [InlineData(SS, SlotType4.Super_Rod, false, 1)]
+    [InlineData(SS, SlotType4.Super_Rod, false, 2)]
+    [InlineData(SS, SlotType4.Super_Rod, false, 3)]
+    public static void Gen4FishingMethodJKPublicDispatch(GameVersion version, SlotType4 rod, bool shiny, int mask)
     {
-        System.Console.WriteLine($"Gen4 fishing public begin version={version} shiny={shiny} rod={rod}");
+        System.Console.WriteLine($"Gen4 fishing public begin version={version} shiny={shiny} rod={rod} mask={mask}");
         using var settings = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
         ConfigureGeneration();
@@ -2557,13 +2647,14 @@ public static class LivingDexFullSeriesTests
         {
             Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = species == 120 ? Gender.Genderless : Gender.Male,
             IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
-            IV_ATK = 31, IV_SPE = 31,
+            IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+            IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
         };
-        System.Console.WriteLine($"Gen4 fishing public reference begin version={version} shiny={shiny} rod={rod} location={enc.Location} slot={enc.SlotNumber}");
+        System.Console.WriteLine($"Gen4 fishing public reference begin version={version} shiny={shiny} rod={rod} mask={mask} location={enc.Location} slot={enc.SlotNumber}");
         var reference = shiny
             ? APILegality.TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
             : APILegality.TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, sav, target, out _, out _);
-        System.Console.WriteLine($"Gen4 fishing public reference end version={version} shiny={shiny} rod={rod} found={reference is not null}");
+        System.Console.WriteLine($"Gen4 fishing public reference end version={version} shiny={shiny} rod={rod} mask={mask} found={reference is not null}");
         reference.Should().NotBeNull();
         string name = species == 120 ? "Staryu" : "Magikarp (M)";
         string text = $"{name}\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
@@ -2574,13 +2665,13 @@ public static class LivingDexFullSeriesTests
         APILegality.Gen4ShinyDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
         try
         {
-            System.Console.WriteLine($"Gen4 fishing public dispatch begin version={version} shiny={shiny} rod={rod}");
+            System.Console.WriteLine($"Gen4 fishing public dispatch begin version={version} shiny={shiny} rod={rod} mask={mask}");
             result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally
         {
             APILegality.Gen4ShinyDispatchAudit.Value = null;
-            System.Console.WriteLine($"Gen4 fishing public dispatch end version={version} shiny={shiny} rod={rod}");
+            System.Console.WriteLine($"Gen4 fishing public dispatch end version={version} shiny={shiny} rod={rod} mask={mask}");
         }
         status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
         result.Should().BeOfType<PK4>();
@@ -2589,6 +2680,8 @@ public static class LivingDexFullSeriesTests
         pk.IsShiny.Should().Be(shiny);
         pk.Nature.Should().Be(Nature.Modest);
         pk.Gender.Should().Be(species == 120 ? (byte)2 : (byte)0);
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
         Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));
         MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
         var la = new LegalityAnalysis(pk);
@@ -2599,7 +2692,7 @@ public static class LivingDexFullSeriesTests
         matched.Version.Should().Be(version);
         pk.MetLevel.Should().BeInRange(enc.LevelMin, enc.LevelMax);
         audit.Any(line => line.Contains("Gen4 fishing dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
-        System.Console.WriteLine($"Gen4 fishing JK public version={version} shiny={shiny} rod={rod} score={Score(pk)} reference={Score(reference!)}");
+        System.Console.WriteLine($"Gen4 fishing JK public version={version} shiny={shiny} rod={rod} mask={mask} score={Score(pk)} reference={Score(reference!)}");
 
         static int Score(PK4 pk)
         {
