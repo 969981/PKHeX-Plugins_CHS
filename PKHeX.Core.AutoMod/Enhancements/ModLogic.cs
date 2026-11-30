@@ -2796,12 +2796,57 @@ public static class ModLogic
                 return candidate;
         }
 
+        var local = TryRepairMoveSlots(candidate, la);
+        if (local is not null)
+            return local;
+
         var result = sav.TryRegenerateForRepair(candidate, la);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
             return pk;
 
         return FinalLegalityValidator.IsAccepted(result) ? result : pk;
+    }
+
+    // A move-only correction should not invoke the encounter RNG generator or
+    // replace the original identity. Only commit an independently valid clone.
+    private static PKM? TryRepairMoveSlots(PKM source, LegalityAnalysis analysis)
+    {
+        if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid || source.IsEgg)
+            return null;
+        bool badMoves = !MoveResult.AllValid(analysis.Info.Moves);
+        bool badRelearn = !MoveResult.AllValid(analysis.Info.Relearn);
+        if (!badMoves && !badRelearn)
+            return null;
+
+        var candidate = source.Clone();
+        Span<ushort> suggested = stackalloc ushort[4];
+        if (badRelearn && candidate.Format >= 6)
+        {
+            suggested.Clear();
+            analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
+            candidate.SetRelearnMoves(suggested);
+            candidate.RefreshChecksum();
+            var afterRelearn = new LegalityAnalysis(candidate);
+            if (afterRelearn.Valid)
+                return candidate;
+            badMoves = !MoveResult.AllValid(afterRelearn.Info.Moves);
+        }
+
+        if (!badMoves)
+            return null;
+
+        suggested.Clear();
+        candidate.GetMoveSet(suggested);
+        bool hasMove = false;
+        foreach (var move in suggested)
+            hasMove |= move != 0;
+        if (!hasMove)
+            return null;
+
+        candidate.SetMoves(suggested);
+        candidate.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
     }
 
     /// <summary>

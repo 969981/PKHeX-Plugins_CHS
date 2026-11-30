@@ -40,11 +40,11 @@ public partial class CustomTools
         for (int box = 0; box < sav.BoxCount; box++)
         {
             var data = sav.GetBoxData(box);
-            bool modified = false;
             for (int slot = 0; slot < data.Length; slot++)
             {
+                int index = box * sav.BoxSlotCount + slot;
                 var source = data[slot];
-                if (source.Species == 0)
+                if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
                     continue;
 
                 var candidate = source.Clone();
@@ -64,18 +64,16 @@ public partial class CustomTools
                 if (!hasMove)
                     continue;
 
+                if (moves.SequenceEqual(source.Moves))
+                    continue;
                 candidate.SetMoves(moves);
-                if (!new LegalityAnalysis(candidate).Valid ||
-                    candidate.Moves.AsSpan().SequenceEqual(source.Moves))
+                candidate.RefreshChecksum();
+                if (!new LegalityAnalysis(candidate).Valid || sav.IsBoxSlotOverwriteProtected(index))
                     continue;
 
-                data[slot] = candidate;
+                sav.SetBoxSlotAtIndex(candidate, box, slot);
                 changed++;
-                modified = true;
             }
-
-            if (modified)
-                sav.SetBoxData(data, box);
         }
 
         return changed;

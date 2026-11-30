@@ -140,6 +140,51 @@ public static class ProtectedSlotImportTests
         Assert.Equal("Alice", pk.OriginalTrainerName);
     }
 
+    [Fact]
+    public static void CustomToolsMoveRepairWorksWithGenerationBudgetZero()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var original = generated.Created;
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var broken = original.Clone();
+        broken.SetMoves([0, 0, 0, 0]);
+        broken.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(broken).Valid);
+        APILegality.Timeout = 0;
+        var repaired = save.LegalizeWithTrashAndTerminator(broken);
+        Assert.True(new LegalityAnalysis(repaired).Valid);
+        Assert.Equal(original.PID, repaired.PID);
+        Assert.Equal(original.EncryptionConstant, repaired.EncryptionConstant);
+        Assert.Equal(original.OriginalTrainerName, repaired.OriginalTrainerName);
+        Assert.Equal(original.CurrentLevel, repaired.CurrentLevel);
+        Assert.Equal((ushort)0, broken.Move1);
+    }
+
+    [Fact]
+    public static void CustomToolsMoveActionsDoNotWriteProtectedSlots()
+    {
+        var save = (SAV8SWSH)BlankSaveFile.Get(GameVersion.SW, "ALM");
+        var pk = save.BlankPKM;
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0);
+        save.TeamIndexes.ClearBattleTeams();
+        save.TeamIndexes.TeamSlots[0] = 0;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        var before = FirstSlotBytes(save);
+        Assert.Equal(0, AutoModPlugins.CustomTools.SetRecommendedMovesForBoxes(save));
+        Assert.Equal(0, AutoModPlugins.CustomTools.SetAllRelearnMovesForBoxes(save));
+        Assert.Equal(before, FirstSlotBytes(save));
+    }
+
     private static byte[] FirstSlotBytes(SaveFile save)
     {
         byte[] box = save.GetBoxBinary(0);

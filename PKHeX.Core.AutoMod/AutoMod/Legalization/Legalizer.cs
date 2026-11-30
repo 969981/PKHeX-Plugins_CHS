@@ -47,6 +47,9 @@ public static class Legalizer
     internal static PKM? TryRegenerateForRepair(this ITrainerInfo tr, PKM pk, LegalityAnalysis la)
     {
         var set = new RegenTemplate(pk, pk.Format);
+        // Repair is not a new competitive build: don't apply the global
+        // Showdown level-50-to-100 preference to an existing entity.
+        set.Level = pk.CurrentLevel;
         var result = tr.TryAPIConvert(set, pk, la.EncounterOriginal);
         if (result.Status == LegalizationResult.VersionMismatch)
             throw new MissingMethodException("PKHeX and Plugins have a version mismatch");

@@ -14,3 +14,10 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Remove unconditional cross-generation skip only for the preservation-only direct path: retain source game, tracker, PID and EC, use Core handler updates and final local legality. No historical RNG regeneration yet.
 - Native path first tries unchanged PID, then existing shiny correction only if necessary. Native string setters replace hand-written UTF-16 for non-PK3 formats.
 - Add tests for trainer sample priority, fallback and historical string encoding. Cross-generation positive/negative real samples and performance timings remain required.
+
+## Phase 3: local move repair before regeneration
+- On detached non-egg candidates with a parsed encounter, only enter the move repair stage when Core reports invalid move/relearn slots. Relearn suggestion is tried first, then recommended current moves if still invalid. Every accepted candidate passes full legality; rejected move edits never affect the regeneration input.
+- Repair templates keep original level instead of applying ForceLevel100for50.
+- Recommended moves now skip unchanged candidates before final analysis; both recommended and relearn batch actions write individual unprotected changed slots only. Relearn action now validates the final result and counts only actual changes.
+- Regression: zero generation budget move repair must retain PID, EC, OT and level, leaving the input unchanged; locked slots remain untouched by both move actions.
+- This phase does not implement deep historical RNG identity regeneration, or claim measured speedup; add dedicated benchmark and broader real samples next.

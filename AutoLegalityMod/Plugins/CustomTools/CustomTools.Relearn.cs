@@ -30,33 +30,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int count = 0;
-        Span<ushort> moves = stackalloc ushort[4];
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                var la = new LegalityAnalysis(pk);
-                var enc = la.EncounterMatch;
-                if (enc == null) continue;
-
-                moves.Clear();
-                la.GetSuggestedRelearnMoves(moves, enc);
-                pk.ClearRelearnMoves();
-                pk.SetRelearnMoves(moves);
-
-                pk.Heal();
-                count++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
+        int count = SetAllRelearnMovesForBoxes(sav);
 
         if (count > 0)
         {
@@ -67,5 +41,40 @@ public partial class CustomTools
         {
             WinFormsUtil.Alert("没有宝可梦被处理（可能是因为无法匹配到合法遭遇）。");
         }
+    }
+    internal static int SetAllRelearnMovesForBoxes(SaveFile sav)
+    {
+        int count = 0;
+        Span<ushort> suggested = stackalloc ushort[4];
+        Span<ushort> existing = stackalloc ushort[4];
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            var data = sav.GetBoxData(box);
+            for (int slot = 0; slot < data.Length; slot++)
+            {
+                int index = box * sav.BoxSlotCount + slot;
+                var pk = data[slot];
+                if (pk.Species == 0 || pk.Format < 6 || sav.IsBoxSlotOverwriteProtected(index))
+                    continue;
+
+                var analysis = new LegalityAnalysis(pk);
+                if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid)
+                    continue;
+                suggested.Clear();
+                analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
+                pk.GetRelearnMoves(existing);
+                if (suggested.SequenceEqual(existing))
+                    continue;
+
+                var candidate = pk.Clone();
+                candidate.SetRelearnMoves(suggested);
+                candidate.RefreshChecksum();
+                if (!FinalLegalityValidator.IsAccepted(candidate) || sav.IsBoxSlotOverwriteProtected(index))
+                    continue;
+                sav.SetBoxSlotAtIndex(candidate, box, slot);
+                count++;
+            }
+        }
+        return count;
     }
 }
