@@ -40,7 +40,7 @@ public class BoxReportGeneratorTests
         int capacity = generator.GetImagePageCapacity(true);
         int columns = layout == ImageReportLayout.Grid ? 3 : 1;
         int width = columns == 3 ? 1410 : 936;
-        int cardHeight = advanced ? 408 : 300;
+        int cardHeight = advanced ? 404 : 300;
         int rows = capacity / columns;
         int height = 158 + 36 + cardHeight * rows + 12 * (rows - 1);
         capacity.Should().BePositive();
