@@ -26,6 +26,30 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void GenerationStats_HiddenPowerAndHyperTrainingKeepRawValues()
+    {
+        var gb = new PK2 { Species = 25, DV16 = 0xABCD };
+        var hidden = GenerationSpecificStats.FromPokemon(gb)!;
+        hidden.HiddenPowerType.Should().Be("Electric");
+        hidden.HiddenPowerDamage.Should().Be(69);
+        GenerationSpecificStats.FromPokemon(new PK1())!.HiddenPowerType.Should().BeNull();
+
+        var pk = new PK7 { Species = 25, IV_HP = 0, IV_ATK = 1, IV_DEF = 2, IV_SPA = 3, IV_SPD = 4, IV_SPE = 5 };
+        ((IHyperTrain)pk).HT_HP = true;
+        ((IHyperTrain)pk).HT_SPA = true;
+        var stats = GenerationSpecificStats.FromPokemon(pk)!;
+        stats.HyperTraining.Should().Be("HP/SPA");
+        stats.EffectiveIVs.Should().Be("31/1/2/31/4/5");
+        stats.HiddenPowerDamage.Should().Be(60);
+        pk.IV_HP.Should().Be(0);
+        pk.IV_SPA.Should().Be(3);
+        stats.GetDisplayLines(2).Should().Contain("Hyper Training: HP/SPA");
+        stats.GetColumnValues().Should().HaveCount(GenerationSpecificStats.ColumnCount);
+        GenerationSpecificStats.FromPokemon(new PA8())!.HiddenPowerType.Should().BeNull();
+        GenerationSpecificStats.FromPokemon(new PB7())!.HiddenPowerType.Should().BeNull();
+    }
+
+    [Fact]
     public void GenerationFieldCapabilities_UsesNativeStorageMechanics()
     {
         foreach (var pk in new PKM[] { new PK1(), new PK2() })
@@ -266,7 +290,7 @@ public class BoxReportGeneratorTests
             var collector = new ReportDataCollector(2);
             var entries = input.Select(pk => collector.CollectPokemonData(pk, CreateBlankSave())).ToList();
             int extra = generator.GetGenerationImageHeight(entries);
-            extra.Should().Be(68);
+            extra.Should().Be(124);
             generator.GetImagePageCapacity(false, extra).Should().BeLessThan(generator.GetImagePageCapacity(false));
             var report = generator.GenerateReport(input, CreateBlankSave());
             report.FailedCount.Should().Be(0);

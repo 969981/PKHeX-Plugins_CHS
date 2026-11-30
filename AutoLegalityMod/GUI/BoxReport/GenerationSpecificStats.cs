@@ -5,9 +5,9 @@ using PKHeX.Core;
 namespace AutoModPlugins.GUI;
 
 /// <summary>Values in their native generation semantics, independent of modern IV/EV columns.</summary>
-public sealed class GenerationSpecificStats
+public sealed record GenerationSpecificStats
 {
-    public const int ColumnCount = 6;
+    public const int ColumnCount = 10;
     public string? DVs { get; init; }
     public string? StatExperience { get; init; }
     public string? Awakening { get; init; }
@@ -15,7 +15,46 @@ public sealed class GenerationSpecificStats
     public string? GanbaruRaw { get; init; }
     public string? EffortLevels { get; init; }
 
-    internal static GenerationSpecificStats? FromPokemon(PKM pk)
+    public string? HiddenPowerType { get; init; }
+    public int? HiddenPowerDamage { get; init; }
+    public string? HyperTraining { get; init; }
+    public string? EffectiveIVs { get; init; }
+
+    internal static GenerationSpecificStats? FromPokemon(PKM pk, string[]? typeNames = null)
+    {
+        var stats = CollectNative(pk);
+        // Classic IV/DV-derived Hidden Power, not the different PLA move mechanic.
+        if (pk.Format is >= 2 and <= 7 && pk is not PB7 &&
+            HiddenPower.TryGetTypeIndex(pk.HPType, out byte type))
+        {
+            stats = (stats ?? new()) with
+            {
+                HiddenPowerType = typeNames != null && type < typeNames.Length ? typeNames[type] : ((MoveType)type).ToString(),
+                HiddenPowerDamage = pk.HPPower,
+            };
+        }
+        // Only report active hyper-training mechanics; do not relabel the raw IVs.
+        if (pk is (PK7 or PB7 or PK8 or PB8 or PK9) && pk is IHyperTrain ht && ht.HyperTrainFlags != 0)
+        {
+            List<string> trained = [];
+            if (ht.HT_HP) trained.Add("HP");
+            if (ht.HT_ATK) trained.Add("ATK");
+            if (ht.HT_DEF) trained.Add("DEF");
+            if (ht.HT_SPA) trained.Add("SPA");
+            if (ht.HT_SPD) trained.Add("SPD");
+            if (ht.HT_SPE) trained.Add("SPE");
+            stats = (stats ?? new()) with
+            {
+                HyperTraining = string.Join("/", trained),
+                EffectiveIVs = $"{Effective(pk.IV_HP, ht.HT_HP)}/{Effective(pk.IV_ATK, ht.HT_ATK)}/{Effective(pk.IV_DEF, ht.HT_DEF)}/{Effective(pk.IV_SPA, ht.HT_SPA)}/{Effective(pk.IV_SPD, ht.HT_SPD)}/{Effective(pk.IV_SPE, ht.HT_SPE)}",
+            };
+        }
+        return stats;
+    }
+
+    private static int Effective(int raw, bool trained) => trained ? 31 : raw;
+
+    private static GenerationSpecificStats? CollectNative(PKM pk)
     {
         if (pk is GBPKM gb)
             return new()
@@ -42,13 +81,15 @@ public sealed class GenerationSpecificStats
 
     internal static string[] GetColumnLabels(int language) => language switch
     {
-        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级"],
-        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級"],
-        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels"],
+        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV"],
+        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV"],
+        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs"],
     };
 
     internal string[] GetColumnValues() => [DVs ?? "", StatExperience ?? "", Awakening ?? "",
-        CombatPower?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", GanbaruRaw ?? "", EffortLevels ?? ""];
+        CombatPower?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", GanbaruRaw ?? "", EffortLevels ?? "",
+        HiddenPowerType ?? "", HiddenPowerDamage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+        HyperTraining ?? "", EffectiveIVs ?? ""];
 
     internal IEnumerable<string> GetDisplayLines(int language)
     {
