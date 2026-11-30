@@ -1353,6 +1353,11 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         var source = generated.Created;
         var ht = Assert.IsAssignableFrom<IHyperTrain>(source);
         ht.HyperTrainFlags = 0;
+        // ALM may promote requested levels to 100 during generation. Set the
+        // fixture's level explicitly before exercising the independent HT path.
+        Assert.True(source.MetLevel <= level);
+        source.CurrentLevel = (byte)level;
+        source.ResetPartyStats();
         source.RefreshChecksum();
         var original = new LegalityAnalysis(source);
         Assert.True(original.Valid, original.Report());
