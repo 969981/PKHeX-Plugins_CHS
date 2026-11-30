@@ -1459,6 +1459,136 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K5 inventory version={version} allWater={water.Length} eligible={eligible.Length} excluded={water.Length - eligible.Length}");
     }
 
+    // CT-015K9: separate caught and current gender domains before
+    // widening evolved historical attributes. This is an audit, not a
+    // production evolution or gender-change implementation.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4EvolutionGenderDomainDiagnostics(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var pairs = new (ushort Caught, ushort Current)[]
+        {
+            (298, 183), // Azurill -> Marill
+            (361, 478), // Snorunt -> Froslass
+            (280, 475), // Ralts -> Gallade
+            (281, 475), // Kirlia -> Gallade
+            (415, 416), // Combee -> Vespiquen
+            (290, 292), // Nincada -> Shedinja (special evolution)
+        };
+        int totalSlots = 0, totalValid = 0, totalPreserved = 0, totalDerived = 0;
+        foreach (var (caught, current) in pairs)
+        {
+            var caughtInfo = PersonalTable.HGSS[caught];
+            var currentInfo = PersonalTable.HGSS[current];
+            Assert.NotEqual(caughtInfo.Gender, currentInfo.Gender);
+            var transition = new int[3, 3];
+            for (uint low = 0; low < 256; low++)
+            {
+                byte a = EntityGender.GetFromPIDAndRatio(low, caughtInfo.Gender);
+                byte b = EntityGender.GetFromPIDAndRatio(low, currentInfo.Gender);
+                Assert.InRange(a, (byte)0, (byte)2);
+                Assert.InRange(b, (byte)0, (byte)2);
+                transition[a, b]++;
+            }
+            Assert.Equal(256, transition.Cast<int>().Sum());
+            for (int a = 0; a < 3; a++)
+            for (int b = 0; b < 3; b++)
+                if (transition[a, b] != 0)
+                    output.WriteLine($"CT-015K9 pidDomain version={version} caught={caught} current={current} caughtRatio={caughtInfo.Gender} currentRatio={currentInfo.Gender} caughtGender={a} derivedGender={b} lowBytes={transition[a, b]}");
+
+            var all = EncounterMovesetGenerator.GenerateEncounters(
+                    new PK4 { Species = caught, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+                .Where(e => e.Version == version && e.Species == caught && e.Form == 0)
+                .Distinct().ToArray();
+            var ordinary = all.Where(e =>
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
+                caughtInfo.FormCount == 1 &&
+                (e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax &&
+                    !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) &&
+                    !(hgss ? MethodK.IsEncounterCheckApplicable(e.Type) : MethodJ.IsEncounterCheckApplicable(e.Type)) ||
+                 APILegality.IsOrdinaryGen4WaterAttributeSlot(e)))
+                .OrderBy(e => e.Location).ThenBy(e => e.SlotNumber).ToArray();
+            totalSlots += ordinary.Length;
+            int sampled = 0, invalidOriginal = 0, wrongOriginal = 0, valid = 0;
+            int equalGender = 0, changedGender = 0, preserveAccepted = 0, derivedAccepted = 0, bothAccepted = 0;
+            int preserveSameEncounter = 0, derivedSameEncounter = 0;
+            foreach (var enc in ordinary.Take(8))
+            {
+                for (uint i = 0; i < 32; i++)
+                {
+                    var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                    uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + caught);
+                    if (hgss)
+                        enc.SetRandomK(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                    else
+                        enc.SetRandomJ(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                    source.ResetPartyStats();
+                    source.RefreshChecksum();
+                    var original = new LegalityAnalysis(source);
+                    sampled++;
+                    if (!original.Valid)
+                    {
+                        invalidOriginal++;
+                        continue;
+                    }
+                    if (!Equals(original.EncounterOriginal, enc) || MethodFinder.Analyze(source).Type != PIDType.Method_1)
+                    {
+                        wrongOriginal++;
+                        continue;
+                    }
+                    valid++;
+                    byte derived = EntityGender.GetFromPIDAndRatio(source.PID, currentInfo.Gender);
+                    if (source.Gender == derived)
+                        equalGender++;
+                    else
+                        changedGender++;
+                    var before = source.Data.ToArray();
+                    (bool Valid, bool SameEncounter) Probe(byte gender)
+                    {
+                        var evolved = (PK4)source.Clone();
+                        evolved.Species = current;
+                        evolved.CurrentLevel = 100;
+                        evolved.Gender = gender;
+                        evolved.RefreshAbility((int)(source.PID & 1));
+                        evolved.Nickname = "ALMUT";
+                        evolved.IsNicknamed = true;
+                        evolved.ResetPartyStats();
+                        evolved.RefreshChecksum();
+                        var la = new LegalityAnalysis(evolved);
+                        return (la.Valid, la.Valid && Equals(la.EncounterOriginal, enc));
+                    }
+                    var preserve = Probe(source.Gender);
+                    var derive = source.Gender == derived ? preserve : Probe(derived);
+                    if (preserve.Valid) preserveAccepted++;
+                    if (derive.Valid) derivedAccepted++;
+                    if (preserve.Valid && derive.Valid) bothAccepted++;
+                    if (preserve.SameEncounter) preserveSameEncounter++;
+                    if (derive.SameEncounter) derivedSameEncounter++;
+                    Assert.Equal(before, source.Data.ToArray());
+                }
+            }
+            Assert.Equal(sampled, invalidOriginal + wrongOriginal + valid);
+            Assert.Equal(valid, equalGender + changedGender);
+            Assert.InRange(preserveSameEncounter, 0, preserveAccepted);
+            Assert.InRange(derivedSameEncounter, 0, derivedAccepted);
+            totalValid += valid;
+            totalPreserved += preserveSameEncounter;
+            totalDerived += derivedSameEncounter;
+            output.WriteLine($"CT-015K9 evolution version={version} caught={caught} current={current} slots={all.Length} ordinary={ordinary.Length} sampled={sampled} validSource={valid} invalidSource={invalidOriginal} wrongOriginal={wrongOriginal} equalGender={equalGender} changedGender={changedGender} preserveAccepted={preserveAccepted} derivedAccepted={derivedAccepted} bothAccepted={bothAccepted} preserveSameEncounter={preserveSameEncounter} derivedSameEncounter={derivedSameEncounter}");
+        }
+        output.WriteLine($"CT-015K9 summary version={version} pairs={pairs.Length} ordinarySlots={totalSlots} validSource={totalValid} preserveSameEncounter={totalPreserved} derivedSameEncounter={totalDerived}");
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
