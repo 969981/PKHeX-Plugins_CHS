@@ -2414,6 +2414,7 @@ public static class LivingDexFullSeriesTests
     [InlineData(SS, false, 3)]
     public static void Gen4SurfMethodJKPublicDispatch(GameVersion version, bool shiny, int mask)
     {
+        System.Console.WriteLine($"Gen4 surf public begin version={version} shiny={shiny} mask={mask}");
         using var settings = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
         ConfigureGeneration();
@@ -2441,9 +2442,11 @@ public static class LivingDexFullSeriesTests
             IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
             IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
         };
+        System.Console.WriteLine($"Gen4 surf public reference begin version={version} shiny={shiny} mask={mask} location={enc.Location} slot={enc.SlotNumber}");
         var reference = shiny
             ? APILegality.TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
             : APILegality.TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, sav, target, out _, out _);
+        System.Console.WriteLine($"Gen4 surf public reference end version={version} shiny={shiny} mask={mask} found={reference is not null}");
         reference.Should().NotBeNull();
         string name = "Tentacool";
         string text = $"{name} (M)\nLevel: 100\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
@@ -2451,16 +2454,16 @@ public static class LivingDexFullSeriesTests
         PKM result;
         LegalizationResult status;
         var audit = new System.Collections.Generic.List<string>();
-        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        APILegality.Gen4ShinyDispatchAudit.Value = line => { audit.Add(line); System.Console.WriteLine(line); };
         try
         {
+            System.Console.WriteLine($"Gen4 surf public dispatch begin version={version} shiny={shiny} mask={mask}");
             result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally
         {
             APILegality.Gen4ShinyDispatchAudit.Value = null;
-            foreach (var line in audit)
-                System.Console.WriteLine(line);
+            System.Console.WriteLine($"Gen4 surf public dispatch end version={version} shiny={shiny} mask={mask}");
         }
         status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
         result.Should().BeOfType<PK4>();
