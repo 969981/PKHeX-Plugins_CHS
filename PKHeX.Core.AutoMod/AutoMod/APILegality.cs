@@ -1780,6 +1780,56 @@ public static class APILegality
         return new Gen4ShinyRawIndex(xor, ivs, scores);
     }
 
+    // Research-only bounded nonshiny solver. Exact first, then one lowered
+    // target-31 stat in ascending deficit order. Any accepted result is
+    // optimal by perfect-count then sum; a miss is not a proof of no solution.
+    internal static PK4? TryGenerateGen4StaticMethod1BestNonshiny(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterStatic4 enc || enc.IsEgg || enc.IsRoaming ||
+            enc.FatefulEncounter || enc.Species == (ushort)Species.Pichu ||
+            enc.Shiny == Shiny.Always || enc.Nature != Nature.Random ||
+            trainer.Generation != 4 || PersonalTable.HGSS[enc.Species].Gender != 255 ||
+            criteria.Shiny != Shiny.Never || !criteria.IsSpecifiedNature() ||
+            criteria.IV_HP != 31 || criteria.IV_DEF != 31 ||
+            criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31))
+            return null;
+        CheckSearchBudget();
+        patterns++;
+        var exact = TryGenerateGen4StaticMethod1Exact(enc, trainer, criteria, out int count);
+        searched += count;
+        if (exact is not null)
+            return exact;
+
+        for (int deficit = 1; deficit <= 31; deficit++)
+        {
+            sbyte iv = (sbyte)(31 - deficit);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                    continue;
+                CheckSearchBudget();
+                var request = stat switch
+                {
+                    0 => criteria with { IV_HP = iv },
+                    1 => criteria with { IV_ATK = iv },
+                    2 => criteria with { IV_DEF = iv },
+                    3 => criteria with { IV_SPE = iv },
+                    4 => criteria with { IV_SPA = iv },
+                    _ => criteria with { IV_SPD = iv },
+                };
+                patterns++;
+                var result = TryGenerateGen4StaticMethod1Exact(enc, trainer, request, out count);
+                searched += count;
+                if (result is not null)
+                    return result;
+            }
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();

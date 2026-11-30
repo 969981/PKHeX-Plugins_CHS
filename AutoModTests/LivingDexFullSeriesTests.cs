@@ -1725,6 +1725,64 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4StaticMethod1BestNonshinyAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        var trainer = new SimpleTrainerInfo(HG) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+        int[][] expected =
+        [
+            [1464,1463,1464,1464,1464,1465,1722,1465,1463,1464,1722,1465,1465,1465,1465,1722,1465,1463,1464,1464,1722,1465,1465,1465,1464],
+            [1178,1178,1176,1177,1435,1178,1178,1177,1178,1178,1178,1176,1177,1178,1177,1175,1175,1177,1177,1178,1435,1177,1178,1177,1435],
+            [1175,1178,1174,1178,1178,1435,1178,1177,1177,1178,1174,1178,1176,1178,1435,1178,1178,1178,1178,1178,1178,1175,1176,1178,1177],
+            [891,891,890,891,1148,891,890,891,891,889,891,890,890,890,889,887,891,889,890,891,888,891,890,890,1148],
+        ];
+        int total = 0, maxPatterns = 0, maxStates = 0;
+        var watch = Stopwatch.StartNew();
+        for (int mask = 0; mask < 4; mask++)
+        for (int n = 0; n < 25; n++)
+        {
+            var request = EncounterCriteria.Unrestricted with
+            {
+                Shiny = Shiny.Never, Nature = (Nature)n,
+                IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+            };
+            var candidate = APILegality.TryGenerateGen4StaticMethod1BestNonshiny(enc, trainer, request, out int patterns, out int searched);
+            candidate.Should().NotBeNull($"mask {mask} nature {(Nature)n}");
+            var pk = candidate!;
+            pk.ID32.Should().Be(trainer.ID32);
+            pk.IsShiny.Should().BeFalse();
+            pk.Gender.Should().Be(2);
+            pk.Nature.Should().Be((Nature)n);
+            if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+            if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+            var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+            (ivs.Count(x => x == 31) * 256 + ivs.Sum()).Should().Be(expected[mask][n]);
+            MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+            var la = new LegalityAnalysis(pk);
+            la.Valid.Should().BeTrue(la.Report());
+            la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Location.Should().Be(199);
+            patterns.Should().BeInRange(1, mask == 0 ? 187 : mask == 3 ? 125 : 156);
+            searched.Should().BeInRange(1, patterns * 6);
+            maxPatterns = System.Math.Max(maxPatterns, patterns);
+            maxStates = System.Math.Max(maxStates, searched);
+            total++;
+            System.Console.WriteLine($"Gen4 Method1 best nonshiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected[mask][n]} patterns={patterns} states={searched}");
+        }
+        total.Should().Be(100);
+        System.Console.WriteLine($"Gen4 Method1 best nonshiny total={total} maxPatterns={maxPatterns} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+        var invalid = EncounterCriteria.Unrestricted with { Shiny = Shiny.Always, Nature = Nature.Modest,
+            IV_HP = 31, IV_ATK = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31, IV_SPE = 31 };
+        APILegality.TryGenerateGen4StaticMethod1BestNonshiny(enc, trainer, invalid, out int rejected, out int rejectedStates).Should().BeNull();
+        rejected.Should().Be(0);
+        rejectedStates.Should().Be(0);
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();
