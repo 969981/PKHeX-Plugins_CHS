@@ -618,6 +618,137 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K3 total version={version} searchedSpecies=493 nativeSlots={slots.Count} nativeSpecies={slots.Select(e => e.Species).Distinct().Count()} groups={eligible} verified={verified} noFixture={noFixture} reverseMiss={misses}");
     }
 
+    // CT-015K4: distinguish native object counts from projected slot keys,
+    // and identify actual unsupported RNG shapes before widening dispatch.
+    [Theory]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void Gen4HGSSWaterSlotProjectionDiagnostics(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = new HashSet<EncounterSlot4>();
+        for (ushort species = 1; species <= 493; species++)
+        {
+            var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+            foreach (var enc in EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                         .OfType<EncounterSlot4>())
+                if (enc.Version == version && enc.Species == species && enc.Form == 0)
+                    slots.Add(enc);
+        }
+        foreach (var type in new[] { SlotType4.Grass, SlotType4.Surf, SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+        {
+            var all = slots.Where(e => e.Type == type).ToArray();
+            var groups = all.GroupBy(e => (e.Species, e.Location, e.SlotNumber, e.LevelMin, e.LevelMax,
+                e.FixedBall, e.IsRerollMinimum31, e.Parent.IsCoronetFeebasArea)).ToArray();
+            Assert.Equal(all.Length, groups.Sum(g => g.Count()));
+            output.WriteLine($"CT-015K4 projection version={version} type={type} objects={all.Length} keys={groups.Length} duplicateObjects={all.Length - groups.Length}");
+            foreach (var shape in all.GroupBy(e => (Random: MethodK.IsLevelRand(e), Activation: MethodK.IsEncounterCheckApplicable(e.Type),
+                         FixedLevel: e.LevelMin == e.LevelMax, e.FixedBall, e.IsRerollMinimum31)))
+            {
+                var k = shape.Key;
+                output.WriteLine($"CT-015K4 shape version={version} type={type} random={k.Random} activation={k.Activation} fixedLevel={k.FixedLevel} fixedBall={k.FixedBall} reroll={k.IsRerollMinimum31} objects={shape.Count()} species={shape.Select(e => e.Species).Distinct().Count()}");
+            }
+            foreach (var g in groups.Where(g => g.Count() > 1).OrderByDescending(g => g.Count()).Take(8))
+                output.WriteLine($"CT-015K4 projectedDuplicate version={version} type={type} species={g.Key.Species} location={g.Key.Location} slot={g.Key.SlotNumber} min={g.Key.LevelMin} max={g.Key.LevelMax} objects={g.Count()}");
+        }
+        Assert.NotEmpty(slots);
+    }
+
+    // The two missing species/type/version groups in CT-015K3 are
+    // native D/P Gengar. Exhaust a wider but bounded forward sample;
+    // log candidate validity and actual matched encounter independently.
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    public void Gen4GengarNativeGrassFixtureGapDiagnostics(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var slots = EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = 94, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+            .Where(e => e.Species == 94 && e.Version == version && e.Type == SlotType4.Grass && e.Form == 0)
+            .Distinct().ToArray();
+        Assert.NotEmpty(slots);
+        int total = 0, invalid = 0, wrongEncounter = 0, wrongMethod = 0, exact = 0, misses = 0;
+        foreach (var enc in slots)
+        {
+            var pi = PersonalTable.HGSS[enc.Species];
+            int[] counts = new int[5];
+            var reasons = new Dictionary<string, int>();
+            for (uint i = 0; i < 64; i++)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var la = new LegalityAnalysis(source);
+                var method = MethodFinder.Analyze(source).Type;
+                total++;
+                if (!la.Valid)
+                {
+                    invalid++;
+                    counts[0]++;
+                    if (counts[0] == 1)
+                        output.WriteLine($"CT-015K4 gengarInvalid version={version} location={enc.Location} slot={enc.SlotNumber} report={la.Report().Replace("\\r", " ").Replace("\\n", " ")}");
+                    continue;
+                }
+                if (!Equals(la.EncounterOriginal, enc))
+                {
+                    wrongEncounter++;
+                    counts[1]++;
+                    string key = la.EncounterOriginal is EncounterSlot4 actual
+                        ? $"{actual.Species}/{actual.Location}/{actual.SlotNumber}/{actual.Type}/{actual.LevelMin}-{actual.LevelMax}"
+                        : la.EncounterOriginal.GetType().Name;
+                    reasons[key] = reasons.GetValueOrDefault(key) + 1;
+                    continue;
+                }
+                if (method != PIDType.Method_1)
+                {
+                    wrongMethod++;
+                    counts[2]++;
+                    continue;
+                }
+                var request = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = source.IsShiny ? Shiny.Always : Shiny.Never, Nature = source.Nature,
+                    Gender = (Gender)source.Gender,
+                    Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK, IV_DEF = (sbyte)source.IV_DEF,
+                    IV_SPE = (sbyte)source.IV_SPE, IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+                };
+                var before = source.Data.ToArray();
+                var result = APILegality.TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out int searched, source);
+                Assert.InRange(searched, 0, 6);
+                Assert.Equal(before, source.Data.ToArray());
+                if (result is null)
+                {
+                    misses++;
+                    counts[4]++;
+                    continue;
+                }
+                Assert.Equal(source.IV32, result.IV32);
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(enc, final.EncounterOriginal);
+                exact++;
+                counts[3]++;
+            }
+            Assert.Equal(64, counts.Sum());
+            output.WriteLine($"CT-015K4 gengarSlot version={version} location={enc.Location} slot={enc.SlotNumber} min={enc.LevelMin} max={enc.LevelMax} invalid={counts[0]} wrongEncounter={counts[1]} wrongMethod={counts[2]} verified={counts[3]} reverseMiss={counts[4]}");
+            foreach (var reason in reasons.OrderByDescending(x => x.Value).Take(8))
+                output.WriteLine($"CT-015K4 gengarMatched version={version} expectedLocation={enc.Location} expectedSlot={enc.SlotNumber} actual={reason.Key} count={reason.Value}");
+        }
+        Assert.Equal(slots.Length * 64, total);
+        Assert.Equal(total, invalid + wrongEncounter + wrongMethod + exact + misses);
+        output.WriteLine($"CT-015K4 gengarTotal version={version} slots={slots.Length} samples={total} invalid={invalid} wrongEncounter={wrongEncounter} wrongMethod={wrongMethod} verified={exact} reverseMiss={misses}");
+    }
+
     // CT-015J research: verify source-preserving exact reversal beyond
     // the existing public pilot allowlists, without changing dispatch.
     [Theory]
