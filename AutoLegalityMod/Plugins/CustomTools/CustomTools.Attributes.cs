@@ -66,9 +66,79 @@ public partial class CustomTools
             source => GetShinyCandidate(source, shiny, mode.Value));
     }
 
+    // Gen5 ordinary wild PID correlations are independent of IVs and nature.
+    // Enumerate gender bytes and shiny XOR values, keeping the ability slot
+    // (PID bit 16) and wild trainer parity (PID bits 0/31) unchanged.
+    internal static PKM? GetNativeGen5AttributeCandidate(PKM source, bool shiny, Nature nature, int gender)
+    {
+        if (source is not PK5 || source.Generation != 5 || source.IsEgg || source.FatefulEncounter ||
+            (uint)nature >= 25 || (uint)gender > 2 || source.AbilityNumber is not (1 or 2) ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            original.EncounterOriginal is not (EncounterSlot5 { IsHiddenGrotto: false } or EncounterStatic5 { IsWildCorrelationPID: true }) ||
+            original.EncounterOriginal.Species != source.Species || original.EncounterOriginal.Form != source.Form)
+            return null;
+        uint xor = (uint)(source.TID16 ^ source.SID16);
+        uint ability = (source.PID >> 16) & 1;
+        uint oldLow = source.PID & 0xFFFF;
+        uint oldHigh = source.PID >> 16;
+        for (uint offset = 0; offset < 256; offset++)
+        {
+            uint low = (oldLow & 0xFF00) | ((oldLow + offset) & 0xFF);
+            if (EntityGender.GetFromPIDAndRatio(low, source.PersonalInfo.Gender) != gender)
+                continue;
+            uint high = (oldHigh & 0x7FFEu) | ability | (((xor ^ low) & 1) << 15);
+            if (shiny)
+            {
+                // For fixed low16 and shiny XOR, the high16 is determined.
+                for (uint sx = 0; sx < 8; sx++)
+                {
+                    uint shinyHigh = low ^ xor ^ sx;
+                    if ((shinyHigh & 1) != ability || ((shinyHigh ^ high) & 0x8000) != 0)
+                        continue;
+                    var result = Check((shinyHigh << 16) | low);
+                    if (result is not null)
+                        return result;
+                }
+            }
+            else
+            {
+                uint pid = (high << 16) | low;
+                if (ShinyUtil.GetIsShiny3(source.ID32, pid))
+                    pid ^= 0x10000000;
+                var result = Check(pid);
+                if (result is not null)
+                    return result;
+            }
+        }
+        return null;
+
+        PKM? Check(uint pid)
+        {
+            if (MonochromeRNG.GetBitXor(source, pid) != 0)
+                return null;
+            var pk = source.Clone();
+            pk.PID = pid;
+            pk.Gender = (byte)gender;
+            pk.Nature = nature;
+            pk.ResetPartyStats();
+            pk.RefreshChecksum();
+            if (pk.IsShiny != shiny || pk.Nature != nature || pk.Gender != gender ||
+                pk.AbilityNumber != source.AbilityNumber || pk.Ability != source.Ability ||
+                pk.ID32 != source.ID32 || pk.Form != source.Form || !HasSameIVs(source, pk))
+                return null;
+            var final = new LegalityAnalysis(pk);
+            return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? pk : null;
+        }
+    }
+
     internal static PKM? GetHistoricalAttributeCandidate(PKM source, bool shiny, Nature nature,
         int gender, HistoricalAttributeMode mode = HistoricalAttributeMode.Exact)
     {
+        if (source is PK5)
+            return GetNativeGen5AttributeCandidate(source, shiny, nature, gender);
         if (source is not (PK3 or PK4) || source.IsEgg || source.FatefulEncounter ||
             source.Generation != source.Format ||
             (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
@@ -97,7 +167,7 @@ public partial class CustomTools
         if (source.IsShiny == shiny || source.IsEgg || source.FatefulEncounter ||
             source.Generation != source.Format || source is IHomeTrack { Tracker: not 0 })
             return null;
-        if (source is PK3 or PK4)
+        if (source is PK3 or PK4 or PK5)
             return GetHistoricalAttributeCandidate(source, shiny, source.Nature, source.Gender, mode);
         // Modern PID high-half edit only. Correlated raids, fixed shiny
         // encounters and other unsupported cases must pass the original
