@@ -366,10 +366,13 @@ public partial class BoxReportGenerator
 
         if (_options.IncludeGameSpecific)
         {
-            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || (entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax) || entry.IsAlpha || (entry.HasScale || entry.Scale > 0) || entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0;
+            var hasGameSpecific = entry.GenerationStats != null || !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || (entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax) || entry.IsAlpha || (entry.HasScale || entry.Scale > 0) || entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
                 sb.AppendLine(CreateDocxSectionHeading(text.GameSpecific));
+                if (entry.GenerationStats is { } generationStats)
+                    foreach (var line in generationStats.GetDisplayLines(_languageId))
+                        sb.AppendLine(CreateDocxParagraph(line));
 
                 // Size/Scale info
                 if ((entry.HasScale || entry.Scale > 0))

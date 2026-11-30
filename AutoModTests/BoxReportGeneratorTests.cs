@@ -26,6 +26,31 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void GenerationStats_CollectsLegacyDvsAwakeningAndEffectiveGanbaru()
+    {
+        var gb = new PK2 { Species = 25, DV16 = 0xABCD, EV_HP = 65535, EV_ATK = 12345, EV_SPC = 45678 };
+        var legacy = GenerationSpecificStats.FromPokemon(gb)!;
+        legacy.DVs.Should().Be("5/10/11/13/12");
+        legacy.StatExperience.Should().Be("65535/12345/0/45678/0");
+
+        var lgpe = new PB7 { Species = 25 };
+        var av = (IAwakened)lgpe;
+        av.AV_HP = 200; av.AV_ATK = 1; av.AV_DEF = 2; av.AV_SPA = 3; av.AV_SPD = 4; av.AV_SPE = 5;
+        ((ICombatPower)lgpe).Stat_CP = 1234;
+        var awakened = GenerationSpecificStats.FromPokemon(lgpe)!;
+        awakened.Awakening.Should().Be("200/1/2/3/4/5");
+        awakened.CombatPower.Should().Be(1234);
+
+        var pla = new PA8 { Species = 25, IV_HP = 31, IV_ATK = 26, IV_DEF = 20, IV_SPA = 19, IV_SPD = 0, IV_SPE = 31 };
+        var gv = (IGanbaru)pla;
+        gv.GV_HP = 7; gv.GV_ATK = 3; gv.GV_DEF = 2; gv.GV_SPA = 1; gv.GV_SPD = 0; gv.GV_SPE = 1;
+        var effort = GenerationSpecificStats.FromPokemon(pla)!;
+        effort.GanbaruRaw.Should().Be("7/3/2/1/0/1");
+        effort.EffortLevels.Should().Be("10/5/3/1/0/4");
+        GenerationSpecificStats.FromPokemon(new PK9()).Should().BeNull();
+    }
+
+    [Fact]
     public void Collector_NormalizeReportText_RemovesOnlyInvalidScalars()
     {
         const string valid = "宝可梦 Pokémon ポケモン 🐱";
@@ -98,6 +123,9 @@ public class BoxReportGeneratorTests
                 try { collector.CollectPokemonData(pk, CreateBlankSave()); }
                 catch (Exception ex) { throw new InvalidOperationException($"Collection failed for {pk.GetType().Name}", ex); }
             }
+            ((IAwakened)input[7]).AV_HP = 200;
+            ((ICombatPower)input[7]).Stat_CP = 1234;
+            ((IGanbaru)input[10]).GV_HP = 7;
             var modern = (PK9)input[^1];
             modern.TeraTypeOriginal = MoveType.Normal;
             modern.TeraTypeOverride = (MoveType)TeraTypeUtil.Stellar;
@@ -116,18 +144,22 @@ public class BoxReportGeneratorTests
             report.GeneratedFiles.Should().HaveCount(4);
             var md = File.ReadAllText(report.GeneratedFiles.Single(p => p.EndsWith(".md")));
             md.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            md.Should().Contain("DV (HP/ATK/DEF/SPC/SPE)").And.Contain("AV").And.Contain("CP: 1234").And.Contain("GV (raw)").And.Contain("Effort levels");
             using var zip = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".docx")));
             using var document = zip.GetEntry("word/document.xml")!.Open();
             var xml = XDocument.Load(document);
             var text = string.Concat(xml.Descendants().Where(e => e.Name.LocalName == "t").Select(e => e.Value));
             text.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            text.Should().Contain("CP: 1234").And.Contain("GV (raw)");
             using var excel = ZipFile.OpenRead(report.GeneratedFiles.Single(p => p.EndsWith(".xlsx")));
             using var strings = excel.GetEntry("xl/sharedStrings.xml")!.Open();
             var shared = XDocument.Load(strings).Root!.Value;
             shared.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            shared.Should().Contain("1234").And.Contain("200/0/0/0/0/0").And.Contain("Effort levels");
             using var pdf = UglyToad.PdfPig.PdfDocument.Open(report.GeneratedFiles.Single(p => p.EndsWith(".pdf")));
             var pdfText = string.Join(" ", pdf.GetPages().Select(page => UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor.ContentOrderTextExtractor.GetText(page)));
             pdfText.Should().Contain("Stellar").And.Contain("12345678901234567890");
+            pdfText.Should().Contain("CP: 1234").And.Contain("GV (raw)");
         }
         finally { directory.Delete(true); }
     }

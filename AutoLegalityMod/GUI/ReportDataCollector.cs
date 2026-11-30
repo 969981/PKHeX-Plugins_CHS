@@ -205,6 +205,7 @@ public class ReportDataCollector
 
         // Game-specific data
         CollectGameSpecificData(pk, entry);
+        entry.GenerationStats = GenerationSpecificStats.FromPokemon(pk);
 
         // Ribbons
         CollectRibbonData(pk, entry, needs.RibbonIcons);

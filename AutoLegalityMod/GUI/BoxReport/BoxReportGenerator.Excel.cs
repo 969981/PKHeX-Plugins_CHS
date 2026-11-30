@@ -138,6 +138,9 @@ public partial class BoxReportGenerator
             headerList.AddRange([text.EncounterName, text.EncounterType]);
         if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
             headerList.Add(text.ExpandDetailedReport);
+        bool generationColumns = _options.IncludeGameSpecific && entries.Any(e => e.GenerationStats != null);
+        if (generationColumns)
+            headerList.AddRange(GenerationSpecificStats.GetColumnLabels(_languageId));
         var headers = headerList.ToArray();
 
         // Worksheet child order follows the SpreadsheetML schema: views and row defaults precede columns.
@@ -286,6 +289,12 @@ public partial class BoxReportGenerator
             }
             if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
                 AppendStrCell(sb, row, ref c, sst, e.LegalityReportVerbose, ExcelStyleWrap);
+            if (generationColumns)
+            {
+                var values = e.GenerationStats?.GetColumnValues();
+                for (int i = 0; i < GenerationSpecificStats.ColumnCount; i++)
+                    AppendStrCell(sb, row, ref c, sst, values?[i] ?? "", ExcelStyleWrap);
+            }
 
             sb.AppendLine("</row>");
             writer.Write(sb);
