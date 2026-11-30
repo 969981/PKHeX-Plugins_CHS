@@ -1235,6 +1235,42 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
     }
 
     [Fact]
+    public static void WildShinyHiddenPowerPartitionsPreserveOrderedDomains()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        long total = 0, scanned = 0, baseline = 0;
+        foreach (uint xor in new uint[] { 0, 65535, 12345 ^ 54321 })
+        {
+            var rows = APILegality.BuildGen4GrassShinyIndexRows(xor);
+            foreach (var row in rows)
+            {
+                var partitions = APILegality.PartitionGen4ShinyRowByHiddenPower(row);
+                partitions.Length.Should().Be(16);
+                partitions.Sum(x => x.Length).Should().Be(row.Length);
+                for (int hp = 0; hp < 16; hp++)
+                {
+                    int type = hp;
+                    var expected = row.Where(iv => HiddenPower.GetType(iv) == type).ToArray();
+                    partitions[hp].Should().Equal(expected);
+                    foreach (uint zeroMask in new uint[] { 0, 31u << 5, 31u << 15, (31u << 5) | (31u << 15) })
+                    {
+                        partitions[hp].Where(iv => (iv & zeroMask) == 0).Should()
+                            .Equal(row.Where(iv => (iv & zeroMask) == 0 && HiddenPower.GetType(iv) == type));
+                    }
+                    scanned += partitions[hp].Length;
+                    baseline += row.Length;
+                }
+                total += row.Length;
+            }
+        }
+        scanned.Should().Be(total);
+        baseline.Should().Be(total * 16);
+        Console.WriteLine($"Gen4 shiny HP partitions rows=75 vectors={total} baselineFullScans={baseline} partitionFullScans={scanned} extraVectorBytes={total * sizeof(uint)}");
+    }
+
+    [Fact]
     public static void WildShinyAllHiddenPowerNativeOptimumAudit()
     {
         using var settings = APILegality.EnterSettingsScope();

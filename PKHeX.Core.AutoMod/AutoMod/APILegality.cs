@@ -2292,7 +2292,46 @@ public static class APILegality
     // Unlike the static optimum index, retain every distinct IV vector:
     // the best raw vector can fail a particular wild encounter frame.
     // No PKM, encounter, trainer object, or legality result is cached.
-    private sealed record Gen4GrassShinyIndex(uint IdentityXor, uint[][] ByNature);
+    private sealed record Gen4GrassShinyIndex(uint IdentityXor, uint[][] ByNature)
+    {
+        // Publish complete, immutable partitions only on first use of a
+        // nature with an explicit HP request. No-HP lookups allocate nothing.
+        private readonly uint[][]?[] byNatureAndHP = new uint[25][][];
+
+        public uint[] GetRow(EncounterCriteria criteria)
+        {
+            int nature = (int)criteria.Nature;
+            if (!criteria.IsSpecifiedHiddenPower() || (uint)criteria.HiddenPowerType >= 16)
+                return ByNature[nature];
+            var partitions = Volatile.Read(ref byNatureAndHP[nature]);
+            if (partitions is null)
+            {
+                var built = PartitionGen4ShinyRowByHiddenPower(ByNature[nature]);
+                partitions = Interlocked.CompareExchange(ref byNatureAndHP[nature], built, null) ?? built;
+            }
+            return partitions[criteria.HiddenPowerType];
+        }
+    }
+
+    internal static uint[][] PartitionGen4ShinyRowByHiddenPower(uint[] sortedRow)
+    {
+        Span<int> counts = stackalloc int[16];
+        counts.Clear();
+        CheckSearchBudget();
+        foreach (uint iv in sortedRow)
+            counts[HiddenPower.GetType(iv)]++;
+        var partitions = new uint[16][];
+        for (int type = 0; type < partitions.Length; type++)
+            partitions[type] = counts[type] == 0 ? Array.Empty<uint>() : new uint[counts[type]];
+        counts.Clear();
+        foreach (uint iv in sortedRow)
+        {
+            int type = HiddenPower.GetType(iv);
+            partitions[type][counts[type]++] = iv;
+        }
+        CheckSearchBudget();
+        return partitions;
+    }
     private const int Gen4WildShinyCacheCapacity = 3;
     private static readonly object Gen4WildShinyCacheGate = new();
     // Most recently accessed first. Cached rows are immutable after build.
@@ -2456,7 +2495,7 @@ public static class APILegality
 
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
         var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
-        foreach (uint iv in index.ByNature[(int)criteria.Nature])
+        foreach (uint iv in index.GetRow(criteria))
         {
             if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
                 criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
@@ -2614,7 +2653,7 @@ public static class APILegality
         var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
 
         var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
-        foreach (uint iv in index.ByNature[(int)criteria.Nature])
+        foreach (uint iv in index.GetRow(criteria))
         {
             if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
                 criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
