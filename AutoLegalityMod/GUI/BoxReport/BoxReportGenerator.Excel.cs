@@ -75,8 +75,10 @@ public partial class BoxReportGenerator
                     imgStream.Write(imageCache.Media[i]);
                 }
 
-                WriteEntry(archive, "xl/drawings/drawing1.xml", GenerateExcelDrawing(images));
-                WriteEntry(archive, "xl/drawings/_rels/drawing1.xml.rels", GenerateExcelDrawingRels(images));
+                using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))
+                    WriteExcelDrawing(writer, images);
+                using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open(), Encoding.UTF8))
+                    WriteExcelDrawingRels(writer, images);
 
                 // sheet1 rels for drawing
                 WriteEntry(archive, "xl/worksheets/_rels/sheet1.xml.rels", GetExcelSheet1Rels());
@@ -518,30 +520,27 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static string GenerateExcelDrawingRels(Dictionary<int, int> images)
+    private static void WriteExcelDrawingRels(TextWriter writer, Dictionary<int, int> images)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-        sb.AppendLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+        writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
         int idx = 1;
         foreach (var kvp in images)
         {
-            sb.AppendLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{kvp.Value}.png"/>""");
+            writer.WriteLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{kvp.Value}.png"/>""");
             idx++;
         }
-        sb.AppendLine("""</Relationships>""");
-        return sb.ToString();
+        writer.WriteLine("""</Relationships>""");
     }
 
     /// <summary>
     /// Generates an Excel drawing XML that places sprite images in the dedicated image column (col 0) of each data row.
     /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的专用图片列。
     /// </summary>
-    private static string GenerateExcelDrawing(Dictionary<int, int> images)
+    private static void WriteExcelDrawing(TextWriter writer, Dictionary<int, int> images)
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
-        sb.AppendLine("""<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
+        writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
+        writer.WriteLine("""<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
 
         int imgIdx = 1;
         foreach (var kvp in images)
@@ -552,7 +551,7 @@ public partial class BoxReportGenerator
             // EMUs: sprite ≈ 68x56 pixels, 1 px = 9525 EMU
             long cx = 68 * 9525;
             long cy = 56 * 9525;
-            sb.AppendLine($"""
+            writer.WriteLine($"""
   <xdr:twoCellAnchor editAs="oneCell">
     <xdr:from><xdr:col>0</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>{excelRow}</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from>
     <xdr:to><xdr:col>0</xdr:col><xdr:colOff>{19050 + cx}</xdr:colOff><xdr:row>{excelRow}</xdr:row><xdr:rowOff>{19050 + cy}</xdr:rowOff></xdr:to>
@@ -576,8 +575,7 @@ public partial class BoxReportGenerator
             imgIdx++;
         }
 
-        sb.AppendLine("</xdr:wsDr>");
-        return sb.ToString();
+        writer.WriteLine("</xdr:wsDr>");
     }
 
     #endregion
