@@ -2322,7 +2322,7 @@ public static class APILegality
             template ??= nativeSource ?? enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
             var pk = (PK4)template.Clone();
             pk.PID = pid;
-            pk.IV32 = iv32;
+            pk.IV32 = nativeSource is null ? iv32 : (nativeSource.IV32 & 0xC0000000u) | iv32;
             pk.Gender = gender;
             pk.RefreshAbility(ability);
             if (nativeSource is null)
