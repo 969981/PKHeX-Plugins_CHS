@@ -636,6 +636,7 @@ public static class APILegality
             // helper performs the full request and encounter eligibility checks.
             bool bestGen4Shiny = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() && set.Shiny &&
+                regen.Extra.ShinyType == Shiny.Always &&
                 enc is EncounterStatic4 { Species: 150 or 250 or 480 or 482 } &&
                 requestedCriteria.IsSpecifiedIVsAll() &&
                 requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
@@ -785,7 +786,7 @@ public static class APILegality
 
                 var la = new LegalityAnalysis(pk);
                 if (optimizedGen4 is not null && Gen4ShinyDispatchAudit.Value is { } after)
-                    after($"Gen4 dispatch final valid={la.Valid} pid={pk.PID:X8} iv={(pk as PK4)?.IV32:X8} shiny={pk.IsShiny} sameID={pk.ID32 == optimizedID} match={la.EncounterOriginal} report={la.Report()}");
+                    after($"Gen4 dispatch final valid={la.Valid} pid={pk.PID:X8} iv={(pk as PK4)?.IV32:X8} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} match={la.EncounterOriginal} report={la.Report()}");
                 // The native strict route must preserve exact IVs and source
                 // attribution even after the common edit pipeline.
                 if (exactAntiX && (pk is not PK3 exactPk || exactPk.IsShiny ||
@@ -799,7 +800,7 @@ public static class APILegality
                     optimizedPK.OriginalTrainerGender != tr.Gender ||
                     la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
                     continue; // retry using the old path if shared edits changed the candidate
-                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || !optimized4.IsShiny ||
+                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || !optimized4.IsShiny || optimized4.Gender != 2 ||
                     optimized4.PID != optimizedPID || (optimized4.IV32 & 0x3FFFFFFF) != optimizedIV ||
                     optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
                     MethodFinder.Analyze(optimized4).Type != PIDType.Method_1 ||
@@ -2387,9 +2388,15 @@ public static class APILegality
                     : originLanguage);
         var pidiv = MethodFinder.Analyze(pk);
 
+        byte verifiedGender = pk.Gender;
         if (!preserveGen4Correlation)
             pk.SetPINGA(set, pidiv.Type, set.HiddenPowerType, enc);
         pk.SetSpeciesLevel(set, set.Form, enc, language);
+        if (preserveGen4Correlation)
+        {
+            Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 dispatch species edit gender={pk.Gender} verified={verifiedGender}");
+            pk.Gender = verifiedGender;
+        }
 
         pk.SetDateLocks(enc);
         pk.SetHeldItem(set);
@@ -2409,8 +2416,16 @@ public static class APILegality
         pk.SetHyperTrainingFlags(set, enc, criteria);
         pk.SetEncryptionConstant(enc);
         if (!preserveGen4Correlation)
+        {
             pk.SetShinyBoolean(set.Shiny, enc, regen.Extra.ShinyType, pidiv.Type, criteria);
-        pk.FixGender(set);
+            pk.FixGender(set);
+        }
+        else
+        {
+            // This pilot only accepts already verified genderless static
+            // encounters. Generic gender repair must not rewrite them.
+            pk.Gender = verifiedGender;
+        }
 
         // Final tweaks
         pk.SetGimmicks(set);

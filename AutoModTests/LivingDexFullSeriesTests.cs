@@ -1711,6 +1711,8 @@ public static class LivingDexFullSeriesTests
         pk.ID32.Should().Be(sav.ID32);
         pk.Nature.Should().Be(Nature.Modest);
         pk.IsShiny.Should().BeTrue();
+        pk.Gender.Should().Be(2);
+        audit.Any(line => line.Contains("Gen4 dispatch final valid=True") && line.Contains("gender=2") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must pass final legality");
         if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
         if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
         var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
