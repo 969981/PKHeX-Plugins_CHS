@@ -1012,6 +1012,44 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(GameVersion.D)]
+    [InlineData(GameVersion.P)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    [InlineData(GameVersion.SS)]
+    public void NativeSurfFullShinyDomainMatchesIndependentOracle(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = 72, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+            .First(e => e.Version == version && APILegality.IsVerifiedGen4SurfSlot(e));
+        var pi = PersonalTable.HGSS[enc.Species];
+        var levels = new HashSet<byte>();
+        for (uint i = 0; i < 64 && levels.Count < 2; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+            if (hgss)
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+            else
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+            source.ResetPartyStats();
+            source.RefreshChecksum();
+            var analysis = new LegalityAnalysis(source);
+            if (!analysis.Valid || !Equals(analysis.EncounterOriginal, enc) || source.IsShiny ||
+                !levels.Add(source.MetLevel))
+                continue;
+            AssertWildShinyOptimum(source, PIDType.Method_1, $"CT-015I {version}/Surf/{source.MetLevel}");
+        }
+        Assert.Equal(2, levels.Count);
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
@@ -1076,9 +1114,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             var lead = hgss ? MethodK.GetSeed(grass, origin, range) : MethodJ.GetSeed(grass, origin, range);
                             if (!lead.IsValid)
                                 continue;
-                            // Independent native replay: fishing always consumes
-                            // three RNG calls before the level roll.
-                            uint roll = LCRNG.Next3(lead.Seed) >> 16;
+                            // Fishing has an extra activation call. Surf uses the
+                            // native level replay (shared with production), while
+                            // the PID enumeration and scoring remain independent.
+                            uint levelState = grass.Type == SlotType4.Surf
+                                ? (hgss ? MethodK.SkipToLevelRand(grass, lead.Seed, lead.Lead)
+                                    : MethodJ.SkipToLevelRand(grass, lead.Seed))
+                                : LCRNG.Next3(lead.Seed);
+                            uint roll = levelState >> 16;
                             uint actual = hgss ? MethodK.GetRandomLevel(grass, roll, lead.Lead)
                                 : MethodJ.GetRandomLevel(grass, roll, lead.Lead);
                             if (actual != source.MetLevel)
