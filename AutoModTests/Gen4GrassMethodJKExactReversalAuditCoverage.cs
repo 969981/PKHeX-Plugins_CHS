@@ -216,4 +216,112 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
             pk.MetLevel.Should().Be(enc.LevelMin);
         }
     }
+
+    [Fact]
+    public static void IdentityXorSwitchAndConstraintOptimumAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        int total = 0, hits = 0, misses = 0, rebuilds = 0, warm = 0;
+        uint[] xors = [0, 65535, 12345 ^ 54321, 0];
+        for (int phase = 0; phase < xors.Length; phase++)
+        {
+            uint xor = xors[phase];
+            int phaseCases = 0, phaseHits = 0;
+            foreach (var version in new[] { GameVersion.Pt, GameVersion.HG })
+            {
+                ushort species = version == GameVersion.Pt ? (ushort)403 : (ushort)19;
+                // Distinct ID32 values with the same XOR must share only the
+                // raw index, never a cached PKM or an encounter result.
+                ushort tid = version == GameVersion.Pt ? (ushort)10011 : (ushort)52006;
+                var trainer = new SimpleTrainerInfo(version)
+                {
+                    OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ xor),
+                };
+                var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+                    .OfType<EncounterSlot4>()
+                    .First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass &&
+                        e.LevelMin == e.LevelMax && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                        e.Form == 0 && (version == GameVersion.HG ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+                for (int mask = 0; mask < 4; mask++)
+                {
+                    uint raw = 0x3FFFFFFF;
+                    if ((mask & 1) != 0) raw &= ~(31u << 5);
+                    if ((mask & 2) != 0) raw &= ~(31u << 15);
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Mutations = 0, Shiny = Shiny.Always,
+                        Nature = mask < 2 ? Nature.Modest : Nature.Quiet,
+                        Gender = (mask & 1) == 0 ? Gender.Male : Gender.Female,
+                        Ability = (mask & 2) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                        IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                        IV_ATK = (sbyte)((mask & 1) == 0 ? 31 : 0),
+                        IV_SPE = (sbyte)((mask & 2) == 0 ? 31 : 0),
+                    };
+                    if (mask != 0)
+                        request = request with { HiddenPowerType = (sbyte)HiddenPower.GetType(raw) };
+                    var indexed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request,
+                        out bool hit, out int keys, out int vectors);
+                    if (phaseCases > 0) hit.Should().BeTrue("same XOR across different IDs and encounters");
+                    else if (phase > 0) hit.Should().BeFalse("changed XOR must rebuild the single-entry cache");
+                    keys.Should().Be(hit ? 0 : 524288);
+                    if (hit) warm++; else rebuilds++;
+                    var reference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, request,
+                        out int refKeys, out _);
+                    refKeys.Should().Be(524288);
+                    (indexed is null).Should().Be(reference is null);
+                    if (indexed is not null)
+                    {
+                        Verify(indexed, enc, trainer, request);
+                        Verify(reference!, enc, trainer, request);
+                        Score(indexed).Should().Be(Score(reference!));
+                        hits++;
+                        phaseHits++;
+                    }
+                    else misses++;
+                    Console.WriteLine($"Gen4 grass identity phase={phase} xor={xor} version={version} mask={mask} hit={hit} keys={keys} vectors={vectors} score={(indexed is null ? -1 : Score(indexed))}");
+                    phaseCases++;
+                    total++;
+                }
+            }
+            phaseCases.Should().Be(8);
+            Console.WriteLine($"Gen4 grass identity phase={phase} xor={xor} cases={phaseCases} found={phaseHits}");
+        }
+        total.Should().Be(32);
+        warm.Should().BeInRange(28, 29);
+        rebuilds.Should().BeInRange(3, 4);
+        Console.WriteLine($"Gen4 grass identity total={total} found={hits} misses={misses} warm={warm} rebuilds={rebuilds}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(v => v == 31) * 256 + ivs.Sum();
+        }
+
+        static void Verify(PK4 pk, EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria request)
+        {
+            pk.ID32.Should().Be(trainer.ID32);
+            pk.IsShiny.Should().BeTrue();
+            pk.Nature.Should().Be(request.Nature);
+            pk.Gender.Should().Be((byte)request.Gender);
+            request.IsSatisfiedAbility((int)(pk.PID & 1)).Should().BeTrue();
+            if (request.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+            if (request.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+            if (request.IsSpecifiedHiddenPower())
+                request.IsSatisfiedHiddenPower(pk.IV32 & 0x3FFFFFFF).Should().BeTrue();
+            MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+            var la = new LegalityAnalysis(pk);
+            la.Valid.Should().BeTrue(la.Report());
+            var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+            matched.Version.Should().Be(enc.Version);
+            matched.Species.Should().Be(enc.Species);
+            matched.Location.Should().Be(enc.Location);
+            matched.Type.Should().Be(enc.Type);
+            pk.MetLevel.Should().Be(enc.LevelMin);
+        }
+    }
 }
