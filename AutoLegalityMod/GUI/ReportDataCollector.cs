@@ -37,7 +37,7 @@ public class ReportDataCollector
     {
         var summary = new ReportSummary
         {
-            TrainerName = sav.OT,
+            TrainerName = NormalizeReportText(sav.OT),
             TrainerGender = sav.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },
             TID16 = sav.TID16,
             SID16 = sav.SID16,
@@ -114,7 +114,7 @@ public class ReportDataCollector
             Form = pk.Form,
             SpeciesName = SpeciesName.GetSpeciesName(pk.Species, _languageId),
             FormName = GetFormName(pk),
-            Nickname = pk.Nickname,
+            Nickname = NormalizeReportText(pk.Nickname),
             Level = pk.CurrentLevel,
             IsShiny = pk.IsShiny,
             IsEgg = pk.IsEgg,
@@ -124,7 +124,7 @@ public class ReportDataCollector
             // Location info
             BoxIndex = boxIndex,
             SlotIndex = slotIndex,
-            BoxName = boxIndex >= 0 && sav is IBoxDetailNameRead boxNames ? boxNames.GetBoxName(boxIndex) : "",
+            BoxName = boxIndex >= 0 && sav is IBoxDetailNameRead boxNames ? NormalizeReportText(boxNames.GetBoxName(boxIndex)) : "",
 
             // Basic stats
             Nature = _strings.natures[(int)pk.Nature],
@@ -156,7 +156,7 @@ public class ReportDataCollector
             EVs = $"{pk.EV_HP}/{pk.EV_ATK}/{pk.EV_DEF}/{pk.EV_SPA}/{pk.EV_SPD}/{pk.EV_SPE}",
 
             // OT Info
-            OT = pk.OriginalTrainerName,
+            OT = NormalizeReportText(pk.OriginalTrainerName),
             TID = pk.TID16,
             SID = pk.SID16,
             OriginalTrainerGender = pk.OriginalTrainerGender switch { 0 => "♂", 1 => "♀", _ => "-" },
@@ -249,6 +249,33 @@ public class ReportDataCollector
         }
 
         return entry;
+    }
+
+    // Legacy string terminators and malformed UTF-16 are not printable report text.
+    // Preserve all valid Unicode scalars, including supplementary characters.
+    internal static string NormalizeReportText(string value)
+    {
+        System.Text.StringBuilder? result = null;
+        for (int i = 0; i < value.Length;)
+        {
+            int length = char.IsHighSurrogate(value[i]) && i + 1 < value.Length &&
+                char.IsLowSurrogate(value[i + 1]) ? 2 : 1;
+            int scalar = length == 2 ? char.ConvertToUtf32(value, i) : value[i];
+            bool invalid = (length == 1 && char.IsSurrogate(value[i])) ||
+                (scalar < 32 && scalar is not (9 or 10 or 13)) ||
+                scalar is >= 0xFDD0 and <= 0xFDEF ||
+                (scalar & 0xFFFF) is 0xFFFE or 0xFFFF;
+            if (invalid)
+            {
+                result ??= new System.Text.StringBuilder(value.Length).Append(value, 0, i);
+            }
+            else if (result != null)
+            {
+                result.Append(value, i, length);
+            }
+            i += length;
+        }
+        return result?.ToString() ?? value;
     }
 
     private string GetCharacteristicText(PKM pk)

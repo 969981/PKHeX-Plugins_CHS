@@ -26,6 +26,17 @@ public class BoxReportGeneratorTests
     static BoxReportGeneratorTests() => TestUtil.InitializePKHeXEnvironment();
 
     [Fact]
+    public void Collector_NormalizeReportText_RemovesOnlyInvalidScalars()
+    {
+        const string valid = "宝可梦 Pokémon ポケモン 🐱";
+        ReportDataCollector.NormalizeReportText(valid).Should().BeSameAs(valid);
+        ReportDataCollector.NormalizeReportText("A\uFFFF\uFFFE\0\u0001\uD800B\uFDD0" + valid + "\U0001FFFF")
+            .Should().Be("AB" + valid);
+        ReportDataCollector.NormalizeReportText("\uFFFF\uFFFF").Should().BeEmpty();
+        ReportDataCollector.NormalizeReportText("A\tB\nC").Should().Be("A\tB\nC");
+    }
+
+    [Fact]
     public void Collector_PreservesNormalStellarAndZeroSizeFields()
     {
         var collector = new ReportDataCollector(2);
