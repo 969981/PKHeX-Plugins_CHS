@@ -47,6 +47,68 @@ public partial class CustomTools
         }
     }
 
+    private void RunSmogonCachePrefetch()
+    {
+        var sav = SaveFileEditor.SAV;
+        if (sav is null)
+        {
+            WinFormsUtil.Alert("没有打开的存档文件！");
+            return;
+        }
+        if (MessageBox.Show("根据当前盒子中的宝可梦，逐一下载尚未缓存或已过期的 Smogon 配置。\n" +
+            "同种族、形态及游戏格式只处理一次，已有新鲜缓存直接复用。\n" +
+            "可取消，已经下载的缓存会保留；不会修改任何存档数据。\n\n是否继续？",
+            "Smogon 配置预下载", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        int network = 0, fresh = 0, stale = 0, unavailable = 0, failed = 0;
+        var plan = ShowCandidateBatchProgress(sav, "Smogon 配置预下载", (snapshot, token, progress) =>
+        {
+            var visited = new HashSet<(Type Format, ushort Species, byte Form)>();
+            return PrepareCandidateBatch(snapshot, (source, _) =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (!SupportsTraditionalEVs(source) || source.IsEgg ||
+                    !visited.Add((source.GetType(), source.Species, source.Form)))
+                    return null;
+                try
+                {
+                    var info = new SmogonSetGenerator(source, cacheOnly: true);
+                    if (info.PageSource != SmogonPageSource.FreshCache)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        info = new SmogonSetGenerator(source);
+                    }
+                    switch (info.PageSource)
+                    {
+                        case SmogonPageSource.Network:
+                            network++;
+                            break;
+                        case SmogonPageSource.FreshCache:
+                            fresh++;
+                            break;
+                        case SmogonPageSource.StaleCache:
+                            stale++;
+                            break;
+                        default:
+                            unavailable++;
+                            break;
+                    }
+                }
+                catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or
+                    System.Threading.Tasks.TaskCanceledException or System.IO.IOException)
+                {
+                    failed++;
+                }
+                // No candidate is returned and the plan is never committed.
+                return null;
+            }, token, progress);
+        });
+        WinFormsUtil.Alert((plan is null ? "预下载中止（已完成的缓存仍保留）" : "预下载完成") +
+            $"\n联网更新：{network}\n新鲜缓存：{fresh}\n旧缓存回退：{stale}\n无可用配置：{unavailable}\n请求失败：{failed}");
+    }
+
     private static readonly string[] SmogonFormatPreferences = ["全部可用格式", "OU", "UU", "RU", "NU", "PU", "Ubers", "VGC", "Doubles OU", "LC"];
 
     private static bool TrySelectSmogonFormat(out string? preference)
