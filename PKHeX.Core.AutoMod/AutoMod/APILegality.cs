@@ -3275,17 +3275,29 @@ public static class APILegality
         CheckSearchBudget();
         if (GetGen4WildHiddenPowerMinimumDeficits(criteria) > 1)
             return null;
-        patterns++;
-        var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
-        searched += count;
-        if (exact is not null)
-            return exact;
+        // For standard, immutable optimum requests, a wrong parity vector
+        // can never satisfy the native exact solver. Reject before reversal.
+        bool prune = IsGen4SurfOptimumRequest(criteria) && criteria.IsSpecifiedHiddenPower();
+        uint target = (uint)criteria.IV_HP | ((uint)criteria.IV_ATK << 5) |
+            ((uint)criteria.IV_DEF << 10) | ((uint)criteria.IV_SPE << 15) |
+            ((uint)criteria.IV_SPA << 20) | ((uint)criteria.IV_SPD << 25);
+        int count;
+        if (!prune || criteria.IsSatisfiedHiddenPower(target))
+        {
+            patterns++;
+            var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out count);
+            searched += count;
+            if (exact is not null)
+                return exact;
+        }
         for (int deficit = 1; deficit <= 31; deficit++)
         {
             sbyte iv = (sbyte)(31 - deficit);
             for (int stat = 0; stat < 6; stat++)
             {
                 if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
+                    continue;
+                if (prune && !criteria.IsSatisfiedHiddenPower(target - ((uint)deficit << (stat * 5))))
                     continue;
                 CheckSearchBudget();
                 var request = stat switch
