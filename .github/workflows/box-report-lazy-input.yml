@@ -1,0 +1,53 @@
+name: Box report lazy input and multi-sheet stress
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportGeneratorTests.SequenceInput.cs'
+      - '.github/workflows/box-report-lazy-input.yml'
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Number of lazily generated PKM records'
+        type: choice
+        options: ['1100000', '2000000']
+        default: '1100000'
+
+permissions:
+  contents: read
+
+jobs:
+  lazy:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: ${{ inputs.count || '1100000' }}
+      BOX_REPORT_STREAMING_EXCEL: streaming
+      BOX_REPORT_LAZY_INPUT: '1'
+      BOX_REPORT_REPEAT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate single-use input and real multi-sheet output
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_SequenceInput|FullyQualifiedName~BoxReportGeneratorTests_BoundedStrings.ExtremeExcel_ValidateEveryRowAndStringReference' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $csv = Join-Path $env:BOX_REPORT_RESULTS "bounded-excel-$env:BOX_REPORT_COUNT-streaming-1.csv"
+          $row = Import-Csv $csv
+          $count = [int]$env:BOX_REPORT_COUNT
+          $sheets = [int][Math]::Ceiling($count / 1048575.0)
+          if ([int]$row.rows -ne ($count + $sheets) -or [int]$row.data_sheets -ne $sheets -or $row.input_mode -ne 'sequence') { throw 'Lazy input or multi-sheet mismatch' }
+          Get-Content $csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lazy-multisheet-excel
+          path: report-benchmarks
+          if-no-files-found: warn

@@ -107,13 +107,15 @@ public class BoxReportGeneratorTests_BoundedStrings
                 IncludeLegalityReport = false, IncludeBasicInfo = true, LanguageId = 2,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
-            var input = Enumerable.Range(0, count).Select(i =>
+            bool lazy = Environment.GetEnvironmentVariable("BOX_REPORT_LAZY_INPUT") == "1";
+            var sequence = Enumerable.Range(0, count).Select(i =>
             {
                 var pk = new PK9 { Species = (ushort)(1 + i % 151), Version = GameVersion.SL, PID = (uint)(100000 + i) };
                 pk.CurrentLevel = 50;
                 pk.SetNickname($"N{i:D6}");
                 return (PKM)pk;
-            }).ToList();
+            });
+            IEnumerable<PKM> input = lazy ? sequence : sequence.ToList();
             var mode = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING_EXCEL");
             if (mode is not null) options.IncludeGameSpecific = false;
             var generator = new BoxReportGenerator(options, dir.FullName)
@@ -141,7 +143,7 @@ public class BoxReportGeneratorTests_BoundedStrings
             long before = GC.GetTotalAllocatedBytes(true);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             BoxReportResult result;
-            try { result = generator.GenerateReport(input, new SAV9SV()); }
+            try { result = lazy ? generator.GenerateReportFromSequence(input, new SAV9SV(), count) : generator.GenerateReport((List<PKM>)input, new SAV9SV()); }
             finally { timer.Stop(); stop.Set(); sampler.Join(); }
             long allocated = GC.GetTotalAllocatedBytes(true) - before;
             process.Refresh();
@@ -157,17 +159,26 @@ public class BoxReportGeneratorTests_BoundedStrings
             var values = strings.Descendants(ns + "t").Select(x => x.Value).ToArray();
             values.Length.Should().BeLessThanOrEqualTo(generator.ExcelSharedStringLimit);
             values.Sum(s => (long)s.Length).Should().BeLessThanOrEqualTo(generator.ExcelSharedStringCharLimit);
-            int rows = 0, inline = 0, shared = 0;
-            using (var stream = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open())
-            using (var reader = XmlReader.Create(stream))
+            int rows = 0, inline = 0, shared = 0, globalSequence = 0;
+            var sheets = zip.Entries.Where(e => e.FullName.StartsWith("xl/worksheets/sheet", StringComparison.Ordinal)
+                && e.FullName.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(e =>
+                    int.Parse(e.Name[5..^4])).ToArray();
+            sheets.Length.Should().Be(Math.Max(1, (count + 1048574) / 1048575));
+            foreach (var sheet in sheets)
             {
+                int localRows = 0;
+                using var stream = sheet.Open();
+                using var reader = XmlReader.Create(stream);
                 while (reader.Read())
                 {
                     if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "row") continue;
                     using var subtree = reader.ReadSubtree();
                     var row = XElement.Load(subtree);
                     rows++;
-                    row.Attribute("r")!.Value.Should().Be(rows.ToString());
+                    localRows++;
+                    row.Attribute("r")!.Value.Should().Be(localRows.ToString());
+                    if (localRows > 1)
+                        int.Parse(row.Elements(ns + "c").First().Element(ns + "v")!.Value).Should().Be(++globalSequence);
                     foreach (var cell in row.Elements(ns + "c"))
                     {
                         var type = (string?)cell.Attribute("t");
@@ -183,8 +194,10 @@ public class BoxReportGeneratorTests_BoundedStrings
                         }
                     }
                 }
+                localRows.Should().BeInRange(1, 1048576);
             }
-            rows.Should().Be(count + 1);
+            globalSequence.Should().Be(count);
+            rows.Should().Be(count + sheets.Length);
             inline.Should().BePositive();
             strings.Root!.Attribute("count")!.Value.Should().Be(shared.ToString());
             string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
@@ -199,8 +212,8 @@ public class BoxReportGeneratorTests_BoundedStrings
             var repeat = Environment.GetEnvironmentVariable("BOX_REPORT_REPEAT") ?? "1";
             string filename = mode is null ? $"bounded-excel-{count}.csv" : $"bounded-excel-{count}-{mode}-{repeat}.csv";
             File.WriteAllText(Path.Combine(output, filename),
-                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs,strategy,start_working_set_bytes,sampled_peak_working_set_bytes,content_sha256\n" +
-                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline},{mode ?? "default"},{startWorkingSet},{peak},{signature}\n"));
+                "count,elapsed_ms,allocated_bytes,file_bytes,rows,unique_strings,retained_chars,shared_refs,inline_refs,strategy,start_working_set_bytes,sampled_peak_working_set_bytes,content_sha256,data_sheets,input_mode\n" +
+                FormattableString.Invariant($"{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{new FileInfo(filePath).Length},{rows},{values.Length},{values.Sum(s => (long)s.Length)},{shared},{inline},{mode ?? "default"},{startWorkingSet},{peak},{signature},{sheets.Length},{(lazy ? "sequence" : "list")}\n"));
         }
         finally { dir.Delete(true); }
     }
