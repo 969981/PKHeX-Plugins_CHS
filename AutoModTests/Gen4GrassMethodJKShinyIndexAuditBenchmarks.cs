@@ -187,6 +187,58 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         }
     }
 
+    [Fact]
+    public static void NativeNatureHotLoopAllocationAudit()
+    {
+        // Exhaust the same shiny PID domain with each predicate, measure
+        // allocations outside assertions, and compare acceptance bitsets.
+        var criteria = EncounterCriteria.Unrestricted with { Nature = Nature.Modest };
+        criteria = criteria with { Mutations = 0 };
+        const uint xor = 12345 ^ 54321;
+        const int count = 1 << 19;
+        var baseline = new bool[count];
+        var fast = new bool[count];
+        var watch = new Stopwatch();
+        criteria.IsSatisfiedNature(123u);
+        APILegality.IsGen4ShinyScanNatureSatisfied(criteria, 123u);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        watch.Start();
+        for (uint key = 0; key < count; key++)
+        {
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            baseline[key] = criteria.IsSatisfiedNature((high << 16) | low);
+        }
+        watch.Stop();
+        double baselineMs = watch.Elapsed.TotalMilliseconds;
+        long baselineBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        watch.Restart();
+        for (uint key = 0; key < count; key++)
+        {
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            fast[key] = APILegality.IsGen4ShinyScanNatureSatisfied(criteria, (high << 16) | low);
+        }
+        watch.Stop();
+        double fastMs = watch.Elapsed.TotalMilliseconds;
+        long fastBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        fast.AsSpan().SequenceEqual(baseline).Should().BeTrue();
+        // Cover every fixed nature, random nature, and mutation combinations
+        // using upstream comparison as the reference.
+        int checks = 0;
+        foreach (var mutation in Enum.GetValues<EncounterMutation>())
+        for (int n = 0; n <= 25; n++)
+        for (uint i = 0; i < 250; i++)
+        {
+            var request = criteria with { Nature = (Nature)n, Mutations = mutation };
+            uint pid = unchecked(i * 0x9E3779B9u);
+            APILegality.IsGen4ShinyScanNatureSatisfied(request, pid).Should().Be(request.IsSatisfiedNature(pid));
+            checks++;
+        }
+        Console.WriteLine($"Gen4 grass nature hotloop keys={count} accepted={fast.Count(x => x)} extraChecks={checks} baselineMs={baselineMs:F3} fastMs={fastMs:F3} baselineAllocatedBytes={baselineBytes} fastAllocatedBytes={fastBytes}");
+    }
+
     private static int Score(PK4 pk)
     {
         int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
