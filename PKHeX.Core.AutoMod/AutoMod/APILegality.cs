@@ -2737,12 +2737,72 @@ public static class APILegality
         return best;
     }
 
-    // One complete raw IV domain for the most recent identity XOR.
+    // Bounded complete raw IV domains for recently used identity XORs.
     // Unlike the static optimum index, retain every distinct IV vector:
     // the best raw vector can fail a particular wild encounter frame.
     // No PKM, encounter, trainer object, or legality result is cached.
     private sealed record Gen4GrassShinyIndex(uint IdentityXor, uint[][] ByNature);
-    private static Gen4GrassShinyIndex? gen4GrassShinyIndex;
+    private const int Gen4WildShinyCacheCapacity = 3;
+    private static readonly object Gen4WildShinyCacheGate = new();
+    // Most recently accessed first. Cached rows are immutable after build.
+    private static readonly List<Gen4GrassShinyIndex> Gen4WildShinyCache = new(Gen4WildShinyCacheCapacity);
+
+    private static Gen4GrassShinyIndex? FindGen4WildShinyIndexLocked(uint xor)
+    {
+        for (int i = 0; i < Gen4WildShinyCache.Count; i++)
+        {
+            var entry = Gen4WildShinyCache[i];
+            if (entry.IdentityXor != xor)
+                continue;
+            if (i != 0)
+            {
+                Gen4WildShinyCache.RemoveAt(i);
+                Gen4WildShinyCache.Insert(0, entry);
+            }
+            return entry;
+        }
+        return null;
+    }
+
+    private static Gen4GrassShinyIndex GetGen4WildShinyIndex(uint xor, out bool cacheHit, out int pidKeys)
+    {
+        CheckSearchBudget();
+        lock (Gen4WildShinyCacheGate)
+        {
+            var cached = FindGen4WildShinyIndexLocked(xor);
+            if (cached is not null)
+            {
+                cacheHit = true;
+                pidKeys = 0;
+                return cached;
+            }
+        }
+
+        // Build outside the short metadata lock. Concurrent cold requests
+        // may duplicate work but never publish partial rows or block warm hits.
+        var built = BuildGen4GrassShinyIndex(xor);
+        cacheHit = false;
+        pidKeys = 1 << 19;
+        CheckSearchBudget();
+        lock (Gen4WildShinyCacheGate)
+        {
+            var cached = FindGen4WildShinyIndexLocked(xor);
+            if (cached is not null)
+                return cached;
+            if (Gen4WildShinyCache.Count == Gen4WildShinyCacheCapacity)
+                Gen4WildShinyCache.RemoveAt(Gen4WildShinyCache.Count - 1);
+            Gen4WildShinyCache.Insert(0, built);
+            return built;
+        }
+    }
+
+    // Serialized specialist tests explicitly reset cache state for cold
+    // benchmarks; no production generation path calls this method.
+    internal static void ClearGen4WildShinyIndexCacheForAudit()
+    {
+        lock (Gen4WildShinyCacheGate)
+            Gen4WildShinyCache.Clear();
+    }
 
     private static int ScoreGen4RawIV(uint iv)
     {
@@ -2842,15 +2902,8 @@ public static class APILegality
         CheckSearchBudget();
 
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
-        var index = Volatile.Read(ref gen4GrassShinyIndex);
-        cacheHit = index is not null && index.IdentityXor == xor;
-        if (!cacheHit)
-        {
-            index = BuildGen4GrassShinyIndex(xor);
-            pidKeys = 1 << 19;
-            Interlocked.Exchange(ref gen4GrassShinyIndex, index);
-        }
-        foreach (uint iv in index!.ByNature[(int)criteria.Nature])
+        var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
+        foreach (uint iv in index.ByNature[(int)criteria.Nature])
         {
             if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
                 criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
@@ -2921,17 +2974,10 @@ public static class APILegality
             return null;
         CheckSearchBudget();
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
-        var index = Volatile.Read(ref gen4GrassShinyIndex);
-        cacheHit = index is not null && index.IdentityXor == xor;
-        if (!cacheHit)
-        {
-            index = BuildGen4GrassShinyIndex(xor);
-            pidKeys = 1 << 19;
-            Interlocked.Exchange(ref gen4GrassShinyIndex, index);
-        }
+        var index = GetGen4WildShinyIndex(xor, out cacheHit, out pidKeys);
 
         var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
-        foreach (uint iv in index!.ByNature[(int)criteria.Nature])
+        foreach (uint iv in index.ByNature[(int)criteria.Nature])
         {
             if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
                 criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||

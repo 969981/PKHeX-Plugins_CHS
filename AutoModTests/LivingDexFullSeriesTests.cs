@@ -2196,8 +2196,11 @@ public static class LivingDexFullSeriesTests
             var other = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 12345 };
             if (game == 0)
             {
-                // Force a different key before measuring the cold scan.
-                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out _, out _, out _);
+                // Start from empty state, then preload the other XOR.
+                APILegality.ClearGen4WildShinyIndexCacheForAudit();
+                APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target, out bool preloadedHit, out int preloadedKeys, out _);
+                preloadedHit.Should().BeFalse();
+                preloadedKeys.Should().Be(524288);
                 watch.Restart();
             }
             int row = 0;
@@ -2249,8 +2252,8 @@ public static class LivingDexFullSeriesTests
             {
                 var changed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, other, target,
                     out bool changedHit, out int changedKeys, out _);
-                changedHit.Should().BeFalse();
-                changedKeys.Should().Be(524288);
+                changedHit.Should().BeTrue();
+                changedKeys.Should().Be(0);
                 var changedReference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, other, target, out _, out _);
                 Score(changed).Should().Be(Score(changedReference));
                 if (changed is not null)
