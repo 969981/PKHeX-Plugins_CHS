@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace PKHeX.Core.AutoMod;
@@ -16,6 +17,9 @@ public enum SmogonPageSource
 }
 
 /// <summary>Versioned, disk-backed cache for successfully parsed Smogon pages.</summary>
+internal sealed record SmogonCachedSet(string Format, string Name, string Config, string Text);
+internal sealed record SmogonStructuredEntry(int Schema, string Key, SmogonCachedSet[] Sets);
+
 internal sealed class SmogonPageCache(string directory, Func<DateTime>? utcNow = null)
 {
     private static readonly object[] Gates = CreateGates();
@@ -46,20 +50,21 @@ internal sealed class SmogonPageCache(string directory, Func<DateTime>? utcNow =
     internal static string Download(string url) =>
         Client.GetStringAsync(url).GetAwaiter().GetResult();
 
-    internal (string Page, SmogonPageSource Source) GetCached(string key, Func<string, bool> validate)
+    internal (string Page, SmogonPageSource Source, DateTime FetchedUtc) GetCached(string key, Func<string, bool> validate)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         string path = Path.Combine(directory, Convert.ToHexString(hash) + ".html");
         lock (Gates[hash[0] % Gates.Length])
         {
-            string? cached = Read(path, utcNow?.Invoke() ?? DateTime.UtcNow, out TimeSpan age);
+            DateTime now = utcNow?.Invoke() ?? DateTime.UtcNow;
+            string? cached = Read(path, now, out TimeSpan age);
             if (cached is null || !validate(cached))
-                return (string.Empty, SmogonPageSource.Unavailable);
-            return (cached, age <= FreshAge ? SmogonPageSource.FreshCache : SmogonPageSource.StaleCache);
+                return (string.Empty, SmogonPageSource.Unavailable, default);
+            return (cached, age <= FreshAge ? SmogonPageSource.FreshCache : SmogonPageSource.StaleCache, now - age);
         }
     }
 
-    internal (string Page, SmogonPageSource Source) GetOrFetch(string key, Func<string> fetch, Func<string, bool> validate)
+    internal (string Page, SmogonPageSource Source, DateTime FetchedUtc) GetOrFetch(string key, Func<string> fetch, Func<string, bool> validate)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
         string path = Path.Combine(directory, Convert.ToHexString(hash) + ".html");
@@ -68,7 +73,7 @@ internal sealed class SmogonPageCache(string directory, Func<DateTime>? utcNow =
             DateTime now = utcNow?.Invoke() ?? DateTime.UtcNow;
             string? cached = Read(path, now, out TimeSpan age);
             if (cached is not null && age <= FreshAge && validate(cached))
-                return (cached, SmogonPageSource.FreshCache);
+                return (cached, SmogonPageSource.FreshCache, now - age);
 
             string page;
             try
@@ -78,19 +83,69 @@ internal sealed class SmogonPageCache(string directory, Func<DateTime>? utcNow =
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
             {
                 if (cached is not null && validate(cached))
-                    return (cached, SmogonPageSource.StaleCache);
+                    return (cached, SmogonPageSource.StaleCache, now - age);
                 throw;
             }
 
             if (IsSizedPage(page) && validate(page))
             {
                 Write(path, page, now);
-                return (page, SmogonPageSource.Network);
+                return (page, SmogonPageSource.Network, now);
             }
 
             if (cached is not null && validate(cached))
-                return (cached, SmogonPageSource.StaleCache);
-            return (string.Empty, SmogonPageSource.Unavailable);
+                return (cached, SmogonPageSource.StaleCache, now - age);
+            return (string.Empty, SmogonPageSource.Unavailable, default);
+        }
+    }
+
+    // Structured rows are a derived cache, not an independent source of
+    // freshness. Retain the original HTML fetch timestamp when migrating.
+    internal SmogonPageSource GetStructured(string key, Func<SmogonCachedSet[], bool> validate)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        string path = Path.Combine(directory, Convert.ToHexString(hash) + ".sets.json");
+        lock (Gates[hash[0] % Gates.Length])
+        {
+            string? data = Read(path, utcNow?.Invoke() ?? DateTime.UtcNow, out TimeSpan age);
+            if (data is null)
+                return SmogonPageSource.Unavailable;
+            try
+            {
+                var entry = JsonSerializer.Deserialize<SmogonStructuredEntry>(data);
+                if (entry is not { Schema: 1 } || entry.Key != key ||
+                    entry.Sets is not { Length: > 0 and <= 512 } ||
+                    !validate(entry.Sets))
+                    return SmogonPageSource.Unavailable;
+                return age <= FreshAge ? SmogonPageSource.FreshCache : SmogonPageSource.StaleCache;
+            }
+            catch (JsonException)
+            {
+                return SmogonPageSource.Unavailable;
+            }
+        }
+    }
+
+    internal void StoreStructured(string key, SmogonCachedSet[] sets, DateTime fetchedUtc)
+    {
+        if (sets.Length is 0 or > 512 || fetchedUtc == default)
+            return;
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        string path = Path.Combine(directory, Convert.ToHexString(hash) + ".sets.json");
+        lock (Gates[hash[0] % Gates.Length])
+        {
+            try
+            {
+                if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > fetchedUtc)
+                    return; // an older migration must not overwrite a newer refresh
+                string data = JsonSerializer.Serialize(new SmogonStructuredEntry(1, key, sets));
+                if (IsSizedPage(data))
+                    Write(path, data, fetchedUtc);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // Derived cache failures are not fatal to valid parsed results.
+            }
         }
     }
 
