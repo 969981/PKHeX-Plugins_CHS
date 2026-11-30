@@ -645,14 +645,18 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
-            // Pilot only the two exact native grass locations verified by
-            // the specialist matrix. No evolution, transfer or special slot.
+            // Extend the two studied ordinary grass slots across their
+            // corresponding game families. Exact helpers still verify the
+            // actual version, frame, criteria and fixed level; no evolution,
+            // transfer or special slot is admitted.
             bool bestGen4Grass = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() &&
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
                 enc is EncounterSlot4 grass && grass.Species == set.Species && grass.Form == set.Form &&
-                (grass is { Version: GameVersion.Pt, Species: 399, Location: 16, SlotNumber: 1 } ||
-                 grass is { Version: GameVersion.HG, Species: 16, Location: 149, SlotNumber: 0 }) &&
+                grass.Type == SlotType4.Grass && grass.LevelMin == grass.LevelMax &&
+                grass.FixedBall == Ball.None && !grass.IsRerollMinimum31 &&
+                (grass is { Version: GameVersion.D or GameVersion.P or GameVersion.Pt, Species: 399, Location: 16, SlotNumber: 1, LevelMin: 2 } ||
+                 grass is { Version: GameVersion.HG or GameVersion.SS, Species: 16, Location: 149, SlotNumber: 0, LevelMin: 2 }) &&
                 requestedCriteria.IsSpecifiedIVsAll() &&
                 requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
                 requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
@@ -862,6 +866,16 @@ public static class APILegality
                     {
                         bestLegal = pk;
                         bestLegalScore = score;
+                    }
+                    // A proven global score ceiling can stop the entire
+                    // search, not merely this encounter. Do not use the
+                    // encounter-local optimum as a global ceiling.
+                    if (bestGen4Grass && optimizedGen4 is not null &&
+                        score == GetConstrainedIVScoreUpperBound(set))
+                    {
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 grass dispatch ceiling={score}");
+                        satisfied = LegalizationResult.Regenerated;
+                        return pk;
                     }
                     // The verified reverse result is optimal for this encounter.
                     // Keep evaluating other encounters using the existing score.
@@ -2944,6 +2958,22 @@ public static class APILegality
 
     private static int GetConstrainedIVOptimizationAttempts(IEncounterTemplate enc, IBattleTemplate set) =>
         ShouldOptimizeConstrainedIVs(enc, set) ? 24 : 1;
+
+    // Each IV contributes at most 287 (31 + 256). For a requested
+    // competitive zero the 10000 bonus exceeds that maximum, so the
+    // unconstrained upper bound is 10000 for that stat. Extra legality
+    // constraints can only reduce this bound, never increase it.
+    internal static int GetConstrainedIVScoreUpperBound(IBattleTemplate set)
+    {
+        int ceiling = 6 * 287;
+        if (ConstrainedIVStrategy != CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes)
+            return ceiling;
+        if (set.IVs[1] == 0)
+            ceiling += 10000 - 287;
+        if (set.IVs[3] == 0)
+            ceiling += 10000 - 287;
+        return ceiling;
+    }
 
     private static int GetConstrainedIVScore(PKM pk, IBattleTemplate set)
     {
