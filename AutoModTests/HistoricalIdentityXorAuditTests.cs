@@ -474,6 +474,92 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
     }
 
+    [Theory]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    public void NativeSurfAttributesPreserveExactCaptureLevel(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        bool hgss = version == GameVersion.HG;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = new ushort[] { 41, 74, 72, 54, 60, 129, 118, 194, 79, 92, 66, 95 }
+            .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+            .First(e => e.Version == version && e.Type == SlotType4.Surf && e.LevelMin < e.LevelMax &&
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && e.Form == 0 &&
+                PersonalTable.HGSS[e.Species].FormCount == 1 &&
+                (hgss ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type)
+                    : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
+        int positive = 0, exactPositive = 0, total = 0;
+        var levels = new HashSet<byte>();
+        for (uint i = 0; i < 8; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var pi = PersonalTable.HGSS[enc.Species];
+            uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+            if (hgss)
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+            else
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+            source.ResetPartyStats();
+            source.RefreshChecksum();
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            Assert.IsType<EncounterSlot4>(original.EncounterOriginal);
+            levels.Add(source.MetLevel);
+            var before = source.Data.ToArray();
+            for (int n = 0; n < 25; n++)
+            {
+                var nature = (Nature)n;
+                if (nature == source.Nature)
+                    continue;
+                var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(source,
+                    source.IsShiny, nature, source.Gender, 0, out _, out _);
+                var near = APILegality.TryChangeNativeGen4WildAttributesClosest(source,
+                    source.IsShiny, nature, source.Gender, 1, out int patterns, out int states);
+                total++;
+                Assert.InRange(patterns, 1, 13);
+                Assert.InRange(states, 0, patterns * 6);
+                if (exact is not null)
+                {
+                    exactPositive++;
+                    Assert.NotNull(near);
+                    Assert.Equal(exact.Data.ToArray(), near!.Data.ToArray());
+                }
+                if (near is not PK4 pk)
+                    continue;
+                positive++;
+                Assert.Equal(source.MetLevel, pk.MetLevel);
+                Assert.Equal(source.CurrentLevel, pk.CurrentLevel);
+                Assert.Equal(source.ID32, pk.ID32);
+                Assert.Equal(source.Gender, pk.Gender);
+                Assert.Equal(source.Ability, pk.Ability);
+                Assert.Equal(source.IsShiny, pk.IsShiny);
+                Assert.Equal(nature, pk.Nature);
+                int distance = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int a = (int)((source.IV32 >> (stat * 5)) & 31);
+                    int b = (int)((pk.IV32 >> (stat * 5)) & 31);
+                    if (a == 0)
+                        Assert.Equal(0, b);
+                    distance += Math.Abs(a - b);
+                }
+                Assert.Equal(exact is null ? 1 : 0, distance);
+                var final = new LegalityAnalysis(pk);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        Assert.True(positive > exactPositive);
+        Assert.True(levels.Count > 1);
+        output.WriteLine($"CT-015F Surf version={version} levels={levels.Count} exact={exactPositive} nearest={positive} total={total}");
+    }
+
     private void AssertGen4NearestIV(PKM source)
     {
         var before = source.Data.ToArray();
