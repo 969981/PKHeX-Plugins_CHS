@@ -410,6 +410,10 @@ public partial class BoxReportGenerator
             col.Item().Text(teraText).FontSize(8).FontColor(Colors.Purple.Medium);
         }
 
+        if (entry.GenerationStats is { } generationStats)
+            foreach (var line in generationStats.GetDisplayLines(_languageId))
+                col.Item().Text(line).FontSize(8).FontColor(Colors.Purple.Medium);
+
         var otherParts = new List<string>();
         if ((entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax))
         {

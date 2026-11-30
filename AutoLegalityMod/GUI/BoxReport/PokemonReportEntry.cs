@@ -89,6 +89,8 @@ public class PokemonReportEntry
     /// <summary>Gender value (0=M, 1=F, 2=Genderless) / 性别值</summary>
     public byte GenderValue { get; set; }
 
+    public GenerationSpecificStats? GenerationStats { get; set; }
+
     // IVs
     public int IV_HP { get; set; }
     public int IV_ATK { get; set; }
