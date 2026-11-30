@@ -2409,8 +2409,11 @@ public static class LivingDexFullSeriesTests
         APILegality.Gen5WildDispatchAudit.Value = line => { audit.Add(line); Trace(line); System.Console.WriteLine(line); };
         try
         {
+            Trace("blank-entity-start");
+            var blank = EntityBlank.GetBlank(sav);
+            Trace("blank-entity-ready");
             Trace("dispatch-start");
-            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+            result = sav.GetLegalFromTemplate(blank, set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally { APILegality.Gen5WildDispatchAudit.Value = null; }
         Trace($"dispatch-returned {status}");
@@ -2589,8 +2592,11 @@ public static class LivingDexFullSeriesTests
         APILegality.Gen5WildDispatchAudit.Value = line => { audit.Add(line); Trace(line); System.Console.WriteLine(line); };
         try
         {
+            Trace("blank-entity-start");
+            var blank = EntityBlank.GetBlank(sav);
+            Trace("blank-entity-ready");
             Trace("dispatch-start");
-            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+            result = sav.GetLegalFromTemplate(blank, set, out status, enc, sav, rejectFixedTrainer: true);
         }
         finally { APILegality.Gen5WildDispatchAudit.Value = null; }
         Trace($"dispatch-returned {status}");
