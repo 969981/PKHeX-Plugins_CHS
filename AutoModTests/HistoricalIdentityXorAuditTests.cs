@@ -1873,6 +1873,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         int formExcluded = 0, noWitness = 0, domainExcluded = 0, noEdit = 0, solved = 0;
         int solvedAtOne = 0, solvedBeyondOne = 0;
         int natureRequests = 0, natureExact = 0, natureNearest = 0, natureMiss = 0, fullyCovered = 0;
+        int twoRequests = 0, twoSolved = 0, twoMiss = 0, twoFullyCovered = 0;
+        var twoDistanceHistogram = new int[63];
         var perNatureRequests = new int[25];
         var perNatureSolved = new int[25];
         foreach (var item in ordinarySlots.OrderBy(p => p.Key.Caught).ThenBy(p => p.Key.Form).ThenBy(p => p.Key.Current))
@@ -1955,7 +1957,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
 
                         // CT-015K16H: all alternative natures on the same immutable witness.
                         // Reuse the K16G result for its original request; no change to the UI default.
-                        int pairExact = 0, pairNearest = 0, pairMiss = 0;
+                        int pairExact = 0, pairNearest = 0, pairMiss = 0, pairTwo = 0;
                         for (int n = 0; n < 25; n++)
                         {
                             var requested = (Nature)n;
@@ -1968,6 +1970,45 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             if (result is null)
                             {
                                 pairMiss++;
+                                twoRequests++;
+                                var recovered = APILegality.TryChangeNativeGen4WildAttributesTwoIV(
+                                    witness, witness.IsShiny, requested, witness.Gender, 62, out _, out _);
+                                Assert.Equal(before, witness.Data.ToArray());
+                                if (recovered is null)
+                                {
+                                    twoMiss++;
+                                    continue;
+                                }
+                                var two = Assert.IsType<PK4>(recovered);
+                                Assert.True(APILegality.IsNativeGen4HistoricalAbilityPreserved(witness, two));
+                                Assert.Equal(witness.ID32, two.ID32);
+                                Assert.Equal(witness.Gender, two.Gender);
+                                Assert.Equal(witness.IsShiny, two.IsShiny);
+                                Assert.Equal(witness.MetLevel, two.MetLevel);
+                                Assert.Equal(witness.CurrentLevel, two.CurrentLevel);
+                                Assert.Equal(requested, two.Nature);
+                                Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(two).Type);
+                                var twoFinal = new LegalityAnalysis(two);
+                                Assert.True(twoFinal.Valid, twoFinal.Report());
+                                Assert.Equal(enc, twoFinal.EncounterOriginal);
+                                int twoChanged = 0, twoDistance = 0;
+                                for (int stat = 0; stat < 6; stat++)
+                                {
+                                    int a = (int)((witness.IV32 >> (stat * 5)) & 31);
+                                    int b = (int)((two.IV32 >> (stat * 5)) & 31);
+                                    if (a == 0) Assert.Equal(0, b);
+                                    if (a != b) twoChanged++;
+                                    twoDistance += Math.Abs(a - b);
+                                }
+                                Assert.Equal(2, twoChanged);
+                                Assert.InRange(twoDistance, 2, 62);
+                                // A second search below the first successful distance must fail.
+                                Assert.Null(APILegality.TryChangeNativeGen4WildAttributesTwoIV(
+                                    witness, witness.IsShiny, requested, witness.Gender, twoDistance - 1, out _, out _));
+                                Assert.Equal(before, witness.Data.ToArray());
+                                twoDistanceHistogram[twoDistance]++;
+                                pairTwo++;
+                                twoSolved++;
                                 continue;
                             }
                             var edited = Assert.IsType<PK4>(result);
@@ -2001,6 +2042,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                         natureNearest += pairNearest;
                         natureMiss += pairMiss;
                         if (pairMiss == 0) fullyCovered++;
+                        if (pairMiss == pairTwo) twoFullyCovered++;
+                        output.WriteLine($"CT-015K16J pair version={version} caught={caught}:{form} current={current}:0 requested={pairMiss} recovered={pairTwo} remaining={pairMiss - pairTwo}");
                         output.WriteLine($"CT-015K16H pair version={version} caught={caught}:{form} current={current}:0 exact={pairExact} nearest={pairNearest} miss={pairMiss}");
                     }
                 }
@@ -2012,6 +2055,12 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         Assert.Equal(solved, solvedAtOne + solvedBeyondOne);
         Assert.Equal(24 * (ordinaryCount - formExcluded - noWitness - domainExcluded), natureRequests);
         Assert.Equal(natureRequests, natureExact + natureNearest + natureMiss);
+        Assert.Equal(natureMiss, twoRequests);
+        Assert.Equal(twoRequests, twoSolved + twoMiss);
+        Assert.Equal(twoSolved, twoDistanceHistogram.Sum());
+        Assert.InRange(twoFullyCovered, fullyCovered, ordinaryCount - formExcluded - noWitness - domainExcluded);
+        output.WriteLine($"CT-015K16J coverage version={version} requested={twoRequests} recovered={twoSolved} remaining={twoMiss} fullyCoveredPairs={twoFullyCovered}");
+        output.WriteLine($"CT-015K16J distances version={version} histogram={string.Join(\",\", twoDistanceHistogram)}");
         Assert.Equal(natureRequests, perNatureRequests.Sum());
         Assert.Equal(natureExact + natureNearest, perNatureSolved.Sum());
         for (int n = 0; n < 25; n++)
