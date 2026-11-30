@@ -26,6 +26,8 @@ public partial class BoxReportGenerator
     private string? _assetsFolder;
     // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
     private ReportImageEncodingCache? _sharedReportImages;
+    // Internal A/B comparison seam; production uses shared encodings by default.
+    internal bool DisableSharedImageEncodingForBenchmark { get; set; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
@@ -140,7 +142,7 @@ public partial class BoxReportGenerator
             // PNG/JPEG page exports and Markdown assets remain independent.
             int imageDocumentCount = (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) +
                 (_options.ExportExcel && _options.ExcelIncludeImages && _options.IncludeSprite ? 1 : 0);
-            if (imageDocumentCount > 1)
+            if (imageDocumentCount > 1 && !DisableSharedImageEncodingForBenchmark)
                 _sharedReportImages = new ReportImageEncodingCache();
 
             // Generate output files based on options
