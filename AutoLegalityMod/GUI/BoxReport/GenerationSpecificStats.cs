@@ -108,12 +108,27 @@ public sealed record GenerationSpecificStats
 
     private static int Effort(byte raw, int iv) => Math.Min(raw + GanbaruExtensions.GetBias(iv), GanbaruExtensions.TrueMax);
 
-    internal static string[] GetColumnLabels(int language) => language switch
+    // The fixed labels are read-only and reused across entries and formats.
+    private static readonly IReadOnlyList<string> ChineseLabels = Array.AsReadOnly<string>(["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV", "听话等级（存储值）", "招式 Plus 记录数", "存储特性（ID / 槽位）", "当前 Plus 招式"]);
+    private static readonly IReadOnlyList<string> TraditionalLabels = Array.AsReadOnly<string>(["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV", "聽話等級（儲存值）", "招式 Plus 紀錄數", "儲存特性（ID / 欄位）", "目前 Plus 招式"]);
+    private static readonly IReadOnlyList<string> EnglishLabels = Array.AsReadOnly<string>(["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs", "Obedience level (stored)", "Plus move records", "Stored ability (ID / slot)", "Current Plus moves"]);
+
+    internal static IReadOnlyList<string> GetColumnLabels(int language) => language switch
     {
-        9 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力经验 (HP/ATK/DEF/SPC/SPE)", "觉醒值 AV", "CP", "原始 GV", "奋斗等级", "觉醒力量属性", "觉醒力量威力", "极限特训", "有效 IV", "听话等级（存储值）", "招式 Plus 记录数", "存储特性（ID / 槽位）", "当前 Plus 招式"],
-        10 => ["DV (HP/ATK/DEF/SPC/SPE)", "能力經驗 (HP/ATK/DEF/SPC/SPE)", "覺醒值 AV", "CP", "原始 GV", "奮鬥等級", "覺醒力量屬性", "覺醒力量威力", "極限特訓", "有效 IV", "聽話等級（儲存值）", "招式 Plus 紀錄數", "儲存特性（ID / 欄位）", "目前 Plus 招式"],
-        _ => ["DV (HP/ATK/DEF/SPC/SPE)", "Stat experience (HP/ATK/DEF/SPC/SPE)", "AV (HP/ATK/DEF/SPA/SPD/SPE)", "CP", "GV (raw)", "Effort levels", "Hidden Power type", "Hidden Power power", "Hyper Training", "Effective IVs", "Obedience level (stored)", "Plus move records", "Stored ability (ID / slot)", "Current Plus moves"],
+        9 => ChineseLabels,
+        10 => TraditionalLabels,
+        _ => EnglishLabels,
     };
+
+    // Pagination only needs the number of populated fields. Avoid building strings/arrays.
+    internal int DisplayLineCount =>
+        Present(DVs) + Present(StatExperience) + Present(Awakening) + Present(CombatPower) +
+        Present(GanbaruRaw) + Present(EffortLevels) + Present(HiddenPowerType) + Present(HiddenPowerDamage) +
+        Present(HyperTraining) + Present(EffectiveIVs) + Present(ObedienceLevel) +
+        Present(PlusMoveCount) + Present(StoredAbility) + Present(CurrentPlusMoves);
+
+    private static int Present(string? value) => string.IsNullOrEmpty(value) ? 0 : 1;
+    private static int Present(int? value) => value.HasValue ? 1 : 0;
 
     internal string[] GetColumnValues() => [DVs ?? "", StatExperience ?? "", Awakening ?? "",
         CombatPower?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "", GanbaruRaw ?? "", EffortLevels ?? "",
