@@ -2369,6 +2369,160 @@ public static class LivingDexFullSeriesTests
     }
 
     [Theory]
+    [InlineData(D, 399, "Bidoof", true, 0)]
+    [InlineData(D, 399, "Bidoof", true, 3)]
+    [InlineData(D, 399, "Bidoof", false, 0)]
+    [InlineData(D, 399, "Bidoof", false, 3)]
+    [InlineData(D, 396, "Starly", true, 0)]
+    [InlineData(D, 396, "Starly", true, 3)]
+    [InlineData(D, 396, "Starly", false, 0)]
+    [InlineData(D, 396, "Starly", false, 3)]
+    [InlineData(D, 403, "Shinx", true, 0)]
+    [InlineData(D, 403, "Shinx", true, 3)]
+    [InlineData(D, 403, "Shinx", false, 0)]
+    [InlineData(D, 403, "Shinx", false, 3)]
+    [InlineData(D, 401, "Kricketot", true, 0)]
+    [InlineData(D, 401, "Kricketot", true, 3)]
+    [InlineData(D, 401, "Kricketot", false, 0)]
+    [InlineData(D, 401, "Kricketot", false, 3)]
+    [InlineData(P, 399, "Bidoof", true, 0)]
+    [InlineData(P, 399, "Bidoof", true, 3)]
+    [InlineData(P, 399, "Bidoof", false, 0)]
+    [InlineData(P, 399, "Bidoof", false, 3)]
+    [InlineData(P, 396, "Starly", true, 0)]
+    [InlineData(P, 396, "Starly", true, 3)]
+    [InlineData(P, 396, "Starly", false, 0)]
+    [InlineData(P, 396, "Starly", false, 3)]
+    [InlineData(P, 403, "Shinx", true, 0)]
+    [InlineData(P, 403, "Shinx", true, 3)]
+    [InlineData(P, 403, "Shinx", false, 0)]
+    [InlineData(P, 403, "Shinx", false, 3)]
+    [InlineData(P, 401, "Kricketot", true, 0)]
+    [InlineData(P, 401, "Kricketot", true, 3)]
+    [InlineData(P, 401, "Kricketot", false, 0)]
+    [InlineData(P, 401, "Kricketot", false, 3)]
+    [InlineData(Pt, 399, "Bidoof", true, 0)]
+    [InlineData(Pt, 399, "Bidoof", true, 3)]
+    [InlineData(Pt, 399, "Bidoof", false, 0)]
+    [InlineData(Pt, 399, "Bidoof", false, 3)]
+    [InlineData(Pt, 396, "Starly", true, 0)]
+    [InlineData(Pt, 396, "Starly", true, 3)]
+    [InlineData(Pt, 396, "Starly", false, 0)]
+    [InlineData(Pt, 396, "Starly", false, 3)]
+    [InlineData(Pt, 403, "Shinx", true, 0)]
+    [InlineData(Pt, 403, "Shinx", true, 3)]
+    [InlineData(Pt, 403, "Shinx", false, 0)]
+    [InlineData(Pt, 403, "Shinx", false, 3)]
+    [InlineData(Pt, 401, "Kricketot", true, 0)]
+    [InlineData(Pt, 401, "Kricketot", true, 3)]
+    [InlineData(Pt, 401, "Kricketot", false, 0)]
+    [InlineData(Pt, 401, "Kricketot", false, 3)]
+    [InlineData(HG, 16, "Pidgey", true, 0)]
+    [InlineData(HG, 16, "Pidgey", true, 3)]
+    [InlineData(HG, 16, "Pidgey", false, 0)]
+    [InlineData(HG, 16, "Pidgey", false, 3)]
+    [InlineData(HG, 19, "Rattata", true, 0)]
+    [InlineData(HG, 19, "Rattata", true, 3)]
+    [InlineData(HG, 19, "Rattata", false, 0)]
+    [InlineData(HG, 19, "Rattata", false, 3)]
+    [InlineData(HG, 161, "Sentret", true, 0)]
+    [InlineData(HG, 161, "Sentret", true, 3)]
+    [InlineData(HG, 161, "Sentret", false, 0)]
+    [InlineData(HG, 161, "Sentret", false, 3)]
+    [InlineData(HG, 163, "Hoothoot", true, 0)]
+    [InlineData(HG, 163, "Hoothoot", true, 3)]
+    [InlineData(HG, 163, "Hoothoot", false, 0)]
+    [InlineData(HG, 163, "Hoothoot", false, 3)]
+    [InlineData(SS, 16, "Pidgey", true, 0)]
+    [InlineData(SS, 16, "Pidgey", true, 3)]
+    [InlineData(SS, 16, "Pidgey", false, 0)]
+    [InlineData(SS, 16, "Pidgey", false, 3)]
+    [InlineData(SS, 19, "Rattata", true, 0)]
+    [InlineData(SS, 19, "Rattata", true, 3)]
+    [InlineData(SS, 19, "Rattata", false, 0)]
+    [InlineData(SS, 19, "Rattata", false, 3)]
+    [InlineData(SS, 161, "Sentret", true, 0)]
+    [InlineData(SS, 161, "Sentret", true, 3)]
+    [InlineData(SS, 161, "Sentret", false, 0)]
+    [InlineData(SS, 161, "Sentret", false, 3)]
+    [InlineData(SS, 163, "Hoothoot", true, 0)]
+    [InlineData(SS, 163, "Hoothoot", true, 3)]
+    [InlineData(SS, 163, "Hoothoot", false, 0)]
+    [InlineData(SS, 163, "Hoothoot", false, 3)]
+    public static void Gen4GrassMethodJKPublicDispatchExpanded(GameVersion version, int speciesID, string name, bool shiny, int mask)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        // This test is for one native slot, not an all-version optimization.
+        // The prior unscoped request could enumerate unoptimized foreign slots.
+        APILegality.GameVersionPriority = GameVersionPriorityType.PriorityOrder;
+        APILegality.PriorityOrder = [version];
+        var sav = BlankSaveFile.Get(version, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        ushort species = (ushort)speciesID;
+        var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, sav, System.ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>()
+            .Where(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax && e.FixedBall == Ball.None &&
+                !e.IsRerollMinimum31 && e.Form == 0 &&
+                (version is HG or SS ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)))
+            .GroupBy(e => e.Location).Select(g => g.First()).Take(2).Last();
+        var target = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = Nature.Modest, Gender = Gender.Male,
+            IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+            IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+            IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+        };
+        var reference = shiny
+            ? APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, sav, target, out _, out _, out _)
+            : APILegality.TryGenerateGen4GrassMethodJKBestNonshiny(enc, sav, target, out _, out _);
+        reference.Should().NotBeNull();
+        string text = $"{name} (M)\nLevel: {enc.LevelMin}\nShiny: {(shiny ? "Yes" : "No")}\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            foreach (var line in audit)
+                System.Console.WriteLine(line);
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.IsShiny.Should().Be(shiny);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.Gender.Should().Be(0);
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        Score(pk).Should().BeGreaterThanOrEqualTo(Score(reference!));
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which.Location.Should().Be(enc.Location);
+        audit.Any(line => line.Contains("Gen4 grass dispatch accepted valid=True") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must be accepted");
+        System.Console.WriteLine($"Gen4 grass JK expanded public version={version} species={species} shiny={shiny} mask={mask} score={Score(pk)} reference={Score(reference!)}");
+
+        static int Score(PK4 pk)
+        {
+            int[] ivs = [pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE];
+            return ivs.Count(x => x == 31) * 256 + ivs.Sum();
+        }
+    }
+
+    [Theory]
     [InlineData(Pt, true, 3)]
     [InlineData(Pt, false, 3)]
     [InlineData(Pt, false, 0)]
