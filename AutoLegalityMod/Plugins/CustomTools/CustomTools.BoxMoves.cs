@@ -21,7 +21,9 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int changed = SetRecommendedMovesForBoxes(sav);
+        int? changed = RunStagedCandidateBatch(sav, "推荐技能", (source, _) => GetRecommendedMoveCandidate(source));
+        if (changed is null)
+            return;
         if (changed > 0)
         {
             SaveFileEditor.ReloadSlots();
@@ -36,46 +38,34 @@ public partial class CustomTools
     internal static int SetRecommendedMovesForBoxes(SaveFile sav)
     {
         int changed = 0;
-        Span<ushort> moves = stackalloc ushort[4];
-        for (int box = 0; box < sav.BoxCount; box++)
+        for (int index = 0; index < sav.BoxCount * sav.BoxSlotCount; index++)
         {
-            var data = sav.GetBoxData(box);
-            for (int slot = 0; slot < data.Length; slot++)
-            {
-                int index = box * sav.BoxSlotCount + slot;
-                var source = data[slot];
-                if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-
-                var candidate = source.Clone();
-                moves.Clear();
-                candidate.GetMoveSet(moves);
-
-                bool hasMove = false;
-                foreach (var move in moves)
-                {
-                    if (move != 0)
-                    {
-                        hasMove = true;
-                        break;
-                    }
-                }
-
-                if (!hasMove)
-                    continue;
-
-                if (moves.SequenceEqual(source.Moves))
-                    continue;
-                candidate.SetMoves(moves);
-                candidate.RefreshChecksum();
-                if (!new LegalityAnalysis(candidate).Valid || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-
-                sav.SetBoxSlotAtIndex(candidate, box, slot);
-                changed++;
-            }
+            var source = sav.GetBoxSlotAtIndex(index);
+            if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            var candidate = GetRecommendedMoveCandidate(source);
+            if (candidate is null || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            sav.SetBoxSlotAtIndex(candidate, index);
+            changed++;
         }
 
         return changed;
+    }
+
+    internal static PKM? GetRecommendedMoveCandidate(PKM source)
+    {
+        Span<ushort> moves = stackalloc ushort[4];
+        moves.Clear();
+        var candidate = source.Clone();
+        candidate.GetMoveSet(moves);
+        bool hasMove = false;
+        foreach (var move in moves)
+            hasMove |= move != 0;
+        if (!hasMove || moves.SequenceEqual(source.Moves))
+            return null;
+        candidate.SetMoves(moves);
+        candidate.RefreshChecksum();
+        return new LegalityAnalysis(candidate).Valid ? candidate : null;
     }
 }

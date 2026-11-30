@@ -18,7 +18,16 @@ public partial class CustomTools
     // save from this method; cancellation leaves only a discarded local plan.
     internal static OTBatchPlan PrepareOTBatch(SaveFile snapshot, TrainerData target, bool allowClosestIV,
         CancellationToken token, IProgress<int>? progress = null)
+        => PrepareCandidateBatch(snapshot, (source, context) => TryReplaceOT(source, target, context, allowClosestIV),
+            token, progress, source => source.OriginalTrainerName == target.OT && source.TID16 == target.TID16 &&
+                source.SID16 == target.SID16 && source.OriginalTrainerGender == target.Gender &&
+                source.Language == target.Language);
+
+    internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
+        Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
+        IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null)
     {
+        token.ThrowIfCancellationRequested();
         var changes = new List<OTSlotChange>();
         int total = 0, unchanged = 0, locked = 0, ivAdjusted = 0;
         int capacity = snapshot.BoxCount * snapshot.BoxSlotCount;
@@ -36,17 +45,15 @@ public partial class CustomTools
                 locked++;
                 continue;
             }
-            if (source.OriginalTrainerName == target.OT && source.TID16 == target.TID16 &&
-                source.SID16 == target.SID16 && source.OriginalTrainerGender == target.Gender &&
-                source.Language == target.Language)
+            if (alreadyMatches?.Invoke(source) == true)
             {
                 unchanged++;
                 continue;
             }
             var original = source.Data.ToArray();
-            var candidate = TryReplaceOT(source, target, snapshot, allowClosestIV);
+            var candidate = compute(source, snapshot);
             token.ThrowIfCancellationRequested();
-            if (candidate is null)
+            if (candidate is null || candidate.Data.SequenceEqual(original))
                 continue;
             changes.Add(new OTSlotChange(i, original, candidate));
             if (!HasSameIVs(source, candidate))
@@ -79,13 +86,38 @@ public partial class CustomTools
     }
 
     private static OTBatchPlan? ShowOTBatchProgress(SaveFile active, TrainerData target, bool allowClosestIV)
+        => ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
+            PrepareOTBatch(snapshot, target, allowClosestIV, token, progress));
+
+    private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute)
     {
-        var snapshot = active.Clone();
+        var plan = ShowCandidateBatchProgress(active, operation, (snapshot, token, progress) =>
+            PrepareCandidateBatch(snapshot, compute, token, progress));
+        if (plan is null)
+            return null;
+        if (!ReferenceEquals(SaveFileEditor.SAV, active) || !TryCommitOTBatch(active, plan))
+        {
+            WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次结果，请重新执行。");
+            return null;
+        }
+        return plan.Changes.Count;
+    }
+
+    private static OTBatchPlan? ShowCandidateBatchProgress(SaveFile active, string operation,
+        Func<SaveFile, CancellationToken, IProgress<int>, OTBatchPlan> prepare)
+    {
+        SaveFile snapshot;
+        try { snapshot = active.Clone(); }
+        catch (Exception ex)
+        {
+            WinFormsUtil.Alert("无法创建独立存档快照，未执行操作：" + ex.Message);
+            return null;
+        }
         int capacity = snapshot.BoxCount * snapshot.BoxSlotCount;
         using var cancellation = new CancellationTokenSource();
         using var dialog = new Form
         {
-            Text = "自ID候选计算",
+            Text = operation + "候选计算",
             Width = 450, Height = 180,
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -125,8 +157,7 @@ public partial class CustomTools
             });
             try
             {
-                plan = await Task.Run(() => PrepareOTBatch(snapshot, target, allowClosestIV,
-                    cancellation.Token, progress), cancellation.Token);
+                plan = await Task.Run(() => prepare(snapshot, cancellation.Token, progress), cancellation.Token);
                 if (cancellation.IsCancellationRequested)
                     plan = null;
             }
@@ -151,7 +182,7 @@ public partial class CustomTools
         else
             dialog.ShowDialog(owner);
         if (failure is not null)
-            WinFormsUtil.Alert("自ID候选计算失败，未写入存档：" + failure.Message);
+            WinFormsUtil.Alert(operation + "候选计算失败，未写入存档：" + failure.Message);
         return plan;
     }
 }

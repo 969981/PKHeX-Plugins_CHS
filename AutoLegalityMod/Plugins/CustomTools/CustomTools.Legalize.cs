@@ -31,7 +31,10 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int count = sav.LegalizeBoxes();
+        int? count = RunStagedCandidateBatch(sav, "一键合法", (source, context) =>
+            context.LegalizeWithTrashAndTerminator(source));
+        if (count is null)
+            return;
 
         if (count <= 0)
         {

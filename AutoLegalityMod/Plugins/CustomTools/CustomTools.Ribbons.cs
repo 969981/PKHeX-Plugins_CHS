@@ -53,7 +53,11 @@ public partial class CustomTools
         if (options == null)
             return;
 
-        int count = ApplyRibbonProfileToBoxes(sav, options.Value);
+        var selected = options.Value;
+        int? count = RunStagedCandidateBatch(sav, "全缎带", (source, context) =>
+            ApplyRibbonBatchProfile(source, context, selected));
+        if (count is null)
+            return;
 
         if (count > 0)
         {

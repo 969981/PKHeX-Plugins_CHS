@@ -30,7 +30,9 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int count = SetAllRelearnMovesForBoxes(sav);
+        int? count = RunStagedCandidateBatch(sav, "重学技能", (source, _) => GetRelearnMoveCandidate(source));
+        if (count is null)
+            return;
 
         if (count > 0)
         {
@@ -45,36 +47,37 @@ public partial class CustomTools
     internal static int SetAllRelearnMovesForBoxes(SaveFile sav)
     {
         int count = 0;
-        Span<ushort> suggested = stackalloc ushort[4];
-        Span<ushort> existing = stackalloc ushort[4];
-        for (int box = 0; box < sav.BoxCount; box++)
+        for (int index = 0; index < sav.BoxCount * sav.BoxSlotCount; index++)
         {
-            var data = sav.GetBoxData(box);
-            for (int slot = 0; slot < data.Length; slot++)
-            {
-                int index = box * sav.BoxSlotCount + slot;
-                var pk = data[slot];
-                if (pk.Species == 0 || pk.Format < 6 || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-
-                var analysis = new LegalityAnalysis(pk);
-                if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid)
-                    continue;
-                suggested.Clear();
-                analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
-                pk.GetRelearnMoves(existing);
-                if (suggested.SequenceEqual(existing))
-                    continue;
-
-                var candidate = pk.Clone();
-                candidate.SetRelearnMoves(suggested);
-                candidate.RefreshChecksum();
-                if (!FinalLegalityValidator.IsAccepted(candidate) || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-                sav.SetBoxSlotAtIndex(candidate, box, slot);
-                count++;
-            }
+            var source = sav.GetBoxSlotAtIndex(index);
+            if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            var candidate = GetRelearnMoveCandidate(source);
+            if (candidate is null || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            sav.SetBoxSlotAtIndex(candidate, index);
+            count++;
         }
         return count;
+    }
+
+    internal static PKM? GetRelearnMoveCandidate(PKM source)
+    {
+        if (source.Format < 6)
+            return null;
+        var analysis = new LegalityAnalysis(source);
+        if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid)
+            return null;
+        Span<ushort> suggested = stackalloc ushort[4];
+        Span<ushort> existing = stackalloc ushort[4];
+        suggested.Clear();
+        analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
+        source.GetRelearnMoves(existing);
+        if (suggested.SequenceEqual(existing))
+            return null;
+        var candidate = source.Clone();
+        candidate.SetRelearnMoves(suggested);
+        candidate.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
     }
 }

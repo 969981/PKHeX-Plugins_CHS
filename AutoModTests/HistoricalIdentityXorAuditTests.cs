@@ -517,7 +517,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         using var scope = APILegality.EnterSettingsScope();
         TestUtil.ResetMutableSettings();
         APILegality.Timeout = 15;
-        var save = BlankSaveFile.Get(GameVersion.E, "ALM");
+        // BlankSaveFile's SAV3 has no serialized flash backing buffer.
+        // Create a native 128 KiB layout with all 14 sector IDs per slot.
+        var raw = new byte[0x20000];
+        for (int group = 0; group < 2; group++)
+            for (int sector = 0; sector < 14; sector++)
+                raw[(group * 14 + sector) * 0x1000 + 0xFF4] = (byte)sector;
+        raw[6] = raw[7] = raw[0xE000 + 6] = raw[0xE000 + 7] = 0xFF;
+        var save = new SAV3E(raw) { OT = "ALM", Language = 2 };
         var originalTrainer = new SimpleTrainerInfo(GameVersion.E)
         {
             OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2
@@ -540,6 +547,9 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             save.Clone(), target, false, cancellation.Token));
         Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
 
+        var noChanges = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => source,
+            System.Threading.CancellationToken.None);
+        Assert.Empty(noChanges.Changes);
         var plan = CustomTools.PrepareOTBatch(save.Clone(), target, false, System.Threading.CancellationToken.None);
         Assert.Equal(2, plan.Changes.Count);
         Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());

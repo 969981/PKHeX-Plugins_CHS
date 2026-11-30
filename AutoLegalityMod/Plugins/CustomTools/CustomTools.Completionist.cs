@@ -54,7 +54,10 @@ public partial class CustomTools
 
         var options = prompted.Value with { MaximizeRibbonPrerequisites = true };
 
-        int count = ApplyRibbonProfileToBoxes(sav, options);
+        int? count = RunStagedCandidateBatch(sav, "完美状态", (source, context) =>
+            ApplyRibbonBatchProfile(source, context, options));
+        if (count is null)
+            return;
 
         if (count > 0)
         {
