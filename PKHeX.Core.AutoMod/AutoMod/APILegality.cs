@@ -1677,18 +1677,29 @@ public static class APILegality
         ITrainerInfo trainer, LegalityAnalysis original, out int searched)
     {
         searched = 0;
-        if (Timeout <= 0 || source.Species == (ushort)Species.Unown ||
+        if (Timeout <= 0 ||
             original.EncounterOriginal is EncounterStatic3 { IsRoaming: true } ||
             original.EncounterOriginal.IsEgg)
             return null;
         var method = MethodFinder.Analyze(source).Type;
-        if (method is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_4))
+        bool unown = method is PIDType.Method_1_Unown or PIDType.Method_2_Unown or PIDType.Method_3_Unown or PIDType.Method_4_Unown;
+        if (unown != (source.Species == (ushort)Species.Unown))
+            return null;
+        var baseMethod = method switch
+        {
+            PIDType.Method_1_Unown => PIDType.Method_1,
+            PIDType.Method_2_Unown => PIDType.Method_2,
+            PIDType.Method_3_Unown => PIDType.Method_3,
+            PIDType.Method_4_Unown => PIDType.Method_4,
+            _ => method
+        };
+        if (baseMethod is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
             return null;
         using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
         // Skip reversal can have a different maximum than adjacent reversal;
         // reserve a conservative bounded buffer for both.
         Span<uint> states = stackalloc uint[32];
-        int count = method == PIDType.Method_4
+        int count = baseMethod == PIDType.Method_4
             ? LCRNGReversalSkip.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
                 (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE)
             : LCRNGReversal.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
@@ -1699,8 +1710,13 @@ public static class APILegality
             {
                 CheckSearchBudget();
                 searched++;
-                uint state = method == PIDType.Method_2 ? LCRNG.Prev3(ivOrigin) : LCRNG.Prev2(ivOrigin);
-                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                uint state = baseMethod is PIDType.Method_2 or PIDType.Method_3
+                    ? LCRNG.Prev3(ivOrigin) : LCRNG.Prev2(ivOrigin);
+                uint first = LCRNG.Next16(ref state);
+                if (baseMethod == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint second = LCRNG.Next16(ref state);
+                uint pid = unown ? (first << 16) | second : (second << 16) | first;
                 if (pid % 25 != (uint)source.Nature ||
                     ShinyUtil.GetIsShiny3(trainer.ID32, pid) != source.IsShiny ||
                     EntityGender.GetFromPIDAndRatio(pid, source.PersonalInfo.Gender) != source.Gender ||
@@ -1710,7 +1726,7 @@ public static class APILegality
                 result.PID = pid;
                 result.RefreshChecksum();
                 if (result.Nature != source.Nature || result.Gender != source.Gender ||
-                    result.Ability != source.Ability || result.IsShiny != source.IsShiny ||
+                    result.Form != source.Form || result.Ability != source.Ability || result.IsShiny != source.IsShiny ||
                     ((PK3)result).IV32 != source.IV32 || MethodFinder.Analyze(result).Type != method)
                     continue;
                 var final = new LegalityAnalysis(result);

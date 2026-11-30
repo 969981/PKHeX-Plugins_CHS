@@ -45,3 +45,10 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Exercise the real CustomTools.TryReplaceOT entry rather than just the standalone RNG helper. Distinguish unchanged PID/direct identity, changed PID/solver, and rejection; verify identity, exact IVs, gender, ability, nature, shiny, moves, same original encounter, source immutability.
 - Use xUnit test output and a separate detailed logger on both Core jobs, so success counts and elapsed time are inspectable. These are synthetic native fixtures; not real user save or all wild methods.
 - Previous 91b3fac dual-Core regression passed; fallback log shows 106 base, 100 encounter, 11 USUM tests, but no internal CT-006 counts.
+
+## Phase 8: original wild fixture audit and Method 3/Unown
+- 62ff8a5 deterministic matrix: both Core jobs passed with identical 240/480 accepted; nonshiny 216/240, shiny 24/240; all accepted retained original PID and zero extra solved. The sampled XOR buckets are intentionally stratified, not population estimates.
+- Source Core timings per 80 cases: Emerald nonshiny 33.892 ms / shiny 3.476 ms; FireRed 6.723 / 3.375 ms; HeartGold 11.034 / 4.738 ms. Earlier separate 128 nonshiny exact solver tests passed.
+- Extend exact native Gen3 reversal to Method 3 (skip between PID halves) and the four reversed-half Unown methods. Validate final form, source method and encounter. No IV relaxation.
+- Add four unchanged upstream native PK3 legality fixtures (Houndoom and Quagsire Method 2, Masquerain Method 4, Spinda Method 3), from pinned PKHeX bfe89c74 Tests/PKHeX.Core.Tests/Legality/Legal/Generation 3. Independent LCRNG frame inspection identified the methods; dedicated Core fixture checks pending.
+- Unown runtime form coverage and optional best-IV search remain pending; exact-IV behavior stays default.
