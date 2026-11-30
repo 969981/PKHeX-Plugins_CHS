@@ -2388,9 +2388,9 @@ public static class LivingDexFullSeriesTests
         string hpName = hp == 0 ? "Fighting" : hp == 1 ? "Flying" : "Ground";
         string text = $"{name}\nLevel: 100\nShiny: No\nModest Nature\nIVs: 31 HP / {target.IV_ATK} Atk / 31 Def / 31 SpA / 31 SpD / {target.IV_SPE} Spe\n- Hidden Power [{hpName}]\n~=Location={enc.Location}\n~=SlotNumber={enc.SlotNumber}\n~=LevelMin={enc.LevelMin}\n~=LevelMax={enc.LevelMax}";
         var showdown = new ShowdownSet(text);
-        showdown.HiddenPowerType.Should().Be(hp, "Showdown must retain the explicit Hidden Power type");
+        showdown.HiddenPowerType.Should().Be((sbyte)hp, "Showdown must retain the explicit Hidden Power type");
         var set = new RegenTemplate(showdown, sav.Generation);
-        set.HiddenPowerType.Should().Be(hp, "RegenTemplate must retain the explicit Hidden Power type");
+        set.HiddenPowerType.Should().Be((sbyte)hp, "RegenTemplate must retain the explicit Hidden Power type");
         PKM result;
         LegalizationResult status;
         var audit = new System.Collections.Generic.List<string>();
