@@ -1,0 +1,57 @@
+name: Gen5 public dispatch diagnostics
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/gen5-public-dispatch-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fallback, source]
+        encounter: [Wild, Static]
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build focused test project
+        working-directory: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+        run: dotnet build AutoModTests/AutoModTests.csproj -c Release
+      - name: Run one Gen5 dispatch family with bounded hang detection
+        timeout-minutes: 12
+        working-directory: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS
+        shell: pwsh
+        run: |
+          $name = 'Gen5Ordinary${{ matrix.encounter }}PublicDispatch'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~$name" --logger "console;verbosity=detailed" --logger "trx;LogFileName=gen5-dispatch.trx" --results-directory gen5-dispatch-results --blame-hang --blame-hang-timeout 45s
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content 'gen5-dispatch-results/gen5-dispatch.trx'
+          $c = $trx.TestRun.ResultSummary.Counters
+          $expected = if ('${{ matrix.encounter }}' -eq 'Wild') { 64 } else { 96 }
+          if ([int]$c.total -ne $expected -or [int]$c.passed -ne $expected) { throw "Unexpected test counts: total=$($c.total) passed=$($c.passed) expected=$expected" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gen5-dispatch-${{ matrix.core }}-${{ matrix.encounter }}
+          path: PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS/gen5-dispatch-results
+          if-no-files-found: warn
