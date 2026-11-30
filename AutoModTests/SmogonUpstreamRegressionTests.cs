@@ -145,8 +145,10 @@ public static class SmogonUpstreamRegressionTests
 
             var file = Assert.Single(Directory.GetFiles(dir));
             File.WriteAllText(file, "{broken json");
+            File.SetLastWriteTimeUtc(file, now);
             Assert.Equal(SmogonPageSource.Unavailable, new SmogonSetGenerator(source, true, cache).PageSource);
             cache.StoreStructured(key, [row], now);
+            Assert.True(new SmogonSetGenerator(source, true, cache).UsedStructuredCache);
             now = now.AddDays(31);
             Assert.Equal(SmogonPageSource.Unavailable, new SmogonSetGenerator(source, true, cache).PageSource);
         }
