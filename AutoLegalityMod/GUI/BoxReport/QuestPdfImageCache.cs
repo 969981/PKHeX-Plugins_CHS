@@ -7,7 +7,12 @@ namespace AutoModPlugins.GUI;
 /// <summary>Document-local shared QuestPDF images. Source bitmaps remain owned by their caller.</summary>
 internal sealed class QuestPdfImageCache
 {
-    private readonly ReportImageCache _png = new();
+    private readonly ReportImageCache _png;
+
+    internal QuestPdfImageCache(ReportImageEncodingCache? encoding = null)
+    {
+        _png = new ReportImageCache(encoding);
+    }
     private readonly Dictionary<int, PdfImage> _images = new();
 
     internal int EncodingCount => _png.EncodingCount;

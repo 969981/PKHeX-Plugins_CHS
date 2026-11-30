@@ -7,13 +7,13 @@ using System.Security.Cryptography;
 
 namespace AutoModPlugins.GUI;
 
-/// <summary>Per-document PNG encoding and unique media index. Does not own input images.</summary>
-internal sealed class ReportImageCache
+/// <summary>Per-export PNG encoding storage. Does not own or mutate input images.</summary>
+internal sealed class ReportImageEncodingCache
 {
     private readonly Dictionary<Image, int> _byReference = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, int> _byContent = new(StringComparer.Ordinal);
     private readonly List<byte[]> _media = [];
-    // Managed-only scratch stream, scoped to this document cache. Retain at most the largest encoding buffer.
+    // Managed-only scratch stream, scoped to this export cache. Retain at most the largest encoding buffer.
     private readonly MemoryStream _encodingBuffer = new();
     internal IReadOnlyList<byte[]> Media => _media;
     internal int EncodingCount { get; private set; }
@@ -42,5 +42,34 @@ internal sealed class ReportImageCache
         }
         _byReference.Add(image, id);
         return id;
+    }
+}
+
+/// <summary>Document-local media IDs backed by an optionally shared PNG encoding store.</summary>
+internal sealed class ReportImageCache
+{
+    private readonly ReportImageEncodingCache _encoding;
+    private readonly Dictionary<int, int> _localIds = [];
+    private readonly List<byte[]> _media = [];
+
+    internal ReportImageCache(ReportImageEncodingCache? encoding = null)
+    {
+        _encoding = encoding ?? new ReportImageEncodingCache();
+    }
+
+    internal IReadOnlyList<byte[]> Media => _media;
+    internal int EncodingCount => _encoding.EncodingCount;
+
+    internal int GetOrAdd(Image image)
+    {
+        int sharedId = _encoding.GetOrAdd(image);
+        if (_localIds.TryGetValue(sharedId, out int localId))
+            return localId;
+
+        // The encoded array is immutable by convention; only the reference is shared.
+        _media.Add(_encoding.Media[sharedId - 1]);
+        localId = _media.Count;
+        _localIds.Add(sharedId, localId);
+        return localId;
     }
 }
