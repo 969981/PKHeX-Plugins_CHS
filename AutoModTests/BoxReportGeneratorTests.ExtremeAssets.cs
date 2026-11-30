@@ -45,16 +45,10 @@ public class BoxReportGeneratorTests_ExtremeAssets(ITestOutputHelper output)
         var directory = Directory.CreateTempSubdirectory();
         var results = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
         Directory.CreateDirectory(results);
-        var images = new Bitmap[count];
         try
         {
-            // Each image has its own deterministic pixel identity, not a repeated species fixture.
-            for (int i = 0; i < count; i++)
-            {
-                var bitmap = new Bitmap(32, 32);
-                using (var g = Graphics.FromImage(bitmap)) g.Clear(Color.FromArgb(255, i & 255, (i >> 8) & 255, (i >> 16) & 255));
-                images[i] = bitmap;
-            }
+            // Generate images one at a time to avoid exhausting native GDI resources.
+            // Both strategies include identical bitmap creation and disposal in the measurement.
             var rows = new System.Collections.Generic.List<string> { "strategy,count,elapsed_ms,allocated_bytes,working_set_before,working_set_after,asset_bytes,retained_png_bytes,scratch_capacity" };
             foreach (bool shared in new[] { true, false })
             {
@@ -68,7 +62,12 @@ public class BoxReportGeneratorTests_ExtremeAssets(ITestOutputHelper output)
                 long allocated = GC.GetTotalAllocatedBytes(true);
                 long start = Stopwatch.GetTimestamp();
                 for (int i = 0; i < count; i++)
-                    cache.GetOrWrite(images[i], MarkdownAssetKind.Sprite, 0, $"sprite_{i}.png");
+                {
+                    using var bitmap = new Bitmap(32, 32);
+                    using (var g = Graphics.FromImage(bitmap))
+                        g.Clear(Color.FromArgb(255, i & 255, (i >> 8) & 255, (i >> 16) & 255));
+                    cache.GetOrWrite(bitmap, MarkdownAssetKind.Sprite, 0, $"sprite_{i}.png");
+                }
                 double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 allocated = GC.GetTotalAllocatedBytes(true) - allocated;
                 process.Refresh();
@@ -104,7 +103,6 @@ public class BoxReportGeneratorTests_ExtremeAssets(ITestOutputHelper output)
         }
         finally
         {
-            foreach (var image in images) image?.Dispose();
             directory.Delete(true);
         }
     }
