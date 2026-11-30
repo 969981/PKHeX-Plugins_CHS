@@ -544,12 +544,9 @@ public partial class BoxReportGenerator
     {
         writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
-        int idx = 1;
-        foreach (var kvp in images)
-        {
-            writer.WriteLine($"""  <Relationship Id="rId{idx}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{kvp.Value}.png"/>""");
-            idx++;
-        }
+        // One relationship per unique media part; every row still has its own drawing.
+        foreach (var mediaId in images.Values.Distinct())
+            writer.WriteLine($"""  <Relationship Id="rId{mediaId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{mediaId}.png"/>""");
         writer.WriteLine("""</Relationships>""");
     }
 
@@ -581,7 +578,7 @@ public partial class BoxReportGenerator
         <xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>
       </xdr:nvPicPr>
       <xdr:blipFill>
-        <a:blip xmlns:r1="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId{imgIdx}"/>
+        <a:blip xmlns:r1="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId{kvp.Value}"/>
         <a:stretch><a:fillRect/></a:stretch>
       </xdr:blipFill>
       <xdr:spPr>

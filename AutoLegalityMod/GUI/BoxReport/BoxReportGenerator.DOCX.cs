@@ -118,7 +118,11 @@ public partial class BoxReportGenerator
         }
     }
 
-    private readonly record struct DocxImagePlacement(int MediaId, int RelationshipId);
+    private readonly record struct DocxImagePlacement(int MediaId, int DrawingId)
+    {
+        // Multiple drawings may share one image relationship, but drawing IDs must be unique.
+        public int RelationshipId => checked(MediaId + 10);
+    }
 
     private void AddDocxImage(
         Dictionary<string, DocxImagePlacement> images,
@@ -169,7 +173,7 @@ public partial class BoxReportGenerator
         writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
         writer.WriteLine("""    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
 
-        foreach (var placement in images.Values)
+        foreach (var placement in images.Values.DistinctBy(p => p.MediaId))
             writer.WriteLine($"""    <Relationship Id="rId{placement.RelationshipId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image{placement.MediaId}.png"/>""");
 
         writer.WriteLine("""</Relationships>""");
@@ -284,7 +288,7 @@ public partial class BoxReportGenerator
                 var itemKey = $"item_{entryIndex}";
                 if (imageIds.TryGetValue(itemKey, out var itemRId))
                 {
-                    sb.Append(CreateDocxInlineImage(itemRId.RelationshipId, 20, 20));
+                    sb.Append(CreateDocxInlineImage(itemRId, 20, 20));
                 }
                 sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.HeldItem}</w:t></w:r></w:p>");
             }
@@ -294,7 +298,7 @@ public partial class BoxReportGenerator
             var ballKey = $"ball_{entryIndex}";
             if (imageIds.TryGetValue(ballKey, out var ballRId))
             {
-                sb.Append(CreateDocxInlineImage(ballRId.RelationshipId, 20, 20));
+                sb.Append(CreateDocxInlineImage(ballRId, 20, 20));
             }
             sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.Ball}</w:t></w:r></w:p>");
 
@@ -331,7 +335,7 @@ public partial class BoxReportGenerator
                     var moveTypeKey = $"movetype_{entryIndex}_{i}";
                     if (imageIds.TryGetValue(moveTypeKey, out var moveTypeRId))
                     {
-                        sb.Append(CreateDocxInlineImage(moveTypeRId.RelationshipId, 18, 12));
+                        sb.Append(CreateDocxInlineImage(moveTypeRId, 18, 12));
                     }
                     sb.Append($"<w:r><w:t xml:space=\"preserve\"> {move.Name} [{move.TypeName}] - PP: {move.CurrentPP}/{move.MaxPP}{ppUpMark}</w:t></w:r></w:p>");
                 }
@@ -374,11 +378,11 @@ public partial class BoxReportGenerator
                     if (entry.HasTeraTypeOverride)
                     {
                         if (imageIds.TryGetValue(teraOrigKey, out var teraOrigId))
-                            sb.Append(CreateDocxInlineImage(teraOrigId.RelationshipId, 32, 14));
+                            sb.Append(CreateDocxInlineImage(teraOrigId, 32, 14));
                         sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeOriginalName} → </w:t></w:r>");
                     }
                     if (imageIds.TryGetValue(teraCurrKey, out var teraCurrId))
-                        sb.Append(CreateDocxInlineImage(teraCurrId.RelationshipId, 32, 14));
+                        sb.Append(CreateDocxInlineImage(teraCurrId, 32, 14));
                     sb.Append($"<w:r><w:t xml:space=\"preserve\"> {entry.TeraTypeCurrentName}</w:t></w:r></w:p>");
                 }
 
@@ -418,7 +422,7 @@ public partial class BoxReportGenerator
                 var ribbonKey = $"ribbon_{entryIndex}_{ribbonIdx}";
                 if (imageIds.TryGetValue(ribbonKey, out var ribbonRId))
                 {
-                    sb.Append(CreateDocxInlineImage(ribbonRId.RelationshipId, 18, 18));
+                    sb.Append(CreateDocxInlineImage(ribbonRId, 18, 18));
                 }
                 ribbonIdx++;
             }
@@ -546,7 +550,7 @@ public partial class BoxReportGenerator
                 spriteH = Math.Min(72, entry.SpriteImage.Height);
                 spriteW = Math.Max(40, entry.SpriteImage.Width * spriteH / entry.SpriteImage.Height);
             }
-            sprite = CreateDocxImageParagraph(spriteRId.RelationshipId, spriteW, spriteH);
+            sprite = CreateDocxImageParagraph(spriteRId, spriteW, spriteH);
         }
         else
         {
@@ -568,7 +572,7 @@ public partial class BoxReportGenerator
         return $"<w:p><w:pPr><w:spacing w:after=\"40\"/><w:jc w:val=\"left\"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii=\"Aptos\" w:hAnsi=\"Aptos\" w:eastAsia=\"Microsoft YaHei\"/>{boldTag}<w:color w:val=\"{color}\"/><w:sz w:val=\"{fontSize}\"/></w:rPr><w:t xml:space=\"preserve\">{escaped}</w:t></w:r></w:p>";
     }
 
-    private static string CreateDocxImageParagraph(int rId, int widthPx, int heightPx)
+    private static string CreateDocxImageParagraph(DocxImagePlacement placement, int widthPx, int heightPx)
     {
         // EMUs: 1 inch = 914400 EMUs, 1 pixel ≈ 9525 EMUs at 96 DPI
         long widthEmu = widthPx * 9525;
@@ -580,16 +584,16 @@ public partial class BoxReportGenerator
                     <w:drawing>
                         <wp:inline distT="0" distB="0" distL="0" distR="0">
                             <wp:extent cx="{widthEmu}" cy="{heightEmu}"/>
-                            <wp:docPr id="{rId}" name="Picture {rId}"/>
+                            <wp:docPr id="{placement.DrawingId}" name="Picture {placement.DrawingId}"/>
                             <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
                                 <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                                     <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
                                         <pic:nvPicPr>
-                                            <pic:cNvPr id="{rId}" name="sprite.png"/>
+                                            <pic:cNvPr id="{placement.DrawingId}" name="sprite.png"/>
                                             <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                            <a:blip r:embed="rId{rId}"/>
+                                            <a:blip r:embed="rId{placement.RelationshipId}"/>
                                             <a:stretch><a:fillRect/></a:stretch>
                                         </pic:blipFill>
                                         <pic:spPr>
@@ -613,7 +617,7 @@ public partial class BoxReportGenerator
     /// Creates an inline image element for embedding within a paragraph.
     /// 创建内联图片元素用于嵌入段落中。
     /// </summary>
-    private static string CreateDocxInlineImage(int rId, int widthPx, int heightPx)
+    private static string CreateDocxInlineImage(DocxImagePlacement placement, int widthPx, int heightPx)
     {
         long widthEmu = widthPx * 9525;
         long heightEmu = heightPx * 9525;
@@ -623,16 +627,16 @@ public partial class BoxReportGenerator
                 <w:drawing>
                     <wp:inline distT="0" distB="0" distL="0" distR="0">
                         <wp:extent cx="{widthEmu}" cy="{heightEmu}"/>
-                        <wp:docPr id="{rId}" name="Icon {rId}"/>
+                        <wp:docPr id="{placement.DrawingId}" name="Icon {placement.DrawingId}"/>
                         <a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
                             <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                                 <pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
                                     <pic:nvPicPr>
-                                        <pic:cNvPr id="{rId}" name="icon.png"/>
+                                        <pic:cNvPr id="{placement.DrawingId}" name="icon.png"/>
                                         <pic:cNvPicPr/>
                                     </pic:nvPicPr>
                                     <pic:blipFill>
-                                        <a:blip r:embed="rId{rId}"/>
+                                        <a:blip r:embed="rId{placement.RelationshipId}"/>
                                         <a:stretch><a:fillRect/></a:stretch>
                                     </pic:blipFill>
                                     <pic:spPr>

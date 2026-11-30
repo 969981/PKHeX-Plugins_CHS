@@ -2417,6 +2417,54 @@ public class BoxReportGeneratorTests
         }
     }
 
+    [Fact]
+    public void GenerateReport_OfficePackages_ReuseImageRelationshipsWithoutReusingDrawingIds()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new BoxReportOptions
+            {
+                ExportPDF = false, ExportDOCX = true, ExportExcel = true,
+                ExcelIncludeImages = true, IncludeSprite = true, IncludeSummary = false,
+                IncludeBasicInfo = false, IncludeMoves = false, IncludeRibbons = false,
+                IncludeGameSpecific = false, IncludeLegalityReport = false,
+                LanguageId = 2,
+            };
+            var result = new BoxReportGenerator(options, directory.FullName)
+                .GenerateReport([CreateTestPikachu(), CreateTestPikachu(), CreateTestPikachu()], CreateBlankSave());
+
+            XNamespace rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+            XNamespace embed = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            XNamespace word = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+            XNamespace sheet = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+
+            foreach (var isWord in new[] { true, false })
+            {
+                var path = result.GeneratedFiles.Single(f => f.EndsWith(isWord ? ".docx" : ".xlsx", StringComparison.OrdinalIgnoreCase));
+                var relPath = isWord ? "word/_rels/document.xml.rels" : "xl/drawings/_rels/drawing1.xml.rels";
+                var xmlPath = isWord ? "word/document.xml" : "xl/drawings/drawing1.xml";
+                var mediaPrefix = isWord ? "word/media/" : "xl/media/";
+                var relations = XDocument.Parse(ReadZipEntryText(path, relPath)).Descendants(rel + "Relationship")
+                    .Where(e => ((string?)e.Attribute("Type"))?.EndsWith("/image", StringComparison.Ordinal) == true).ToArray();
+                relations.Should().ContainSingle();
+                var xml = XDocument.Parse(ReadZipEntryText(path, xmlPath));
+                var embeds = xml.Descendants(drawing + "blip").Select(e => (string?)e.Attribute(embed + "embed")).ToArray();
+                embeds.Should().HaveCount(3).And.OnlyContain(id => id == (string?)relations[0].Attribute("Id"));
+                var drawingIds = xml.Descendants(isWord ? word + "docPr" : sheet + "cNvPr")
+                    .Select(e => (string?)e.Attribute("id")).ToArray();
+                drawingIds.Should().HaveCount(3).And.OnlyHaveUniqueItems();
+                using var archive = ZipFile.OpenRead(path);
+                archive.Entries.Count(e => e.FullName.StartsWith(mediaPrefix, StringComparison.Ordinal)).Should().Be(1);
+            }
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
     private static string GetExpectedCharacteristic(PKM pk, int languageId)
     {
         var index = pk.Characteristic;
