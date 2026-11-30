@@ -1687,6 +1687,601 @@ public static class APILegality
         return null;
     }
 
+    /// <summary>
+    /// Bounded identity repair for supported native historical encounters.
+    /// Keep the source's exact IVs, nature, ability, gender, moves and encounter;
+    /// only copy the solved PID into an already identity-edited detached clone.
+    /// No random regeneration or alternate encounter fallback on a miss.
+    /// </summary>
+    public static PKM? TryRepairNativeHistoricalOT(PKM source, PKM identityCandidate, ITrainerInfo trainer, out int searched)
+    {
+        searched = 0;
+        if (source is not (PK3 or PK4) || source.GetType() != identityCandidate.GetType() ||
+            source.Generation != source.Format || trainer.Generation != source.Format ||
+            source.Version != identityCandidate.Version || source.Version != trainer.Version ||
+            source.FatefulEncounter || source.Species != identityCandidate.Species ||
+            source.Form != identityCandidate.Form ||
+            identityCandidate.ID32 != trainer.ID32 ||
+            identityCandidate.OriginalTrainerName != trainer.OT)
+            return null;
+
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
+            return null;
+
+        if (source is PK3 pk3 && original.EncounterOriginal is (EncounterStatic3 or EncounterSlot3))
+            return TryRepairGen3NativeCorrelation(pk3, identityCandidate, trainer.ID32, original, source.IsShiny, source.Nature, source.Gender, out searched);
+
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Nature = source.Nature,
+            Shiny = source.IsShiny ? Shiny.Always : Shiny.Never,
+            IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK,
+            IV_DEF = (sbyte)source.IV_DEF, IV_SPE = (sbyte)source.IV_SPE,
+            IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+        };
+
+        // The static solver checks at most six reversed IV states. The egg
+        // solver has its own 8192-candidate bound and cooperative deadline.
+        if (Timeout <= 0)
+            return null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        PKM? solved;
+        try
+        {
+            solved = source is PK4 && original.EncounterOriginal is EncounterStatic4
+                ? TryGenerateGen4StaticMethod1Exact(original.EncounterOriginal, trainer, criteria, out searched)
+                : source is PK4 && original.EncounterOriginal is EncounterSlot4
+                    ? TryGenerateGen4GrassMethodJKExact(original.EncounterOriginal, trainer, criteria, out searched)
+                    : source.IsShiny && original.EncounterOriginal is (EncounterEgg3 or EncounterEgg4)
+                        ? TryGenerateClassicShinyEgg(original.EncounterOriginal, trainer, criteria, out searched)
+                        : null;
+            if (solved is null || InvocationExpired())
+                return null;
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+
+        var result = identityCandidate.Clone();
+        result.PID = solved.PID;
+        if (result.IsShiny != source.IsShiny || result.Nature != source.Nature ||
+            result.Gender != source.Gender || result.Ability != source.Ability ||
+            result.IV_HP != source.IV_HP || result.IV_ATK != source.IV_ATK ||
+            result.IV_DEF != source.IV_DEF || result.IV_SPE != source.IV_SPE ||
+            result.IV_SPA != source.IV_SPA || result.IV_SPD != source.IV_SPD)
+            return null;
+        result.RefreshChecksum();
+        var final = new LegalityAnalysis(result);
+        return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? result : null;
+    }
+
+    // Preserve the original Method 1/2/4 correlation, including the native
+    // wild slot and encounter lead constraints checked by Core.
+    private static PKM? TryRepairGen3NativeCorrelation(PK3 source, PKM identityCandidate,
+        uint targetID32, LegalityAnalysis original, bool shiny, Nature nature, int gender, out int searched, uint? requestedIV32 = null)
+    {
+        searched = 0;
+        if (Timeout <= 0 ||
+            original.EncounterOriginal is EncounterStatic3 { IsRoaming: true } ||
+            original.EncounterOriginal.IsEgg)
+            return null;
+        var method = MethodFinder.Analyze(source).Type;
+        bool unown = method is PIDType.Method_1_Unown or PIDType.Method_2_Unown or PIDType.Method_3_Unown or PIDType.Method_4_Unown;
+        if (unown != (source.Species == (ushort)Species.Unown))
+            return null;
+        var baseMethod = method switch
+        {
+            PIDType.Method_1_Unown => PIDType.Method_1,
+            PIDType.Method_2_Unown => PIDType.Method_2,
+            PIDType.Method_3_Unown => PIDType.Method_3,
+            PIDType.Method_4_Unown => PIDType.Method_4,
+            _ => method
+        };
+        if (baseMethod is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
+            return null;
+        using var budget = ActiveBudget.Value is null ? EnterSearchBudget(Timeout, CancellationToken.None) : null;
+        uint targetIV = requestedIV32 ?? source.IV32;
+        // Skip reversal can have a different maximum than adjacent reversal;
+        // reserve a conservative bounded buffer for both.
+        Span<uint> states = stackalloc uint[32];
+        int count = baseMethod == PIDType.Method_4
+            ? LCRNGReversalSkip.GetSeedsIVs(states, targetIV & 31, (targetIV >> 5) & 31,
+                (targetIV >> 10) & 31, (targetIV >> 20) & 31, (targetIV >> 25) & 31, (targetIV >> 15) & 31)
+            : LCRNGReversal.GetSeedsIVs(states, targetIV & 31, (targetIV >> 5) & 31,
+                (targetIV >> 10) & 31, (targetIV >> 20) & 31, (targetIV >> 25) & 31, (targetIV >> 15) & 31);
+        try
+        {
+            foreach (uint ivOrigin in states[..count])
+            {
+                CheckSearchBudget();
+                searched++;
+                uint state = baseMethod is PIDType.Method_2 or PIDType.Method_3
+                    ? LCRNG.Prev3(ivOrigin) : LCRNG.Prev2(ivOrigin);
+                uint first = LCRNG.Next16(ref state);
+                if (baseMethod == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint second = LCRNG.Next16(ref state);
+                uint pid = unown ? (first << 16) | second : (second << 16) | first;
+                if (pid % 25 != (uint)nature ||
+                    ShinyUtil.GetIsShiny3(targetID32, pid) != shiny ||
+                    EntityGender.GetFromPID(source.Species, pid) != gender ||
+                    (pid & 1) != (source.PID & 1))
+                    continue;
+                var result = identityCandidate.Clone();
+                result.PID = pid;
+                if (requestedIV32 is uint requested)
+                {
+                    ((PK3)result).IV32 = requested;
+                    result.ResetPartyStats();
+                }
+                result.RefreshChecksum();
+                if (result.Nature != nature || result.Gender != gender ||
+                    result.Form != source.Form || result.Ability != source.Ability || result.IsShiny != shiny ||
+                    ((PK3)result).IV32 != targetIV || MethodFinder.Analyze(result).Type != method)
+                    continue;
+                var final = new LegalityAnalysis(result);
+                if (final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    return result;
+            }
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Exact-IV native Gen3 attribute search, preserving the original method,
+    /// trainer, ability, form and encounter. No random or relaxed-IV fallback.
+    /// </summary>
+    public static PKM? TryChangeNativeGen3Attributes(PKM source, bool shiny, Nature nature, int gender, out int searched)
+    {
+        searched = 0;
+        if (Timeout <= 0 || source is not PK3 pk3 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            original.EncounterOriginal is not (EncounterStatic3 or EncounterSlot3))
+            return null;
+        return TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original, shiny, nature, gender, out searched);
+    }
+
+    /// <summary>
+    /// Opt-in native Gen3 joint attributes with exact-IV first and a bounded
+    /// nearest single-stat adjustment. Zero IVs are locked (e.g. Trick Room).
+    /// Distance is absolute change, not maximum IV sum. No multi-stat claim.
+    /// </summary>
+    public static PKM? TryChangeNativeGen3AttributesClosest(PKM source, bool shiny, Nature nature,
+        int gender, int maxDistance, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (Timeout <= 0 || source is not PK3 pk3 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 ||
+            (uint)maxDistance > 31 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            original.EncounterOriginal is not (EncounterStatic3 or EncounterSlot3) ||
+            original.EncounterOriginal is EncounterStatic3 { IsRoaming: true })
+            return null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        uint iv = pk3.IV32;
+        try
+        {
+            patterns++;
+            var exact = TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original,
+                shiny, nature, gender, out int count);
+            searched += count;
+            if (exact is not null)
+                return InvocationExpired() ? null : exact;
+            for (int distance = 1; distance <= maxDistance; distance++)
+            {
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int shift = stat * 5;
+                    int current = (int)((iv >> shift) & 31);
+                    if (current == 0)
+                        continue;
+                    // Prefer an increase when two equally distant IVs are available.
+                    for (int sign = 1; sign >= -1; sign -= 2)
+                    {
+                        int value = current + sign * distance;
+                        if ((uint)value > 31)
+                            continue;
+                        CheckSearchBudget();
+                        uint request = (iv & ~(31u << shift)) | ((uint)value << shift);
+                        patterns++;
+                        var candidate = TryRepairGen3NativeCorrelation(pk3, source, source.ID32, original,
+                            shiny, nature, gender, out count, request);
+                        searched += count;
+                        if (candidate is not null)
+                            return InvocationExpired() ? null : candidate;
+                    }
+                }
+            }
+        }
+        catch (LegalizationDeadlineException) { return null; }
+        return null;
+    }
+
+    /// <summary>
+    /// Exact-IV joint edits for native ordinary Gen4 fixed-level grass encounters.
+    /// Keep the original capture, identity, moves, level, ability and form.
+    /// </summary>
+    public static PKM? TryChangeNativeGen4GrassAttributes(PKM source, bool shiny, Nature nature, int gender, out int searched) =>
+        TryChangeNativeGen4WildAttributesClosest(source, shiny, nature, gender, 0, out _, out searched);
+
+    public static PKM? TryChangeNativeGen4WildAttributesClosest(PKM source, bool shiny, Nature nature, int gender,
+        int maxDistance, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (Timeout <= 0 || source is not PK4 pk4 || source.Generation != source.Format ||
+            source.IsEgg || source.FatefulEncounter || (uint)nature >= 25 || (uint)gender > 2 || (uint)maxDistance > 31 ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender) ||
+            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
+            source.Species != enc.Species || source.Form != enc.Form ||
+            source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
+            enc.Type is not (SlotType4.Grass or SlotType4.Surf))
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        var criteria = EncounterCriteria.Unrestricted with
+        {
+            Shiny = shiny ? Shiny.Always : Shiny.Never, Nature = nature, Gender = (Gender)gender,
+            Ability = (source.PID & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+            IV_HP = (sbyte)source.IV_HP, IV_ATK = (sbyte)source.IV_ATK, IV_DEF = (sbyte)source.IV_DEF,
+            IV_SPE = (sbyte)source.IV_SPE, IV_SPA = (sbyte)source.IV_SPA, IV_SPD = (sbyte)source.IV_SPD,
+        };
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            patterns++;
+            var result = Solve(criteria, out int count);
+            searched += count;
+            if (result is not null)
+                return InvocationExpired() ? null : result;
+            uint iv = pk4.IV32;
+            for (int distance = 1; distance <= maxDistance; distance++)
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int current = (int)((iv >> (stat * 5)) & 31);
+                if (current == 0)
+                    continue;
+                for (int sign = 1; sign >= -1; sign -= 2)
+                {
+                    int value = current + sign * distance;
+                    if ((uint)value > 31)
+                        continue;
+                    CheckSearchBudget();
+                    var request = stat switch
+                    {
+                        0 => criteria with { IV_HP = (sbyte)value },
+                        1 => criteria with { IV_ATK = (sbyte)value },
+                        2 => criteria with { IV_DEF = (sbyte)value },
+                        3 => criteria with { IV_SPE = (sbyte)value },
+                        4 => criteria with { IV_SPA = (sbyte)value },
+                        _ => criteria with { IV_SPD = (sbyte)value },
+                    };
+                    patterns++;
+                    result = Solve(request, out count);
+                    searched += count;
+                    if (result is not null)
+                        return InvocationExpired() ? null : result;
+                }
+            }
+            return null;
+        }
+        catch (LegalizationDeadlineException) { return null; }
+
+        PK4? Solve(EncounterCriteria request, out int count) => enc.Type == SlotType4.Surf
+            ? TryGenerateGen4SurfMethodJKExact(enc, trainer, request, source.MetLevel, out count, pk4)
+            : TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count, pk4);
+    }
+
+    /// <summary>
+    /// Exact-IV shiny toggle for native Gen3 and ordinary Gen4 static/grass encounters.
+    /// The original identity and all other attributes are mandatory.
+    /// </summary>
+    public static PKM? TryToggleNativeStaticShiny(PKM source, bool shiny, out int searched)
+    {
+        searched = 0;
+        if (source is PK3)
+            return TryChangeNativeGen3Attributes(source, shiny, source.Nature, source.Gender, out searched);
+        if (source is PK4 && new LegalityAnalysis(source).EncounterOriginal is EncounterSlot4)
+            return TryChangeNativeGen4GrassAttributes(source, shiny, source.Nature, source.Gender, out searched);
+        if (Timeout <= 0 || source is not (PK3 or PK4) || source.IsShiny == shiny ||
+            source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
+            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true } ||
+            (source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false }) ||
+            (source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false }))
+            return null;
+        Span<uint> states = stackalloc uint[32];
+        int count = LCRNGReversal.GetSeedsIVs(states, (uint)source.IV_HP, (uint)source.IV_ATK,
+            (uint)source.IV_DEF, (uint)source.IV_SPA, (uint)source.IV_SPD, (uint)source.IV_SPE);
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            foreach (uint origin in states[..count])
+            {
+                CheckSearchBudget();
+                searched++;
+                uint state = LCRNG.Prev2(origin);
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                if (pid % 25 != (uint)source.Nature || (pid & 1) != (source.PID & 1) ||
+                    ShinyUtil.GetIsShiny3(source.ID32, pid) != shiny ||
+                    EntityGender.GetFromPID(source.Species, pid) != source.Gender)
+                    continue;
+                var candidate = source.Clone();
+                candidate.PID = pid;
+                candidate.RefreshChecksum();
+                if (candidate.IsShiny != shiny || candidate.Nature != source.Nature ||
+                    candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
+                    continue;
+                var final = new LegalityAnalysis(candidate);
+                if (final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    return candidate;
+            }
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    // One immutable mathematical index, keyed by the exact target XOR.
+    // All 25 natures and both PID parity values share one bounded build.
+    // No trainer identity, PKM, encounter or legality result is retained.
+    private readonly record struct HistoricalIVFrame(uint PID, uint IV);
+    private sealed record HistoricalIVIndex(uint Xor, PIDType Method, HistoricalIVFrame[][] Buckets);
+    private static HistoricalIVIndex? historicalIVIndex;
+    internal static void ResetHistoricalIVIndex() => Interlocked.Exchange(ref historicalIVIndex, null);
+
+    private static HistoricalIVIndex GetHistoricalIVIndex(uint xor, out int pidKeys, PIDType method = PIDType.Method_1)
+    {
+        pidKeys = 0;
+        CheckSearchBudget();
+        var cached = Volatile.Read(ref historicalIVIndex);
+        if (cached is not null && cached.Xor == xor && cached.Method == method)
+            return cached;
+
+        var buckets = new List<HistoricalIVFrame>[50];
+        for (int i = 0; i < buckets.Length; i++)
+            buckets[i] = new List<HistoricalIVFrame>();
+        Span<uint> states = stackalloc uint[32];
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            if ((key & 1023) == 0)
+                CheckSearchBudget();
+            pidKeys++;
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            int bucket = (int)(pid % 25 * 2 + (pid & 1));
+            int count = method == PIDType.Method_3
+                ? LCRNGReversalSkip.GetSeeds(states, low << 16, high << 16)
+                : LCRNGReversal.GetSeeds(states, low << 16, high << 16);
+            foreach (uint seed in states[..count])
+            {
+                uint state = seed;
+                uint a = LCRNG.Next16(ref state);
+                if (method == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint b = LCRNG.Next16(ref state);
+                if ((a | (b << 16)) != pid)
+                    continue;
+                if (method == PIDType.Method_2)
+                    state = LCRNG.Next(state);
+                uint iv1 = LCRNG.Next16(ref state) & 0x7FFF;
+                if (method == PIDType.Method_4)
+                    state = LCRNG.Next(state);
+                uint iv2 = LCRNG.Next16(ref state) & 0x7FFF;
+                buckets[bucket].Add(new HistoricalIVFrame(pid, iv1 | (iv2 << 15)));
+            }
+        }
+        var index = new HistoricalIVIndex(xor, method, buckets.Select(x => x.ToArray()).ToArray());
+        CheckSearchBudget();
+        Interlocked.Exchange(ref historicalIVIndex, index);
+        return index;
+    }
+
+    /// <summary>
+    /// Explicit IV-relaxation research path for native shiny Method 1 static
+    /// encounters. Preserve zero IVs, nature, gender, ability and encounter.
+    /// Minimize total absolute IV distance, then maximize IV sum. Return no
+    /// result on deadline rather than claiming a partially searched optimum.
+    /// </summary>
+    public static PKM? TryRepairNativeHistoricalOTClosestIV(PKM source, PKM identityCandidate,
+        ITrainerInfo trainer, out int pidKeys, out int correlatedStates) =>
+        TryFindNativeHistoricalShinyClosestIV(source, identityCandidate, trainer, source.Nature,
+            source.Gender, true, out pidKeys, out correlatedStates);
+
+    /// <summary>
+    /// Explicit full shiny-PID-domain nearest IV search for ordinary native
+    /// Method 1 statics. Keep the trainer, encounter and zero IV locks.
+    /// </summary>
+    public static PKM? TryChangeNativeStaticShinyClosestIV(PKM source, Nature nature, int gender,
+        out int pidKeys, out int correlatedStates)
+    {
+        pidKeys = correlatedStates = 0;
+        if (source is not (PK3 or PK4) || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        return TryFindNativeHistoricalShinyClosestIV(source, source, trainer, nature, gender,
+            false, out pidKeys, out correlatedStates);
+    }
+
+    /// <summary>
+    /// Full fixed-identity shiny PID search for native Gen3 ordinary wild
+    /// Method 1/2/3/4 and Gen4 ordinary fixed-level grass encounters.
+    /// </summary>
+    public static PKM? TryChangeNativeWildShinyClosestIV(PKM source, Nature nature, int gender,
+        out int pidKeys, out int correlatedStates)
+    {
+        pidKeys = correlatedStates = 0;
+        if (source is not (PK3 or PK4) || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        return TryFindNativeHistoricalShinyClosestIV(source, source, trainer, nature, gender,
+            false, out pidKeys, out correlatedStates, wild: true);
+    }
+
+    private static PKM? TryFindNativeHistoricalShinyClosestIV(PKM source, PKM identityCandidate,
+        ITrainerInfo trainer, Nature nature, int gender, bool requireOriginalShiny,
+        out int pidKeys, out int correlatedStates, bool wild = false)
+    {
+        pidKeys = correlatedStates = 0;
+        if (Timeout <= 0 || source is not (PK3 or PK4) || (requireOriginalShiny && !source.IsShiny) ||
+            source.IsEgg || source.FatefulEncounter || source.Generation != source.Format ||
+            source.GetType() != identityCandidate.GetType() || trainer.Generation != source.Format ||
+            source.Version != trainer.Version || source.Version != identityCandidate.Version ||
+            source.Species != identityCandidate.Species || source.Form != identityCandidate.Form ||
+            identityCandidate.ID32 != trainer.ID32 || identityCandidate.OriginalTrainerName != trainer.OT)
+            return null;
+
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
+            return null;
+        var method = MethodFinder.Analyze(source).Type;
+        if (!wild)
+        {
+            if (method != PIDType.Method_1 ||
+                source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false } ||
+                source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false })
+                return null;
+        }
+        else if (source is PK3)
+        {
+            if (original.EncounterOriginal is not EncounterSlot3 slot ||
+                slot.Species == (ushort)Species.Unown || source.Species == (ushort)Species.Unown ||
+                method is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
+                return null;
+        }
+        else
+        {
+            if (original.EncounterOriginal is not EncounterSlot4 slot || method != PIDType.Method_1 ||
+                slot.Type != SlotType4.Grass || slot.LevelMin != slot.LevelMax || slot.FixedBall != Ball.None ||
+                slot.IsRerollMinimum31 || source.Species != slot.Species || source.Form != slot.Form ||
+                source.MetLevel != slot.LevelMin || slot.Form != 0 || slot.Species == (ushort)Species.Unown ||
+                PersonalTable.HGSS[slot.Species].FormCount > 1)
+                return null;
+            bool hgss = slot.Version is GameVersion.HG or GameVersion.SS;
+            if ((!hgss && slot.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
+                (hgss ? MethodK.IsLevelRand(slot) : MethodJ.IsLevelRand(slot)))
+                return null;
+        }
+
+        uint originalIV = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32) & 0x3FFFFFFF;
+        uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
+        int bestScore = int.MaxValue;
+        PKM? best = null;
+        using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
+        try
+        {
+            var index = GetHistoricalIVIndex(xor, out pidKeys, method);
+            var frames = index.Buckets[(int)nature * 2 + (int)(source.PID & 1)];
+            int inspected = 0;
+            foreach (var frame in frames)
+            {
+                if ((inspected++ & 1023) == 0)
+                    CheckSearchBudget();
+                uint pid = frame.PID;
+                if (EntityGender.GetFromPID(source.Species, pid) != gender)
+                    continue;
+                correlatedStates++;
+                uint iv = frame.IV;
+                int distance = 0, sum = 0;
+                bool valid = true;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int before = (int)((originalIV >> (stat * 5)) & 31);
+                    int after = (int)((iv >> (stat * 5)) & 31);
+                    if (before == 0 && after != 0)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    distance += Math.Abs(before - after);
+                    sum += after;
+                }
+                if (!valid)
+                    continue;
+                int score = distance * 256 + 186 - sum;
+                if (score >= bestScore)
+                    continue;
+
+                if (wild && original.EncounterOriginal is EncounterSlot4 grass &&
+                    !HasNativeGen4GrassFrame(grass, pid, iv))
+                    continue;
+
+                var candidate = identityCandidate.Clone();
+                candidate.PID = pid;
+                if (candidate is PK3 pk3)
+                    pk3.IV32 = (pk3.IV32 & 0xC0000000) | iv;
+                else if (candidate is PK4 pk4)
+                {
+                    pk4.IV32 = (pk4.IV32 & 0xC0000000) | iv;
+                    pk4.Gender = (byte)gender;
+                }
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (!candidate.IsShiny || candidate.Nature != nature ||
+                    candidate.Gender != gender || candidate.Ability != source.Ability ||
+                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != method)
+                    continue;
+                var final = new LegalityAnalysis(candidate);
+                if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    continue;
+                best = candidate;
+                bestScore = score;
+            }
+            return InvocationExpired() ? null : best;
+        }
+        catch (LegalizationDeadlineException)
+        {
+            return null;
+        }
+    }
+
+    // Verify the exact PID/IV pair against the same native lead recovery
+    // used by the shared fixed-level Method J/K core. Multiple correlated
+    // seeds can yield the same pair, so accept any legal frame.
+    private static bool HasNativeGen4GrassFrame(EncounterSlot4 enc, uint pid, uint iv)
+    {
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states, iv & 31, (iv >> 5) & 31,
+            (iv >> 10) & 31, (iv >> 20) & 31, (iv >> 25) & 31, (iv >> 15) & 31);
+        foreach (uint state in states[..count])
+        {
+            uint origin = LCRNG.Prev2(state);
+            uint replay = origin;
+            if (ClassicEraRNG.GetSequentialPID(ref replay) != pid || replay != state)
+                continue;
+            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+            if (lead.IsValid)
+                return true;
+        }
+        return false;
+    }
+
     // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.
     // Maximize count of perfect IVs, then sum, with optional immutable zeroes.
     // Never change the recipient identity or silently return a nonshiny result.
@@ -1940,7 +2535,7 @@ public static class APILegality
     }
 
     internal static PK4? TryGenerateGen4GrassMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
@@ -1958,7 +2553,7 @@ public static class APILegality
         if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
             return null;
 
-        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, null, out searched);
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, null, out searched, nativeSource);
     }
 
     private readonly record struct Gen4CaptureLevel(byte LevelMin, byte LevelMax) : ILevelRange;
@@ -1966,7 +2561,7 @@ public static class APILegality
     // Research entry point for the audited ordinary variable-level Surf
     // domain. The caller supplies an exact original capture level.
     internal static PK4? TryGenerateGen4SurfMethodJKExact(IEncounterable encounter,
-        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, byte level, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Surf ||
@@ -1984,7 +2579,7 @@ public static class APILegality
         if (hgss ? !MethodK.IsLevelRand(enc) || MethodK.IsEncounterCheckApplicable(enc.Type)
             : !MethodJ.IsLevelRand(enc) || MethodJ.IsEncounterCheckApplicable(enc.Type))
             return null;
-        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched);
+        return TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, new Gen4CaptureLevel(level, level), out searched, nativeSource);
     }
 
     // Research-only ordinary fishing, including fixed-level slots which
@@ -2016,7 +2611,7 @@ public static class APILegality
     }
 
     private static PK4? TryGenerateGen4MethodJKExactCore(EncounterSlot4 enc,
-        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? captureLevels, out int searched)
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? captureLevels, out int searched, PK4? nativeSource = null)
     {
         searched = 0;
         CheckSearchBudget();
@@ -2034,7 +2629,7 @@ public static class APILegality
             uint state = origin;
             uint pid = ClassicEraRNG.GetSequentialPID(ref state);
             if (state != states[i] || ShinyUtil.GetIsShiny3(trainer.ID32, pid) != criteria.Shiny.IsShiny() ||
-                criteria.IsSpecifiedNature() && !criteria.IsSatisfiedNature(pid))
+                criteria.IsSpecifiedNature() && !IsClassicPIDNatureSatisfied(criteria, pid))
                 continue;
             byte gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
             int ability = (int)(pid & 1);
@@ -2077,13 +2672,16 @@ public static class APILegality
 
                 // Only construct an unrestricted metadata template after a
                 // correlated frame is found. Never call the random exact-IV path.
-                template ??= enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                template ??= nativeSource ?? enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
                 var pk = (PK4)template.Clone();
                 pk.PID = pid;
-                pk.IV32 = iv32;
+                pk.IV32 = nativeSource is null ? iv32 : (nativeSource.IV32 & 0xC0000000u) | iv32;
                 pk.Gender = gender;
                 pk.RefreshAbility(ability);
-                pk.MetLevel = pk.CurrentLevel = level;
+                if (nativeSource is null)
+                    pk.MetLevel = pk.CurrentLevel = level;
+                else if (pk.Ability != nativeSource.Ability || pk.Form != nativeSource.Form || pk.MetLevel != level)
+                    continue;
                 pk.ResetPartyStats();
                 pk.RefreshChecksum();
                 var la = new LegalityAnalysis(pk);
@@ -2092,7 +2690,8 @@ public static class APILegality
                     matched.Species == enc.Species && matched.Form == enc.Form &&
                     matched.Location == enc.Location && matched.Version == enc.Version &&
                     matched.Type == enc.Type && matched.LevelMin <= pk.MetLevel &&
-                    matched.LevelMax >= pk.MetLevel)
+                    matched.LevelMax >= pk.MetLevel &&
+                    (nativeSource is null || Equals(matched, enc)))
                     return pk;
             }
         }

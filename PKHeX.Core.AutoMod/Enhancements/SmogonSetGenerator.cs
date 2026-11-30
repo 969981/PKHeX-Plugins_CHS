@@ -16,6 +16,8 @@ public sealed class SmogonSetGenerator
     public readonly string Form;
     public readonly string ShowdownSpeciesName;
     public readonly string Page;
+    public readonly SmogonPageSource PageSource;
+    public readonly bool UsedStructuredCache;
     public readonly bool LetsGo;
     public readonly bool BDSP;
     public readonly List<string> SetFormat = [];
@@ -47,7 +49,11 @@ public sealed class SmogonSetGenerator
 
     public string Summary => AlertText(ShowdownSpeciesName, SetText.Count, GetTitles());
 
-    public SmogonSetGenerator(PKM pk)
+    public SmogonSetGenerator(PKM pk) : this(pk, false) { }
+
+    public SmogonSetGenerator(PKM pk, bool cacheOnly) : this(pk, cacheOnly, SmogonPageCache.Shared) { }
+
+    internal SmogonSetGenerator(PKM pk, bool cacheOnly, SmogonPageCache cache)
     {
         var baseURL = GetBaseURL(pk.GetType().Name);
         if (string.IsNullOrWhiteSpace(baseURL))
@@ -62,14 +68,59 @@ public sealed class SmogonSetGenerator
         var psform = ConvertFormToShowdown(set.FormName, set.Species);
 
         URL = GetURL(Species, Form, baseURL);
-        Page = InternalNetUtil.GetPageText(URL);
-
         LetsGo = pk is PB7;
         BDSP = pk is PB8;
         Valid = true;
         ShowdownSpeciesName = GetShowdownName(Species, psform);
 
-        LoadSetsFromPage();
+        // A shared URL may have different supported sets for different game formats.
+        string key = $"{pk.GetType().Name}|{URL}";
+        if (cacheOnly)
+        {
+            var structured = cache.GetStructured(key, TryLoadStructured);
+            if (structured != SmogonPageSource.Unavailable)
+            {
+                Page = string.Empty; // no raw HTML needed on the structured path
+                PageSource = structured;
+                UsedStructuredCache = true;
+                return;
+            }
+        }
+        var loaded = cacheOnly
+            ? cache.GetCached(key, TryLoadSetsFromPage)
+            : cache.GetOrFetch(key, () => SmogonPageCache.Download(URL), TryLoadSetsFromPage);
+        Page = loaded.Page;
+        PageSource = loaded.Source;
+        if (PageSource == SmogonPageSource.Unavailable)
+            ClearSets();
+        else
+        {
+            var rows = new SmogonCachedSet[Sets.Count];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = new SmogonCachedSet(SetFormat[i], SetName[i], SetConfig[i], SetText[i]);
+            cache.StoreStructured(key, rows, loaded.FetchedUtc);
+        }
+    }
+
+    // Exact format tokens are matched before optional prefix groups;
+    // never include banned formats even if the caller asks for them.
+    public static bool MatchesFormat(string format, string? preference)
+    {
+        if (string.IsNullOrWhiteSpace(format) || IsIllegalFormat(format))
+            return false;
+        if (string.IsNullOrWhiteSpace(preference))
+            return true;
+        if (format.Equals(preference, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return format.StartsWith(preference + " ", StringComparison.OrdinalIgnoreCase) ||
+            format.StartsWith(preference + "-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public IEnumerable<ShowdownSet> SelectSets(string? preference)
+    {
+        for (int i = 0; i < Sets.Count; i++)
+            if (MatchesFormat(SetFormat[i], preference))
+                yield return Sets[i];
     }
 
     private static string GetShowdownName(string species, ReadOnlySpan<char> form)
@@ -77,9 +128,73 @@ public sealed class SmogonSetGenerator
         return form.Length == 0 || IsInvalidForm(form) ? species : $"{species}-{form}";
     }
 
-    private void LoadSetsFromPage()
+    private void ClearSets()
     {
-        var split1 = Page.Split("\",\"abilities\":");
+        SetFormat.Clear();
+        SetName.Clear();
+        SetConfig.Clear();
+        SetText.Clear();
+        Sets.Clear();
+    }
+
+    private bool TryLoadStructured(SmogonCachedSet[] rows)
+    {
+        ClearSets();
+        try
+        {
+            foreach (var row in rows)
+            {
+                if (row is null || string.IsNullOrWhiteSpace(row.Format) ||
+                    string.IsNullOrWhiteSpace(row.Name) || string.IsNullOrWhiteSpace(row.Text) ||
+                    row.Config is null || IsIllegalFormat(row.Format) ||
+                    LetsGo != row.Format.StartsWith("LGPE", StringComparison.OrdinalIgnoreCase) ||
+                    BDSP != row.Format.StartsWith("BDSP", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearSets();
+                    return false;
+                }
+                var set = new ShowdownSet(row.Text);
+                if (set.Species == 0)
+                {
+                    ClearSets();
+                    return false;
+                }
+                SetFormat.Add(row.Format);
+                SetName.Add(row.Name);
+                SetConfig.Add(row.Config);
+                SetText.Add(row.Text);
+                Sets.Add(set);
+            }
+            return Sets.Count > 0;
+        }
+        catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or ArgumentException)
+        {
+            ClearSets();
+            return false;
+        }
+    }
+
+    private bool TryLoadSetsFromPage(string page)
+    {
+        ClearSets();
+        try
+        {
+            LoadSetsFromPage(page);
+            if (Sets.Count > 0 && Sets.Count == SetText.Count && Sets.Count == SetName.Count &&
+                Sets.Count == SetFormat.Count && Sets.Count == SetConfig.Count)
+                return true;
+        }
+        catch (Exception ex) when (ex is FormatException or IndexOutOfRangeException or ArgumentException)
+        {
+            // A changed or malformed upstream schema must not poison the cache.
+        }
+        ClearSets();
+        return false;
+    }
+
+    private void LoadSetsFromPage(string page)
+    {
+        var split1 = page.Split("\",\"abilities\":");
         var format = "";
         for (int i = 1; i < split1.Length; i++)
         {

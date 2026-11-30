@@ -72,6 +72,17 @@ public partial class CustomTools
     /// </summary>
     internal static bool IsSameVersionPair(GameVersion v1, GameVersion v2)
     {
+        if (v1 is not (GameVersion.Any or GameVersion.Invalid) && v1 == v2) return true;
+        if ((v1 is GameVersion.RD or GameVersion.GN or GameVersion.BU or GameVersion.RB) && (v2 is GameVersion.RD or GameVersion.GN or GameVersion.BU or GameVersion.RB)) return true;
+        if ((v1 is GameVersion.GD or GameVersion.SI or GameVersion.GS) && (v2 is GameVersion.GD or GameVersion.SI or GameVersion.GS)) return true;
+        if ((v1 is GameVersion.D or GameVersion.P or GameVersion.DP) && (v2 is GameVersion.D or GameVersion.P or GameVersion.DP)) return true;
+        if ((v1 is GameVersion.HG or GameVersion.SS or GameVersion.HGSS) && (v2 is GameVersion.HG or GameVersion.SS or GameVersion.HGSS)) return true;
+        if ((v1 is GameVersion.B or GameVersion.W or GameVersion.BW) && (v2 is GameVersion.B or GameVersion.W or GameVersion.BW)) return true;
+        if ((v1 is GameVersion.B2 or GameVersion.W2 or GameVersion.B2W2) && (v2 is GameVersion.B2 or GameVersion.W2 or GameVersion.B2W2)) return true;
+        if ((v1 is GameVersion.X or GameVersion.Y or GameVersion.XY) && (v2 is GameVersion.X or GameVersion.Y or GameVersion.XY)) return true;
+        if ((v1 is GameVersion.OR or GameVersion.AS or GameVersion.ORAS) && (v2 is GameVersion.OR or GameVersion.AS or GameVersion.ORAS)) return true;
+        if ((v1 is GameVersion.SN or GameVersion.MN or GameVersion.SM) && (v2 is GameVersion.SN or GameVersion.MN or GameVersion.SM)) return true;
+        if ((v1 is GameVersion.US or GameVersion.UM or GameVersion.USUM) && (v2 is GameVersion.US or GameVersion.UM or GameVersion.USUM)) return true;
         if ((v1 is GameVersion.R or GameVersion.S or GameVersion.RS) && (v2 is GameVersion.R or GameVersion.S or GameVersion.RS)) return true;
         if ((v1 is GameVersion.FR or GameVersion.LG or GameVersion.FRLG) && (v2 is GameVersion.FR or GameVersion.LG or GameVersion.FRLG)) return true;
         if (v1 == GameVersion.E && v2 == GameVersion.E) return true;
@@ -201,7 +212,8 @@ public partial class CustomTools
     {
         return pk.OriginalTrainerName == sav.OT &&
                pk.TID16 == sav.TID16 &&
-               pk.SID16 == sav.SID16;
+               pk.SID16 == sav.SID16 &&
+               pk.OriginalTrainerGender == sav.Gender;
     }
 
     // ===================================================================
@@ -317,23 +329,10 @@ public partial class CustomTools
             return;
         }
 
+        // The format-specific setter handles GB, Gen4/5 glyph tables and
+        // terminators; a hand-written UTF-16 loop cannot encode these formats.
         trash.Clear();
-
-        int maxLength = trash.Length / 2;
-        int actualLength = Math.Min(otName.Length, maxLength);
-
-        for (int i = 0; i < actualLength; i++)
-        {
-            char value = otName[i];
-            trash[i * 2] = (byte)value;
-            trash[(i * 2) + 1] = (byte)(value >> 8);
-        }
-
-        if (actualLength < maxLength)
-        {
-            trash[actualLength * 2] = 0x00;
-            trash[(actualLength * 2) + 1] = 0x00;
-        }
+        pk.OriginalTrainerName = otName;
     }
 
     /// <summary>
@@ -398,6 +397,7 @@ public partial class CustomTools
     {
         public TrainerData? Data { get; set; }
         public string SourceVersion { get; set; } = string.Empty;
+        public string? SourceFile { get; set; }
         public string? Warning { get; set; }
     }
 }

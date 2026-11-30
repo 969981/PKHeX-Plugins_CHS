@@ -103,6 +103,15 @@ public partial class CustomTools : AutoModPlugin
         smartStatMenu.Click += SetSmartEVsNatureBoxes;
         smartStatMenu.Name = "Menu_SetSmartEVsNature";
         legalizationMenu.DropDownItems.Add(smartStatMenu);
+        var cachedBuildMenu = new ToolStripMenuItem("本地 Smogon 推荐配置") { Name = "Menu_CachedSmogonBuildBoxes" };
+        cachedBuildMenu.Click += (_, _) => RunCachedSmogonBuildBatch();
+        legalizationMenu.DropDownItems.Add(cachedBuildMenu);
+        var prefetchSmogonMenu = new ToolStripMenuItem("Smogon 配置预下载") { Name = "Menu_SmogonCachePrefetch" };
+        prefetchSmogonMenu.Click += (_, _) => RunSmogonCachePrefetch();
+        legalizationMenu.DropDownItems.Add(prefetchSmogonMenu);
+        var hyperTrainingMenu = new ToolStripMenuItem("一键合法极限训练") { Name = "Menu_LegalHyperTrainingBoxes" };
+        hyperTrainingMenu.Click += (_, _) => RunHyperTrainingBatch();
+        legalizationMenu.DropDownItems.Add(hyperTrainingMenu);
 
         // Cleanup & Repair: metadata maintenance.
         var randDateMenu = new ToolStripMenuItem("Randomize Met Date for Boxes") { Image = Resources.icon_random_date };
@@ -139,6 +148,44 @@ public partial class CustomTools : AutoModPlugin
         flipGenderMenu.Click += FlipGenderBoxes;
         flipGenderMenu.Name = "Menu_FlipGenderBoxes";
         attributesMenu.DropDownItems.Add(flipGenderMenu);
+
+        // Attribute edits share the staged batch preview/commit pipeline.
+        var shinyMenu = new ToolStripMenuItem("Set All Shiny for Boxes");
+        shinyMenu.Name = "Menu_SetAllShinyBoxes";
+        shinyMenu.Click += (_, _) => RunShinyAttributeBatch(true);
+        attributesMenu.DropDownItems.Add(shinyMenu);
+        var nonShinyMenu = new ToolStripMenuItem("Set All Non-Shiny for Boxes");
+        nonShinyMenu.Name = "Menu_SetAllNonShinyBoxes";
+        nonShinyMenu.Click += (_, _) => RunShinyAttributeBatch(false);
+        attributesMenu.DropDownItems.Add(nonShinyMenu);
+        string[] historicalNatureNames = ["勤奋", "怕寂寞", "勇敢", "固执", "顽皮", "大胆", "坦率", "悠闲", "淘气", "乐天",
+            "胆小", "急躁", "认真", "爽朗", "天真", "内敛", "慢吞吞", "冷静", "害羞", "马虎", "温和", "温顺", "自大", "慎重", "浮躁"];
+        var historicalNatureMenu = new ToolStripMenuItem("历史世代性格修改") { Name = "Menu_HistoricalNatureBoxes" };
+        for (int n = 0; n < 25; n++)
+        {
+            var targetNature = (Nature)n;
+            var natureItem = new ToolStripMenuItem(historicalNatureNames[n]) { Name = $"Menu_HistoricalNature{n}" };
+            natureItem.Click += (_, _) =>
+            {
+                var mode = SelectHistoricalAttributeMode(true);
+                if (mode is not null)
+                    RunAttributeBatch($"历史性格 {targetNature}", source =>
+                        GetHistoricalAttributeCandidate(source, source.IsShiny, targetNature, source.Gender, mode.Value));
+            };
+            historicalNatureMenu.DropDownItems.Add(natureItem);
+        }
+        attributesMenu.DropDownItems.Add(historicalNatureMenu);
+
+        var abilityMenu = new ToolStripMenuItem("Ability Slots for Boxes") { Name = "Menu_AbilitySlotsBoxes" };
+        for (int i = 0; i < 3; i++)
+        {
+            int index = i;
+            string label = index == 2 ? "Hidden Ability" : $"Ability {index + 1}";
+            var item = new ToolStripMenuItem(label) { Name = $"Menu_SetAbilitySlot{index}" };
+            item.Click += (_, _) => RunAttributeBatch($"批量设置{label}", source => GetAbilityCandidate(source, index));
+            abilityMenu.DropDownItems.Add(item);
+        }
+        attributesMenu.DropDownItems.Add(abilityMenu);
 
         // Cleanup & Repair: tracker maintenance.
         var clearNativeTrackerMenu = new ToolStripMenuItem("Clear Native Tracker for Boxes") { Image = Resources.icon_tracker_native };

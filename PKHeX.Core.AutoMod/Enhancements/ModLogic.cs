@@ -2698,10 +2698,18 @@ public static class ModLogic
             return -1;
 
         var data = sav.GetBoxData(box);
-        var ctr = sav.LegalizeAll(data);
-        if (ctr > 0)
-            sav.SetBoxData(data, box);
-
+        var ctr = 0;
+        for (int slot = 0; slot < data.Length; slot++)
+        {
+            var index = box * sav.BoxSlotCount + slot;
+            if (sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            var result = TryLegalizeBoxEntry(sav, data[slot]);
+            if (result is null || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            sav.SetBoxSlotAtIndex(result, box, slot);
+            ctr++;
+        }
         return ctr;
     }
 
@@ -2741,24 +2749,28 @@ public static class ModLogic
         var ctr = 0;
         for (int i = 0; i < data.Count; i++)
         {
-            var pk = data[i];
-            if (pk.Species == 0)
+            var result = TryLegalizeBoxEntry(sav, data[i]);
+            if (result is null)
                 continue;
-
-            var la = new LegalityAnalysis(pk);
-            if (la.Valid)
-                continue;
-
-            var result = sav.LegalizeWithTrashAndTerminator(pk, la);
-            result.Heal();
-            if (!new LegalityAnalysis(result).Valid)
-                continue; // failed to legalize
-
             data[i] = result;
             ctr++;
         }
 
         return ctr;
+    }
+
+    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source)
+    {
+        if (source.Species == 0)
+            return null;
+        var analysis = new LegalityAnalysis(source);
+        if (analysis.Valid)
+            return null;
+        var candidate = sav.LegalizeWithTrashAndTerminator(source, analysis);
+        if (ReferenceEquals(candidate, source))
+            return null;
+        candidate.Heal();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
     }
 
     /// <summary>
@@ -2775,16 +2787,66 @@ public static class ModLogic
         if (la.Valid)
             return pk;
 
-        if (pk.TryRepairTrashAndTerminatorInPlace(la))
+        // Work on a detached candidate. Failed repairs cannot leak into the source.
+        var candidate = pk.Clone();
+        if (candidate.TryRepairTrashAndTerminatorInPlace(la))
         {
-            var afterRepair = new LegalityAnalysis(pk);
-            if (afterRepair.Valid)
-                return pk;
-
-            return sav.Legalize(pk, afterRepair);
+            la = new LegalityAnalysis(candidate);
+            if (la.Valid)
+                return candidate;
         }
 
-        return sav.Legalize(pk, la);
+        var local = TryRepairMoveSlots(candidate, la);
+        if (local is not null)
+            return local;
+
+        var result = sav.TryRegenerateForRepair(candidate, la);
+        if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
+            result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
+            return pk;
+
+        return FinalLegalityValidator.IsAccepted(result) ? result : pk;
+    }
+
+    // A move-only correction should not invoke the encounter RNG generator or
+    // replace the original identity. Only commit an independently valid clone.
+    private static PKM? TryRepairMoveSlots(PKM source, LegalityAnalysis analysis)
+    {
+        if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid || source.IsEgg)
+            return null;
+        bool badMoves = !MoveResult.AllValid(analysis.Info.Moves);
+        bool badRelearn = !MoveResult.AllValid(analysis.Info.Relearn);
+        if (!badMoves && !badRelearn)
+            return null;
+
+        var candidate = source.Clone();
+        Span<ushort> suggested = stackalloc ushort[4];
+        if (badRelearn && candidate.Format >= 6)
+        {
+            suggested.Clear();
+            analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
+            candidate.SetRelearnMoves(suggested);
+            candidate.RefreshChecksum();
+            var afterRelearn = new LegalityAnalysis(candidate);
+            if (afterRelearn.Valid)
+                return candidate;
+            badMoves = !MoveResult.AllValid(afterRelearn.Info.Moves);
+        }
+
+        if (!badMoves)
+            return null;
+
+        suggested.Clear();
+        candidate.GetMoveSet(suggested);
+        bool hasMove = false;
+        foreach (var move in suggested)
+            hasMove |= move != 0;
+        if (!hasMove)
+            return null;
+
+        candidate.SetMoves(suggested);
+        candidate.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
     }
 
     /// <summary>

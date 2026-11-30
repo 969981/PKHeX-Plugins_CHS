@@ -125,15 +125,47 @@ public partial class CustomTools
             pk = TryApplyBattleVersionForSWSH(pk, sav, options.ResetCurrentMovesForBattleVersion);
 
         ApplySuggestedLegalRibbons(pk);
+        if (pk.Data.SequenceEqual(source.Data))
+            return source;
+
         pk.Heal();
-        return pk;
+        pk.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(pk) ? pk : source;
+    }
+
+    // Both ribbon menus use the same protected-slot and actual-change policy.
+    internal static int ApplyRibbonProfileToBoxes(SaveFile sav, RibbonBatchOptions options)
+    {
+        int changed = 0;
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            var data = sav.GetBoxData(box);
+            for (int slot = 0; slot < data.Length; slot++)
+            {
+                int index = box * sav.BoxSlotCount + slot;
+                var source = data[slot];
+                if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
+                    continue;
+                var candidate = ApplyRibbonBatchProfile(source, sav, options);
+                if (ReferenceEquals(candidate, source) || sav.IsBoxSlotOverwriteProtected(index))
+                    continue;
+                sav.SetBoxSlotAtIndex(candidate, box, slot);
+                changed++;
+            }
+        }
+        return changed;
     }
 
     internal static void ApplyMaxRibbonPrerequisites(PKM pk)
     {
-        TryApplyWithRevert(pk, CaptureFriendshipAffectionState, ApplyMaxFriendshipAffection, RestoreFriendshipAffection);
-        TryApplyWithRevert(pk, CaptureContestStatsState, ApplyMaxContestStats, RestoreContestStats);
-        TryApplyWithRevert(pk, CaptureSuperTrainingState, ApplyMaxSuperTraining, RestoreSuperTraining);
+        // With a valid starting point each accepted stage maintains the same
+        // invariant; there is no need to re-analyze the input to every stage.
+        bool originalValid = new LegalityAnalysis(pk).Valid;
+        TryApplyWithRevert(pk, originalValid, CaptureFriendshipAffectionState, ApplyMaxFriendshipAffection, RestoreFriendshipAffection);
+        if (pk is IContestStats)
+            TryApplyWithRevert(pk, originalValid, CaptureContestStatsState, ApplyMaxContestStats, RestoreContestStats);
+        if (pk is ISuperTrain)
+            TryApplyWithRevert(pk, originalValid, CaptureSuperTrainingState, ApplyMaxSuperTraining, RestoreSuperTraining);
     }
 
     internal static void ApplyMaxFriendshipAffection(PKM pk)
@@ -244,17 +276,18 @@ public partial class CustomTools
     private static void ApplySuggestedLegalRibbons(PKM pk)
     {
         var la = new LegalityAnalysis(pk);
-        var enc = la.EncounterMatch;
-        if (enc == null)
+        if (!la.Parsed || la.EncounterMatch is EncounterInvalid)
             return;
 
-        RibbonApplicator.SetAllValidRibbons(pk);
-        TryApplyRandomLegalMark(pk, enc);
+        // Core exposes an overload that reuses the parsed encounter and history.
+        RibbonApplicator.SetAllValidRibbons(la);
+        TryApplyRandomLegalMark(pk, la.EncounterMatch);
     }
 
     private static void TryApplyRandomLegalMark(PKM pk, IEncounterTemplate enc)
     {
-        if (GetAppliedEncounterMarkCount(pk) != 0)
+        if (pk is not (PK8 or PK9) || pk.Species == (int)Species.Shedinja || pk.IsEgg ||
+            GetAppliedEncounterMarkCount(pk) != 0)
             return;
 
         var set = new ShowdownSet(pk);
@@ -299,11 +332,13 @@ public partial class CustomTools
         return count;
     }
 
-    private static void TryApplyWithRevert<TState>(PKM pk, Func<PKM, TState> capture, Action<PKM> apply, Action<PKM, TState> restore)
+    private static void TryApplyWithRevert<TState>(PKM pk, bool originalValid, Func<PKM, TState> capture, Action<PKM> apply, Action<PKM, TState> restore)
+        where TState : struct, IEquatable<TState>
     {
         var state = capture(pk);
-        bool originalValid = new LegalityAnalysis(pk).Valid;
         apply(pk);
+        if (state.Equals(capture(pk)))
+            return;
 
         if (originalValid && !new LegalityAnalysis(pk).Valid)
             restore(pk, state);

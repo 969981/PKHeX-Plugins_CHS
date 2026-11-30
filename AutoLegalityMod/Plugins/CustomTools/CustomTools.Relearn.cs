@@ -30,33 +30,9 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int count = 0;
-        Span<ushort> moves = stackalloc ushort[4];
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                var la = new LegalityAnalysis(pk);
-                var enc = la.EncounterMatch;
-                if (enc == null) continue;
-
-                moves.Clear();
-                la.GetSuggestedRelearnMoves(moves, enc);
-                pk.ClearRelearnMoves();
-                pk.SetRelearnMoves(moves);
-
-                pk.Heal();
-                count++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
+        int? count = RunStagedCandidateBatch(sav, "重学技能", (source, _) => GetRelearnMoveCandidate(source));
+        if (count is null)
+            return;
 
         if (count > 0)
         {
@@ -67,5 +43,41 @@ public partial class CustomTools
         {
             WinFormsUtil.Alert("没有宝可梦被处理（可能是因为无法匹配到合法遭遇）。");
         }
+    }
+    internal static int SetAllRelearnMovesForBoxes(SaveFile sav)
+    {
+        int count = 0;
+        for (int index = 0; index < sav.BoxCount * sav.BoxSlotCount; index++)
+        {
+            var source = sav.GetBoxSlotAtIndex(index);
+            if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            var candidate = GetRelearnMoveCandidate(source);
+            if (candidate is null || sav.IsBoxSlotOverwriteProtected(index))
+                continue;
+            sav.SetBoxSlotAtIndex(candidate, index);
+            count++;
+        }
+        return count;
+    }
+
+    internal static PKM? GetRelearnMoveCandidate(PKM source)
+    {
+        if (source.Format < 6)
+            return null;
+        var analysis = new LegalityAnalysis(source);
+        if (!analysis.Parsed || analysis.EncounterMatch is EncounterInvalid)
+            return null;
+        Span<ushort> suggested = stackalloc ushort[4];
+        Span<ushort> existing = stackalloc ushort[4];
+        suggested.Clear();
+        analysis.GetSuggestedRelearnMoves(suggested, analysis.EncounterMatch);
+        source.GetRelearnMoves(existing);
+        if (suggested.SequenceEqual(existing))
+            return null;
+        var candidate = source.Clone();
+        candidate.SetRelearnMoves(suggested);
+        candidate.RefreshChecksum();
+        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
     }
 }

@@ -1,0 +1,1490 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Collections.Generic;
+using PKHeX.Core;
+using PKHeX.Core.AutoMod;
+using AutoModPlugins;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace AutoModTests;
+
+[Collection(GlobalStateTestCollection.Name)]
+public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
+{
+    [Theory]
+    [InlineData(GameVersion.E, true)]
+    [InlineData(GameVersion.E, false)]
+    [InlineData(GameVersion.FR, true)]
+    [InlineData(GameVersion.FR, false)]
+    [InlineData(GameVersion.HG, true)]
+    [InlineData(GameVersion.HG, false)]
+    public void NativeStaticIdentityXorMatrix(GameVersion version, bool shiny)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var save = BlankSaveFile.Get(version, "ALM");
+        uint state = 0x12345678;
+        uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+        ushort pidXor = (ushort)((pid >> 16) ^ (pid & 0xFFFF));
+        const ushort tid = 12345;
+        var oldTrainer = new SimpleTrainerInfo(version)
+        {
+            OT = "ALMUT", TID16 = tid,
+            SID16 = (ushort)(tid ^ pidXor ^ (shiny ? 0 : 8)), Language = 2
+        };
+        PKM source;
+        if (version == GameVersion.HG)
+        {
+            var enc = new EncounterStatic4(GameVersion.HGSS)
+            {
+                Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave
+            };
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Nature = (Nature)(pid % 25), Shiny = shiny ? Shiny.Always : Shiny.Never,
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            source = APILegality.TryGenerateGen4StaticMethod1Exact(enc, oldTrainer, criteria, out _)!;
+            Assert.NotNull(source);
+        }
+        else
+        {
+            var enc = version == GameVersion.E
+                ? new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 }
+                : new EncounterStatic3(150, 70, GameVersion.FRLG) { Location = 141 };
+            var native = enc.ConvertToPKM(oldTrainer, EncounterCriteria.Unrestricted);
+            native.PID = pid;
+            native.IV32 = iv;
+            native.RefreshAbility((int)(pid & 1));
+            native.ResetPartyStats();
+            native.RefreshChecksum();
+            source = native;
+        }
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        Assert.Equal(shiny, source.IsShiny);
+        Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(source).Type);
+        var bytes = source.Data.ToArray();
+        // Eight XORs in the source shiny bucket, eight in a different bucket,
+        // plus 64 deterministic XORs spread across the 16-bit identity domain.
+        int sameBucket = (source.TID16 ^ source.SID16) & ~7;
+        var xors = new HashSet<ushort>();
+        for (int i = 0; i < 8; i++)
+        {
+            xors.Add((ushort)(sameBucket | i));
+            xors.Add((ushort)((sameBucket ^ 8) | i));
+        }
+        for (int i = 0; i < 64; i++)
+            xors.Add((ushort)(i * 997));
+
+        int direct = 0, solved = 0, rejected = 0, unchangedPid = 0;
+        int directEligible = 0;
+        var watch = Stopwatch.StartNew();
+        foreach (ushort xor in xors)
+        {
+            const ushort targetTid = 13579;
+            var trainer = new CustomTools.TrainerData
+            {
+                OT = "Alice", TID16 = targetTid, SID16 = (ushort)(targetTid ^ xor),
+                Language = source.Language, Gender = source.OriginalTrainerGender
+            };
+            var directCandidate = source.Clone();
+            CustomTools.ApplyTrainerInfo(directCandidate, trainer);
+            if (!source.IsNicknamed)
+                directCandidate.ClearNickname();
+            directCandidate.RefreshChecksum();
+            bool directValid = directCandidate.IsShiny == source.IsShiny &&
+                new LegalityAnalysis(directCandidate).Valid;
+            if (directValid)
+                directEligible++;
+            var result = CustomTools.TryReplaceOT(source, trainer, save);
+            if (result is null)
+            {
+                rejected++;
+                continue;
+            }
+            if (result.PID == source.PID)
+            {
+                direct++;
+                unchangedPid++;
+            }
+            else
+                solved++;
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(source.Version, result.Version);
+            Assert.Equal(trainer.OT, result.OriginalTrainerName);
+            Assert.Equal(trainer.TID16, result.TID16);
+            Assert.Equal(trainer.SID16, result.SID16);
+            Assert.Equal(source.Nature, result.Nature);
+            Assert.Equal(source.IsShiny, result.IsShiny);
+            Assert.Equal(source.Gender, result.Gender);
+            Assert.Equal(source.Ability, result.Ability);
+            Assert.Equal(source.Moves, result.Moves);
+            Assert.Equal(source.IV_HP, result.IV_HP);
+            Assert.Equal(source.IV_ATK, result.IV_ATK);
+            Assert.Equal(source.IV_DEF, result.IV_DEF);
+            Assert.Equal(source.IV_SPA, result.IV_SPA);
+            Assert.Equal(source.IV_SPD, result.IV_SPD);
+            Assert.Equal(source.IV_SPE, result.IV_SPE);
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        Assert.Equal(xors.Count, direct + solved + rejected);
+        Assert.Equal(bytes, source.Data.ToArray());
+        Assert.True(direct + solved > 0);
+        Assert.Equal(directEligible, unchangedPid);
+        if (shiny)
+            Assert.True(rejected > 0, "Exact IVs cannot satisfy every possible shiny identity.");
+        output.WriteLine($"CT-006 XOR version={version} shiny={shiny} seed=12345678 cases={xors.Count} directEligible={directEligible} direct={direct} solved={solved} rejected={rejected} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
+    // Original upstream legality fixtures (pinned PKHeX bfe89c74); their
+    // decrypted native bytes are embedded unchanged, not generated by our solver.
+    [Theory]
+    [InlineData("Houndoom", PIDType.Method_2, "IdYM7GQrkUnCyc/IvsnJx/8AAgLBv8nMwb//ABFDAADlAAAAVPcAAAApAAB7AC4AuQA8ARQUFCgCAAACAAAAAAAAAAAAOaQpcOb8lwAAAAA=")]
+    [InlineData("Quagsire", PIDType.Method_2, "Isf+YGQrkUnLz7vBzcPMv/8AAgLBv8nMwb//AK3iAADDAAAAX3QAAABLAAAZARUAVQGFAAoUDxQAAAAAAAAAAAAAAAAAOZ4p3n3uFgAAAAA=")]
+    [InlineData("Masquerain", PIDType.Method_4, "R6lNMvN3VH7Hu83Lz7/Mu8PIAgLNu8y7/87cAEmMAAA4AQAA7kAAAABQAAA9AGIAlABaARQeFA8CAgACAAAAAAAAAAAAHZiggO1UGwAAAAA=")]
+    [InlineData("Spinda", PIDType.Method_3, "SbvRPUvCa8SboGGuef8AAOhDAQJNrv////8AACiIAAA0AQAAjAoAAABHAAAhAP0AuQAAACMKFAAAAAAAAAAAAAAAAAAAHI8Jl/00BgAAAAA=")]
+    public void NativeWildOriginalFixtureCorrelationAudit(string name, PIDType method, string base64)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var source = new PK3(Convert.FromBase64String(base64));
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        Assert.IsType<EncounterSlot3>(original.EncounterOriginal);
+        Assert.Equal(method, MethodFinder.Analyze(source).Type);
+        var before = source.Data.ToArray();
+        int accepted = 0, rejected = 0, directEligible = 0, maxStates = 0;
+        var watch = Stopwatch.StartNew();
+        var pids = IndependentGen3IVPidOracle(source, method);
+        Assert.Contains(source.PID, pids);
+        uint pidXor = (source.PID >> 16) ^ (source.PID & 0xFFFF);
+        output.WriteLine($"CT-006 fixture={name} pid={source.PID:X8} iv={source.IV32:X8} version={source.Version} nature={source.Nature} gender={source.Gender} personalRatio={source.PersonalInfo.Gender} nativeRatio={EntityGender.GetGenderRatio(source.Species)} fateful={source.FatefulEncounter} oraclePids={string.Join(",", pids)}");
+        for (int i = 0; i < 8; i++)
+        {
+            ushort xor = (ushort)(pidXor ^ (uint)(source.IsShiny ? i : 8 + i));
+            const ushort tid = 13579;
+            var trainer = new SimpleTrainerInfo(source.Version)
+            {
+                OT = source.OriginalTrainerName, TID16 = tid, SID16 = (ushort)(tid ^ xor),
+                Gender = source.OriginalTrainerGender, Language = source.Language
+            };
+            var candidate = source.Clone();
+            candidate.TID16 = trainer.TID16;
+            candidate.SID16 = trainer.SID16;
+            candidate.RefreshChecksum();
+            var direct = new LegalityAnalysis(candidate);
+            if (direct.Valid && Equals(original.EncounterOriginal, direct.EncounterOriginal) && candidate.IsShiny == source.IsShiny)
+                directEligible++;
+
+            var expected = new HashSet<uint>();
+            foreach (uint pid in pids)
+            {
+                var probe = candidate.Clone();
+                probe.PID = pid;
+                if (probe.Nature != source.Nature || probe.Gender != source.Gender ||
+                    probe.Form != source.Form || probe.Ability != source.Ability ||
+                    probe.IsShiny != source.IsShiny || (pid & 1) != (source.PID & 1) ||
+                    MethodFinder.Analyze(probe).Type != method)
+                    continue;
+                probe.RefreshChecksum();
+                var check = new LegalityAnalysis(probe);
+                if (check.Valid && Equals(check.EncounterOriginal, original.EncounterOriginal))
+                    expected.Add(pid);
+            }
+
+            var result = APILegality.TryRepairNativeHistoricalOT(source, candidate, trainer, out int searched);
+            maxStates = Math.Max(maxStates, searched);
+            output.WriteLine($"CT-006 wild case={name}/{i} xor={xor:X4} direct={direct.Valid} sameEncounter={Equals(original.EncounterOriginal, direct.EncounterOriginal)} oracle={expected.Count} searched={searched} accepted={result is not null} report={direct.Report()}");
+            Assert.Equal(expected.Count != 0, result is not null);
+            if (result is null)
+            {
+                rejected++;
+                continue;
+            }
+            Assert.Contains(result.PID, expected);
+            Assert.Equal(source.IV32, ((PK3)result).IV32);
+            Assert.Equal(trainer.ID32, result.ID32);
+            Assert.Equal(method, MethodFinder.Analyze(result).Type);
+            Assert.Equal(source.Form, result.Form);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            accepted++;
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Equal(8, accepted + rejected);
+        // Independently enumerate exact-IV joint attribute outcomes. Include
+        // known possible targets from the oracle and explicit toggle requests.
+        var targets = new HashSet<(bool Shiny, Nature Nature, int Gender)>
+        {
+            (!source.IsShiny, source.Nature, source.Gender),
+            (source.IsShiny, (Nature)(((int)source.Nature + 1) % 25), source.Gender),
+            (source.IsShiny, source.Nature, source.Gender == 0 ? 1 : 0),
+        };
+        var validPids = new Dictionary<uint, (bool Shiny, Nature Nature, int Gender)>();
+        foreach (uint pid in pids)
+        {
+            var probe = (PK3)source.Clone();
+            probe.PID = pid;
+            probe.RefreshChecksum();
+            if (probe.Form != source.Form || probe.Ability != source.Ability ||
+                (pid & 1) != (source.PID & 1) || MethodFinder.Analyze(probe).Type != method)
+                continue;
+            var check = new LegalityAnalysis(probe);
+            if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                continue;
+            var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+            validPids.Add(pid, target);
+            targets.Add(target);
+        }
+        Assert.Contains(source.PID, validPids.Keys);
+        targets.Remove((source.IsShiny, source.Nature, source.Gender));
+        int attributeAccepted = 0;
+        foreach (var target in targets)
+        {
+            var expected = new HashSet<uint>();
+            foreach (var entry in validPids)
+                if (entry.Value == target)
+                    expected.Add(entry.Key);
+            var candidate = APILegality.TryChangeNativeGen3Attributes(source,
+                target.Shiny, target.Nature, target.Gender, out int searched);
+            Assert.InRange(searched, 1, 32);
+            Assert.Equal(expected.Count != 0, candidate is not null);
+            if (candidate is null)
+                continue;
+            Assert.Contains(candidate.PID, expected);
+            Assert.Equal(source.IV32, ((PK3)candidate).IV32);
+            Assert.Equal(source.ID32, candidate.ID32);
+            Assert.Equal(target.Shiny, candidate.IsShiny);
+            Assert.Equal(target.Nature, candidate.Nature);
+            Assert.Equal(target.Gender, (int)candidate.Gender);
+            var final = new LegalityAnalysis(candidate);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            attributeAccepted++;
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-012 wild attributes={name} method={method} accepted={attributeAccepted}/{targets.Count}");
+        // Independent exhaustive comparison for exact or distance-one
+        // single-stat candidates. Do not use the production reversal APIs.
+        var nearest = new Dictionary<(bool Shiny, Nature Nature, int Gender), int>();
+        foreach (var target in validPids.Values)
+            nearest[target] = 0;
+        uint originalIV = source.IV32;
+        for (int stat = 0; stat < 6; stat++)
+        {
+            int shift = stat * 5;
+            int current = (int)((originalIV >> shift) & 31);
+            if (current == 0)
+                continue;
+            foreach (int delta in new[] { -1, 1 })
+            {
+                int value = current + delta;
+                if ((uint)value > 31)
+                    continue;
+                var template = (PK3)source.Clone();
+                template.IV32 = (originalIV & ~(31u << shift)) | ((uint)value << shift);
+                foreach (uint pid in IndependentGen3IVPidOracle(template, method))
+                {
+                    if ((pid & 1) != (source.PID & 1))
+                        continue;
+                    var probe = (PK3)template.Clone();
+                    probe.PID = pid;
+                    probe.ResetPartyStats();
+                    probe.RefreshChecksum();
+                    if (probe.Form != source.Form || probe.Ability != source.Ability ||
+                        MethodFinder.Analyze(probe).Type != method)
+                        continue;
+                    var check = new LegalityAnalysis(probe);
+                    if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                        continue;
+                    var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+                    nearest.TryAdd(target, 1);
+                }
+            }
+        }
+        nearest.Remove((source.IsShiny, source.Nature, source.Gender));
+        var closestTargets = new HashSet<(bool Shiny, Nature Nature, int Gender)>(targets);
+        closestTargets.UnionWith(nearest.Keys);
+        int adjusted = 0, exactCount = 0;
+        foreach (var target in closestTargets)
+        {
+            bool expected = nearest.TryGetValue(target, out int distance);
+            var result = APILegality.TryChangeNativeGen3AttributesClosest(source,
+                target.Shiny, target.Nature, target.Gender, 1, out int patterns, out int searched);
+            Assert.InRange(patterns, 1, 13);
+            Assert.InRange(searched, 0, patterns * 32);
+            Assert.Equal(expected, result is not null);
+            var strict = CustomTools.GetHistoricalAttributeCandidate(source, target.Shiny, target.Nature,
+                target.Gender, CustomTools.HistoricalAttributeMode.Exact);
+            Assert.Equal(nearest.TryGetValue(target, out int strictDistance) && strictDistance == 0, strict is not null);
+            var menuNearest = CustomTools.GetHistoricalAttributeCandidate(source, target.Shiny, target.Nature,
+                target.Gender, CustomTools.HistoricalAttributeMode.NearestSingleIV);
+            if (result is not null)
+            {
+                Assert.NotNull(menuNearest);
+                Assert.Equal(result.PID, menuNearest!.PID);
+                Assert.Equal(((PK3)result).IV32, ((PK3)menuNearest).IV32);
+            }
+            if (result is null)
+                continue;
+            var pk = (PK3)result;
+            int changes = 0, actualDistance = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((originalIV >> (stat * 5)) & 31);
+                int newIV = (int)((pk.IV32 >> (stat * 5)) & 31);
+                if (oldIV == 0)
+                    Assert.Equal(0, newIV);
+                if (oldIV != newIV)
+                    changes++;
+                actualDistance += Math.Abs(oldIV - newIV);
+            }
+            Assert.InRange(changes, 0, 1);
+            Assert.Equal(distance, actualDistance);
+            Assert.Equal(originalIV & 0xC0000000u, pk.IV32 & 0xC0000000u);
+            Assert.Equal(source.ID32, pk.ID32);
+            Assert.Equal(target.Shiny, pk.IsShiny);
+            Assert.Equal(target.Nature, pk.Nature);
+            Assert.Equal(target.Gender, (int)pk.Gender);
+            Assert.Equal(source.Ability, pk.Ability);
+            var final = new LegalityAnalysis(pk);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            if (distance == 1)
+                adjusted++;
+            else
+                exactCount++;
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(APILegality.TryChangeNativeGen3AttributesClosest(source,
+            !source.IsShiny, source.Nature, source.Gender, 32, out int invalidPatterns, out _));
+        Assert.Equal(0, invalidPatterns);
+        output.WriteLine($"CT-015 nearest Gen3 fixture={name} exact={exactCount} adjusted={adjusted} total={closestTargets.Count}");
+        AssertWildShinyOptimum(source, method, name);
+
+
+        output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.Pt, 399)]
+    [InlineData(GameVersion.HG, 16)]
+    public void NativeGen4GrassJointAttributesMatchIndependentOracle(GameVersion version, int species)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        bool hgss = version == GameVersion.HG;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var search = new PK4 { Species = (ushort)species, Version = version, CurrentLevel = 100 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+            .OfType<EncounterSlot4>().First(e => e.Species == species && e.Version == version && e.Type == SlotType4.Grass &&
+                e.LevelMin == e.LevelMax && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                e.Form == 0 && (hgss ? !MethodK.IsLevelRand(e) : !MethodJ.IsLevelRand(e)));
+        var pi = PersonalTable.HGSS[species];
+        int accepted = 0, cases = 0;
+        for (uint i = 0; i < 8; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + (uint)species);
+            if (hgss)
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+            else
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+            source.ResetPartyStats();
+            source.RefreshChecksum();
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            Assert.IsType<EncounterSlot4>(original.EncounterOriginal);
+            var before = source.Data.ToArray();
+            var targets = new HashSet<(bool Shiny, Nature Nature, int Gender)>
+            {
+                (!source.IsShiny, source.Nature, source.Gender),
+                (source.IsShiny, (Nature)(((int)source.Nature + 1) % 25), source.Gender),
+                (source.IsShiny, source.Nature, source.Gender == 0 ? 1 : 0),
+            };
+            var valid = new Dictionary<uint, (bool Shiny, Nature Nature, int Gender)>();
+            uint first = source.IV32 & 0x7FFF, second = (source.IV32 >> 15) & 0x7FFF;
+            for (uint highBit = 0; highBit <= 1; highBit++)
+            for (uint low = 0; low < 0x10000; low++)
+            {
+                uint firstState = ((first | (highBit << 15)) << 16) | low;
+                if (((LCRNG.Next(firstState) >> 16) & 0x7FFF) != second)
+                    continue;
+                uint origin = LCRNG.Prev3(firstState);
+                uint state = origin;
+                uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+                if ((pid & 1) != (source.PID & 1))
+                    continue;
+                var probe = (PK4)source.Clone();
+                probe.PID = pid;
+                probe.Gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+                probe.RefreshAbility((int)(pid & 1));
+                probe.ResetPartyStats();
+                probe.RefreshChecksum();
+                if (probe.Ability != source.Ability || probe.Form != source.Form ||
+                    MethodFinder.Analyze(probe).Type != PIDType.Method_1)
+                    continue;
+                var check = new LegalityAnalysis(probe);
+                if (!check.Valid || !Equals(check.EncounterOriginal, original.EncounterOriginal))
+                    continue;
+                var target = (probe.IsShiny, probe.Nature, (int)probe.Gender);
+                valid[pid] = target;
+                targets.Add(target);
+            }
+            Assert.Contains(source.PID, valid.Keys);
+            targets.Remove((source.IsShiny, source.Nature, source.Gender));
+            foreach (var target in targets)
+            {
+                var expected = valid.Where(e => e.Value == target).Select(e => e.Key).ToHashSet();
+                var result = APILegality.TryChangeNativeGen4GrassAttributes(source,
+                    target.Shiny, target.Nature, target.Gender, out int searched);
+                Assert.InRange(searched, 1, 6);
+                Assert.Equal(expected.Count != 0, result is not null);
+                cases++;
+                if (result is null)
+                    continue;
+                accepted++;
+                Assert.Contains(result.PID, expected);
+                Assert.Equal(source.IV32, ((PK4)result).IV32);
+                Assert.Equal(source.ID32, result.ID32);
+                Assert.Equal(source.MetLevel, result.MetLevel);
+                Assert.Equal(source.CurrentLevel, result.CurrentLevel);
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            }
+            Assert.Equal(before, source.Data.ToArray());
+            if (i == 0)
+            {
+                AssertWildShinyOptimum(source, PIDType.Method_1, version.ToString());
+                AssertGen4NearestIV(source);
+            }
+        }
+        output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.HG)]
+    public void NativeSurfAttributesPreserveExactCaptureLevel(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        bool hgss = version == GameVersion.HG;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = new ushort[] { 41, 74, 72, 54, 60, 129, 118, 194, 79, 92, 66, 95 }
+            .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = species, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>())
+            .First(e => e.Version == version && e.Type == SlotType4.Surf && e.LevelMin < e.LevelMax &&
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && e.Form == 0 &&
+                PersonalTable.HGSS[e.Species].FormCount == 1 &&
+                (hgss ? MethodK.IsLevelRand(e) && !MethodK.IsEncounterCheckApplicable(e.Type)
+                    : MethodJ.IsLevelRand(e) && !MethodJ.IsEncounterCheckApplicable(e.Type)));
+        int positive = 0, exactPositive = 0, total = 0;
+        var levels = new HashSet<byte>();
+        for (uint i = 0; i < 8; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var pi = PersonalTable.HGSS[enc.Species];
+            uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + enc.Species);
+            if (hgss)
+                enc.SetRandomK(source, pi, EncounterCriteria.Unrestricted, seed);
+            else
+                enc.SetRandomJ(source, pi, EncounterCriteria.Unrestricted, seed);
+            source.ResetPartyStats();
+            source.RefreshChecksum();
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            Assert.IsType<EncounterSlot4>(original.EncounterOriginal);
+            levels.Add(source.MetLevel);
+            var before = source.Data.ToArray();
+            for (int n = 0; n < 25; n++)
+            {
+                var nature = (Nature)n;
+                if (nature == source.Nature)
+                    continue;
+                var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(source,
+                    source.IsShiny, nature, source.Gender, 0, out _, out _);
+                var near = APILegality.TryChangeNativeGen4WildAttributesClosest(source,
+                    source.IsShiny, nature, source.Gender, 1, out int patterns, out int states);
+                total++;
+                Assert.InRange(patterns, 1, 13);
+                Assert.InRange(states, 0, patterns * 6);
+                if (exact is not null)
+                {
+                    exactPositive++;
+                    Assert.NotNull(near);
+                    Assert.Equal(exact.Data.ToArray(), near!.Data.ToArray());
+                }
+                if (near is not PK4 pk)
+                    continue;
+                positive++;
+                Assert.Equal(source.MetLevel, pk.MetLevel);
+                Assert.Equal(source.CurrentLevel, pk.CurrentLevel);
+                Assert.Equal(source.ID32, pk.ID32);
+                Assert.Equal(source.Gender, pk.Gender);
+                Assert.Equal(source.Ability, pk.Ability);
+                Assert.Equal(source.IsShiny, pk.IsShiny);
+                Assert.Equal(nature, pk.Nature);
+                int distance = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int a = (int)((source.IV32 >> (stat * 5)) & 31);
+                    int b = (int)((pk.IV32 >> (stat * 5)) & 31);
+                    if (a == 0)
+                        Assert.Equal(0, b);
+                    distance += Math.Abs(a - b);
+                }
+                Assert.Equal(exact is null ? 1 : 0, distance);
+                var final = new LegalityAnalysis(pk);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        Assert.True(positive > exactPositive);
+        Assert.True(levels.Count > 1);
+        output.WriteLine($"CT-015F Surf version={version} levels={levels.Count} exact={exactPositive} nearest={positive} total={total}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.W)]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    public void NativeGen5OrdinaryPIDJointAttributes(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = EncounterMovesetGenerator.GenerateEncounters(
+            new PK5 { Species = 504, Version = version, CurrentLevel = 100 },
+            trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot5>()
+            .First(e => e.Species == 504 && !e.IsHiddenGrotto);
+        int count = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            var before = source.Data.ToArray();
+            var nature = (Nature)(((int)source.Nature + 1) % 25);
+            byte gender = (byte)(source.Gender == 0 ? 1 : 0);
+            foreach (bool shiny in new[] { false, true })
+            {
+                var result = CustomTools.GetHistoricalAttributeCandidate(source, shiny, nature, gender);
+                Assert.NotNull(result);
+                Assert.Equal(shiny, result!.IsShiny);
+                Assert.Equal(nature, result.Nature);
+                Assert.Equal(gender, result.Gender);
+                Assert.Equal(source.Ability, result.Ability);
+                Assert.Equal(source.AbilityNumber, result.AbilityNumber);
+                Assert.Equal(source.ID32, result.ID32);
+                Assert.Equal(source.IV32, ((PK5)result).IV32);
+                Assert.Equal(0u, MonochromeRNG.GetBitXor(result, result.PID));
+                var final = new LegalityAnalysis(result);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                var inverse = CustomTools.GetShinyCandidate(result, !shiny);
+                Assert.NotNull(inverse);
+                Assert.Equal(!shiny, inverse!.IsShiny);
+                Assert.Equal(result.Nature, inverse.Nature);
+                Assert.Equal(result.Gender, inverse.Gender);
+                Assert.Equal(source.IV32, ((PK5)inverse).IV32);
+                Assert.True(new LegalityAnalysis(inverse).Valid);
+                count++;
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        output.WriteLine($"CT-016A native Gen5 version={version} jointCases={count}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.W)]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    public void NativeGen5AbilitySwitchRetainsShinyAndIVs(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        int count = 0;
+        foreach (ushort sid in new ushort[] { 0, 1, 0x8000, 0x8001 })
+        {
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = sid, Language = 2 };
+            var enc = EncounterMovesetGenerator.GenerateEncounters(
+                new PK5 { Species = 504, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot5>()
+                .First(e => e.Species == 504 && !e.IsHiddenGrotto);
+            var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            var original = new LegalityAnalysis(source);
+            Assert.True(original.Valid, original.Report());
+            var before = source.Data.ToArray();
+            for (int ability = 0; ability < 2; ability++)
+            foreach (bool shiny in new[] { false, true })
+            {
+                var target = source.IsShiny == shiny && source.AbilityNumber == 1 << ability
+                    ? source.Clone()
+                    : CustomTools.GetNativeGen5AttributeCandidate(source, shiny, source.Nature, source.Gender, ability);
+                Assert.NotNull(target);
+                int opposite = 1 - ability;
+                var changed = CustomTools.GetAbilityCandidate(target!, opposite);
+                Assert.NotNull(changed);
+                Assert.Equal(1 << opposite, changed!.AbilityNumber);
+                Assert.Equal(source.PersonalInfo.GetAbilityAtIndex(opposite), changed.Ability);
+                Assert.Equal(shiny, changed.IsShiny);
+                Assert.Equal(source.Nature, changed.Nature);
+                Assert.Equal(source.Gender, changed.Gender);
+                Assert.Equal(source.ID32, changed.ID32);
+                Assert.Equal(source.IV32, ((PK5)changed).IV32);
+                Assert.Equal(0u, MonochromeRNG.GetBitXor(changed, changed.PID));
+                var final = new LegalityAnalysis(changed);
+                Assert.True(final.Valid, final.Report());
+                Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                Assert.Null(CustomTools.GetAbilityCandidate(changed, 2));
+                count++;
+            }
+            Assert.Equal(before, source.Data.ToArray());
+        }
+        output.WriteLine($"CT-016B native Gen5 version={version} abilityCases={count}");
+    }
+
+    private void AssertGen4NearestIV(PKM source)
+    {
+        var before = source.Data.ToArray();
+        var original = new LegalityAnalysis(source);
+        var target = (Nature)(((int)source.Nature + 1) % 25);
+        var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(source, source.IsShiny,
+            target, source.Gender, 0, out int exactPatterns, out _);
+        Assert.Equal(1, exactPatterns);
+        var nearest = APILegality.TryChangeNativeGen4WildAttributesClosest(source, source.IsShiny,
+            target, source.Gender, 1, out int patterns, out int searched);
+        Assert.InRange(patterns, 1, 13);
+        Assert.InRange(searched, 0, patterns * 6);
+        if (exact is not null)
+        {
+            Assert.NotNull(nearest);
+            Assert.Equal(exact.Data.ToArray(), nearest!.Data.ToArray());
+        }
+        if (nearest is PK4 pk)
+        {
+            uint old = ((PK4)source).IV32;
+            uint actual = pk.IV32;
+            int distance = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((old >> (5 * stat)) & 31);
+                int newIV = (int)((actual >> (5 * stat)) & 31);
+                if (oldIV == 0)
+                    Assert.Equal(0, newIV);
+                distance += Math.Abs(oldIV - newIV);
+            }
+            Assert.Equal(exact is null ? 1 : 0, distance);
+            Assert.Equal(old & 0xC0000000u, actual & 0xC0000000u);
+            Assert.Equal(source.ID32, pk.ID32);
+            Assert.Equal(source.MetLevel, pk.MetLevel);
+            Assert.Equal(source.CurrentLevel, pk.CurrentLevel);
+            Assert.Equal(target, pk.Nature);
+            Assert.Equal(source.IsShiny, pk.IsShiny);
+            Assert.Equal(source.Gender, pk.Gender);
+            Assert.Equal(source.Ability, pk.Ability);
+            var final = new LegalityAnalysis(pk);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-015B native Gen4 version={source.Version} exact={exact is not null} nearest={nearest is not null} patterns={patterns} states={searched}");
+    }
+
+    // Reference full PID-domain scan without the production cache or
+    // bucket index. Core lattice reversal is shared; frame replay and
+    // scoring are independently expressed here.
+    private void AssertWildShinyOptimum(PKM source, PIDType method, string label)
+    {
+        var original = new LegalityAnalysis(source);
+        var before = source.Data.ToArray();
+        var nature = source.IsShiny ? (Nature)(((int)source.Nature + 1) % 25) : source.Nature;
+        int gender = source.Gender;
+        uint iv = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32);
+        int Score(uint value)
+        {
+            int distance = 0, sum = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((iv >> (stat * 5)) & 31);
+                int newIV = (int)((value >> (stat * 5)) & 31);
+                if (oldIV == 0 && newIV != 0)
+                    return int.MaxValue;
+                distance += Math.Abs(oldIV - newIV);
+                sum += newIV;
+            }
+            return distance * 256 + 186 - sum;
+        }
+        int best = int.MaxValue;
+        uint xor = (uint)(source.TID16 ^ source.SID16);
+        Span<uint> seeds = stackalloc uint[32];
+        for (uint low = 0; low <= ushort.MaxValue; low++)
+        {
+            if ((low & 1) != (source.PID & 1))
+                continue;
+            for (uint shiny = 0; shiny < 8; shiny++)
+            {
+                uint high = low ^ xor ^ shiny;
+                uint pid = (high << 16) | low;
+                if (pid % 25 != (uint)nature || EntityGender.GetFromPID(source.Species, pid) != gender)
+                    continue;
+                int count = method == PIDType.Method_3
+                    ? LCRNGReversalSkip.GetSeeds(seeds, low << 16, high << 16)
+                    : LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+                foreach (uint origin in seeds[..count])
+                {
+                    uint first = method is PIDType.Method_2 or PIDType.Method_3
+                        ? LCRNG.Next(LCRNG.Next(LCRNG.Next(LCRNG.Next(origin))))
+                        : LCRNG.Next(LCRNG.Next(LCRNG.Next(origin)));
+                    uint second = method == PIDType.Method_4 ? LCRNG.Next(LCRNG.Next(first)) : LCRNG.Next(first);
+                    uint value = ((first >> 16) & 0x7FFF) | (((second >> 16) & 0x7FFF) << 15);
+                    int score = Score(value);
+                    if (score >= best)
+                        continue;
+                    if (original.EncounterOriginal is EncounterSlot4 grass)
+                    {
+                        bool hgss = grass.Version is GameVersion.HG or GameVersion.SS;
+                        if (!(hgss ? MethodK.GetSeed(grass, origin) : MethodJ.GetSeed(grass, origin)).IsValid)
+                            continue;
+                    }
+                    var probe = source.Clone();
+                    probe.PID = pid;
+                    if (probe is PK3 pk3)
+                        pk3.IV32 = (iv & 0xC0000000u) | value;
+                    else if (probe is PK4 pk4)
+                        pk4.IV32 = (iv & 0xC0000000u) | value;
+                    probe.ResetPartyStats();
+                    probe.RefreshChecksum();
+                    if (!probe.IsShiny || probe.Nature != nature || probe.Gender != gender ||
+                        probe.Ability != source.Ability || probe.Form != source.Form ||
+                        MethodFinder.Analyze(probe).Type != method)
+                        continue;
+                    var analysis = new LegalityAnalysis(probe);
+                    if (analysis.Valid && Equals(analysis.EncounterOriginal, original.EncounterOriginal))
+                        best = score;
+                }
+            }
+        }
+        APILegality.ResetHistoricalIVIndex();
+        var result = APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out int keys, out int states);
+        Assert.Equal(1 << 19, keys);
+        Assert.Equal(best != int.MaxValue, result is not null);
+        if (result is not null)
+        {
+            uint actual = result is PK3 p ? p.IV32 : ((PK4)result).IV32;
+            Assert.Equal(best, Score(actual));
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.MetLevel, result.MetLevel);
+            Assert.Equal(source.CurrentLevel, result.CurrentLevel);
+            Assert.Equal(source.Ability, result.Ability);
+            Assert.Equal(source.Form, result.Form);
+            Assert.True(result.IsShiny);
+            Assert.Equal(nature, result.Nature);
+            Assert.Equal(gender, (int)result.Gender);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        var warm = APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out int warmKeys, out int warmStates);
+        Assert.Equal(0, warmKeys);
+        Assert.Equal(states, warmStates);
+        Assert.Equal(result is null, warm is null);
+        if (result is not null)
+            Assert.Equal(result.Data.ToArray(), warm!.Data.ToArray());
+        var menuFull = CustomTools.GetHistoricalAttributeCandidate(source, true, nature, gender,
+            CustomTools.HistoricalAttributeMode.FullShinyDomain);
+        Assert.Equal(result is null, menuFull is null);
+        if (menuFull is not null)
+        {
+            uint actual = menuFull is PK3 p ? p.IV32 : ((PK4)menuFull).IV32;
+            Assert.Equal(best, Score(actual));
+            Assert.Equal(source.ID32, menuFull.ID32);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-015DE wild optimum label={label} method={method} found={result is not null} score={best} coldKeys={keys} warmKeys={warmKeys} states={states}");
+    }
+
+    // Independent exhaustive 16-bit lower-half oracle. It does not call the
+    // lattice reversal APIs used by the production solver.
+    private static HashSet<uint> IndependentGen3IVPidOracle(PK3 source, PIDType method)
+    {
+        uint first = source.IV32 & 0x7FFF;
+        uint second = (source.IV32 >> 15) & 0x7FFF;
+        var pids = new HashSet<uint>();
+        for (uint highBit = 0; highBit <= 1; highBit++)
+        {
+            for (uint low = 0; low < 0x10000; low++)
+            {
+                uint firstState = ((first | (highBit << 15)) << 16) | low;
+                uint secondState = method == PIDType.Method_4 ? LCRNG.Next2(firstState) : LCRNG.Next(firstState);
+                if (((secondState >> 16) & 0x7FFF) != second)
+                    continue;
+                uint state = LCRNG.Prev(firstState);
+                state = method is PIDType.Method_2 or PIDType.Method_3 ? LCRNG.Prev3(state) : LCRNG.Prev2(state);
+                uint a = LCRNG.Next16(ref state);
+                if (method == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint b = LCRNG.Next16(ref state);
+                pids.Add((b << 16) | a);
+            }
+        }
+        return pids;
+    }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.FR)]
+    [InlineData(GameVersion.HG)]
+    public void NativeStaticClosestIVIsExplicitAndPreservesIdentityConstraints(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        uint state = 0x12345678;
+        uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+        uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+        const ushort tid = 12345;
+        ushort xor = (ushort)((pid >> 16) ^ (pid & 0xFFFF));
+        var oldTrainer = new SimpleTrainerInfo(version)
+        {
+            OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ xor), Language = 2
+        };
+        PKM source;
+        if (version == GameVersion.HG)
+        {
+            var enc = new EncounterStatic4(GameVersion.HGSS)
+            {
+                Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave
+            };
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Nature = (Nature)(pid % 25), Shiny = Shiny.Always,
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            source = APILegality.TryGenerateGen4StaticMethod1Exact(enc, oldTrainer, criteria, out _)!;
+            Assert.NotNull(source);
+        }
+        else
+        {
+            var enc = version == GameVersion.E
+                ? new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 }
+                : new EncounterStatic3(150, 70, GameVersion.FRLG) { Location = 141 };
+            var native = enc.ConvertToPKM(oldTrainer, EncounterCriteria.Unrestricted);
+            native.PID = pid;
+            native.IV32 = iv;
+            native.RefreshAbility((int)(pid & 1));
+            native.ResetPartyStats();
+            native.RefreshChecksum();
+            source = native;
+        }
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var target = new SimpleTrainerInfo(version)
+        {
+            OT = "Alice", TID16 = 13579, SID16 = (ushort)(13579 ^ xor ^ 8),
+            Gender = source.OriginalTrainerGender, Language = source.Language
+        };
+        var candidate = source.Clone();
+        candidate.OriginalTrainerName = target.OT;
+        candidate.TID16 = target.TID16;
+        candidate.SID16 = target.SID16;
+        candidate.RefreshChecksum();
+
+        Assert.Null(APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out _));
+        APILegality.ResetHistoricalIVIndex();
+        var watch = Stopwatch.StartNew();
+        var result = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int pidKeys, out int states);
+        Assert.NotNull(result);
+        Assert.Equal(1 << 19, pidKeys);
+        Assert.True(states > 0);
+        var final = new LegalityAnalysis(result!);
+        Assert.True(final.Valid, final.Report());
+        Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        Assert.Equal(target.ID32, result!.ID32);
+        Assert.Equal(target.OT, result.OriginalTrainerName);
+        Assert.True(result.IsShiny);
+        Assert.Equal(source.Nature, result.Nature);
+        Assert.Equal(source.Gender, result.Gender);
+        Assert.Equal(source.Ability, result.Ability);
+        Assert.Equal(source.Moves, result.Moves);
+        Assert.Equal(source.Version, result.Version);
+        Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(result).Type);
+        Assert.Equal(before, source.Data.ToArray());
+        int[] originalIVs = [source.IV_HP, source.IV_ATK, source.IV_DEF, source.IV_SPE, source.IV_SPA, source.IV_SPD];
+        int[] newIVs = [result.IV_HP, result.IV_ATK, result.IV_DEF, result.IV_SPE, result.IV_SPA, result.IV_SPD];
+        int distance = 0;
+        for (int i = 0; i < 6; i++)
+        {
+            if (originalIVs[i] == 0)
+                Assert.Equal(0, newIVs[i]);
+            distance += Math.Abs(originalIVs[i] - newIVs[i]);
+        }
+        output.WriteLine($"CT-006 closest-IV version={version} before={string.Join(",", originalIVs)} after={string.Join(",", newIVs)} distance={distance} keys={pidKeys} states={states} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        var coldElapsed = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        var warm = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int warmKeys, out int warmStates);
+        Assert.NotNull(warm);
+        Assert.Equal(0, warmKeys);
+        Assert.Equal(states, warmStates);
+        Assert.Equal(result.Data.ToArray(), warm!.Data.ToArray());
+        output.WriteLine($"CT-006 index version={version} coldKeys={pidKeys} warmKeys={warmKeys} bucketStates={warmStates} coldMs={coldElapsed:F3} warmMs={watch.Elapsed.TotalMilliseconds:F3}");
+        // A changed XOR must rebuild; returning to the original XOR must also
+        // rebuild because the cache has only one retained index.
+        var other = new SimpleTrainerInfo(version)
+        {
+            OT = target.OT, TID16 = target.TID16, SID16 = (ushort)(target.SID16 ^ 16),
+            Gender = target.Gender, Language = target.Language
+        };
+        var otherCandidate = candidate.Clone();
+        otherCandidate.SID16 = other.SID16;
+        otherCandidate.RefreshChecksum();
+        var otherResult = APILegality.TryRepairNativeHistoricalOTClosestIV(source, otherCandidate, other,
+            out int otherKeys, out _);
+        Assert.Equal(1 << 19, otherKeys);
+        if (otherResult is not null)
+            Assert.Equal(other.ID32, otherResult.ID32);
+        var rebuilt = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int rebuiltKeys, out _);
+        Assert.Equal(1 << 19, rebuiltKeys);
+        Assert.NotNull(rebuilt);
+        Assert.Equal(result.Data.ToArray(), rebuilt!.Data.ToArray());
+
+        // The same fixed-XOR index must yield the same optimal PID/IV
+        // when a native nonshiny source already owns the target identity.
+        var nativeNonshiny = candidate.Clone();
+        Assert.False(nativeNonshiny.IsShiny);
+        var nativeOriginal = new LegalityAnalysis(nativeNonshiny);
+        Assert.True(nativeOriginal.Valid, nativeOriginal.Report());
+        Assert.Equal(original.EncounterOriginal, nativeOriginal.EncounterOriginal);
+        var nativeBefore = nativeNonshiny.Data.ToArray();
+        var joint = APILegality.TryChangeNativeStaticShinyClosestIV(nativeNonshiny,
+            source.Nature, source.Gender, out int jointKeys, out int jointStates);
+        Assert.NotNull(joint);
+        Assert.Equal(0, jointKeys);
+        Assert.Equal(states, jointStates);
+        Assert.Equal(result.PID, joint!.PID);
+        Assert.Equal(result.IV_HP, joint.IV_HP);
+        Assert.Equal(result.IV_ATK, joint.IV_ATK);
+        Assert.Equal(result.IV_DEF, joint.IV_DEF);
+        Assert.Equal(result.IV_SPE, joint.IV_SPE);
+        Assert.Equal(result.IV_SPA, joint.IV_SPA);
+        Assert.Equal(result.IV_SPD, joint.IV_SPD);
+        Assert.Equal(nativeNonshiny.ID32, joint.ID32);
+        Assert.Equal(nativeNonshiny.OriginalTrainerName, joint.OriginalTrainerName);
+        Assert.True(joint.IsShiny);
+        var jointAnalysis = new LegalityAnalysis(joint);
+        Assert.True(jointAnalysis.Valid, jointAnalysis.Report());
+        Assert.Equal(nativeOriginal.EncounterOriginal, jointAnalysis.EncounterOriginal);
+        var nextNature = (Nature)(((int)source.Nature + 1) % 25);
+        var changedNature = APILegality.TryChangeNativeStaticShinyClosestIV(nativeNonshiny,
+            nextNature, source.Gender, out int natureKeys, out _);
+        Assert.Equal(0, natureKeys);
+        Assert.NotNull(changedNature);
+        Assert.Equal(nextNature, changedNature!.Nature);
+        Assert.Equal(nativeNonshiny.ID32, changedNature.ID32);
+        Assert.True(changedNature.IsShiny);
+        var natureAnalysis = new LegalityAnalysis(changedNature);
+        Assert.True(natureAnalysis.Valid, natureAnalysis.Report());
+        Assert.Equal(nativeOriginal.EncounterOriginal, natureAnalysis.EncounterOriginal);
+        Assert.Equal(nativeBefore, nativeNonshiny.Data.ToArray());
+        output.WriteLine($"CT-015C static fixed identity version={version} cachedKeys={jointKeys} states={jointStates} targetNature={nextNature}");
+
+        // Exercise the same mode flag used by the WinForms batch action.
+        var save = BlankSaveFile.Get(version, "ALM");
+        var targetData = new CustomTools.TrainerData
+        {
+            OT = target.OT, TID16 = target.TID16, SID16 = target.SID16,
+            Gender = target.Gender, Language = target.Language
+        };
+        Assert.Null(CustomTools.TryReplaceOT(source, targetData, save));
+        var optIn = CustomTools.TryReplaceOT(source, targetData, save, allowClosestIV: true);
+        Assert.NotNull(optIn);
+        Assert.Equal(result.PID, optIn!.PID);
+        Assert.True(new LegalityAnalysis(optIn).Valid);
+        save.SetBoxSlotAtIndex(source, 0);
+        var strictBatch = CustomTools.ReplaceAllPokemonOT(save, targetData, false, out int strictChanges);
+        Assert.Equal(0, strictBatch.successCount);
+        Assert.Equal(0, strictChanges);
+        var relaxedBatch = CustomTools.ReplaceAllPokemonOT(save, targetData, true, out int relaxedChanges);
+        Assert.Equal(1, relaxedBatch.successCount);
+        Assert.Equal(1, relaxedChanges);
+        var written = save.GetBoxSlotAtIndex(0);
+        Assert.Equal(target.ID32, written.ID32);
+        Assert.Equal(optIn.PID, written.PID);
+        Assert.True(new LegalityAnalysis(written).Valid);
+        APILegality.Timeout = 0;
+        Assert.Null(APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target, out _, out _));
+    }
+
+    // Synthetic repeated workload, not a full Pokédex completeness test.
+    // Use different native PID/IV seeds and two ordinary static encounters.
+    [Fact]
+    public void HistoricalIdentityBatchThroughputMatrix()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var version = GameVersion.HG;
+        var save = BlankSaveFile.Get(version, "ALM");
+        var target = new CustomTools.TrainerData
+        {
+            OT = "Alice", TID16 = 13579, SID16 = 24680, Gender = 0, Language = 2
+        };
+        var encounters = new[]
+        {
+            new EncounterStatic4(GameVersion.HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave },
+            new EncounterStatic4(GameVersion.HG) { Species = 250, Level = 45, Location = 205, GroundTile = GroundTileAllowed.Building }
+        };
+        var pool = new List<PKM>();
+        for (uint i = 0; i < 64; i++)
+        {
+            uint state = unchecked(0x12345678u + 0x9E3779B9u * i);
+            uint pid = ClassicEraRNG.GetSequentialPID(ref state);
+            uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+            ushort xor = (ushort)((pid >> 16) ^ (pid & 0xFFFF));
+            var oldTrainer = new SimpleTrainerInfo(version)
+            {
+                OT = "ALMUT", TID16 = 12345, SID16 = (ushort)(12345 ^ xor), Gender = 0, Language = 2
+            };
+            var criteria = EncounterCriteria.Unrestricted with
+            {
+                Nature = (Nature)(pid % 25), Shiny = Shiny.Always,
+                IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+            };
+            var source = APILegality.TryGenerateGen4StaticMethod1Exact(encounters[(int)(i % 2)], oldTrainer, criteria, out _);
+            Assert.NotNull(source);
+            Assert.True(new LegalityAnalysis(source!).Valid);
+            pool.Add(source!);
+        }
+        var baseline = new List<PKM?>();
+        APILegality.ResetHistoricalIVIndex();
+        foreach (var source in pool)
+            baseline.Add(CustomTools.TryReplaceOT(source, target, save, allowClosestIV: true));
+        Assert.Contains(baseline, x => x is not null);
+        foreach (int count in new[] { 30, 386, 493, 960 })
+        {
+            APILegality.ResetHistoricalIVIndex();
+            var input = new PKM[count];
+            var result = new PKM?[count];
+            for (int i = 0; i < count; i++)
+                input[i] = pool[i % pool.Count].Clone();
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < count; i++)
+                result[i] = CustomTools.TryReplaceOT(input[i], target, save, allowClosestIV: true);
+            watch.Stop();
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            int success = 0, adjusted = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var expected = baseline[i % pool.Count];
+                Assert.Equal(expected is not null, result[i] is not null);
+                Assert.Equal(pool[i % pool.Count].Data.ToArray(), input[i].Data.ToArray());
+                if (result[i] is not { } candidate)
+                    continue;
+                Assert.Equal(expected!.Data.ToArray(), candidate.Data.ToArray());
+                Assert.True(new LegalityAnalysis(candidate).Valid);
+                Assert.True(candidate.IsShiny);
+                Assert.Equal(target.TID16, candidate.TID16);
+                Assert.Equal(target.SID16, candidate.SID16);
+                success++;
+                if (((PK4)candidate).IV32 != ((PK4)input[i]).IV32)
+                    adjusted++;
+            }
+            output.WriteLine($"CT-016 historical logical count={count} pool={pool.Count} success={success} adjusted={adjusted} rejected={count-success} elapsedMs={elapsed:F3} perEntityMs={elapsed/count:F4}");
+        }
+        // Actual save path uses chunks limited by the native game's box capacity.
+        int capacity = save.BoxCount * save.BoxSlotCount;
+        int remaining = 960, total = 0, written = 0, ivChanges = 0;
+        double batchMs = 0;
+        APILegality.ResetHistoricalIVIndex();
+        while (remaining > 0)
+        {
+            var page = BlankSaveFile.Get(version, "ALM");
+            int count = Math.Min(remaining, capacity);
+            for (int i = 0; i < count; i++)
+                page.SetBoxSlotAtIndex(pool[(total+i) % pool.Count].Clone(), i);
+            var watch = Stopwatch.StartNew();
+            var report = CustomTools.ReplaceAllPokemonOT(page, target, true, out int changed);
+            watch.Stop();
+            batchMs += watch.Elapsed.TotalMilliseconds;
+            Assert.Equal(count, report.totalCount);
+            for (int i = 0; i < count; i++)
+            {
+                var expected = baseline[(total+i) % pool.Count];
+                var actual = page.GetBoxSlotAtIndex(i);
+                Assert.True(new LegalityAnalysis(actual).Valid);
+                Assert.Equal(expected?.ID32 ?? pool[(total+i) % pool.Count].ID32, actual.ID32);
+                Assert.Equal(expected?.PID ?? pool[(total+i) % pool.Count].PID, actual.PID);
+            }
+            total += count;
+            remaining -= count;
+            written += report.successCount;
+            ivChanges += changed;
+        }
+        output.WriteLine($"CT-016 historical actual-save count={total} nativeCapacity={capacity} written={written} adjusted={ivChanges} elapsedMs={batchMs:F3}");
+    }
+
+    [Fact]
+    public void HistoricalIdentityStagedBatchCancellationAndStaleSlotGuard()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        // BlankSaveFile's SAV3 has no serialized flash backing buffer.
+        // Create a native 128 KiB layout with all 14 sector IDs per slot.
+        var raw = new byte[0x20000];
+        for (int group = 0; group < 2; group++)
+            for (int sector = 0; sector < 14; sector++)
+                raw[(group * 14 + sector) * 0x1000 + 0xFF4] = (byte)sector;
+        raw[6] = raw[7] = raw[0xE000 + 6] = raw[0xE000 + 7] = 0xFF;
+        var save = new SAV3E(raw) { OT = "ALM", Language = 2 };
+        var originalTrainer = new SimpleTrainerInfo(GameVersion.E)
+        {
+            OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2
+        };
+        var enc = new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 };
+        var source = enc.ConvertToPKM(originalTrainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var target = new CustomTools.TrainerData
+        {
+            OT = "Alice", TID16 = source.TID16, SID16 = source.SID16,
+            Gender = source.OriginalTrainerGender, Language = source.Language
+        };
+        save.SetBoxSlotAtIndex(source.Clone(), 0);
+        save.SetBoxSlotAtIndex(source.Clone(), 1);
+        byte[] before0 = save.GetBoxSlotAtIndex(0).Data.ToArray();
+        byte[] before1 = save.GetBoxSlotAtIndex(1).Data.ToArray();
+        using var cancellation = new System.Threading.CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => CustomTools.PrepareOTBatch(
+            save.Clone(), target, false, cancellation.Token));
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+
+        var noChanges = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => source,
+            System.Threading.CancellationToken.None);
+        Assert.Empty(noChanges.Changes);
+        Assert.Equal(2, noChanges.IdenticalCount);
+        var rejected = CustomTools.PrepareCandidateBatch(save.Clone(), (_, _) => null,
+            System.Threading.CancellationToken.None);
+        Assert.Equal(2, rejected.NoCandidateCount);
+        var plan = CustomTools.PrepareOTBatch(save.Clone(), target, false, System.Threading.CancellationToken.None);
+        Assert.Equal(2, plan.Changes.Count);
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal(before1, save.GetBoxSlotAtIndex(1).Data.ToArray());
+        save.SetBoxSlotAtIndex(save.BlankPKM, 1);
+        Assert.False(CustomTools.TryCommitOTBatch(save, plan));
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal((ushort)0, save.GetBoxSlotAtIndex(1).Species);
+        save.SetBoxSlotAtIndex(source.Clone(), 1);
+        int writes = 0;
+        var rollback = CustomTools.CommitCandidateBatch(save, plan, out string? detail, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index);
+            if (++writes == 2)
+                throw new InvalidOperationException("injected writer failure");
+        });
+        Assert.Equal(CustomTools.BatchCommitStatus.SlotRollbackVerified, rollback);
+        Assert.Contains("injected writer failure", detail!);
+        Assert.Equal(2, writes);
+        Assert.Equal(before0, save.GetBoxSlotAtIndex(0).Data.ToArray());
+        Assert.Equal(before1, save.GetBoxSlotAtIndex(1).Data.ToArray());
+
+        Assert.True(CustomTools.TryCommitOTBatch(save, plan));
+        for (int i = 0; i < 2; i++)
+        {
+            var written = save.GetBoxSlotAtIndex(i);
+            Assert.Equal(target.OT, written.OriginalTrainerName);
+            Assert.True(new LegalityAnalysis(written).Valid);
+        }
+    }
+
+    [Fact]
+    public void NativeSmartStatAndGenderCandidatesPreserveHistoricalPID()
+    {
+        var source = new PK3(Convert.FromBase64String("IdYM7GQrkUnCyc/IvsnJx/8AAgLBv8nMwb//ABFDAADlAAAAVPcAAAApAAB7AC4AuQA8ARQUFCgCAAACAAAAAAAAAAAAOaQpcOb8lwAAAAA="));
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var before = source.Data.ToArray();
+        var stats = CustomTools.GetSmartStatCandidate(source);
+        Assert.NotNull(stats);
+        Assert.True(new LegalityAnalysis(stats!).Valid);
+        Assert.Equal(source.PID, stats!.PID);
+        Assert.Equal(source.Nature, stats.Nature);
+        Assert.Equal(source.Gender, stats.Gender);
+        Assert.Equal(source.IsShiny, stats.IsShiny);
+        Assert.Equal(508, stats.EV_HP + stats.EV_ATK + stats.EV_DEF + stats.EV_SPE + stats.EV_SPA + stats.EV_SPD);
+        Assert.Null(CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0)));
+        Assert.False(CustomTools.TrySetGender(source, (byte)(source.Gender == 0 ? 1 : 0)));
+        Assert.Equal(before, source.Data.ToArray());
+        var optimized = CustomTools.GetSmartStatCandidate(source, recommendIVs: true);
+        Assert.NotNull(optimized);
+        Assert.True(new LegalityAnalysis(optimized!).Valid);
+        Assert.Equal(source.IV32, ((PK3)optimized!).IV32);
+        Assert.Equal(source.PID, optimized.PID);
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetSmartStatCandidate(new PB7 { Species = 25 }));
+        Assert.Null(CustomTools.GetSmartStatCandidate(new PA8 { Species = 25 }));
+    }
+
+    [Fact]
+    public void ModernSmartStatPreservesOriginalNatureAndIdentity()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        TrainerSettings.Register(save);
+        var source = save.GetLegalFromSet(new ShowdownSet("Pikachu")).Created;
+        Assert.True(new LegalityAnalysis(source).Valid);
+        var before = source.Data.ToArray();
+        var stats = CustomTools.GetSmartStatCandidate(source);
+        Assert.NotNull(stats);
+        Assert.True(new LegalityAnalysis(stats!).Valid);
+        Assert.Equal(source.Nature, stats!.Nature);
+        Assert.Equal(source.ID32, stats.ID32);
+        Assert.Equal(source.PID, stats.PID);
+        Assert.Equal(source.EncryptionConstant, stats.EncryptionConstant);
+        Assert.Equal(508, stats.EV_HP + stats.EV_ATK + stats.EV_DEF + stats.EV_SPE + stats.EV_SPA + stats.EV_SPD);
+        var profile = LivingDexRecommendedBuild.GetProfile(source);
+        Assert.Equal(new[] { profile.HP, profile.Atk, profile.Def, profile.Spe, profile.SpA, profile.SpD },
+            new[] { stats.EV_HP, stats.EV_ATK, stats.EV_DEF, stats.EV_SPE, stats.EV_SPA, stats.EV_SPD });
+        var optimized = CustomTools.GetSmartStatCandidate(source, recommendIVs: true);
+        Assert.NotNull(optimized);
+        Assert.True(new LegalityAnalysis(optimized!).Valid);
+        Assert.Equal(source.PID, optimized!.PID);
+        Assert.Equal(source.ID32, optimized.ID32);
+        var actual = new[] { optimized.IV_HP, optimized.IV_ATK, optimized.IV_DEF, optimized.IV_SPE, optimized.IV_SPA, optimized.IV_SPD };
+        Span<int> requested = stackalloc int[6];
+        profile.CopyIVs(requested);
+        var defaultIVs = new[] { stats.IV_HP, stats.IV_ATK, stats.IV_DEF, stats.IV_SPE, stats.IV_SPA, stats.IV_SPD };
+        Assert.True(requested.SequenceEqual(actual) || actual.AsSpan().SequenceEqual(defaultIVs));
+        var gender = CustomTools.GetGenderCandidate(source, (byte)(source.Gender == 0 ? 1 : 0));
+        if (gender is not null)
+        {
+            Assert.NotEqual(source.Gender, gender.Gender);
+            Assert.Equal(source.PID, gender.PID);
+            Assert.True(new LegalityAnalysis(gender).Valid);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+    }
+
+    [Fact]
+    public void ModernAttributeCandidatesMaintainIdentityAndOriginalEncounter()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu\nAbility: Static"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        Assert.Null(CustomTools.GetShinyCandidate(source, source.IsShiny));
+        Assert.Null(CustomTools.GetAbilityCandidate(source, -1));
+        Assert.Null(CustomTools.GetAbilityCandidate(source, 3));
+        var shiny = CustomTools.GetShinyCandidate(source, !source.IsShiny);
+        if (shiny is not null)
+        {
+            Assert.NotEqual(source.IsShiny, shiny.IsShiny);
+            Assert.Equal(source.ID32, shiny.ID32);
+            Assert.Equal(source.EncryptionConstant, shiny.EncryptionConstant);
+            var final = new LegalityAnalysis(shiny);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        var hidden = CustomTools.GetAbilityCandidate(source, 2);
+        Assert.NotNull(hidden);
+        Assert.Equal(4, hidden!.AbilityNumber);
+        Assert.Equal(source.PID, hidden.PID);
+        Assert.Equal(source.ID32, hidden.ID32);
+        var hiddenAnalysis = new LegalityAnalysis(hidden);
+        Assert.True(hiddenAnalysis.Valid, hiddenAnalysis.Report());
+        Assert.Equal(original.EncounterOriginal, hiddenAnalysis.EncounterOriginal);
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-011 modern shinyToggle={shiny is not null} hiddenAbility={hidden.AbilityNumber}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.SL, 50)]
+    [InlineData(GameVersion.US, 100)]
+    [InlineData(GameVersion.SW, 100)]
+    [InlineData(GameVersion.BD, 100)]
+    public void LegalHyperTrainingPreservesNativeIVsAndLevel(GameVersion version, int level)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(version, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet($"Pikachu\nAbility: Static\nLevel: {level}\nIVs: 20 HP / 0 Atk / 20 Def / 20 SpA / 20 SpD / 0 Spe"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        var ht = Assert.IsAssignableFrom<IHyperTrain>(source);
+        ht.HyperTrainFlags = 0;
+        // ALM may promote requested levels to 100 during generation. Set the
+        // fixture's level explicitly before exercising the independent HT path.
+        Assert.True(source.MetLevel <= level);
+        source.CurrentLevel = (byte)level;
+        source.ResetPartyStats();
+        source.RefreshChecksum();
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        Assert.Equal(level, (int)source.CurrentLevel);
+        Assert.Equal(0, source.IV_ATK);
+        Assert.Equal(0, source.IV_SPE);
+        Assert.True(source.IsHyperTrainingAvailable(original.Info.EvoChainsAllGens));
+        var before = source.Data.ToArray();
+        foreach (bool protect in new[] { true, false })
+        {
+            var result = CustomTools.GetHyperTrainingCandidate(source, protect);
+            Assert.NotNull(result);
+            var flags = Assert.IsAssignableFrom<IHyperTrain>(result);
+            for (int stat = 0; stat < 6; stat++)
+            {
+                Assert.Equal(source.GetIV(stat), result!.GetIV(stat));
+                bool expected = source.GetIV(stat) != 31 && !(protect && stat is 1 or 3 && source.GetIV(stat) <= 2);
+                Assert.Equal(expected, flags.IsHyperTrained(stat));
+            }
+            Assert.Equal(source.CurrentLevel, result!.CurrentLevel);
+            Assert.Equal(source.MetLevel, result.MetLevel);
+            Assert.Equal(source.PID, result.PID);
+            Assert.Equal(source.EncryptionConstant, result.EncryptionConstant);
+            Assert.Equal(source.ID32, result.ID32);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            Assert.Null(CustomTools.GetHyperTrainingCandidate(result, protect));
+        }
+        var below = source.Clone();
+        if (below.MetLevel < level)
+        {
+            below.CurrentLevel = (byte)(level - 1);
+            below.ResetPartyStats();
+            below.RefreshChecksum();
+            var belowAnalysis = new LegalityAnalysis(below);
+            Assert.True(belowAnalysis.Valid, belowAnalysis.Report());
+            if (!below.IsHyperTrainingAvailable(belowAnalysis.Info.EvoChainsAllGens))
+                Assert.Null(CustomTools.GetHyperTrainingCandidate(below));
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetHyperTrainingCandidate(new PK5 { Species = 25 }));
+        output.WriteLine($"CT-018 legal HT version={version} level={level} protected=True full=True");
+    }
+
+    [Fact]
+    public void CachedSmogonBuildKeepsIdentityAndRejectsIncompatibleProfiles()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu\nAbility: Static"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        source.EV_HP = source.EV_ATK = source.EV_DEF = source.EV_SPE = source.EV_SPA = source.EV_SPD = 0;
+        source.RefreshChecksum();
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var good = new ShowdownSet("Pikachu\nAbility: Static\nEVs: 252 HP / 252 Def / 4 SpD\nBold Nature\n- Thunderbolt");
+        var wrongSpecies = new ShowdownSet("Raichu\nEVs: 252 Atk / 252 Spe\nJolly Nature");
+        var wrongAbility = new ShowdownSet("Pikachu\nAbility: Lightning Rod\nEVs: 252 Atk / 252 Spe\nJolly Nature");
+        foreach (bool moves in new[] { false, true })
+        {
+            var result = CustomTools.GetCachedSmogonBuildCandidate(source, [wrongSpecies, wrongAbility, good], moves);
+            Assert.NotNull(result);
+            Assert.Equal(252, result!.EV_HP);
+            Assert.Equal(252, result.EV_DEF);
+            Assert.Equal(4, result.EV_SPD);
+            Assert.Equal(Nature.Bold, result.StatAlignment);
+            for (int stat = 0; stat < 6; stat++)
+                Assert.Equal(source.GetIV(stat), result.GetIV(stat));
+            Assert.Equal(source.PID, result.PID);
+            Assert.Equal(source.EncryptionConstant, result.EncryptionConstant);
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.Ability, result.Ability);
+            Assert.Equal(source.HeldItem, result.HeldItem);
+            if (moves)
+                Assert.Equal(good.Moves, result.Moves);
+            else
+                Assert.Equal(source.Moves, result.Moves);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+            Assert.Null(CustomTools.GetCachedSmogonBuildCandidate(result, [good], moves));
+        }
+        var fallback = CustomTools.GetCachedSmogonBuildCandidate(source, [], false);
+        var rejected = CustomTools.GetCachedSmogonBuildCandidate(source, [wrongSpecies, wrongAbility], false);
+        Assert.Equal(fallback is null, rejected is null);
+        if (fallback is not null)
+            Assert.Equal(fallback.Data.ToArray(), rejected!.Data.ToArray());
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine("CT-019C cached Smogon profile stats moves identity fallback idempotence");
+    }
+
+    [Fact]
+    public void HistoricalStaticShinyTogglePreservesExactIVsOrRejects()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var trainer = new SimpleTrainerInfo(GameVersion.E) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var enc = new EncounterStatic3(384, 70, GameVersion.RSE) { Location = 85 };
+        var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var result = APILegality.TryToggleNativeStaticShiny(source, true, out int searched);
+        Assert.InRange(searched, 1, 6);
+        if (result is not null)
+        {
+            Assert.True(result.IsShiny);
+            Assert.Equal(source.IV32, ((PK3)result).IV32);
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.Nature, result.Nature);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid);
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        Assert.Null(CustomTools.GetAbilityCandidate(source, 1));
+        APILegality.Timeout = 0;
+        Assert.Null(APILegality.TryToggleNativeStaticShiny(source, true, out _));
+        output.WriteLine($"CT-011 native static exact shiny={result is not null} searched={searched}");
+    }
+}

@@ -87,6 +87,13 @@ public class SmogonGenner : AutoModPlugin
         }
 
         ShowdownSetLoader.Import(info.Sets, PromptForImport);
-        WinFormsUtil.Alert(info.Summary);
+        var source = info.PageSource switch
+        {
+            SmogonPageSource.FreshCache => "本地缓存（7天内）",
+            SmogonPageSource.StaleCache => "离线回退缓存（最多30天，配置可能过时）",
+            SmogonPageSource.Network => "Smogon 在线",
+            _ => "不可用",
+        };
+        WinFormsUtil.Alert($"{info.Summary}\n\n数据来源：{source}");
     }
 }
