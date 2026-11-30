@@ -540,6 +540,16 @@ public static class APILegality
         set = GetEffectiveTemplate(set, dest.Generation);
         gen5Trace?.Invoke("Gen5 effective template");
 
+        // The search template may be a blank PK5 (Species=0) or a different
+        // species. Resolve personal data for the requested species/form before
+        // FixGender; otherwise a blank genderless entry can force gender=2
+        // on a dual-gender species and Core's PID reroll can never terminate.
+        if (template is PK5)
+        {
+            template.Species = Math.Min(template.MaxSpeciesID, set.Species);
+            template.Form = set.Form;
+        }
+
         RegenSet regen;
         if (set is RegenTemplate t)
         {
