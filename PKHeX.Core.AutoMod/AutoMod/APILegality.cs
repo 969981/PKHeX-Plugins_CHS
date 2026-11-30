@@ -645,6 +645,21 @@ public static class APILegality
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
                  requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
 
+            // Pilot only the two exact native grass locations verified by
+            // the specialist matrix. No evolution, transfer or special slot.
+            bool bestGen4Grass = optimizeConstrainedIVs && dest.Generation == 4 &&
+                !batchedit && !regen.SeedFilters.Any() &&
+                (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
+                enc is EncounterSlot4 grass && grass.Species == set.Species && grass.Form == set.Form &&
+                (grass is { Version: GameVersion.Pt, Species: 399, Location: 16, SlotNumber: 1 } ||
+                 grass is { Version: GameVersion.HG, Species: 16, Location: 149, SlotNumber: 0 }) &&
+                requestedCriteria.IsSpecifiedIVsAll() &&
+                requestedCriteria.IV_HP == 31 && requestedCriteria.IV_DEF == 31 &&
+                requestedCriteria.IV_SPA == 31 && requestedCriteria.IV_SPD == 31 &&
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes &&
+                 requestedCriteria.IV_ATK is (0 or 31) && requestedCriteria.IV_SPE is (0 or 31));
+
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4)
                 audit($"Gen4 dispatch eligibility={bestGen4Static} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
@@ -671,13 +686,20 @@ public static class APILegality
                         ? TryGenerateGen4StaticMethod1BestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
                         : TryGenerateGen4StaticMethod1BestNonshiny(enc, tr, requestedCriteria, out _, out _)
                     : null;
-                if (bestGen4Static && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                if (bestGen4Grass && attempt == 0)
+                    optimizedGen4 = set.Shiny
+                        ? TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                        : TryGenerateGen4GrassMethodJKBestNonshiny(enc, tr, requestedCriteria, out _, out _);
+                if ((bestGen4Static || bestGen4Grass) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
                 uint optimizedPID = optimized?.PID ?? optimizedGen4?.PID ?? 0;
                 uint optimizedIV = (optimized?.IV32 ?? optimizedGen4?.IV32 ?? 0) & 0x3FFFFFFF;
                 uint optimizedID = optimizedGen4?.ID32 ?? 0;
+                byte optimizedGender = optimizedGen4?.Gender ?? 2;
+                byte optimizedLevel = optimizedGen4?.MetLevel ?? 0;
+                int optimizedAbility = optimizedGen4?.Ability ?? 0;
                 var raw = (PKM?)optimizedGen4 ?? optimized ?? (exactAntiX
                     ? TryGenerateClassicNegaiBoshiAntiXExact(enc, tr, requestedCriteria, out _)
                     : IsClassicWishmkrShiny(enc, criteria) && !regen.SeedFilters.Any()
@@ -802,15 +824,31 @@ public static class APILegality
                     optimizedPK.OriginalTrainerGender != tr.Gender ||
                     la.EncounterOriginal is not EncounterGift3 { Method: PIDType.BACD_U_AX, ID32: 30719, OriginalTrainerName: "ネガイボシ" }))
                     continue; // retry using the old path if shared edits changed the candidate
-                if (optimizedGen4 is not null && (pk is not PK4 optimized4 || optimized4.IsShiny != set.Shiny || optimized4.Gender != 2 ||
-                    optimized4.PID != optimizedPID || (optimized4.IV32 & 0x3FFFFFFF) != optimizedIV ||
-                    optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
-                    MethodFinder.Analyze(optimized4).Type != PIDType.Method_1 ||
-                    enc is not EncounterStatic4 requested4 || la.EncounterOriginal is not EncounterStatic4 actual4 ||
-                    actual4.Species != requested4.Species || actual4.Location != requested4.Location ||
-                    actual4.Level != requested4.Level || actual4.Form != requested4.Form ||
-                    actual4.IsEgg || actual4.IsRoaming))
-                    continue;
+                if (optimizedGen4 is not null)
+                {
+                    if (pk is not PK4 optimized4 || optimized4.IsShiny != set.Shiny ||
+                        optimized4.Gender != optimizedGender || optimized4.Ability != optimizedAbility ||
+                        optimized4.PID != optimizedPID || (optimized4.IV32 & 0x3FFFFFFF) != optimizedIV ||
+                        optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
+                        MethodFinder.Analyze(optimized4).Type != PIDType.Method_1)
+                        continue;
+                    if (bestGen4Grass)
+                    {
+                        if (enc is not EncounterSlot4 requestedSlot || la.EncounterOriginal is not EncounterSlot4 actualSlot ||
+                            actualSlot.Species != requestedSlot.Species || actualSlot.Form != requestedSlot.Form ||
+                            actualSlot.Location != requestedSlot.Location || actualSlot.Version != requestedSlot.Version ||
+                            actualSlot.Type != requestedSlot.Type || optimized4.MetLevel != optimizedLevel ||
+                            actualSlot.LevelMin > optimizedLevel || actualSlot.LevelMax < optimizedLevel)
+                            continue;
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 grass dispatch accepted valid={la.Valid} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} score={GetConstrainedIVScore(pk, set)}");
+                    }
+                    else if (optimized4.Gender != 2 ||
+                        enc is not EncounterStatic4 requested4 || la.EncounterOriginal is not EncounterStatic4 actual4 ||
+                        actual4.Species != requested4.Species || actual4.Location != requested4.Location ||
+                        actual4.Level != requested4.Level || actual4.Form != requested4.Form ||
+                        actual4.IsEgg || actual4.IsRoaming)
+                        continue;
+                }
                 if (la.Valid && pk.Species == set.Species)
                 {
                     if (!optimizeConstrainedIVs)
@@ -2789,8 +2827,8 @@ public static class APILegality
         }
         else
         {
-            // This pilot only accepts already verified genderless static
-            // encounters. Generic gender repair must not rewrite them.
+            // Verified native static or regular grass candidates already
+            // satisfy PID gender constraints; do not rewrite that gender.
             pk.Gender = verifiedGender;
         }
 
