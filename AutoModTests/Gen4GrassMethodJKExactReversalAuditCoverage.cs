@@ -226,6 +226,7 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
         APILegality.SetAllLegalRibbons = false;
         APILegality.Timeout = 15;
         int total = 0, hits = 0, misses = 0, rebuilds = 0, warm = 0;
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
         uint[] xors = [0, 65535, 12345 ^ 54321, 0];
         for (int phase = 0; phase < xors.Length; phase++)
         {
@@ -266,8 +267,7 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
                         request = request with { HiddenPowerType = (sbyte)HiddenPower.GetType(raw) };
                     var indexed = APILegality.TryGenerateGen4GrassMethodJKBestShinyIndexed(enc, trainer, request,
                         out bool hit, out int keys, out int vectors);
-                    if (phaseCases > 0) hit.Should().BeTrue("same XOR across different IDs and encounters");
-                    else if (phase > 0) hit.Should().BeFalse("changed XOR must rebuild the single-entry cache");
+                    hit.Should().Be(phaseCases > 0 || phase == 3, "three distinct XORs remain cached, including the returning first XOR");
                     keys.Should().Be(hit ? 0 : 524288);
                     if (hit) warm++; else rebuilds++;
                     var reference = APILegality.TryGenerateGen4GrassMethodJKBestShiny(enc, trainer, request,
@@ -292,8 +292,8 @@ public static class Gen4GrassMethodJKExactReversalAuditCoverage
             Console.WriteLine($"Gen4 grass identity phase={phase} xor={xor} cases={phaseCases} found={phaseHits}");
         }
         total.Should().Be(32);
-        warm.Should().BeInRange(28, 29);
-        rebuilds.Should().BeInRange(3, 4);
+        warm.Should().Be(29);
+        rebuilds.Should().Be(3);
         Console.WriteLine($"Gen4 grass identity total={total} found={hits} misses={misses} warm={warm} rebuilds={rebuilds}");
 
         static int Score(PK4 pk)
