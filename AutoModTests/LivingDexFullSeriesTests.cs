@@ -1724,6 +1724,59 @@ public static class LivingDexFullSeriesTests
         System.Console.WriteLine($"Gen4 Method1 public shiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected}");
     }
 
+    [Theory]
+    [InlineData(0, 31, 31, 1722)]
+    [InlineData(1, 0, 31, 1175)]
+    [InlineData(2, 31, 0, 1178)]
+    [InlineData(3, 0, 0, 887)]
+    public static void Gen4StaticMethod1NonshinyPublicDispatch(int mask, int atk, int spe, int expected)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes;
+        var sav = BlankSaveFile.Get(HG, "ALMUT");
+        sav.TID16 = 12345;
+        sav.SID16 = 54321;
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var text = $"Mewtwo\nLevel: 70\nShiny: No\nModest Nature\nIVs: 31 HP / {atk} Atk / 31 Def / 31 SpA / 31 SpD / {spe} Spe\n~=Location=199";
+        var set = new RegenTemplate(new ShowdownSet(text), sav.Generation);
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        // Capture the complete dispatch path, even when a candidate is
+        // rejected before being assigned to the public result.
+        PKM result;
+        LegalizationResult status;
+        var audit = new System.Collections.Generic.List<string>();
+        APILegality.Gen4ShinyDispatchAudit.Value = audit.Add;
+        try
+        {
+            result = sav.GetLegalFromTemplate(EntityBlank.GetBlank(sav), set, out status, enc, sav, rejectFixedTrainer: true);
+        }
+        finally
+        {
+            APILegality.Gen4ShinyDispatchAudit.Value = null;
+            foreach (var line in audit)
+                System.Console.WriteLine(line);
+        }
+        status.Should().Be(LegalizationResult.Regenerated, $"{text}\n{string.Join("\n", audit)}\nReturned: {new LegalityAnalysis(result).Report()}");
+        result.Should().BeOfType<PK4>();
+        var pk = (PK4)result;
+        pk.ID32.Should().Be(sav.ID32);
+        pk.Nature.Should().Be(Nature.Modest);
+        pk.IsShiny.Should().BeFalse();
+        pk.Gender.Should().Be(2);
+        audit.Any(line => line.Contains("Gen4 dispatch final valid=True") && line.Contains("shiny=False") && line.Contains("gender=2") && line.Contains("sameID=True")).Should().BeTrue("the optimized route itself must pass final legality");
+        if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+        if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+        var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+        (ivs.Count(x => x == 31) * 256 + ivs.Sum()).Should().Be(expected);
+        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+        var la = new LegalityAnalysis(pk);
+        la.Valid.Should().BeTrue(la.Report());
+        la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which.Location.Should().Be(199);
+        System.Console.WriteLine($"Gen4 Method1 public nonshiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={expected}");
+    }
+
     [Fact]
     public static void Gen4StaticMethod1BestNonshinyAudit()
     {
