@@ -914,7 +914,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                             // three RNG calls before the level roll.
                             uint roll = LCRNG.Next3(lead.Seed) >> 16;
                             uint actual = hgss ? MethodK.GetRandomLevel(grass, roll, lead.Lead)
-                                : MethodJ.GetRandomLevel(grass, roll);
+                                : MethodJ.GetRandomLevel(grass, roll, lead.Lead);
                             if (actual != source.MetLevel)
                                 continue;
                         }
