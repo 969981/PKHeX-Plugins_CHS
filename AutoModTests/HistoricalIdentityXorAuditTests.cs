@@ -466,9 +466,59 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             }
             Assert.Equal(before, source.Data.ToArray());
             if (i == 0)
+            {
                 AssertWildShinyOptimum(source, PIDType.Method_1, version.ToString());
+                AssertGen4NearestIV(source);
+            }
         }
         output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
+    }
+
+    private void AssertGen4NearestIV(PKM source)
+    {
+        var before = source.Data.ToArray();
+        var original = new LegalityAnalysis(source);
+        var target = (Nature)(((int)source.Nature + 1) % 25);
+        var exact = APILegality.TryChangeNativeGen4WildAttributesClosest(source, source.IsShiny,
+            target, source.Gender, 0, out int exactPatterns, out _);
+        Assert.Equal(1, exactPatterns);
+        var nearest = APILegality.TryChangeNativeGen4WildAttributesClosest(source, source.IsShiny,
+            target, source.Gender, 1, out int patterns, out int searched);
+        Assert.InRange(patterns, 1, 13);
+        Assert.InRange(searched, 0, patterns * 6);
+        if (exact is not null)
+        {
+            Assert.NotNull(nearest);
+            Assert.Equal(exact.Data.ToArray(), nearest!.Data.ToArray());
+        }
+        if (nearest is PK4 pk)
+        {
+            uint old = ((PK4)source).IV32;
+            uint actual = pk.IV32;
+            int distance = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((old >> (5 * stat)) & 31);
+                int newIV = (int)((actual >> (5 * stat)) & 31);
+                if (oldIV == 0)
+                    Assert.Equal(0, newIV);
+                distance += Math.Abs(oldIV - newIV);
+            }
+            Assert.Equal(exact is null ? 1 : 0, distance);
+            Assert.Equal(old & 0xC0000000u, actual & 0xC0000000u);
+            Assert.Equal(source.ID32, pk.ID32);
+            Assert.Equal(source.MetLevel, pk.MetLevel);
+            Assert.Equal(source.CurrentLevel, pk.CurrentLevel);
+            Assert.Equal(target, pk.Nature);
+            Assert.Equal(source.IsShiny, pk.IsShiny);
+            Assert.Equal(source.Gender, pk.Gender);
+            Assert.Equal(source.Ability, pk.Ability);
+            var final = new LegalityAnalysis(pk);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-015B native Gen4 version={source.Version} exact={exact is not null} nearest={nearest is not null} patterns={patterns} states={searched}");
     }
 
     // Reference full PID-domain scan without the production cache or
