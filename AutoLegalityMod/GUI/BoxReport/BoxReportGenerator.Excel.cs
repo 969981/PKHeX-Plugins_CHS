@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace AutoModPlugins.GUI;
 
@@ -103,6 +104,27 @@ public partial class BoxReportGenerator
         }
     }
 
+    private void GenerateStreamingExcel(IEnumerable<PokemonReportEntry> entries, string path,
+        ReportSummary? summary, Action collectionCompleted, CancellationToken cancellationToken)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
+        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, false));
+        WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
+        WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null));
+        WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
+        var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
+        using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
+            WriteExcelDataSheetCore(writer, entries, sharedStrings, false, false);
+        collectionCompleted();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (summary != null)
+            WriteEntry(archive, "xl/worksheets/sheet2.xml", GenerateExcelSummarySheet(summary, sharedStrings));
+        using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
+            sharedStrings.WriteXml(writer);
+        WriteEntry(archive, "xl/workbook.xml", GetExcelWorkbook(summary != null, ReportText));
+    }
+
     private static void WriteEntry(ZipArchive archive, string entryName, string content)
     {
         var entry = archive.CreateEntry(entryName);
@@ -111,6 +133,13 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelDataSheet(TextWriter writer, List<PokemonReportEntry> entries, SharedStringTable sst, bool hasImages)
+    {
+        WriteExcelDataSheetCore(writer, entries, sst, hasImages,
+            _options.IncludeGameSpecific && entries.Any(e => e.GenerationStats != null));
+    }
+
+    private void WriteExcelDataSheetCore(TextWriter writer, IEnumerable<PokemonReportEntry> entries,
+        SharedStringTable sst, bool hasImages, bool generationColumns)
     {
         var text = ReportText;
         var sb = new StringBuilder();
@@ -144,7 +173,6 @@ public partial class BoxReportGenerator
             headerList.AddRange([text.EncounterName, text.EncounterType]);
         if (_options.VerboseLegalityReport || _options.Has(ReportAdvancedFields.DetailedLegality))
             headerList.Add(text.ExpandDetailedReport);
-        bool generationColumns = _options.IncludeGameSpecific && entries.Any(e => e.GenerationStats != null);
         if (generationColumns)
             headerList.AddRange(GenerationSpecificStats.GetColumnLabels(_languageId));
         var headers = headerList.ToArray();
