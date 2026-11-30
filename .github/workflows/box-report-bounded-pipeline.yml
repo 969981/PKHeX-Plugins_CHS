@@ -1,0 +1,66 @@
+name: Box report bounded Excel and extreme Markdown
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/BoxReportGeneratorTests.BoundedStrings.cs'
+      - '.github/workflows/box-report-bounded-pipeline.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  excel:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: '100000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_BoundedStrings' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content (Join-Path $env:BOX_REPORT_RESULTS 'bounded-excel-100000.csv')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bounded-excel
+          path: report-benchmarks
+  markdown:
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [mixed, diverse]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: '50000'
+      BOX_REPORT_FIXTURE: ${{ matrix.fixture }}
+      BOX_REPORT_VERSION: candidate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          dotnet test AutoModTests/AutoModTests.csproj -c Release --filter 'FullyQualifiedName~BoxReportGeneratorTests_MarkdownBenchmark.CompareMarkdownAssetPipeline' --logger 'console;verbosity=detailed'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem $env:BOX_REPORT_RESULTS -Filter '*.csv' | Get-Content
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extreme-markdown-${{ matrix.fixture }}
+          path: report-benchmarks

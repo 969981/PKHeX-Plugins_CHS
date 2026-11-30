@@ -16,6 +16,9 @@ public partial class BoxReportGenerator
     private const int ExcelStyleShiny = 5;
     private const int ExcelStyleLegal = 6;
     private const int ExcelStyleIllegal = 7;
+    // Bound both unique string count and retained UTF-16 payload, not the entire workbook.
+    internal int ExcelSharedStringLimit { get; set; } = 32768;
+    internal long ExcelSharedStringCharLimit { get; set; } = 4 * 1024 * 1024;
 
     /// <summary>
     /// Generates an Excel (.xlsx) spreadsheet report using Open XML format.
@@ -62,7 +65,7 @@ public partial class BoxReportGenerator
             WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
 
             // xl/sharedStrings.xml + xl/worksheets/sheet1.xml (data sheet)
-            var sharedStrings = new SharedStringTable();
+            var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
             using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
                 WriteExcelDataSheet(writer, entries, sharedStrings, images.Count > 0);
 
@@ -164,7 +167,7 @@ public partial class BoxReportGenerator
         for (int c = 0; c < headers.Length; c++)
         {
             var col = GetColRef(c);
-            sb.Append($"""<c r="{col}1" t="s" s="{ExcelStyleHeader}"><v>{sst.GetIndex(headers[c])}</v></c>""");
+            sst.AppendCell(sb, col, 1, headers[c], ExcelStyleHeader);
         }
         sb.AppendLine("</row>");
         writer.Write(sb);
@@ -335,21 +338,31 @@ public partial class BoxReportGenerator
         int row = 1;
         void AddTitle(string value)
         {
-            sb.AppendLine($"""<row r="{row}" ht="32" customHeight="1"><c r="A{row}" t="s" s="8"><v>{sst.GetIndex(value)}</v></c></row>""");
+            sb.Append($"""<row r="{row}" ht="32" customHeight="1">""");
+            sst.AppendCell(sb, "A", row, value, 8);
+            sb.AppendLine("</row>");
             row++;
         }
 
         void AddPair(string leftLabel, string leftValue, string? rightLabel = null, string? rightValue = null)
         {
-            var rightLabelCell = rightLabel is null ? "" : $"<c r=\"C{row}\" t=\"s\" s=\"10\"><v>{sst.GetIndex(rightLabel)}</v></c>";
-            var rightValueCell = rightValue is null ? "" : $"<c r=\"D{row}\" t=\"s\" s=\"11\"><v>{sst.GetIndex(rightValue)}</v></c>";
-            sb.AppendLine($"<row r=\"{row}\"><c r=\"A{row}\" t=\"s\" s=\"10\"><v>{sst.GetIndex(leftLabel)}</v></c><c r=\"B{row}\" t=\"s\" s=\"11\"><v>{sst.GetIndex(leftValue)}</v></c>{rightLabelCell}{rightValueCell}</row>");
+            // Preserve previous shared-string insertion order (right pair before left).
+            var right = new StringBuilder();
+            if (rightLabel is not null) sst.AppendCell(right, "C", row, rightLabel, 10);
+            if (rightValue is not null) sst.AppendCell(right, "D", row, rightValue, 11);
+            sb.Append($"<row r=\"{row}\">");
+            sst.AppendCell(sb, "A", row, leftLabel, 10);
+            sst.AppendCell(sb, "B", row, leftValue, 11);
+            sb.Append(right);
+            sb.AppendLine("</row>");
             row++;
         }
 
         void AddSection(string title)
         {
-            sb.AppendLine($"<row r=\"{row}\"><c r=\"A{row}\" t=\"s\" s=\"9\"><v>{sst.GetIndex(title)}</v></c></row>");
+            sb.Append($"<row r=\"{row}\">");
+            sst.AppendCell(sb, "A", row, title, 9);
+            sb.AppendLine("</row>");
             row++;
         }
 
@@ -400,7 +413,7 @@ public partial class BoxReportGenerator
 
     private static void AppendStrCell(StringBuilder sb, int row, ref int col, SharedStringTable sst, string value, int style = ExcelStyleWrap)
     {
-        sb.Append($"""<c r="{GetColRef(col)}{row}" t="s" s="{style}"><v>{sst.GetIndex(value)}</v></c>""");
+        sst.AppendCell(sb, GetColRef(col), row, value, style);
         col++;
     }
 
@@ -625,17 +638,67 @@ internal class SharedStringTable
     private readonly Dictionary<string, int> _map = [];
     private readonly List<string> _list = [];
     private long _referenceCount;
+    private long _retainedChars;
+    private readonly int _uniqueLimit;
+    private readonly long _charLimit;
+
+    internal SharedStringTable(int uniqueLimit = int.MaxValue, long charLimit = long.MaxValue)
+    {
+        if (uniqueLimit < 0) throw new ArgumentOutOfRangeException(nameof(uniqueLimit));
+        if (charLimit < 0) throw new ArgumentOutOfRangeException(nameof(charLimit));
+        _uniqueLimit = uniqueLimit;
+        _charLimit = charLimit;
+    }
+
+    internal int UniqueCount => _list.Count;
+    internal long RetainedChars => _retainedChars;
 
     public int GetIndex(string value)
     {
-        _referenceCount++;
-        ref int index = ref CollectionsMarshal.GetValueRefOrAddDefault(_map, value, out bool exists);
-        if (!exists)
-        {
-            index = _list.Count;
-            _list.Add(value);
-        }
+        // Used by the existing unbounded-table tests and microbenchmarks.
+        if (!TryGetIndex(value, out int index))
+            throw new InvalidOperationException("Shared string limit reached; use an inline cell.");
         return index;
+    }
+
+    private bool TryGetIndex(string value, out int index)
+    {
+        if (_list.Count >= _uniqueLimit || value.Length > _charLimit - _retainedChars)
+        {
+            if (!_map.TryGetValue(value, out index))
+                return false;
+        }
+        else
+        {
+            ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_map, value, out bool exists);
+            if (!exists)
+            {
+                slot = _list.Count;
+                _list.Add(value);
+                _retainedChars += value.Length;
+            }
+            index = slot;
+        }
+        _referenceCount++;
+        return true;
+    }
+
+    internal void AppendCell(StringBuilder sb, string column, int row, string value, int style)
+    {
+        if (TryGetIndex(value, out int index))
+        {
+            sb.Append($"""<c r="{column}{row}" t="s" s="{style}"><v>{index}</v></c>""");
+            return;
+        }
+
+        // SpreadsheetML inline strings do not consume shared-string indexes.
+        sb.Append($"""<c r="{column}{row}" t="inlineStr" s="{style}"><is><t""");
+        if (value.Length != 0 && (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1])))
+            sb.Append(" xml:space=\"preserve\"");
+        sb.Append('>');
+        using (var writer = new StringWriter(sb, System.Globalization.CultureInfo.InvariantCulture))
+            WriteEscaped(writer, value);
+        sb.Append("</t></is></c>");
     }
 
     public string ToXml()
