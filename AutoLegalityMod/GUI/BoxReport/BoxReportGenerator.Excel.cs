@@ -70,7 +70,7 @@ public partial class BoxReportGenerator
             {
                 for (var i = 0; i < imageCache.Media.Count; i++)
                 {
-                    var imgEntry = archive.CreateEntry($"xl/media/image{i + 1}.png");
+                    var imgEntry = archive.CreateEntry($"xl/media/image{i + 1}.png", CompressionLevel.NoCompression);
                     using var imgStream = imgEntry.Open();
                     imgStream.Write(imageCache.Media[i]);
                 }

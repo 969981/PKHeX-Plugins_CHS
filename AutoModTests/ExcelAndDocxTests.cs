@@ -59,7 +59,20 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                     .Invoke(generator, [entries, path, null]);
                 using var zip = ZipFile.OpenRead(path);
-                zip.Entries.Count(e => e.FullName.StartsWith(media)).Should().Be(2);
+                var mediaEntries = zip.Entries.Where(e => e.FullName.StartsWith(media)).ToArray();
+                mediaEntries.Should().HaveCount(2);
+                foreach (var entry in mediaEntries)
+                {
+                    entry.CompressedLength.Should().Be(entry.Length, "already compressed PNG data should be stored without ZIP recompression");
+                    using var png = entry.Open();
+                    using var bitmap = new System.Drawing.Bitmap(png);
+                    bitmap.Width.Should().Be(16);
+                    bitmap.Height.Should().Be(16);
+                    var expectedColor = entry.Name == "image1.png" ? System.Drawing.Color.Red : System.Drawing.Color.Blue;
+                    bitmap.GetPixel(0, 0).ToArgb().Should().Be(expectedColor.ToArgb());
+                }
+                var mainXml = zip.GetEntry(extension == "docx" ? "word/document.xml" : "xl/worksheets/sheet1.xml")!;
+                mainXml.CompressedLength.Should().BeLessThan(mainXml.Length, "XML should retain Optimal compression");
                 using var relStream = zip.GetEntry(rels)!.Open();
                 var relationships = XDocument.Load(relStream).Root!.Elements()
                     .Where(e => ((string?)e.Attribute("Type"))?.EndsWith("/image") == true)
