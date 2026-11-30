@@ -49,7 +49,7 @@ public partial class CustomTools
             return HistoricalAttributeMode.NearestSingleIV;
         var full = MessageBox.Show(
             "是否允许完整闪光 PID 域搜索？\n\n" +
-            "否（默认）：三代最多调整一项 IV，变化不超过 3。\n" +
+            "否（默认）：三、四代支持的遭遇最多调整一项 IV，变化不超过 3。\n" +
             "是：支持的三、四代目标闪光个体可调整多项 IV，最小化总变化。\n" +
             "非闪光目标仍只尝试最近单项调整。取消：停止操作。",
             "历史世代 IV 调整范围", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
@@ -86,7 +86,7 @@ public partial class CustomTools
                 APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out _, out _);
         return source is PK3
             ? APILegality.TryChangeNativeGen3AttributesClosest(source, shiny, nature, gender, 3, out _, out _)
-            : null;
+            : APILegality.TryChangeNativeGen4WildAttributesClosest(source, shiny, nature, gender, 3, out _, out _);
     }
 
     internal static PKM? GetShinyCandidate(PKM source, bool shiny) =>
