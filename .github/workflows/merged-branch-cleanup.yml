@@ -93,3 +93,5 @@ jobs:
 # Verified cleanup after merged PR #59.
 
 # Verified cleanup pass after PR #60 merge.
+
+# Verified cleanup after PR #62 report performance merge.
