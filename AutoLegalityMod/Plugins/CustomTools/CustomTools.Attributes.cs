@@ -201,6 +201,56 @@ public partial class CustomTools
         return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? candidate : null;
     }
 
+    // Preserve native IVs, PID and identity. Only add valid training flags;
+    // never clear an existing flag or silently raise the current level.
+    internal static PKM? GetHyperTrainingCandidate(PKM source, bool preserveLowAttackSpeed = true)
+    {
+        if (source is not IHyperTrain || source.IsEgg || source.MaxIV != 31)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || !source.IsHyperTrainingAvailable(original.Info.EvoChainsAllGens))
+            return null;
+        var candidate = source.Clone();
+        var trained = (IHyperTrain)candidate;
+        bool changed = false;
+        for (int stat = 0; stat < 6; stat++)
+        {
+            int iv = source.GetIV(stat);
+            if (iv >= source.MaxIV || trained.IsHyperTrained(stat) ||
+                (preserveLowAttackSpeed && stat is 1 or 3 && iv <= 2))
+                continue;
+            trained.HyperTrainInvert(stat);
+            changed = true;
+        }
+        if (!changed)
+            return null;
+        candidate.ResetPartyStats();
+        if (candidate is ICombatPower cp)
+            cp.ResetCP();
+        candidate.RefreshChecksum();
+        if (candidate.ID32 != source.ID32 || candidate.PID != source.PID ||
+            candidate.EncryptionConstant != source.EncryptionConstant ||
+            candidate.CurrentLevel != source.CurrentLevel || candidate.MetLevel != source.MetLevel ||
+            candidate.IsShiny != source.IsShiny || candidate.Nature != source.Nature ||
+            candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+            candidate.Form != source.Form || !HasSameIVs(source, candidate))
+            return null;
+        var final = new LegalityAnalysis(candidate);
+        return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? candidate : null;
+    }
+
+    private void RunHyperTrainingBatch()
+    {
+        var choice = MessageBox.Show(
+            "极限训练只添加合法标记，不修改原始 IV 或等级。\n\n" +
+            "是（默认）：保留攻击、速度的 0~2 IV，其他不足31的项目尝试训练。\n" +
+            "否：尝试训练全部不足31的项目（包括低攻击和低速度）。\n取消：停止操作。",
+            "一键合法极限训练", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+        if (choice == DialogResult.Cancel)
+            return;
+        RunAttributeBatch("一键合法极限训练", source => GetHyperTrainingCandidate(source, choice == DialogResult.Yes));
+    }
+
     internal static PKM? GetAbilityCandidate(PKM source, int index)
     {
         if (source is PK5)
