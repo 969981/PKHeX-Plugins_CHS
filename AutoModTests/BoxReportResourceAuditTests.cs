@@ -22,18 +22,19 @@ public class BoxReportResourceAuditTests(ITestOutputHelper output)
     {
         TestUtil.InitializePKHeXEnvironment();
         var format = Environment.GetEnvironmentVariable("BOX_REPORT_RESOURCE_FORMAT") ?? "pdf";
-        if (format is not ("pdf" or "png" or "docx" or "xlsx"))
+        if (format is not ("pdf" or "png" or "docx" or "xlsx" or "all"))
             throw new ArgumentException("Unknown resource audit format");
         var results = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
         Directory.CreateDirectory(results);
         var directory = Directory.CreateTempSubdirectory();
         try
         {
+            bool all = format == "all";
             var options = new BoxReportOptions
             {
-                LanguageId = 2, ExportPDF = format == "pdf", ExportPNG = format == "png",
-                ExportDOCX = format == "docx", ExportExcel = format == "xlsx",
-                IncludeSprite = true, ExcelIncludeImages = format == "xlsx",
+                LanguageId = 2, ExportPDF = all || format == "pdf", ExportPNG = all || format == "png",
+                ExportDOCX = all || format == "docx", ExportExcel = all || format == "xlsx",
+                ExportMarkdown = all, IncludeSprite = true, ExcelIncludeImages = all || format == "xlsx",
             };
             var generator = new BoxReportGenerator(options, directory.FullName);
             var save = new SAV9SV();
@@ -57,11 +58,19 @@ public class BoxReportResourceAuditTests(ITestOutputHelper output)
                 report.ProcessedCount.Should().Be(input.Count);
                 report.FailedCount.Should().Be(0);
                 report.GeneratedFiles.Should().NotBeEmpty();
+                if (all)
+                {
+                    foreach (var extension in new[] { ".pdf", ".png", ".docx", ".xlsx", ".md" })
+                        report.GeneratedFiles.Should().Contain(path => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
+                }
                 foreach (var file in report.GeneratedFiles)
                 {
                     File.Exists(file).Should().BeTrue();
                     File.Delete(file);
                 }
+                // Only clean generated assets inside the dedicated temporary directory.
+                foreach (var assets in Directory.GetDirectories(directory.FullName, "*_assets"))
+                    Directory.Delete(assets, true);
             }
 
             // Warm up the same full workload before establishing the baseline.
