@@ -1403,6 +1403,90 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-018 legal HT version={version} level={level} protected=True full=True");
     }
 
+    [Theory]
+    [InlineData(GameVersion.GP, 100)]
+    [InlineData(GameVersion.GE, 100)]
+    [InlineData(GameVersion.ZA, 50)]
+    public void NativeHyperTrainingBoundaryForLetsGoAndZA(GameVersion version, int threshold)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        PKM search = version == GameVersion.ZA ? new PA9() : new PB7();
+        search.Species = 25;
+        search.Version = version;
+        search.CurrentLevel = 100;
+        var encounter = EncounterMovesetGenerator.GenerateEncounters(search, trainer, ReadOnlyMemory<ushort>.Empty, version)
+            .First(e => e.Species == 25 && e.Form == 0 && e.LevelMin < threshold &&
+                (e is EncounterSlot7b || e is EncounterSlot9a { IsAlpha: false }));
+        var source = encounter.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        var ht = Assert.IsAssignableFrom<IHyperTrain>(source);
+        Assert.Equal(search.GetType(), source.GetType());
+        Assert.Equal(version, source.Version);
+        ht.HyperTrainFlags = 0;
+        LevelFixture(source, threshold);
+        var original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        Assert.True(source.IsHyperTrainingAvailable(original.Info.EvoChainsAllGens));
+        Assert.Equal(threshold, ht.GetHyperTrainMinLevel(original.Info.EvoChainsAllGens, source.Context));
+
+        var below = source.Clone();
+        LevelFixture(below, threshold - 1);
+        var belowAnalysis = new LegalityAnalysis(below);
+        Assert.True(belowAnalysis.Valid, belowAnalysis.Report());
+        Assert.False(below.IsHyperTrainingAvailable(belowAnalysis.Info.EvoChainsAllGens));
+        Assert.Null(CustomTools.GetHyperTrainingCandidate(below, false));
+
+        // Native RNG fields are never fabricated for this fixture.
+        // Retry the native encounter if an exceptionally rare all-perfect roll occurs.
+        for (int retry = 0; source.IVTotal == 186 && retry < 16; retry++)
+        {
+            source = encounter.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+            LevelFixture(source, threshold);
+        }
+        Assert.NotEqual(186, source.IVTotal);
+        original = new LegalityAnalysis(source);
+        Assert.True(original.Valid, original.Report());
+        var before = source.Data.ToArray();
+        var candidate = CustomTools.GetHyperTrainingCandidate(source, false);
+        Assert.NotNull(candidate);
+        var flags = Assert.IsAssignableFrom<IHyperTrain>(candidate);
+        for (int stat = 0; stat < 6; stat++)
+        {
+            Assert.Equal(source.GetIV(stat), candidate!.GetIV(stat));
+            Assert.Equal(source.GetIV(stat) < 31, flags.IsHyperTrained(stat));
+        }
+        Assert.Equal(source.PID, candidate!.PID);
+        Assert.Equal(source.EncryptionConstant, candidate.EncryptionConstant);
+        Assert.Equal(source.ID32, candidate.ID32);
+        Assert.Equal(source.CurrentLevel, candidate.CurrentLevel);
+        Assert.Equal(source.MetLevel, candidate.MetLevel);
+        var final = new LegalityAnalysis(candidate);
+        Assert.True(final.Valid, final.Report());
+        Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        Assert.Null(CustomTools.GetHyperTrainingCandidate(candidate, false));
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-018D native HT version={version} minimum={threshold} belowRejected=True");
+
+        // Leveling changes game-specific progression fields, independently
+        // of Hyper Training. Construct a legal level-up fixture first.
+        static void LevelFixture(PKM pk, int level)
+        {
+            pk.CurrentLevel = (byte)level;
+            if (pk is PB7 pb)
+                pb.AwakeningMinimum();
+            if (pk is PA9 pa)
+            {
+                var (_, plus) = LearnSource9ZA.GetLearnsetAndPlus(pa.Species, pa.Form);
+                pa.SetPlusFlagsEncounter(PersonalTable.ZA[pa.Species, pa.Form], plus, (byte)level);
+            }
+            pk.ResetPartyStats();
+            if (pk is ICombatPower cp)
+                cp.ResetCP();
+            pk.RefreshChecksum();
+        }
+    }
+
     [Fact]
     public void CachedSmogonBuildKeepsIdentityAndRejectsIncompatibleProfiles()
     {
