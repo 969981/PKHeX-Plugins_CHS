@@ -27,6 +27,7 @@ public partial class BoxReportGenerator
     // Null selects the production default; benchmarks may explicitly compare either format.
     // Preserve the existing conservative 32-bit pagination budget for every format.
     internal bool? UseRgb24PngForBenchmark { get; set; }
+    internal int StreamingImagePageEntryLimit { get; set; } = int.MaxValue;
 
     private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary, int generationHeight)
     {
@@ -79,7 +80,88 @@ public partial class BoxReportGenerator
     }
 
     private void GenerateImage(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
-        int start, int count, bool split, int generationHeight, CancellationToken cancellationToken)
+        int start, int count, bool split, int generationHeight, CancellationToken cancellationToken) =>
+        GenerateImageCore(entries, path, summary, start, count, split, generationHeight, cancellationToken);
+
+    private void GenerateStreamingImagePages(IEnumerable<PokemonReportEntry> entries, string stem,
+        ReportSummary? summary, Action collectionCompleted, List<string> generatedFiles, CancellationToken cancellationToken)
+    {
+        if (StreamingImagePageEntryLimit < 1)
+            throw new ArgumentOutOfRangeException(nameof(StreamingImagePageEntryLimit));
+        string extension = _options.ImageFormat switch
+        {
+            ImageReportFormat.Jpeg => "jpg",
+            ImageReportFormat.Bmp => "bmp",
+            ImageReportFormat.Gif => "gif",
+            _ => "png",
+        };
+        string destination = Path.Combine(_outputFolder, stem + "_images");
+        string staging = Path.Combine(_outputFolder, $".{stem}.{Guid.NewGuid():N}.tmp");
+        Directory.CreateDirectory(staging);
+        var names = new List<string>();
+        var batch = new List<PokemonReportEntry>();
+        int first = 1, page = 0, generationHeight = 0;
+        DateTime generatedAt = summary?.GeneratedAt ?? DateTime.Now;
+        int Capacity(int height) => Math.Min(StreamingImagePageEntryLimit, GetImagePageCapacity(false, height));
+        try
+        {
+            void Flush()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int last = checked(first + batch.Count - 1);
+                string name = $"part{++page:D3}.{extension}";
+                string title = batch.Count == 0 ? ReportText.Title : $"{ReportText.Title} [{first}-{last}]";
+                GenerateImageCore(batch, Path.Combine(staging, name), null, 0, batch.Count, false,
+                    generationHeight, cancellationToken, title, generatedAt);
+                cancellationToken.ThrowIfCancellationRequested();
+                names.Add(name);
+                first = checked(last + 1);
+                batch.Clear();
+                generationHeight = 0;
+            }
+
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int height = _options.IncludeGameSpecific && entry.GenerationStats is { } stats && stats.DisplayLineCount > 0
+                    ? checked(stats.DisplayLineCount * 28 + 12) : 0;
+                // A newly encountered tall card can reduce capacity. Finish the
+                // previous page before admitting it rather than exceeding the bitmap budget.
+                if (batch.Count > 0 && batch.Count + 1 > Capacity(Math.Max(height, generationHeight)))
+                    Flush();
+                generationHeight = Math.Max(generationHeight, height);
+                batch.Add(entry);
+                if (batch.Count == Capacity(generationHeight))
+                    Flush();
+            }
+            if (batch.Count > 0 || page == 0) Flush();
+            collectionCompleted();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (summary != null && _options.IncludeSummary)
+            {
+                string name = $"summary.{extension}";
+                GenerateImageCore([], Path.Combine(staging, name), summary, 0, 0, false, 0,
+                    cancellationToken, ReportText.SaveSummary, generatedAt);
+                names.Insert(0, name);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.Move(staging, destination);
+            generatedFiles.AddRange(names.Select(name => Path.Combine(destination, name)));
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+            {
+                try { Directory.Delete(staging, recursive: true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
+    private void GenerateImageCore(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
+        int start, int count, bool split, int generationHeight, CancellationToken cancellationToken,
+        string? titleOverride = null, DateTime? generatedAtOverride = null)
     {
         var text = ReportText;
         var (cardWidth, cardHeight, columns, headerHeight, totalWidth) = GetImageGeometry(summary != null, generationHeight);
@@ -127,11 +209,11 @@ public partial class BoxReportGenerator
             g.FillRectangle(headerBrush, 0, 0, totalWidth, headerHeight);
 
         int yPos = 14;
-        var pageTitle = split ? $"{text.Title} [{start + 1}-{start + count}/{entries.Count}]" : text.Title;
+        var pageTitle = titleOverride ?? (split ? $"{text.Title} [{start + 1}-{start + count}/{entries.Count}]" : text.Title);
         g.DrawString(pageTitle, titleFont, Brushes.White, margin, yPos);
         yPos += 34;
         using var headerTextBrush = new SolidBrush(Color.FromArgb(210, 225, 238));
-        DrawTextFit(g, textFormat, $"{text.GeneratedAt}: {(summary?.GeneratedAt ?? DateTime.Now):yyyy-MM-dd HH:mm:ss}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
+        DrawTextFit(g, textFormat, $"{text.GeneratedAt}: {(generatedAtOverride ?? summary?.GeneratedAt ?? DateTime.Now):yyyy-MM-dd HH:mm:ss}", smallFont, headerTextBrush, new RectangleF(margin, yPos, totalWidth - margin * 2, 18));
         yPos += 24;
 
         if (summary != null && _options.IncludeSummary)
