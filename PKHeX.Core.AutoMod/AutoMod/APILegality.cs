@@ -1971,22 +1971,22 @@ public static class APILegality
     // All 25 natures and both PID parity values share one bounded build.
     // No trainer identity, PKM, encounter or legality result is retained.
     private readonly record struct HistoricalIVFrame(uint PID, uint IV);
-    private sealed record HistoricalIVIndex(uint Xor, HistoricalIVFrame[][] Buckets);
+    private sealed record HistoricalIVIndex(uint Xor, PIDType Method, HistoricalIVFrame[][] Buckets);
     private static HistoricalIVIndex? historicalIVIndex;
     internal static void ResetHistoricalIVIndex() => Interlocked.Exchange(ref historicalIVIndex, null);
 
-    private static HistoricalIVIndex GetHistoricalIVIndex(uint xor, out int pidKeys)
+    private static HistoricalIVIndex GetHistoricalIVIndex(uint xor, out int pidKeys, PIDType method = PIDType.Method_1)
     {
         pidKeys = 0;
         CheckSearchBudget();
         var cached = Volatile.Read(ref historicalIVIndex);
-        if (cached is not null && cached.Xor == xor)
+        if (cached is not null && cached.Xor == xor && cached.Method == method)
             return cached;
 
         var buckets = new List<HistoricalIVFrame>[50];
         for (int i = 0; i < buckets.Length; i++)
             buckets[i] = new List<HistoricalIVFrame>();
-        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        Span<uint> states = stackalloc uint[32];
         for (uint key = 0; key < (1u << 19); key++)
         {
             if ((key & 1023) == 0)
@@ -1996,16 +1996,28 @@ public static class APILegality
             uint high = low ^ xor ^ (key & 7);
             uint pid = (high << 16) | low;
             int bucket = (int)(pid % 25 * 2 + (pid & 1));
-            int count = LCRNGReversal.GetSeeds(states, low << 16, high << 16);
+            int count = method == PIDType.Method_3
+                ? LCRNGReversalSkip.GetSeeds(states, low << 16, high << 16)
+                : LCRNGReversal.GetSeeds(states, low << 16, high << 16);
             foreach (uint seed in states[..count])
             {
                 uint state = seed;
-                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                uint a = LCRNG.Next16(ref state);
+                if (method == PIDType.Method_3)
+                    state = LCRNG.Next(state);
+                uint b = LCRNG.Next16(ref state);
+                if ((a | (b << 16)) != pid)
                     continue;
-                buckets[bucket].Add(new HistoricalIVFrame(pid, ClassicEraRNG.GetSequentialIVs(ref state)));
+                if (method == PIDType.Method_2)
+                    state = LCRNG.Next(state);
+                uint iv1 = LCRNG.Next16(ref state) & 0x7FFF;
+                if (method == PIDType.Method_4)
+                    state = LCRNG.Next(state);
+                uint iv2 = LCRNG.Next16(ref state) & 0x7FFF;
+                buckets[bucket].Add(new HistoricalIVFrame(pid, iv1 | (iv2 << 15)));
             }
         }
-        var index = new HistoricalIVIndex(xor, buckets.Select(x => x.ToArray()).ToArray());
+        var index = new HistoricalIVIndex(xor, method, buckets.Select(x => x.ToArray()).ToArray());
         CheckSearchBudget();
         Interlocked.Exchange(ref historicalIVIndex, index);
         return index;
@@ -2039,9 +2051,26 @@ public static class APILegality
             false, out pidKeys, out correlatedStates);
     }
 
+    /// <summary>
+    /// Full fixed-identity shiny PID search for native Gen3 ordinary wild
+    /// Method 1/2/3/4 and Gen4 ordinary fixed-level grass encounters.
+    /// </summary>
+    public static PKM? TryChangeNativeWildShinyClosestIV(PKM source, Nature nature, int gender,
+        out int pidKeys, out int correlatedStates)
+    {
+        pidKeys = correlatedStates = 0;
+        if (source is not (PK3 or PK4) || (uint)nature >= 25 || (uint)gender > 2 ||
+            (source.IsShiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
+            TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
+        return TryFindNativeHistoricalShinyClosestIV(source, source, trainer, nature, gender,
+            false, out pidKeys, out correlatedStates, wild: true);
+    }
+
     private static PKM? TryFindNativeHistoricalShinyClosestIV(PKM source, PKM identityCandidate,
         ITrainerInfo trainer, Nature nature, int gender, bool requireOriginalShiny,
-        out int pidKeys, out int correlatedStates)
+        out int pidKeys, out int correlatedStates, bool wild = false)
     {
         pidKeys = correlatedStates = 0;
         if (Timeout <= 0 || source is not (PK3 or PK4) || (requireOriginalShiny && !source.IsShiny) ||
@@ -2049,16 +2078,40 @@ public static class APILegality
             source.GetType() != identityCandidate.GetType() || trainer.Generation != source.Format ||
             source.Version != trainer.Version || source.Version != identityCandidate.Version ||
             source.Species != identityCandidate.Species || source.Form != identityCandidate.Form ||
-            identityCandidate.ID32 != trainer.ID32 || identityCandidate.OriginalTrainerName != trainer.OT ||
-            MethodFinder.Analyze(source).Type != PIDType.Method_1)
+            identityCandidate.ID32 != trainer.ID32 || identityCandidate.OriginalTrainerName != trainer.OT)
             return null;
 
         var original = new LegalityAnalysis(source);
         if (!original.Valid || original.EncounterOriginal is IFixedTrainer { IsFixedTrainer: true })
             return null;
-        if (source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false } ||
-            source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false })
-            return null;
+        var method = MethodFinder.Analyze(source).Type;
+        if (!wild)
+        {
+            if (method != PIDType.Method_1 ||
+                source is PK3 && original.EncounterOriginal is not EncounterStatic3 { IsRoaming: false, IsEgg: false } ||
+                source is PK4 && original.EncounterOriginal is not EncounterStatic4 { IsRoaming: false, IsEgg: false, FatefulEncounter: false })
+                return null;
+        }
+        else if (source is PK3)
+        {
+            if (original.EncounterOriginal is not EncounterSlot3 slot || source.Species != slot.Species ||
+                source.Form != slot.Form || source.Species == (ushort)Species.Unown ||
+                method is not (PIDType.Method_1 or PIDType.Method_2 or PIDType.Method_3 or PIDType.Method_4))
+                return null;
+        }
+        else
+        {
+            if (original.EncounterOriginal is not EncounterSlot4 slot || method != PIDType.Method_1 ||
+                slot.Type != SlotType4.Grass || slot.LevelMin != slot.LevelMax || slot.FixedBall != Ball.None ||
+                slot.IsRerollMinimum31 || source.Species != slot.Species || source.Form != slot.Form ||
+                source.MetLevel != slot.LevelMin || slot.Form != 0 || slot.Species == (ushort)Species.Unown ||
+                PersonalTable.HGSS[slot.Species].FormCount > 1)
+                return null;
+            bool hgss = slot.Version is GameVersion.HG or GameVersion.SS;
+            if ((!hgss && slot.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt)) ||
+                (hgss ? MethodK.IsLevelRand(slot) : MethodJ.IsLevelRand(slot)))
+                return null;
+        }
 
         uint originalIV = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32) & 0x3FFFFFFF;
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
@@ -2067,7 +2120,7 @@ public static class APILegality
         using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
         try
         {
-            var index = GetHistoricalIVIndex(xor, out pidKeys);
+            var index = GetHistoricalIVIndex(xor, out pidKeys, method);
             var frames = index.Buckets[(int)nature * 2 + (int)(source.PID & 1)];
             int inspected = 0;
             foreach (var frame in frames)
@@ -2112,7 +2165,7 @@ public static class APILegality
                 candidate.RefreshChecksum();
                 if (!candidate.IsShiny || candidate.Nature != nature ||
                     candidate.Gender != gender || candidate.Ability != source.Ability ||
-                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
+                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != method)
                     continue;
                 var final = new LegalityAnalysis(candidate);
                 if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
