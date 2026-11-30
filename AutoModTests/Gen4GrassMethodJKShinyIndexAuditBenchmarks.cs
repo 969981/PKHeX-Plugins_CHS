@@ -361,6 +361,11 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
 
     // Independent full PID enumeration, no raw IV index. For each
     // improving vector, use the existing explicit-level exact entry.
+    private static PK4? ExactWaterOracle(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria, byte level)
+        => enc.Type == SlotType4.Surf
+            ? APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, criteria, level, out _)
+            : APILegality.TryGenerateGen4FishingMethodJKExact(enc, trainer, criteria, level, out _);
+
     private static int FullSurfScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria)
     {
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
@@ -400,7 +405,7 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                 };
                 for (int level = enc.LevelMin; level <= enc.LevelMax; level++)
                 {
-                    if (APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, request, (byte)level, out _) is null)
+                    if (ExactWaterOracle(enc, trainer, request, (byte)level) is null)
                         continue;
                     best = score;
                     break;
@@ -550,7 +555,7 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
 
     private static int FullSingleDeficitScore(EncounterSlot4 enc, SimpleTrainerInfo trainer, EncounterCriteria criteria, byte level)
     {
-        var exact = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, criteria, level, out _);
+        var exact = ExactWaterOracle(enc, trainer, criteria, level);
         if (exact is not null)
             return Score(exact);
         int best = -1;
@@ -569,7 +574,7 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                     4 => criteria with { IV_SPA = value },
                     _ => criteria with { IV_SPD = value },
                 };
-                var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
+                var pk = ExactWaterOracle(enc, trainer, q, level);
                 if (pk is not null)
                     best = Math.Max(best, Score(pk));
             }
@@ -602,7 +607,7 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
                         IV_HP = (sbyte)iv[0], IV_ATK = (sbyte)iv[1], IV_DEF = (sbyte)iv[2],
                         IV_SPE = (sbyte)iv[3], IV_SPA = (sbyte)iv[4], IV_SPD = (sbyte)iv[5],
                     };
-                    var pk = APILegality.TryGenerateGen4SurfMethodJKExact(enc, trainer, q, level, out _);
+                    var pk = ExactWaterOracle(enc, trainer, q, level);
                     if (pk is not null)
                         best = Math.Max(best, Score(pk));
                 }
@@ -676,6 +681,108 @@ public static class Gen4GrassMethodJKShinyIndexAuditBenchmarks
         hits.Should().Be(4);
         Console.WriteLine($"Gen4 wild XOR cache total={sequence.Length} builds={builds} hits={hits} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
         APILegality.ClearGen4WildShinyIndexCacheForAudit();
+    }
+
+    [Fact]
+    public static void FishingFiveVersionsThreeRodsOptimumAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        Legalizer.EnableEasterEggs = false;
+        APILegality.SetAllLegalRibbons = false;
+        APILegality.Timeout = 15;
+        APILegality.ClearGen4WildShinyIndexCacheForAudit();
+        int cases = 0, shinyHits = 0, normalHits = 0, builds = 0, warm = 0;
+        foreach (var version in new[] { GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS })
+        {
+            bool hgss = version is GameVersion.HG or GameVersion.SS;
+            var finder = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+            foreach (var rod in new[] { SlotType4.Old_Rod, SlotType4.Good_Rod, SlotType4.Super_Rod })
+            {
+                EncounterSlot4? selected = null;
+                foreach (ushort species in new ushort[] { 129, 118, 72, 60, 54, 339, 223, 120, 90, 116, 170, 211, 130, 119, 318, 366 })
+                {
+                    if (PersonalTable.HGSS[species].FormCount > 1)
+                        continue;
+                    var search = new PK4 { Species = species, Version = version, CurrentLevel = 100 };
+                    selected = EncounterMovesetGenerator.GenerateEncounters(search, finder, ReadOnlyMemory<ushort>.Empty, version)
+                        .OfType<EncounterSlot4>().FirstOrDefault(e => e.Species == species && e.Version == version &&
+                            e.Type == rod && e.Form == 0 && e.FixedBall == Ball.None && !e.IsRerollMinimum31 &&
+                            !e.Parent.IsCoronetFeebasArea && e.LevelMin >= 2 &&
+                            (hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)));
+                    if (selected is not null)
+                        break;
+                }
+                selected.Should().NotBeNull();
+                var enc = selected!;
+                for (int mask = 0; mask < 4; mask++)
+                {
+                    ushort tid = (ushort)(10000 + cases);
+                    var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = tid, SID16 = (ushort)(tid ^ 58376) };
+                    byte level = mask % 2 == 0 ? enc.LevelMin : enc.LevelMax;
+                    var request = EncounterCriteria.Unrestricted with
+                    {
+                        Shiny = Shiny.Always, Nature = mask % 2 == 0 ? Nature.Modest : Nature.Timid, Mutations = 0,
+                        IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                        IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                        IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                        LevelMin = level, LevelMax = level,
+                        Ability = (mask & 1) == 0 ? AbilityPermission.OnlyFirst : AbilityPermission.OnlySecond,
+                    };
+                    var watch = Stopwatch.StartNew();
+                    var shiny = APILegality.TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, trainer, request,
+                        out bool hit, out int keys, out int vectors);
+                    double indexedMs = watch.Elapsed.TotalMilliseconds;
+                    hit.Should().Be(cases != 0);
+                    keys.Should().Be(hit ? 0 : 524288);
+                    if (hit) warm++; else builds++;
+                    int expected = FullSurfScore(enc, trainer, request);
+                    (shiny is null ? -1 : Score(shiny)).Should().Be(expected);
+                    if (shiny is not null)
+                    {
+                        Check(shiny, request);
+                        shinyHits++;
+                    }
+                    var normalRequest = request with { Shiny = Shiny.Never };
+                    var normal = APILegality.TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, trainer, normalRequest,
+                        out int patterns, out int states);
+                    int normalExpected = FullSingleDeficitScore(enc, trainer, normalRequest, level);
+                    if (normalExpected < 0)
+                        normalExpected = FullTwoDeficitScore(enc, trainer, normalRequest, level);
+                    (normal is null ? -1 : Score(normal)).Should().Be(normalExpected);
+                    states.Should().BeLessThanOrEqualTo(patterns * 6);
+                    if (normal is not null)
+                    {
+                        Check(normal, normalRequest);
+                        normalHits++;
+                    }
+                    Console.WriteLine($"Gen4 fishing optimum version={version} rod={rod} species={enc.Species} location={enc.Location} mask={mask} level={level} cacheHit={hit} keys={keys} vectors={vectors} shinyScore={expected} nonScore={normalExpected} patterns={patterns} states={states} indexedMs={indexedMs:F3}");
+                    cases++;
+
+                    void Check(PK4 pk, EncounterCriteria q)
+                    {
+                        pk.ID32.Should().Be(trainer.ID32);
+                        pk.IsShiny.Should().Be(q.Shiny == Shiny.Always);
+                        pk.Nature.Should().Be(q.Nature);
+                        pk.MetLevel.Should().Be(level);
+                        if (q.IV_ATK == 0) pk.IV_ATK.Should().Be(0);
+                        if (q.IV_SPE == 0) pk.IV_SPE.Should().Be(0);
+                        q.IsSatisfiedAbility((int)(pk.PID & 1)).Should().BeTrue();
+                        MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                        var la = new LegalityAnalysis(pk);
+                        la.Valid.Should().BeTrue(la.Report());
+                        var matched = la.EncounterOriginal.Should().BeOfType<EncounterSlot4>().Which;
+                        matched.Type.Should().Be(rod);
+                        matched.Version.Should().Be(version);
+                        matched.Location.Should().Be(enc.Location);
+                    }
+                }
+            }
+        }
+        cases.Should().Be(60);
+        builds.Should().Be(1);
+        warm.Should().Be(59);
+        Console.WriteLine($"Gen4 fishing optimum total={cases} shinyHits={shinyHits} nonHits={normalHits} builds={builds} warm={warm}");
     }
 
     private static int Score(PK4 pk)
