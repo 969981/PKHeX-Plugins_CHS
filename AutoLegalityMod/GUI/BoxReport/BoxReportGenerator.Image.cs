@@ -24,6 +24,9 @@ public partial class BoxReportGenerator
     // Optional benchmark observer; no timing or callback work for ordinary exports.
     internal Action<TimeSpan, TimeSpan>? ImagePageMeasured { get; set; }
 
+    // Experimental only: preserve the existing 32-bit pagination budget for either format.
+    internal bool UseRgb24PngForBenchmark { get; set; }
+
     private (int CardWidth, int CardHeight, int Columns, int HeaderHeight, int Width) GetImageGeometry(bool hasSummary, int generationHeight)
     {
         int columns = _options.ImageLayout == ImageReportLayout.SingleColumn ? 1 : 3;
@@ -91,7 +94,9 @@ public partial class BoxReportGenerator
 
         var observer = ImagePageMeasured;
         long drawStart = observer is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-        using var bitmap = new Bitmap(totalWidth, totalHeight, PixelFormat.Format32bppArgb);
+        using var bitmap = new Bitmap(totalWidth, totalHeight,
+            UseRgb24PngForBenchmark && _options.ImageFormat == ImageReportFormat.Png
+                ? PixelFormat.Format24bppRgb : PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bitmap);
         g.Clear(Color.FromArgb(245, 248, 252));
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
