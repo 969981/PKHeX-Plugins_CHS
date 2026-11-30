@@ -207,7 +207,7 @@ public class BoxReportGeneratorTests_JointStreaming
         TestUtil.InitializePKHeXEnvironment();
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "10000");
         string mode = Environment.GetEnvironmentVariable("BOX_REPORT_JOINT_MODE") ?? "materialized";
-        bool streaming = mode is "spool" or "spool-text";
+        bool streaming = mode is "spool" or "spool-text" or "spool-brotli" or "spool-raw";
         var dir = Directory.CreateTempSubdirectory();
         try
         {
@@ -228,7 +228,16 @@ public class BoxReportGeneratorTests_JointStreaming
                     yield return pk;
                 }
             }
-            var generator = new BoxReportGenerator(options, dir.FullName) { UseLegacyJointSpoolForBenchmark = mode == "spool-text" };
+            var generator = new BoxReportGenerator(options, dir.FullName)
+            {
+                UseLegacyJointSpoolForBenchmark = mode == "spool-text",
+                JointSpoolCompressionForBenchmark = mode switch
+                {
+                    "spool-brotli" => ReportSpoolCompression.Brotli,
+                    "spool-raw" => ReportSpoolCompression.None,
+                    _ => ReportSpoolCompression.Gzip,
+                },
+            };
             generator.GenerateReportFromSequence(Input(3), new SAV9SV(), 3);
             foreach (var file in Directory.GetFiles(dir.FullName)) File.Delete(file);
             foreach (var folder in Directory.GetDirectories(dir.FullName)) Directory.Delete(folder, true);
@@ -305,11 +314,13 @@ public class BoxReportGeneratorTests_JointStreaming
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Spool_HandlesLargeRecordAndEarlyReplayDisposal(bool legacyText)
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    public void Spool_HandlesLargeRecordAndEarlyReplayDisposal(bool legacyText, int codec)
     {
-        using var spool = new ReportEntrySpool(legacyText);
+        using var spool = new ReportEntrySpool(legacyText, (ReportSpoolCompression)codec);
         string large = new string('宝', 100_000) + "\nUnicode 🌟";
         spool.Append(new PokemonReportEntry { Species = 1, Nickname = "small" });
         spool.Append(new PokemonReportEntry { Species = 2, Nickname = large });
@@ -331,5 +342,20 @@ public class BoxReportGeneratorTests_JointStreaming
             next.Should().Throw<OperationCanceledException>();
         }
         spool.Replay().Select(x => x.Nickname).Should().Equal("small", large, "tail");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Spool_EmptyAndRepeatedReplayAcrossCodecs(int codec)
+    {
+        using var spool = new ReportEntrySpool(compression: (ReportSpoolCompression)codec);
+        spool.Seal();
+        spool.Seal();
+        spool.Replay().Should().BeEmpty();
+        spool.Replay().Should().BeEmpty();
+        Action append = () => spool.Append(new PokemonReportEntry());
+        append.Should().Throw<InvalidOperationException>();
     }
 }
