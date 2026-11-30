@@ -2439,6 +2439,65 @@ public static class APILegality
         return null;
     }
 
+    // Research-only: exact, one-deficit and two-deficit optimum.
+    // A hit is globally optimal under perfect-count then IV sum; a miss
+    // does not rule out three or more lowered nonzero target stats.
+    internal static PK4? TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
+            !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
+            return null;
+        var best = TryGenerateGen4SurfMethodJKBestNonshiny(enc, trainer, criteria, out patterns, out searched);
+        if (best is not null)
+            return best;
+
+        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        uint target = (uint)criteria.IV_HP | ((uint)criteria.IV_ATK << 5) |
+            ((uint)criteria.IV_DEF << 10) | ((uint)criteria.IV_SPE << 15) |
+            ((uint)criteria.IV_SPA << 20) | ((uint)criteria.IV_SPD << 25);
+        // Every pair has the same perfect-count penalty. Increasing total
+        // deficit therefore gives a globally nonincreasing score order.
+        for (int total = 2; total <= 62; total++)
+        {
+            CheckSearchBudget();
+            for (int i = 0; i < 6; i++)
+            {
+                int shiftI = i * 5;
+                if (((target >> shiftI) & 31) != 31)
+                    continue;
+                for (int j = i + 1; j < 6; j++)
+                {
+                    int shiftJ = j * 5;
+                    if (((target >> shiftJ) & 31) != 31)
+                        continue;
+                    for (int d = Math.Max(1, total - 31); d <= Math.Min(31, total - 1); d++)
+                    {
+                        CheckSearchBudget();
+                        uint iv = target - ((uint)d << shiftI) - ((uint)(total - d) << shiftJ);
+                        // Preserve hard Hidden Power and zero-IV constraints.
+                        // No need to reverse a vector with the wrong parity.
+                        if (criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                            continue;
+                        var request = criteria with
+                        {
+                            IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                            IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                            IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                        };
+                        patterns++;
+                        var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, levels, out int count);
+                        searched += count;
+                        if (pk is not null)
+                            return pk;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
