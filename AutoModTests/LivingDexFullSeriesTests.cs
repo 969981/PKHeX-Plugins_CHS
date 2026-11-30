@@ -1533,6 +1533,59 @@ public static class LivingDexFullSeriesTests
     }
 
     [Fact]
+    public static void Gen4StaticMethod1FixedIdentityBestShinyAudit()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        ConfigureGeneration();
+        var enc = new EncounterStatic4(HGSS) { Species = 150, Level = 70, Location = 199, GroundTile = GroundTileAllowed.Cave };
+        var trainer = new SimpleTrainerInfo(HG) { OT = "ALMUT", TID16 = 12345, SID16 = 54321 };
+        Nature[] natures = [Nature.Modest, Nature.Quiet, Nature.Timid];
+        // Independent exhaustive enumeration of the fixed ID's raw shiny PID
+        // space. Rows: all31, 0 Atk, 0 Spe, both zeroes. Columns: natures above.
+        int[][] expected = [[936,937,936],[650,881,629],[621,659,643],[337,105,332]];
+        int total = 0, maxStates = 0;
+        var watch = Stopwatch.StartNew();
+        for (int mask = 0; mask < 4; mask++)
+        {
+            for (int n = 0; n < natures.Length; n++)
+            {
+                var target = EncounterCriteria.Unrestricted with
+                {
+                    Shiny = Shiny.Always, Nature = natures[n],
+                    IV_HP = 31, IV_DEF = 31, IV_SPA = 31, IV_SPD = 31,
+                    IV_ATK = (sbyte)((mask & 1) != 0 ? 0 : 31),
+                    IV_SPE = (sbyte)((mask & 2) != 0 ? 0 : 31),
+                };
+                var candidate = APILegality.TryGenerateGen4StaticMethod1BestShiny(enc, trainer, target, out int keys, out int states);
+                candidate.Should().NotBeNull($"mask {mask} nature {natures[n]}");
+                var pk = candidate!;
+                pk.IsShiny.Should().BeTrue();
+                pk.ID32.Should().Be(trainer.ID32);
+                pk.Nature.Should().Be(natures[n]);
+                if ((mask & 1) != 0) pk.IV_ATK.Should().Be(0);
+                if ((mask & 2) != 0) pk.IV_SPE.Should().Be(0);
+                var ivs = new[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPA, pk.IV_SPD, pk.IV_SPE };
+                int score = ivs.Count(x => x == 31) * 256 + ivs.Sum();
+                score.Should().Be(expected[mask][n]);
+                MethodFinder.Analyze(pk).Type.Should().Be(PIDType.Method_1);
+                var la = new LegalityAnalysis(pk);
+                la.Valid.Should().BeTrue(la.Report());
+                var matched = la.EncounterOriginal.Should().BeOfType<EncounterStatic4>().Which;
+                matched.Species.Should().Be(enc.Species);
+                matched.Location.Should().Be(enc.Location);
+                keys.Should().Be(524288);
+                states.Should().BeGreaterThan(0);
+                maxStates = System.Math.Max(maxStates, states);
+                total++;
+                System.Console.WriteLine($"Gen4 Method1 fixed shiny mask={mask} nature={pk.Nature} IVs={string.Join("/", ivs)} score={score} keys={keys} states={states}");
+            }
+        }
+        total.Should().Be(12);
+        System.Console.WriteLine($"Gen4 Method1 fixed shiny total={total} maxStates={maxStates} elapsed={watch.Elapsed.TotalMilliseconds:F3}ms");
+    }
+
+    [Fact]
     public static void ClassicWishmkrShinySeedTablePreservesCorrelation()
     {
         using var settings = APILegality.EnterSettingsScope();

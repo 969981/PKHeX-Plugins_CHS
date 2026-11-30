@@ -1570,6 +1570,73 @@ public static class APILegality
         return null;
     }
 
+    // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.
+    // Maximize count of perfect IVs, then sum, with optional immutable zeroes.
+    // Never change the recipient identity or silently return a nonshiny result.
+    internal static PK4? TryGenerateGen4StaticMethod1BestShiny(IEncounterable encounter, ITrainerInfo trainer,
+        EncounterCriteria criteria, out int pidKeys, out int searched)
+    {
+        pidKeys = searched = 0;
+        if (encounter is not EncounterStatic4 enc || enc.IsEgg || enc.IsRoaming || enc.FatefulEncounter ||
+            enc.Species == (ushort)Species.Pichu || enc.Shiny is Shiny.Always or Shiny.Never ||
+            enc.Nature != Nature.Random || trainer.Generation != 4 ||
+            PersonalTable.HGSS[enc.Species].Gender != 255 || criteria.Shiny != Shiny.Always ||
+            !criteria.IsSpecifiedNature() || criteria.IV_HP != 31 || criteria.IV_DEF != 31 ||
+            criteria.IV_SPA != 31 || criteria.IV_SPD != 31 ||
+            criteria.IV_ATK is not (0 or 31) || criteria.IV_SPE is not (0 or 31))
+            return null;
+        CheckSearchBudget();
+        uint idXor = (uint)(trainer.TID16 ^ trainer.SID16);
+        Span<uint> seeds = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        PK4? best = null;
+        int bestScore = -1;
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            if ((key & 1023) == 0)
+                CheckSearchBudget();
+            pidKeys++;
+            uint low = key >> 3;
+            uint high = low ^ idXor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            if (!criteria.IsSatisfiedNature(pid) ||
+                criteria.IsSpecifiedAbility() && !criteria.IsSatisfiedAbility((int)(pid & 1)))
+                continue;
+            int count = LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+            for (int i = 0; i < count; i++)
+            {
+                searched++;
+                uint state = seeds[i];
+                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                    continue;
+                uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
+                if (criteria.IV_ATK == 0 && ((iv >> 5) & 31) != 0 ||
+                    criteria.IV_SPE == 0 && ((iv >> 15) & 31) != 0 ||
+                    criteria.IsSpecifiedHiddenPower() && !criteria.IsSatisfiedHiddenPower(iv))
+                    continue;
+                int score = 0;
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    int value = (int)((iv >> (stat * 5)) & 31);
+                    score += value + (value == 31 ? 256 : 0);
+                }
+                if (score <= bestScore)
+                    continue;
+                var request = criteria with
+                {
+                    IV_HP = (sbyte)(iv & 31), IV_ATK = (sbyte)((iv >> 5) & 31),
+                    IV_DEF = (sbyte)((iv >> 10) & 31), IV_SPE = (sbyte)((iv >> 15) & 31),
+                    IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                };
+                var candidate = TryGenerateGen4StaticMethod1Exact(enc, trainer, request, out _);
+                if (candidate is null)
+                    continue;
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
     private static readonly AsyncLocal<ClassicEggSearchScope?> ClassicEggSearchCurrent = new();
 
     internal static ClassicEggSearchScope BeginClassicEggSearch() => new();
