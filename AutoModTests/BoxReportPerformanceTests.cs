@@ -142,18 +142,18 @@ public class BoxReportPerformanceTests(ITestOutputHelper output)
                     header.Take(2).Should().Equal((byte)'P', (byte)'K');
             }
             var csv = FormattableString.Invariant($"{format},{mode},{count},{timer.Elapsed.TotalMilliseconds:F3},{allocated},{startWorkingSet},{sampledPeak},{process.PeakWorkingSet64},{size}");
-            const string header = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
+            const string csvHeader = "format,mode,count,elapsed_ms,managed_allocated_bytes,start_working_set_bytes,sampled_peak_working_set_bytes,process_lifetime_peak_working_set_bytes,file_bytes";
             if (layoutText is not null)
             {
                 csv += FormattableString.Invariant($",{layout},{repeat}");
                 output.WriteLine("PDF_LAYOUT_BENCHMARK " + csv);
                 File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}-{layout}-{repeat}.csv"),
-                    header + ",layout,repeat\n" + csv + "\n");
+                    csvHeader + ",layout,repeat\n" + csv + "\n");
             }
             else
             {
                 output.WriteLine("REPORT_BENCHMARK " + csv);
-                File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"), header + "\n" + csv + "\n");
+                File.WriteAllText(Path.Combine(resultDir, $"{format}-{mode}-{count}.csv"), csvHeader + "\n" + csv + "\n");
             }
         }
         finally { directory.Delete(true); }
