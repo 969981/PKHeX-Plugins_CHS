@@ -1,0 +1,64 @@
+name: Box report dependency and API audit
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/box-report-dependency-audit.yml'
+      - 'AutoLegalityMod/AutoModPlugins.csproj'
+      - 'AutoModTests/AutoModTests.csproj'
+      - 'AutoLegalityMod/FodyWeavers.xml'
+      - 'AutoLegalityMod/GUI/BoxReport/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CHS_CORE_MODE: fallback
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore and collect package inventory and compiler warnings
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'dependency-audit'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          dotnet --info | Out-File (Join-Path $root 'dotnet-info.txt') -Encoding utf8
+          dotnet restore AutoModTests/AutoModTests.csproj
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $projects = @('AutoLegalityMod/AutoModPlugins.csproj', 'AutoModTests/AutoModTests.csproj')
+          foreach ($project in $projects) {
+            $name = [IO.Path]::GetFileNameWithoutExtension($project)
+            foreach ($kind in @('inventory','outdated','vulnerable','deprecated')) {
+              $argsList = @('list', $project, 'package', '--include-transitive', '--format', 'json', '--no-restore')
+              if ($kind -ne 'inventory') { $argsList += "--$kind" }
+              $output = Join-Path $root "$name-$kind.json"
+              dotnet @argsList 2> (Join-Path $root "$name-$kind.stderr.txt") | Out-File $output -Encoding utf8
+              if ($LASTEXITCODE -ne 0) { throw "Package audit failed: $name/$kind" }
+              $parsed = Get-Content $output -Raw | ConvertFrom-Json -ErrorAction Stop
+              if ($null -eq $parsed.projects) { throw "Missing project data in $output" }
+            }
+            Copy-Item (Join-Path (Split-Path $project) 'obj/project.assets.json') (Join-Path $root "$name-assets.json")
+          }
+          $warningLog = Join-Path $root 'compiler-warnings.log'
+          dotnet build AutoModTests/AutoModTests.csproj -c Release --no-restore "-flp:logfile=$warningLog;warningsonly"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path $warningLog) {
+            $lines = @(Get-Content $warningLog)
+            $lines | Where-Object { $_ -match 'CS0612|CS0618|SYSLIB[0-9]+|NU190[0-9]' } | Set-Content (Join-Path $root 'obsolete-and-security-warnings.txt')
+            $lines | Where-Object { $_ -match 'BoxReport|ReportDataCollector|QuestPdf' } | Set-Content (Join-Path $root 'report-warnings.txt')
+          }
+          Get-ChildItem $root | Select-Object Name, Length | Format-Table -AutoSize
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: box-report-dependency-audit
+          path: dependency-audit
+          if-no-files-found: warn
