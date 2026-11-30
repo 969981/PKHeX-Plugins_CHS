@@ -27,13 +27,78 @@ public partial class CustomTools
         WinFormsUtil.Alert($"{operation}完成！实际修改：{count} 只。");
     }
 
-    internal static PKM? GetShinyCandidate(PKM source, bool shiny)
+    internal enum HistoricalAttributeMode
+    {
+        Exact,
+        NearestSingleIV,
+        FullShinyDomain,
+    }
+
+    private static HistoricalAttributeMode? SelectHistoricalAttributeMode(bool allowFullShiny)
+    {
+        var choice = MessageBox.Show(
+            "历史世代 RNG 求解：是否允许调整原始 IV？\n\n" +
+            "否（默认）：严格保留六项 IV。\n" +
+            "是：允许调整，原有 0 IV 保持不变。\n取消：停止操作。",
+            "历史世代 IV 模式", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (choice == DialogResult.Cancel)
+            return null;
+        if (choice == DialogResult.No)
+            return HistoricalAttributeMode.Exact;
+        if (!allowFullShiny)
+            return HistoricalAttributeMode.NearestSingleIV;
+        var full = MessageBox.Show(
+            "是否允许完整闪光 PID 域搜索？\n\n" +
+            "否（默认）：三代最多调整一项 IV，变化不超过 3。\n" +
+            "是：支持的三、四代目标闪光个体可调整多项 IV，最小化总变化。\n" +
+            "非闪光目标仍只尝试最近单项调整。取消：停止操作。",
+            "历史世代 IV 调整范围", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        return full == DialogResult.Cancel ? null : full == DialogResult.Yes
+            ? HistoricalAttributeMode.FullShinyDomain : HistoricalAttributeMode.NearestSingleIV;
+    }
+
+    private void RunShinyAttributeBatch(bool shiny)
+    {
+        var mode = SelectHistoricalAttributeMode(shiny);
+        if (mode is null)
+            return;
+        RunAttributeBatch(shiny ? "批量闪光" : "批量取消闪光",
+            source => GetShinyCandidate(source, shiny, mode.Value));
+    }
+
+    internal static PKM? GetHistoricalAttributeCandidate(PKM source, bool shiny, Nature nature,
+        int gender, HistoricalAttributeMode mode = HistoricalAttributeMode.Exact)
+    {
+        if (source is not (PK3 or PK4) || source.IsEgg || source.FatefulEncounter ||
+            source.Generation != source.Format ||
+            (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender))
+            return null;
+        PKM? exact = source is PK3
+            ? APILegality.TryChangeNativeGen3Attributes(source, shiny, nature, gender, out _)
+            : APILegality.TryChangeNativeGen4GrassAttributes(source, shiny, nature, gender, out _);
+        if (exact is null && source is PK4 && nature == source.Nature && gender == source.Gender &&
+            shiny != source.IsShiny)
+            exact = APILegality.TryToggleNativeStaticShiny(source, shiny, out _);
+        if (exact is not null || mode == HistoricalAttributeMode.Exact)
+            return exact;
+        if (mode == HistoricalAttributeMode.FullShinyDomain && shiny)
+            return APILegality.TryChangeNativeStaticShinyClosestIV(source, nature, gender, out _, out _) ??
+                APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out _, out _);
+        return source is PK3
+            ? APILegality.TryChangeNativeGen3AttributesClosest(source, shiny, nature, gender, 3, out _, out _)
+            : null;
+    }
+
+    internal static PKM? GetShinyCandidate(PKM source, bool shiny) =>
+        GetShinyCandidate(source, shiny, HistoricalAttributeMode.Exact);
+
+    internal static PKM? GetShinyCandidate(PKM source, bool shiny, HistoricalAttributeMode mode)
     {
         if (source.IsShiny == shiny || source.IsEgg || source.FatefulEncounter ||
             source.Generation != source.Format || source is IHomeTrack { Tracker: not 0 })
             return null;
         if (source is PK3 or PK4)
-            return APILegality.TryToggleNativeStaticShiny(source, shiny, out _);
+            return GetHistoricalAttributeCandidate(source, shiny, source.Nature, source.Gender, mode);
         // Modern PID high-half edit only. Correlated raids, fixed shiny
         // encounters and other unsupported cases must pass the original
         // encounter's legality constraints or be rejected.
