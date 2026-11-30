@@ -71,6 +71,8 @@ public partial class CustomTools
     // (PID bit 16) and wild trainer parity (PID bits 0/31) unchanged.
     internal static PKM? GetNativeGen5AttributeCandidate(PKM source, bool shiny, Nature nature, int gender, int? targetAbility = null)
     {
+        if (source is PK5 && source.AbilityNumber == 4)
+            return GetNativeGen5GrottoNatureCandidate(source, shiny, nature, gender, targetAbility);
         if (source is not PK5 || source.Generation != 5 || source.IsEgg || source.FatefulEncounter ||
             (uint)nature >= 25 || (uint)gender > 2 || source.AbilityNumber is not (1 or 2) ||
             (source.IsShiny == shiny && source.Nature == nature && source.Gender == gender &&
@@ -144,6 +146,35 @@ public partial class CustomTools
             var final = new LegalityAnalysis(pk);
             return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? pk : null;
         }
+    }
+
+    // Grotto encounters are shiny-locked and require the hidden ability.
+    // Nature is independent of PID in Gen5. Do not alter gender or PID
+    // until the native grotto-specific gender restrictions are audited.
+    private static PKM? GetNativeGen5GrottoNatureCandidate(PKM source, bool shiny, Nature nature,
+        int gender, int? targetAbility)
+    {
+        if (source is not PK5 || source.Generation != 5 || source.IsEgg || source.FatefulEncounter ||
+            source.Version is not (GameVersion.B2 or GameVersion.W2) || source.IsShiny || shiny ||
+            source.AbilityNumber != 4 || (targetAbility is not null && targetAbility != 2) ||
+            (uint)nature >= 25 || nature == source.Nature || gender != source.Gender)
+            return null;
+        var original = new LegalityAnalysis(source);
+        if (!original.Valid || original.EncounterOriginal is not EncounterSlot5 { IsHiddenGrotto: true } enc ||
+            enc.Species != source.Species || enc.Form != source.Form)
+            return null;
+        var candidate = source.Clone();
+        candidate.Nature = nature;
+        candidate.ResetPartyStats();
+        candidate.RefreshChecksum();
+        if (candidate.Nature != nature || candidate.PID != source.PID ||
+            candidate.EncryptionConstant != source.EncryptionConstant || candidate.ID32 != source.ID32 ||
+            candidate.IsShiny || candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+            candidate.AbilityNumber != 4 || candidate.Form != source.Form || !HasSameIVs(source, candidate) ||
+            candidate.MetLevel != source.MetLevel || candidate.CurrentLevel != source.CurrentLevel)
+            return null;
+        var final = new LegalityAnalysis(candidate);
+        return final.Valid && Equals(final.EncounterOriginal, original.EncounterOriginal) ? candidate : null;
     }
 
     internal static PKM? GetHistoricalAttributeCandidate(PKM source, bool shiny, Nature nature,
