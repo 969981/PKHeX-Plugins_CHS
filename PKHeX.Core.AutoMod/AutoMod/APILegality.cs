@@ -703,6 +703,15 @@ public static class APILegality
                 (gen5Criteria.IV_ATK == 31 && gen5Criteria.IV_SPE == 31 ||
                     ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
+            bool bestGen5Static = optimizeConstrainedIVs && dest.Generation == 5 &&
+                !batchedit && !regen.SeedFilters.Any() &&
+                (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
+                enc is EncounterStatic5 static5 && static5.IsWildCorrelationPID &&
+                static5.Species == set.Species && static5.Form == set.Form &&
+                IsGen4SurfOptimumRequest(gen5Criteria) &&
+                (gen5Criteria.IV_ATK == 31 && gen5Criteria.IV_SPE == 31 ||
+                    ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
+
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
                 audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
@@ -750,14 +759,18 @@ public static class APILegality
                 if ((bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 PK5? optimizedGen5 = bestGen5Wild && attempt == 0 && enc is EncounterSlot5 native5
-                    ? TryGenerateGen5OrdinaryWildOptimum(native5, tr, gen5Criteria) : null;
+                    ? TryGenerateGen5OrdinaryWildOptimum(native5, tr, gen5Criteria)
+                    : bestGen5Static && attempt == 0 && enc is EncounterStatic5 nativeStatic5 &&
+                        IsNativeGen5Destination(tr.Version, dest.Version)
+                        ? TryGenerateGen5OrdinaryStaticOptimum(nativeStatic5, tr, gen5Criteria,
+                            (uint)Util.Rand.Rand64(), out _) : null;
                 uint gen5PID = optimizedGen5?.PID ?? 0;
                 uint gen5IV = (optimizedGen5?.IV32 ?? 0) & 0x3FFFFFFF;
                 byte gen5Gender = optimizedGen5?.Gender ?? 2;
                 int gen5Ability = optimizedGen5?.Ability ?? 0;
                 byte gen5Level = optimizedGen5?.MetLevel ?? 0;
-                if (bestGen5Wild && attempt == 0)
-                    Gen5WildDispatchAudit.Value?.Invoke($"Gen5 wild raw found={optimizedGen5 is not null}");
+                if ((bestGen5Wild || bestGen5Static) && attempt == 0)
+                    Gen5WildDispatchAudit.Value?.Invoke($"Gen5 {(bestGen5Static ? "static" : "wild")} raw found={optimizedGen5 is not null}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
                 uint optimizedPID = optimized?.PID ?? optimizedGen4?.PID ?? 0;
@@ -922,12 +935,9 @@ public static class APILegality
                         nativePK5.Gender != gen5Gender || nativePK5.Ability != gen5Ability ||
                         nativePK5.Nature != gen5Criteria.Nature || nativePK5.IsShiny != set.Shiny ||
                         nativePK5.MetLevel != gen5Level || MonochromeRNG.GetBitXor(nativePK5, nativePK5.PID) != 0 ||
-                        enc is not EncounterSlot5 source5 || la.EncounterOriginal is not EncounterSlot5 actual5 ||
-                        actual5.IsHiddenGrotto || actual5.Species != source5.Species ||
-                        actual5.Form != source5.Form || actual5.Version != source5.Version ||
-                        actual5.Location != source5.Location || actual5.Type != source5.Type)
+                        !IsMatchingGen5OptimizedEncounter(enc, la.EncounterOriginal))
                         continue;
-                    Gen5WildDispatchAudit.Value?.Invoke($"Gen5 wild accepted valid={la.Valid} sameID=True score={GetConstrainedIVScore(pk, set)}");
+                    Gen5WildDispatchAudit.Value?.Invoke($"Gen5 {(bestGen5Static ? "static" : "wild")} accepted valid={la.Valid} sameID=True score={GetConstrainedIVScore(pk, set)}");
                 }
                 if (la.Valid && pk.Species == set.Species)
                 {
@@ -950,7 +960,7 @@ public static class APILegality
                         score == GetConstrainedIVScoreUpperBound(set))
                     {
                         if (optimizedGen5 is not null)
-                            Gen5WildDispatchAudit.Value?.Invoke($"Gen5 wild dispatch ceiling={score}");
+                            Gen5WildDispatchAudit.Value?.Invoke($"Gen5 {(bestGen5Static ? "static" : "wild")} dispatch ceiling={score}");
                         else
                             Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Fishing ? "fishing" : bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
                         satisfied = LegalizationResult.Regenerated;
@@ -3314,6 +3324,19 @@ public static class APILegality
 
     internal static readonly AsyncLocal<Action<string>?> Gen5WildDispatchAudit = new();
 
+    private static bool IsMatchingGen5OptimizedEncounter(IEncounterable source, IEncounterable actual) =>
+        (source, actual) switch
+        {
+            (EncounterSlot5 a, EncounterSlot5 b) => !b.IsHiddenGrotto &&
+                a.Species == b.Species && a.Form == b.Form && a.Version == b.Version &&
+                a.Location == b.Location && a.Type == b.Type,
+            (EncounterStatic5 a, EncounterStatic5 b) => b.IsWildCorrelationPID && !b.IsEgg && !b.IsRoaming &&
+                a.Species == b.Species && a.Form == b.Form && a.Version == b.Version &&
+                a.Location == b.Location && a.Level == b.Level && a.Gender == b.Gender &&
+                a.Ability == b.Ability && a.FixedBall == b.FixedBall,
+            _ => false,
+        };
+
     internal static bool IsNativeGen5Destination(GameVersion origin, GameVersion destination) =>
         origin == destination || destination == GameVersion.BW && origin is (GameVersion.B or GameVersion.W) ||
         destination == GameVersion.B2W2 && origin is (GameVersion.B2 or GameVersion.W2);
@@ -3393,6 +3416,57 @@ public static class APILegality
             }
         }
         return false;
+    }
+
+    // Research pilot: only the 12 native ordinary static samples audited in
+    // both Core modes. Do not opt special statics or public dispatch into this.
+    internal static PK5? TryGenerateGen5OrdinaryStaticOptimum(EncounterStatic5 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, uint salt, out int candidates)
+    {
+        candidates = 0;
+        if (trainer.Generation != 5 || trainer.Version is not (GameVersion.B or GameVersion.W or GameVersion.B2 or GameVersion.W2) ||
+            enc.Form != 0 || !enc.IsWildCorrelationPID || enc.IsEgg || enc.IsRoaming ||
+            enc.FixedBall != Ball.None || enc.Gender != FixedGenderUtil.GenderRandom ||
+            enc.Ability != AbilityPermission.Any12)
+            return null;
+        bool sequel = trainer.Version is GameVersion.B2 or GameVersion.W2;
+        (int location, int level) = enc.Species switch
+        {
+            590 => (19, sequel ? 29 : 20),
+            591 => (sequel ? 24 : 23, sequel ? 43 : 40),
+            637 => (35, sequel ? 35 : 70),
+            _ => (-1, -1),
+        };
+        if (enc.Location != location || enc.Level != level ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.Level) ||
+            !TryGetGen5OrdinaryWildOptimumIV(criteria, out uint iv))
+            return null;
+        CheckSearchBudget();
+        var pi = PersonalTable.B2W2[enc.Species];
+        if (!TryGetGen5OrdinaryWildPID(trainer.ID32, pi.Gender, criteria, salt, out uint pid, out candidates))
+            return null;
+
+        var pk = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+        pk.PID = pid;
+        pk.Gender = EntityGender.GetFromPIDAndRatio(pid, pi.Gender);
+        pk.Nature = criteria.Nature;
+        pk.RefreshAbility((int)(pid >> 16) & 1);
+        pk.IV32 = iv;
+        pk.ResetPartyStats();
+        pk.RefreshChecksum();
+        if (pk.ID32 != trainer.ID32 || pk.Version != trainer.Version ||
+            pk.Species != enc.Species || pk.Form != enc.Form || pk.MetLocation != enc.Location ||
+            pk.MetLevel != enc.Level || pk.IsShiny != (criteria.Shiny == Shiny.Always) ||
+            (pk.IV32 & 0x3FFFFFFF) != iv || MonochromeRNG.GetBitXor(pk, pid) != 0)
+            return null;
+        var la = new LegalityAnalysis(pk);
+        if (!la.Valid || la.EncounterOriginal is not EncounterStatic5 actual ||
+            actual.Species != enc.Species || actual.Form != enc.Form ||
+            actual.Location != enc.Location || actual.Level != enc.Level || !actual.IsWildCorrelationPID ||
+            actual.IsEgg || actual.IsRoaming || actual.FixedBall != enc.FixedBall ||
+            actual.Gender != enc.Gender || actual.Ability != enc.Ability)
+            return null;
+        return pk;
     }
 
     // IV objective independent of PID: each admissible parity has an
