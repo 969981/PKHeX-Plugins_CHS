@@ -2152,6 +2152,10 @@ public static class APILegality
                 if (score >= bestScore)
                     continue;
 
+                if (wild && original.EncounterOriginal is EncounterSlot4 grass &&
+                    !HasNativeGen4GrassFrame(grass, pid, iv))
+                    continue;
+
                 var candidate = identityCandidate.Clone();
                 candidate.PID = pid;
                 if (candidate is PK3 pk3)
@@ -2179,6 +2183,28 @@ public static class APILegality
         {
             return null;
         }
+    }
+
+    // Verify the exact PID/IV pair against the same native lead recovery
+    // used by the shared fixed-level Method J/K core. Multiple correlated
+    // seeds can yield the same pair, so accept any legal frame.
+    private static bool HasNativeGen4GrassFrame(EncounterSlot4 enc, uint pid, uint iv)
+    {
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsIV];
+        int count = LCRNGReversal.GetSeedsIVs(states, iv & 31, (iv >> 5) & 31,
+            (iv >> 10) & 31, (iv >> 20) & 31, (iv >> 25) & 31, (iv >> 15) & 31);
+        foreach (uint state in states[..count])
+        {
+            uint origin = LCRNG.Prev2(state);
+            uint replay = origin;
+            if (ClassicEraRNG.GetSequentialPID(ref replay) != pid || replay != state)
+                continue;
+            var lead = hgss ? MethodK.GetSeed(enc, origin) : MethodJ.GetSeed(enc, origin);
+            if (lead.IsValid)
+                return true;
+        }
+        return false;
     }
 
     // Research-only: exhaust the fixed identity's 19-bit shiny PID domain.
