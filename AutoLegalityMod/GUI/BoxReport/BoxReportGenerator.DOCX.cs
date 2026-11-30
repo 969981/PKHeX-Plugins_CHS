@@ -18,7 +18,7 @@ public partial class BoxReportGenerator
         var text = ReportText;
         // Collect only images actually referenced by document.xml.
         var images = new Dictionary<DocxPlacementKey, DocxImagePlacement>();
-        var imageCache = new ReportImageCache(_sharedReportImages);
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
 
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
         {
@@ -99,7 +99,7 @@ public partial class BoxReportGenerator
             {
                 var imgEntry = archive.CreateEntry($"word/media/image{i + 1}.png", System.IO.Compression.CompressionLevel.NoCompression);
                 using var imgStream = imgEntry.Open();
-                imgStream.Write(imageCache.Media[i]);
+                imageCache.CopyMediaTo(i, imgStream);
             }
 
             // word/document.xml - Main content

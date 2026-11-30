@@ -29,7 +29,7 @@ public partial class BoxReportGenerator
     {
         var includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
         var images = new Dictionary<int, int>(); // row index -> unique media ID
-        var imageCache = new ReportImageCache(_sharedReportImages);
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
 
         if (includeImages)
         {
@@ -77,7 +77,7 @@ public partial class BoxReportGenerator
                 {
                     var imgEntry = archive.CreateEntry($"xl/media/image{i + 1}.png", CompressionLevel.NoCompression);
                     using var imgStream = imgEntry.Open();
-                    imgStream.Write(imageCache.Media[i]);
+                    imageCache.CopyMediaTo(i, imgStream);
                 }
 
                 using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))
@@ -109,15 +109,50 @@ public partial class BoxReportGenerator
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, false));
+        using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
+        var images = new Dictionary<int, int>();
+        bool includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
+
+        IEnumerable<PokemonReportEntry> CollectImages()
+        {
+            int index = 0;
+            foreach (var entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (includeImages && entry.SpriteImage != null)
+                {
+                    try { images[index] = imageCache.GetOrAdd(entry.SpriteImage); }
+                    catch (Exception ex) { AddWarning($"Excel精灵图片导出失败（第 {index + 1} 行）: {ex.Message}"); }
+                }
+                index++;
+                yield return entry;
+            }
+        }
+
+        // Drawing presence is known only after enumerating rows. ZIP part ordering is immaterial.
         WriteEntry(archive, "_rels/.rels", GetExcelRootRels());
         WriteEntry(archive, "xl/_rels/workbook.xml.rels", GetExcelWorkbookRels(summary != null));
         WriteEntry(archive, "xl/styles.xml", GetExcelStyles());
         var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
         using (var writer = new StreamWriter(archive.CreateEntry("xl/worksheets/sheet1.xml").Open(), Encoding.UTF8))
-            WriteExcelDataSheetCore(writer, entries, sharedStrings, false, false);
+            WriteExcelDataSheetCore(writer, CollectImages(), sharedStrings, false, false, () => images.Count > 0);
         collectionCompleted();
         cancellationToken.ThrowIfCancellationRequested();
+        WriteEntry(archive, "[Content_Types].xml", GetExcelContentTypes(summary != null, images.Count > 0));
+        if (images.Count > 0)
+        {
+            for (int index = 0; index < imageCache.Media.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var destination = archive.CreateEntry($"xl/media/image{index + 1}.png", CompressionLevel.NoCompression).Open();
+                imageCache.CopyMediaTo(index, destination);
+            }
+            using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))
+                WriteExcelDrawing(writer, images);
+            using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open(), Encoding.UTF8))
+                WriteExcelDrawingRels(writer, images);
+            WriteEntry(archive, "xl/worksheets/_rels/sheet1.xml.rels", GetExcelSheet1Rels());
+        }
         if (summary != null)
             WriteEntry(archive, "xl/worksheets/sheet2.xml", GenerateExcelSummarySheet(summary, sharedStrings));
         using (var writer = new StreamWriter(archive.CreateEntry("xl/sharedStrings.xml").Open(), Encoding.UTF8))
@@ -139,7 +174,7 @@ public partial class BoxReportGenerator
     }
 
     private void WriteExcelDataSheetCore(TextWriter writer, IEnumerable<PokemonReportEntry> entries,
-        SharedStringTable sst, bool hasImages, bool generationColumns)
+        SharedStringTable sst, bool hasImages, bool generationColumns, Func<bool>? hasImagesAfterCollection = null)
     {
         var text = ReportText;
         var sb = new StringBuilder();
@@ -341,7 +376,7 @@ public partial class BoxReportGenerator
         // Auto filter on the header row
         sb.AppendLine($"""<autoFilter ref="A1:{GetColRef(headers.Length - 1)}{row - 1}"/>""");
         // Drawing reference (images) — must appear after sheetData and autoFilter
-        if (hasImages)
+        if (hasImagesAfterCollection?.Invoke() ?? hasImages)
             sb.AppendLine("""<drawing r:id="rId1"/>""");
         sb.AppendLine("</worksheet>");
         writer.Write(sb);

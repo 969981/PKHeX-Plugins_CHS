@@ -15,10 +15,13 @@ namespace AutoModTests;
 public class BoxReportGeneratorTests_StreamingExcel
 {
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(false, 20)]
-    [InlineData(true, 20)]
-    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count)
+    [InlineData(false, 0, false)]
+    [InlineData(false, 20, false)]
+    [InlineData(true, 20, false)]
+    [InlineData(false, 0, true)]
+    [InlineData(false, 20, true)]
+    [InlineData(true, 20, true)]
+    public void StreamingExcel_MatchesMaterializedPackage(bool summary, int count, bool images)
     {
         TestUtil.InitializePKHeXEnvironment();
         var dir = Directory.CreateTempSubdirectory();
@@ -27,7 +30,7 @@ public class BoxReportGeneratorTests_StreamingExcel
             var options = new BoxReportOptions
             {
                 ExportExcel = true, ExportPDF = false, ExportDOCX = false, ExportMarkdown = false,
-                ExportPNG = false, IncludeSprite = false, ExcelIncludeImages = false,
+                ExportPNG = false, IncludeSprite = images, ExcelIncludeImages = images,
                 IncludeGameSpecific = false, IncludeSummary = summary, LanguageId = 2,
                 AdvancedFields = ReportAdvancedFields.Identity,
             };
@@ -44,6 +47,7 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var generator = new BoxReportGenerator(options, dir.FullName)
                 {
                     DisableStreamingExcelForBenchmark = disable, ExcelSharedStringLimit = 8, ExcelSharedStringCharLimit = 128,
+                    ReportImagePayloadBudget = 0,
                 };
                 var result = generator.GenerateReport(input, sav);
                 result.ProcessedCount.Should().Be(count);
@@ -52,10 +56,20 @@ public class BoxReportGeneratorTests_StreamingExcel
                 var manifest = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var part in zip.Entries)
                 {
-                    using var reader = new StreamReader(part.Open());
-                    manifest.Add(part.FullName, Regex.Replace(reader.ReadToEnd(),
-                        @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>"));
+                    using var content = part.Open();
+                    if (part.FullName.EndsWith(".png", StringComparison.Ordinal))
+                        manifest.Add(part.FullName, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)));
+                    else
+                    {
+                        using var reader = new StreamReader(content);
+                        manifest.Add(part.FullName, Regex.Replace(reader.ReadToEnd(),
+                            @"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", "<timestamp>"));
+                    }
                 }
+                if (images && count > 0)
+                    manifest.Keys.Should().Contain("xl/drawings/drawing1.xml");
+                else
+                    manifest.Keys.Should().NotContain("xl/drawings/drawing1.xml");
                 return manifest;
             }
             Export(false).Should().BeEquivalentTo(Export(true));

@@ -116,6 +116,13 @@ public class BoxReportGeneratorTests_BoundedStrings
             }).ToList();
             var mode = Environment.GetEnvironmentVariable("BOX_REPORT_STREAMING_EXCEL");
             if (mode is not null) options.IncludeGameSpecific = false;
+            bool images = Environment.GetEnvironmentVariable("BOX_REPORT_EXCEL_IMAGES") == "1";
+            if (images)
+            {
+                options.IncludeSprite = true;
+                options.ExcelIncludeImages = true;
+                options.IncludeGameSpecific = false;
+            }
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 DisableStreamingExcelForBenchmark = mode == "materialized",
@@ -187,6 +194,27 @@ public class BoxReportGeneratorTests_BoundedStrings
             rows.Should().Be(count + 1);
             inline.Should().BePositive();
             strings.Root!.Attribute("count")!.Value.Should().Be(shared.ToString());
+            if (images)
+            {
+                XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+                XNamespace art = "http://schemas.openxmlformats.org/drawingml/2006/main";
+                XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                int anchors = 0;
+                using var drawingStream = zip.GetEntry("xl/drawings/drawing1.xml")!.Open();
+                using var drawingReader = XmlReader.Create(drawingStream);
+                while (drawingReader.Read())
+                {
+                    if (drawingReader.NodeType != XmlNodeType.Element || drawingReader.LocalName != "twoCellAnchor") continue;
+                    using var subtree = drawingReader.ReadSubtree();
+                    var anchor = XElement.Load(subtree);
+                    anchors++;
+                    anchor.Element(drawing + "from")!.Element(drawing + "row")!.Value.Should().Be(anchors.ToString());
+                    var id = anchor.Descendants(art + "blip").Single().Attribute(rel + "embed")!.Value;
+                    id.Should().StartWith("rId");
+                    zip.GetEntry("xl/media/image" + id[3..] + ".png").Should().NotBeNull();
+                }
+                anchors.Should().Be(count);
+            }
             string output = Environment.GetEnvironmentVariable("BOX_REPORT_RESULTS") ?? Path.GetTempPath();
             Directory.CreateDirectory(output);
             var manifest = new System.Collections.Generic.List<string>();

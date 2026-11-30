@@ -25,6 +25,7 @@ public partial class BoxReportGenerator
     private string? _assetsFolder;
     // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
     private ReportImageEncodingCache? _sharedReportImages;
+    internal long ReportImagePayloadBudget { get; set; } = 16L * 1024 * 1024;
     private MarkdownAssetCache? _markdownAssets;
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
@@ -85,7 +86,7 @@ public partial class BoxReportGenerator
                 (_options.ExportDOCX ? 1 : 0) +
                 (_options.ExportExcel && _options.ExcelIncludeImages && _options.IncludeSprite ? 1 : 0);
             if (imageDocumentCount > 1 && !DisableSharedImageEncodingForBenchmark)
-                _sharedReportImages = new ReportImageEncodingCache();
+                _sharedReportImages = new ReportImageEncodingCache(ReportImagePayloadBudget);
 
             if (needsMarkdownAssets)
             {
@@ -155,11 +156,10 @@ public partial class BoxReportGenerator
                 return result;
             }
 
-            // Generation-specific columns depend on collected data; retain the existing
-            // path for them and for drawing/media placement until those are streamed.
+            // Generation-specific columns depend on collected data; keep their materialized fallback.
             if (_options.ExportExcel && !_options.ExportMarkdown && !_options.ExportPDF &&
                 !_options.ExportDOCX && !_options.ExportPNG && !_options.IncludeGameSpecific &&
-                !(_options.ExcelIncludeImages && _options.IncludeSprite) && !DisableStreamingExcelForBenchmark)
+                !DisableStreamingExcelForBenchmark)
             {
                 var xlsxPath = Path.Combine(_outputFolder, $"{reportStem}.xlsx");
                 WriteReportFile(xlsxPath, tempPath =>
@@ -247,6 +247,9 @@ public partial class BoxReportGenerator
         finally
         {
             _markdownAssets = null;
+            try { _sharedReportImages?.Dispose(); }
+            catch (IOException) { /* preserve original export result/error */ }
+            catch (UnauthorizedAccessException) { }
             _sharedReportImages = null;
             var assets = _assetsFolder;
             _assetsFolder = null;
