@@ -59,6 +59,22 @@ public class BoxReportGeneratorTests
         stellar.HasTeraTypeOverride.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Collector_GbPersonalTypeUsesModernElectricIndex(int format)
+    {
+        PKM pk = format == 1 ? new PK1() : new PK2();
+        pk.Species = 25;
+        pk.CurrentLevel = 50;
+        pk.Move1 = (int)Move.Thunderbolt;
+        var entry = new ReportDataCollector(2).CollectPokemonData(pk, CreateBlankSave());
+        entry.Type1.Should().Be((byte)MoveType.Electric);
+        entry.Type1Name.Should().Be("Electric");
+        entry.Type2Name.Should().BeEmpty();
+        entry.Moves[0].TypeName.Should().Be("Electric");
+    }
+
     [Fact]
     public void GenerateReport_MixedGenerationsPreservesEntriesAcrossFormats()
     {
@@ -74,6 +90,13 @@ public class BoxReportGeneratorTests
                 pk.Move1 = (int)Move.Thunderbolt;
                 pk.SetNickname(SpeciesName.GetSpeciesName(pk.Species, 2));
                 pk.HealPP();
+            }
+            // Diagnose collection failures with the concrete storage type and full stack.
+            var collector = new ReportDataCollector(2);
+            foreach (var pk in input)
+            {
+                try { collector.CollectPokemonData(pk, CreateBlankSave()); }
+                catch (Exception ex) { throw new InvalidOperationException($"Collection failed for {pk.GetType().Name}", ex); }
             }
             var modern = (PK9)input[^1];
             modern.TeraTypeOriginal = MoveType.Normal;

@@ -391,11 +391,19 @@ public class ReportDataCollector
         entry.BST = pi.HP + pi.ATK + pi.DEF + pi.SPA + pi.SPD + pi.SPE;
 
         // Types
-        entry.Type1 = pi.Type1;
-        entry.Type2 = pi.Type2;
-        entry.Type1Name = _strings.types[pi.Type1];
-        entry.Type2Name = pi.Type1 != pi.Type2 ? _strings.types[pi.Type2] : "";
+        // GB personal tables store cartridge type IDs (Electric = 23),
+        // while the localized strings and icon resources use modern IDs (Electric = 12).
+        entry.Type1 = NormalizePersonalType(pi.Type1, pk.Format);
+        entry.Type2 = NormalizePersonalType(pi.Type2, pk.Format);
+        entry.Type1Name = GetReportTypeName(entry.Type1);
+        entry.Type2Name = entry.Type1 != entry.Type2 ? GetReportTypeName(entry.Type2) : "";
     }
+
+    internal static byte NormalizePersonalType(byte type, byte format) =>
+        (byte)((MoveType)type).GetMoveTypeGeneration(format);
+
+    private string GetReportTypeName(byte type) =>
+        type < _strings.types.Length ? _strings.types[type] : $"Type {type}";
 
     private void CollectActualStats(PKM pk, PokemonReportEntry entry)
     {
