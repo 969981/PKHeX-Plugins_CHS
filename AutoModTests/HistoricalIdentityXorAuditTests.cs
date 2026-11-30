@@ -613,6 +613,68 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(GameVersion.B2)]
+    [InlineData(GameVersion.W2)]
+    public void NativeGen5GrottoNaturePreservesHiddenAbilityAndLockedShiny(GameVersion version)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        int count = 0;
+        foreach (ushort sid in new ushort[] { 0, 1 })
+        {
+            var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = sid, Language = 2 };
+            var slots = new ushort[] { 510, 507, 572, 590, 42 }
+                .SelectMany(species => EncounterMovesetGenerator.GenerateEncounters(
+                    new PK5 { Species = species, Version = version, CurrentLevel = 100 },
+                    trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot5>())
+                .Where(e => e.IsHiddenGrotto && e.Form == 0 && e.Version == version)
+                .GroupBy(e => e.Species).Select(g => g.First()).Take(2).ToArray();
+            Assert.Equal(2, slots.Length);
+            foreach (var enc in slots)
+            {
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                var original = new LegalityAnalysis(source);
+                Assert.True(original.Valid, original.Report());
+                Assert.True(Assert.IsType<EncounterSlot5>(original.EncounterOriginal).IsHiddenGrotto);
+                Assert.Equal(4, source.AbilityNumber);
+                Assert.False(source.IsShiny);
+                Assert.Equal(0u, MonochromeRNG.GetBitXor(source, source.PID));
+                var before = source.Data.ToArray();
+                for (int n = 0; n < 25; n++)
+                {
+                    var nature = (Nature)n;
+                    var result = CustomTools.GetHistoricalAttributeCandidate(source, false, nature, source.Gender);
+                    if (nature == source.Nature)
+                    {
+                        Assert.Null(result);
+                        continue;
+                    }
+                    Assert.NotNull(result);
+                    Assert.Equal(nature, result!.Nature);
+                    Assert.Equal(source.PID, result.PID);
+                    Assert.Equal(source.ID32, result.ID32);
+                    Assert.Equal(source.IV32, ((PK5)result).IV32);
+                    Assert.Equal(source.Ability, result.Ability);
+                    Assert.Equal(4, result.AbilityNumber);
+                    Assert.Equal(source.Gender, result.Gender);
+                    Assert.False(result.IsShiny);
+                    var final = new LegalityAnalysis(result);
+                    Assert.True(final.Valid, final.Report());
+                    Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+                    count++;
+                }
+                Assert.Null(CustomTools.GetShinyCandidate(source, true));
+                Assert.Null(CustomTools.GetNativeGen5AttributeCandidate(source, false, source.Nature, source.Gender == 0 ? 1 : 0));
+                Assert.Null(CustomTools.GetAbilityCandidate(source, 0));
+                Assert.Null(CustomTools.GetAbilityCandidate(source, 1));
+                Assert.Equal(before, source.Data.ToArray());
+            }
+        }
+        Assert.Equal(96, count);
+        output.WriteLine($"CT-016C native grotto version={version} natureCases={count} shiny/gender/normalAbilityRejected=True");
+    }
+
+    [Theory]
     [InlineData(GameVersion.B)]
     [InlineData(GameVersion.W)]
     [InlineData(GameVersion.B2)]
