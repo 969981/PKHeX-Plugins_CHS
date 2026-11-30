@@ -1783,6 +1783,50 @@ public static class APILegality
         return null;
     }
 
+    // One immutable mathematical index, keyed by the exact target XOR.
+    // All 25 natures and both PID parity values share one bounded build.
+    // No trainer identity, PKM, encounter or legality result is retained.
+    private readonly record struct HistoricalIVFrame(uint PID, uint IV);
+    private sealed record HistoricalIVIndex(uint Xor, HistoricalIVFrame[][] Buckets);
+    private static HistoricalIVIndex? historicalIVIndex;
+    internal static void ResetHistoricalIVIndex() => Interlocked.Exchange(ref historicalIVIndex, null);
+
+    private static HistoricalIVIndex GetHistoricalIVIndex(uint xor, out int pidKeys)
+    {
+        pidKeys = 0;
+        CheckSearchBudget();
+        var cached = Volatile.Read(ref historicalIVIndex);
+        if (cached is not null && cached.Xor == xor)
+            return cached;
+
+        var buckets = new List<HistoricalIVFrame>[50];
+        for (int i = 0; i < buckets.Length; i++)
+            buckets[i] = new List<HistoricalIVFrame>();
+        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsPID];
+        for (uint key = 0; key < (1u << 19); key++)
+        {
+            if ((key & 1023) == 0)
+                CheckSearchBudget();
+            pidKeys++;
+            uint low = key >> 3;
+            uint high = low ^ xor ^ (key & 7);
+            uint pid = (high << 16) | low;
+            int bucket = (int)(pid % 25 * 2 + (pid & 1));
+            int count = LCRNGReversal.GetSeeds(states, low << 16, high << 16);
+            foreach (uint seed in states[..count])
+            {
+                uint state = seed;
+                if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
+                    continue;
+                buckets[bucket].Add(new HistoricalIVFrame(pid, ClassicEraRNG.GetSequentialIVs(ref state)));
+            }
+        }
+        var index = new HistoricalIVIndex(xor, buckets.Select(x => x.ToArray()).ToArray());
+        CheckSearchBudget();
+        Interlocked.Exchange(ref historicalIVIndex, index);
+        return index;
+    }
+
     /// <summary>
     /// Explicit IV-relaxation research path for native shiny Method 1 static
     /// encounters. Preserve zero IVs, nature, gender, ability and encounter.
@@ -1813,67 +1857,58 @@ public static class APILegality
         uint xor = (uint)(trainer.TID16 ^ trainer.SID16);
         int bestScore = int.MaxValue;
         PKM? best = null;
-        Span<uint> states = stackalloc uint[LCRNG.MaxCountSeedsPID];
         using var budget = EnterSearchBudget(Timeout, CancellationToken.None);
         try
         {
-            for (uint key = 0; key < (1u << 19); key++)
+            var index = GetHistoricalIVIndex(xor, out pidKeys);
+            var frames = index.Buckets[(int)source.Nature * 2 + (int)(source.PID & 1)];
+            int inspected = 0;
+            foreach (var frame in frames)
             {
-                if ((key & 1023) == 0)
+                if ((inspected++ & 1023) == 0)
                     CheckSearchBudget();
-                pidKeys++;
-                uint low = key >> 3;
-                uint high = low ^ xor ^ (key & 7);
-                uint pid = (high << 16) | low;
-                if (pid % 25 != (uint)source.Nature || (pid & 1) != (source.PID & 1) ||
-                    EntityGender.GetFromPID(source.Species, pid) != source.Gender)
+                uint pid = frame.PID;
+                if (EntityGender.GetFromPID(source.Species, pid) != source.Gender)
                     continue;
-                int count = LCRNGReversal.GetSeeds(states, low << 16, high << 16);
-                foreach (uint seed in states[..count])
+                correlatedStates++;
+                uint iv = frame.IV;
+                int distance = 0, sum = 0;
+                bool valid = true;
+                for (int stat = 0; stat < 6; stat++)
                 {
-                    correlatedStates++;
-                    uint state = seed;
-                    if (ClassicEraRNG.GetSequentialPID(ref state) != pid)
-                        continue;
-                    uint iv = ClassicEraRNG.GetSequentialIVs(ref state);
-                    int distance = 0, sum = 0;
-                    bool valid = true;
-                    for (int stat = 0; stat < 6; stat++)
+                    int before = (int)((originalIV >> (stat * 5)) & 31);
+                    int after = (int)((iv >> (stat * 5)) & 31);
+                    if (before == 0 && after != 0)
                     {
-                        int before = (int)((originalIV >> (stat * 5)) & 31);
-                        int after = (int)((iv >> (stat * 5)) & 31);
-                        if (before == 0 && after != 0)
-                        {
-                            valid = false;
-                            break;
-                        }
-                        distance += Math.Abs(before - after);
-                        sum += after;
+                        valid = false;
+                        break;
                     }
-                    if (!valid)
-                        continue;
-                    int score = distance * 256 + 186 - sum;
-                    if (score >= bestScore)
-                        continue;
-
-                    var candidate = identityCandidate.Clone();
-                    candidate.PID = pid;
-                    if (candidate is PK3 pk3)
-                        pk3.IV32 = (pk3.IV32 & 0xC0000000) | iv;
-                    else if (candidate is PK4 pk4)
-                        pk4.IV32 = (pk4.IV32 & 0xC0000000) | iv;
-                    candidate.ResetPartyStats();
-                    candidate.RefreshChecksum();
-                    if (!candidate.IsShiny || candidate.Nature != source.Nature ||
-                        candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
-                        candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
-                        continue;
-                    var final = new LegalityAnalysis(candidate);
-                    if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
-                        continue;
-                    best = candidate;
-                    bestScore = score;
+                    distance += Math.Abs(before - after);
+                    sum += after;
                 }
+                if (!valid)
+                    continue;
+                int score = distance * 256 + 186 - sum;
+                if (score >= bestScore)
+                    continue;
+
+                var candidate = identityCandidate.Clone();
+                candidate.PID = pid;
+                if (candidate is PK3 pk3)
+                    pk3.IV32 = (pk3.IV32 & 0xC0000000) | iv;
+                else if (candidate is PK4 pk4)
+                    pk4.IV32 = (pk4.IV32 & 0xC0000000) | iv;
+                candidate.ResetPartyStats();
+                candidate.RefreshChecksum();
+                if (!candidate.IsShiny || candidate.Nature != source.Nature ||
+                    candidate.Gender != source.Gender || candidate.Ability != source.Ability ||
+                    candidate.Form != source.Form || MethodFinder.Analyze(candidate).Type != PIDType.Method_1)
+                    continue;
+                var final = new LegalityAnalysis(candidate);
+                if (!final.Valid || !Equals(final.EncounterOriginal, original.EncounterOriginal))
+                    continue;
+                best = candidate;
+                bestScore = score;
             }
             return InvocationExpired() ? null : best;
         }

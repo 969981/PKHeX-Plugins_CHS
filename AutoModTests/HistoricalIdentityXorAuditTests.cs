@@ -314,6 +314,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         candidate.RefreshChecksum();
 
         Assert.Null(APILegality.TryRepairNativeHistoricalOT(source, candidate, target, out _));
+        APILegality.ResetHistoricalIVIndex();
         var watch = Stopwatch.StartNew();
         var result = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
             out int pidKeys, out int states);
@@ -343,6 +344,36 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             distance += Math.Abs(originalIVs[i] - newIVs[i]);
         }
         output.WriteLine($"CT-006 closest-IV version={version} before={string.Join(",", originalIVs)} after={string.Join(",", newIVs)} distance={distance} keys={pidKeys} states={states} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
+        var coldElapsed = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        var warm = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int warmKeys, out int warmStates);
+        Assert.NotNull(warm);
+        Assert.Equal(0, warmKeys);
+        Assert.Equal(states, warmStates);
+        Assert.Equal(result.Data.ToArray(), warm!.Data.ToArray());
+        output.WriteLine($"CT-006 index version={version} coldKeys={pidKeys} warmKeys={warmKeys} bucketStates={warmStates} coldMs={coldElapsed:F3} warmMs={watch.Elapsed.TotalMilliseconds:F3}");
+        // A changed XOR must rebuild; returning to the original XOR must also
+        // rebuild because the cache has only one retained index.
+        var other = new SimpleTrainerInfo(version)
+        {
+            OT = target.OT, TID16 = target.TID16, SID16 = (ushort)(target.SID16 ^ 16),
+            Gender = target.Gender, Language = target.Language
+        };
+        var otherCandidate = candidate.Clone();
+        otherCandidate.SID16 = other.SID16;
+        otherCandidate.RefreshChecksum();
+        var otherResult = APILegality.TryRepairNativeHistoricalOTClosestIV(source, otherCandidate, other,
+            out int otherKeys, out _);
+        Assert.Equal(1 << 19, otherKeys);
+        if (otherResult is not null)
+            Assert.Equal(other.ID32, otherResult.ID32);
+        var rebuilt = APILegality.TryRepairNativeHistoricalOTClosestIV(source, candidate, target,
+            out int rebuiltKeys, out _);
+        Assert.Equal(1 << 19, rebuiltKeys);
+        Assert.NotNull(rebuilt);
+        Assert.Equal(result.Data.ToArray(), rebuilt!.Data.ToArray());
+
         // Exercise the same mode flag used by the WinForms batch action.
         var save = BlankSaveFile.Get(version, "ALM");
         var targetData = new CustomTools.TrainerData
