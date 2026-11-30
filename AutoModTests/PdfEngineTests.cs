@@ -20,6 +20,62 @@ public class PdfEngineTests
 {
     public PdfEngineTests() => QuestPdfHelper.IsAvailable.Should().BeTrue();
 
+    [Fact]
+    public void QuestPDF_SharedImages_ReuseDecodedImageForIdenticalContent()
+    {
+        using var first = new System.Drawing.Bitmap(16, 16);
+        using var copy = new System.Drawing.Bitmap(16, 16);
+        using var different = new System.Drawing.Bitmap(16, 16);
+        different.SetPixel(0, 0, System.Drawing.Color.Red);
+
+        var cache = new QuestPdfImageCache();
+        var image = cache.GetOrAdd(first);
+        cache.GetOrAdd(first).Should().BeSameAs(image);
+        cache.GetOrAdd(copy).Should().BeSameAs(image);
+        cache.GetOrAdd(different).Should().NotBeSameAs(image);
+        cache.SharedImageCount.Should().Be(2);
+        cache.EncodingCount.Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(299)]
+    [InlineData(300)]
+    public void QuestPDF_BoxReport_SharedImagesAndLazyBoundaryGeneratePdf(int count)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var sprite = new System.Drawing.Bitmap(16, 16);
+        sprite.SetPixel(0, 0, System.Drawing.Color.Red);
+        try
+        {
+            var entries = new List<PokemonReportEntry>(count);
+            for (var i = 0; i < count; i++)
+                entries.Add(new PokemonReportEntry
+                {
+                    Species = 25, SpeciesName = $"Pikachu {i:D4}", Level = 50,
+                    Type1Name = "Electric", SpriteImage = sprite,
+                });
+            var options = new BoxReportOptions
+            {
+                LanguageId = 2, IncludeSprite = true, IncludeBasicInfo = false,
+                IncludeMoves = false, IncludeAdditionalInfo = false,
+                IncludeGameSpecific = false, IncludeRibbons = false,
+                IncludeLegalityReport = false, IncludeSummary = false,
+                IncludeLocationInfo = false,
+            };
+            var generator = new BoxReportGenerator(options, directory.FullName);
+            var path = Path.Combine(directory.FullName, "large.pdf");
+            typeof(BoxReportGenerator).GetMethod("GenerateQuestPDF",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(generator, [entries, path, null]);
+            using var stream = File.OpenRead(path);
+            var header = new byte[4];
+            stream.ReadExactly(header);
+            System.Text.Encoding.ASCII.GetString(header).Should().Be("%PDF");
+            stream.Length.Should().BeGreaterThan(1000);
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
