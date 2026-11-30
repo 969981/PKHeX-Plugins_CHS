@@ -63,10 +63,22 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
                 using var relStream = zip.GetEntry(rels)!.Open();
                 var relationships = XDocument.Load(relStream).Root!.Elements()
                     .Where(e => ((string?)e.Attribute("Type"))?.EndsWith("/image") == true)
-                    .Select(e => (string)e.Attribute("Target")!).ToArray();
-                relationships.Should().HaveCount(3);
-                relationships[0].Should().Be(relationships[1]);
-                relationships[2].Should().NotBe(relationships[0]);
+                    .ToDictionary(e => (string)e.Attribute("Id")!, e => (string)e.Attribute("Target")!);
+                relationships.Should().HaveCount(2);
+                relationships.Values.Should().OnlyHaveUniqueItems();
+                var drawingPath = extension == "docx" ? "word/document.xml" : "xl/drawings/drawing1.xml";
+                using var drawingStream = zip.GetEntry(drawingPath)!.Open();
+                XNamespace a = "http://schemas.openxmlformats.org/drawingml/2006/main";
+                XNamespace r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                var embedded = XDocument.Load(drawingStream).Descendants(a + "blip")
+                    .Select(e => (string)e.Attribute(r + "embed")!).ToArray();
+                embedded.Should().HaveCount(3);
+                embedded[0].Should().Be(embedded[1]);
+                embedded[2].Should().NotBe(embedded[0]);
+                relationships.Keys.Should().BeEquivalentTo(embedded.Distinct());
+                var prefix = extension == "docx" ? "media/" : "../media/";
+                embedded.Select(id => relationships[id]).Should().Equal(
+                    prefix + "image1.png", prefix + "image1.png", prefix + "image2.png");
             }
         }
         finally { dir.Delete(true); }
@@ -116,8 +128,11 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
                 .ToDictionary(x => (string)x.Attribute("Id")!, x => (string)x.Attribute("Target")!);
             var xml = XDocument.Load(doc);
             var embedded = xml.Descendants(a + "blip").Select(x => (string)x.Attribute(r + "embed")!).ToArray();
-            embedded.Should().HaveCount(3).And.OnlyHaveUniqueItems();
-            targets.Keys.Should().BeEquivalentTo(embedded);
+            embedded.Should().HaveCount(3);
+            embedded[0].Should().Be(embedded[1]);
+            embedded[2].Should().NotBe(embedded[0]);
+            targets.Keys.Should().BeEquivalentTo(embedded.Distinct());
+            targets.Values.Should().OnlyHaveUniqueItems();
             embedded.Select(id => targets[id]).Should().Equal("media/image1.png", "media/image1.png", "media/image2.png");
             xml.Descendants(wp + "docPr").Select(x => (string)x.Attribute("id")!).Should().OnlyHaveUniqueItems();
             zip.Entries.Count(x => x.FullName.StartsWith("word/media/")).Should().Be(2);
@@ -153,8 +168,12 @@ public class ExcelAndDocxTests(ITestOutputHelper output)
             var targets = XDocument.Load(rels).Root!.Elements().ToDictionary(
                 x => (string)x.Attribute("Id")!, x => (string)x.Attribute("Target")!);
             var embedded = anchors.Select(x => (string)x.Descendants(a + "blip").Single().Attribute(r + "embed")!).ToArray();
-            embedded.Should().OnlyHaveUniqueItems();
-            embedded.Select(id => targets[id]).Distinct().Should().ContainSingle();
+            embedded.Should().HaveCount(2);
+            embedded.Distinct().Should().ContainSingle();
+            targets.Keys.Should().BeEquivalentTo(embedded.Distinct());
+            embedded.Select(id => targets[id]).Should().Equal("../media/image1.png", "../media/image1.png");
+            anchors.Select(x => (string)x.Descendants(xdr + "cNvPr").Single().Attribute("id")!)
+                .Should().HaveCount(2).And.OnlyHaveUniqueItems();
             zip.Entries.Count(e => e.FullName.StartsWith("xl/media/")).Should().Be(1);
         }
         finally { dir.Delete(true); }
