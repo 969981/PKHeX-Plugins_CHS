@@ -43,6 +43,7 @@ public static class SmogonUpstreamRegressionTests
             string Fetch() { downloads++; return "valid-page-v1"; }
             bool Validate(string page) => page.StartsWith("valid-page-", StringComparison.Ordinal);
 
+            Assert.Equal(SmogonPageSource.Unavailable, cache.GetCached(key, Validate).Source);
             var initial = cache.GetOrFetch(key, Fetch, Validate);
             Assert.Equal(SmogonPageSource.Network, initial.Source);
             Assert.Equal(1, downloads);
@@ -54,7 +55,10 @@ public static class SmogonUpstreamRegressionTests
             Assert.Equal(initial.Page, warm.Page);
             Assert.Equal(1, downloads);
 
+            Assert.Equal(SmogonPageSource.FreshCache, restarted.GetCached(key, Validate).Source);
+            Assert.Equal(1, downloads);
             now = now.AddDays(8);
+            Assert.Equal(SmogonPageSource.StaleCache, restarted.GetCached(key, Validate).Source);
             var offline = restarted.GetOrFetch(key, () => throw new HttpRequestException(), Validate);
             Assert.Equal(SmogonPageSource.StaleCache, offline.Source);
             Assert.Equal(initial.Page, offline.Page);
@@ -71,6 +75,7 @@ public static class SmogonUpstreamRegressionTests
             Assert.Single(Directory.GetFiles(dir));
 
             now = now.AddDays(31);
+            Assert.Equal(SmogonPageSource.Unavailable, restarted.GetCached(key, Validate).Source);
             Assert.Throws<HttpRequestException>(() => restarted.GetOrFetch(key,
                 () => throw new HttpRequestException(), Validate));
         }
