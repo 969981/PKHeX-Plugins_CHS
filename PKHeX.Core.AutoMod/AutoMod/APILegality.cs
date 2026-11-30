@@ -1941,8 +1941,7 @@ public static class APILegality
         if (!original.Valid || original.EncounterOriginal is not EncounterSlot4 enc ||
             source.Species != enc.Species || source.Form != enc.Form ||
             source.MetLevel < enc.LevelMin || source.MetLevel > enc.LevelMax ||
-            (enc.Type is not (SlotType4.Grass or SlotType4.Surf) &&
-                !IsVerifiedGen4FishingSlot(enc) && !IsAuditedGen4WaterAttributeSlot(enc)))
+            (enc.Type != SlotType4.Grass && !IsOrdinaryGen4WaterAttributeSlot(enc)))
             return null;
         var trainer = new SimpleTrainerInfo(source.Version) { OT = source.OriginalTrainerName,
             TID16 = source.TID16, SID16 = source.SID16, Gender = source.OriginalTrainerGender, Language = source.Language };
@@ -2207,20 +2206,8 @@ public static class APILegality
                 if (slot.LevelMin != slot.LevelMax || randomLevel)
                     return null;
             }
-            else
-            {
-                bool activation = hgss ? MethodK.IsEncounterCheckApplicable(slot.Type) : MethodJ.IsEncounterCheckApplicable(slot.Type);
-                if (!randomLevel)
-                    return null;
-                if (slot.Type == SlotType4.Surf)
-                {
-                    if ((!IsVerifiedGen4SurfSlot(slot) && !IsAuditedGen4WaterAttributeSlot(slot)) ||
-                        slot.LevelMin >= slot.LevelMax || activation)
-                        return null;
-                }
-                else if ((!IsVerifiedGen4FishingSlot(slot) && !IsAuditedGen4WaterAttributeSlot(slot)) || !activation)
-                    return null;
-            }
+            else if (!IsOrdinaryGen4WaterAttributeSlot(slot))
+                return null;
         }
 
         uint originalIV = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32) & 0x3FFFFFFF;
@@ -3264,11 +3251,15 @@ public static class APILegality
     // Historical attributes only. Keep public generation dispatch unchanged.
     // CT-015J dual-Core evidence: 40 version-specific ordinary water slots.
     // Structural eligibility is checked separately from the audited evidence.
-    internal static bool IsAuditedGen4WaterAttributeSlot(EncounterSlot4 enc)
+    // Native historical attribute editing only: use the same structural
+    // requirements as the exact Method J/K water reversal, with the
+    // original encounter and capture level verified again after solving.
+    // Fixed-level Surf and special Feebas/Safari mechanics stay excluded.
+    internal static bool IsOrdinaryGen4WaterAttributeSlot(EncounterSlot4 enc)
     {
         if (enc.Form != 0 || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
-            enc.Parent.IsCoronetFeebasArea || enc.LevelMin < 2 || enc.LevelMin > enc.LevelMax ||
-            PersonalTable.HGSS[enc.Species].FormCount != 1)
+            enc.Parent.IsCoronetFeebasArea || enc.LevelMin > enc.LevelMax ||
+            enc.Species == (ushort)Species.Unown || PersonalTable.HGSS[enc.Species].FormCount > 1)
             return false;
         bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
         if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
@@ -3278,8 +3269,15 @@ public static class APILegality
             return false;
         bool randomLevel = hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc);
         bool activation = hgss ? MethodK.IsEncounterCheckApplicable(enc.Type) : MethodJ.IsEncounterCheckApplicable(enc.Type);
-        if (!randomLevel || activation == surf || surf && enc.LevelMin == enc.LevelMax)
+        return randomLevel && activation != surf && (!surf || enc.LevelMin < enc.LevelMax);
+    }
+
+    internal static bool IsAuditedGen4WaterAttributeSlot(EncounterSlot4 enc)
+    {
+        if (!IsOrdinaryGen4WaterAttributeSlot(enc) || enc.LevelMin < 2 ||
+            PersonalTable.HGSS[enc.Species].FormCount != 1)
             return false;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
 
         if (hgss)
         {
