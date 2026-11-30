@@ -39,3 +39,9 @@ Baseline: 29a32ea816cec8f7acd97c75d9d78ff5bac4cd2d. Candidate branch; no perform
 - Native PK3 ordinary static and wild encounters now enter an exact Method 1/2/4 correlation search with adjacent/skip IV reversals. Preserve the existing method and exact source encounter, reject Unown/roamers/egg/fateful/fixed identity and all unsupported methods; final Core validation remains authoritative. Wild lead/slot compatibility is checked by Core, not bypassed.
 - Add 128 different-target-identity cases on two original static encounter definitions (Rayquaza and Mewtwo), printing accepted/rejected, XOR counts, search-state maxima and elapsed time. These are generated native fixtures, not user real-save samples. No measured results until CI returns.
 - Wild Method 2/4 fixtures, shiny different-XOR coverage, Gen4 different-XOR oracle and Method 3/Unown remain open.
+
+## Phase 7: deterministic end-to-end identity XOR audit
+- Add six reproducible static fixture rows (Emerald Rayquaza, FireRed Mewtwo, HeartGold Mewtwo; shiny/nonshiny) from seed 0x12345678. Test 16 bucket-neighbor XORs plus 64 dispersed XORs, deduplicated.
+- Exercise the real CustomTools.TryReplaceOT entry rather than just the standalone RNG helper. Distinguish unchanged PID/direct identity, changed PID/solver, and rejection; verify identity, exact IVs, gender, ability, nature, shiny, moves, same original encounter, source immutability.
+- Use xUnit test output and a separate detailed logger on both Core jobs, so success counts and elapsed time are inspectable. These are synthetic native fixtures; not real user save or all wild methods.
+- Previous 91b3fac dual-Core regression passed; fallback log shows 106 base, 100 encounter, 11 USUM tests, but no internal CT-006 counts.
