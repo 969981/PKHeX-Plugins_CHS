@@ -567,9 +567,13 @@ public class ReportDataCollector
     /// </summary>
     private string GetAbilityDisplayName(PKM pk)
     {
-        var abilityName = pk.Ability < _strings.abilitylist.Length
-            ? _strings.abilitylist[pk.Ability]
-            : $"Ability {pk.Ability}";
+        // Gen1/2 have no ability field; upstream exposes -1 as the sentinel.
+        var ability = pk.Ability;
+        if (ability < 0)
+            return "";
+        var abilityName = (uint)ability < _strings.abilitylist.Length
+            ? _strings.abilitylist[ability]
+            : $"Ability {ability}";
         var slot = GetAbilitySlotLabel(pk.AbilityNumber);
         return $"{abilityName}{slot}";
     }

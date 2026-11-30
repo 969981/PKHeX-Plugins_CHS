@@ -97,6 +97,7 @@ public class BoxReportGeneratorTests
         entry.Type1.Should().Be((byte)MoveType.Electric);
         entry.Type1Name.Should().Be("Electric");
         entry.Type2Name.Should().BeEmpty();
+        entry.Ability.Should().BeEmpty("the first two generations have no ability mechanic");
         entry.Moves[0].TypeName.Should().Be("Electric");
     }
 
