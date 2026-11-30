@@ -1841,6 +1841,85 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         output.WriteLine($"CT-015K10 coverage version={version} currentBaseSpecies=493 candidatePairs={pairCount} ordinaryPairs={ordinaryCount} singleToDual={singleToDual} dualToSingle={dualToSingle} changedSlots={changedSlots} differentRatio={differentRatio} formDependent={formDependent}");
     }
 
+    // CT-015K16B: bounded, real native capture/evolution witnesses.
+    // The source and evolved legality analyses must both identify the exact
+    // same encounter. A missing witness is a gap, not an impossible pair.
+    [Theory]
+    [InlineData(GameVersion.D, 129, 130)]
+    [InlineData(GameVersion.P, 129, 130)]
+    [InlineData(GameVersion.Pt, 129, 130)]
+    [InlineData(GameVersion.HG, 129, 130)]
+    [InlineData(GameVersion.SS, 129, 130)]
+    [InlineData(GameVersion.D, 361, 478)]
+    [InlineData(GameVersion.P, 361, 478)]
+    [InlineData(GameVersion.Pt, 361, 478)]
+    public void Gen4EvolutionAbilityNativeWitnessAudit(GameVersion version, int caught, int current)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 30;
+        bool hgss = version is GameVersion.HG or GameVersion.SS;
+        var trainer = new SimpleTrainerInfo(version) { OT = "ALMUT", TID16 = 12345, SID16 = 54321, Language = 2 };
+        var caughtInfo = PersonalTable.HGSS[caught];
+        var currentInfo = PersonalTable.HGSS[current];
+        var slots = EncounterMovesetGenerator.GenerateEncounters(
+                new PK4 { Species = (ushort)caught, Version = version, CurrentLevel = 100 },
+                trainer, ReadOnlyMemory<ushort>.Empty, version).OfType<EncounterSlot4>()
+            .Where(e => e.Version == version && e.Species == caught && e.Form == 0 &&
+                e.FixedBall == Ball.None && !e.IsRerollMinimum31 && !e.Parent.IsCoronetFeebasArea &&
+                (e.Type == SlotType4.Grass && e.LevelMin == e.LevelMax &&
+                    !(hgss ? MethodK.IsLevelRand(e) : MethodJ.IsLevelRand(e)) ||
+                 APILegality.IsOrdinaryGen4WaterAttributeSlot(e)))
+            .OrderBy(e => e.Location).ThenBy(e => e.SlotNumber).ToArray();
+        Assert.NotEmpty(slots);
+        var witnesses = new HashSet<int>();
+        int attempts = 0;
+        foreach (var enc in slots.Take(8))
+        {
+            for (uint i = 0; i < 64 && witnesses.Count < 2; i++)
+            {
+                attempts++;
+                var source = enc.ConvertToPKM(trainer, EncounterCriteria.Unrestricted);
+                uint seed = unchecked(0x9E3779B9u * i + 0x12345678u + (uint)caught);
+                if (hgss)
+                    enc.SetRandomK(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                else
+                    enc.SetRandomJ(source, caughtInfo, EncounterCriteria.Unrestricted, seed);
+                source.ResetPartyStats();
+                source.RefreshChecksum();
+                var original = new LegalityAnalysis(source);
+                int parity = (int)(source.PID & 1);
+                if (witnesses.Contains(parity) || !original.Valid || !Equals(original.EncounterOriginal, enc) ||
+                    MethodFinder.Analyze(source).Type != PIDType.Method_1 ||
+                    current == 478 && source.Gender != 1)
+                    continue;
+                var evolved = (PK4)source.Clone();
+                evolved.Species = (ushort)current;
+                evolved.CurrentLevel = 100;
+                evolved.Gender = EntityGender.GetFromPIDAndRatio(source.PID, currentInfo.Gender);
+                evolved.RefreshAbility(parity);
+                evolved.Nickname = "ALMUT";
+                evolved.IsNicknamed = true;
+                evolved.ResetPartyStats();
+                evolved.RefreshChecksum();
+                var final = new LegalityAnalysis(evolved);
+                if (!final.Valid || !Equals(final.EncounterOriginal, enc))
+                    continue;
+                Assert.Equal(source.PID, evolved.PID);
+                Assert.Equal(source.IV32, evolved.IV32);
+                Assert.Equal(source.MetLevel, evolved.MetLevel);
+                Assert.Equal(source.ID32, evolved.ID32);
+                Assert.Equal(PIDType.Method_1, MethodFinder.Analyze(evolved).Type);
+                witnesses.Add(parity);
+                output.WriteLine($"CT-015K16B witness version={version} caught={caught} current={current} parity={parity} ability={source.Ability}->{evolved.Ability} abilityNumber={source.AbilityNumber}->{evolved.AbilityNumber} pid={source.PID:X8}");
+            }
+            if (witnesses.Count == 2)
+                break;
+        }
+        Assert.NotEmpty(witnesses);
+        output.WriteLine($"CT-015K16B coverage version={version} caught={caught} current={current} witnessedParities={string.Join(",", witnesses.OrderBy(x => x))} missingParities={2 - witnesses.Count} attempts={attempts}");
+    }
+
     // Reference full PID-domain scan without the production cache or
     // bucket index. Core lattice reversal is shared; frame replay and
     // scoring are independently expressed here.
