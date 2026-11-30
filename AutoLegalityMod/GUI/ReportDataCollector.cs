@@ -26,7 +26,10 @@ public class ReportDataCollector
     /// Generates a summary of the save file and Pokémon collection.
     /// 生成存档和宝可梦集合的摘要。
     /// </summary>
-    public ReportSummary GenerateSummary(IReadOnlyList<PKM> pkList, SaveFile sav)
+    public ReportSummary GenerateSummary(IReadOnlyList<PKM> pkList, SaveFile sav) =>
+        GenerateSummary(pkList, sav, countLegality: true);
+
+    internal ReportSummary GenerateSummary(IReadOnlyList<PKM> pkList, SaveFile sav, bool countLegality)
     {
         var summary = new ReportSummary
         {
@@ -45,21 +48,12 @@ public class ReportDataCollector
             GeneratedAt = DateTime.Now
         };
 
-        // Count legal/illegal
-        foreach (var pk in pkList)
+        // Standalone callers still receive a complete summary. The combined
+        // exporter counts the same per-entry analysis while collecting details.
+        if (countLegality)
         {
-            try
-            {
-                var la = new LegalityAnalysis(pk);
-                if (la.Valid)
-                    summary.LegalCount++;
-                else
-                    summary.IllegalCount++;
-            }
-            catch
-            {
-                summary.IllegalCount++;
-            }
+            foreach (var pk in pkList)
+                CountLegality(summary, AnalyzeLegality(pk));
         }
 
         // Group by origin game
@@ -84,7 +78,30 @@ public class ReportDataCollector
     /// Collects detailed data for a single Pokémon.
     /// 收集单只宝可梦的详细数据。
     /// </summary>
-    public PokemonReportEntry CollectPokemonData(PKM pk, SaveFile sav, int boxIndex = -1, int slotIndex = -1)
+    public PokemonReportEntry CollectPokemonData(PKM pk, SaveFile sav, int boxIndex = -1, int slotIndex = -1) =>
+        CollectPokemonData(pk, sav, boxIndex, slotIndex, null);
+
+    internal readonly record struct ReportLegalityResult(LegalityAnalysis? Analysis, string? Error)
+    {
+        internal bool IsValid => Analysis?.Valid == true;
+    }
+
+    internal static ReportLegalityResult AnalyzeLegality(PKM pk)
+    {
+        try { return new(new LegalityAnalysis(pk), null); }
+        catch (Exception ex) { return new(null, ex.Message); }
+    }
+
+    internal static void CountLegality(ReportSummary summary, ReportLegalityResult result)
+    {
+        if (result.IsValid)
+            summary.LegalCount++;
+        else
+            summary.IllegalCount++;
+    }
+
+    internal PokemonReportEntry CollectPokemonData(PKM pk, SaveFile sav, int boxIndex, int slotIndex,
+        ReportLegalityResult? precomputedLegality)
     {
         var entry = new PokemonReportEntry
         {
@@ -193,7 +210,10 @@ public class ReportDataCollector
         // Legality
         try
         {
-            var la = new LegalityAnalysis(pk);
+            var legality = precomputedLegality ?? AnalyzeLegality(pk);
+            var la = legality.Analysis;
+            if (la is null)
+                throw new InvalidOperationException(legality.Error ?? "Legality analysis failed.");
             entry.IsLegal = la.Valid;
             entry.LegalityReportSimple = la.Valid ? "✅ 合法 (Legal)" : "❌ 不合法 (Illegal)";
             entry.LegalityReportVerbose = la.Report(BoxReportGenerator.GetLanguageCode(_languageId), verbose: true);

@@ -1,0 +1,37 @@
+name: Box report validation
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoLegalityMod/GUI/BoxReport/**'
+      - 'AutoLegalityMod/GUI/BoxReportDialog*'
+      - 'AutoLegalityMod/GUI/ReportDataCollector.cs'
+      - 'AutoLegalityMod/AutoModPlugins.csproj'
+      - 'AutoLegalityMod/FodyWeavers.xml'
+      - 'AutoModTests/**'
+      - '.github/workflows/box-report-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  document-export:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CHS_CORE_MODE: fallback
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and test report exporters
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~BoxReportGeneratorTests|FullyQualifiedName~ExcelAndDocxTests|FullyQualifiedName~PdfEngineTests|FullyQualifiedName~QuestPdfDiagnosticTests" --logger "console;verbosity=normal" --logger "trx;LogFileName=box-report.trx" --results-directory report-test-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: box-report-tests
+          path: report-test-results
+          if-no-files-found: warn

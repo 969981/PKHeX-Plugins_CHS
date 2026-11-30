@@ -675,8 +675,18 @@ public static class APILegality
                 (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
+            // Ordinary fishing pilot: only exact 6V targets on audited
+            // native slots. Broader competitive-zero dispatch follows separate CI.
+            bool bestGen4Fishing = optimizeConstrainedIVs && dest.Generation == 4 &&
+                !batchedit && !regen.SeedFilters.Any() &&
+                (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
+                enc is EncounterSlot4 fishing && IsNativeGen4SurfDestination(fishing.Version, dest.Version) &&
+                fishing.Species == set.Species && fishing.Form == set.Form &&
+                IsVerifiedGen4FishingSlot(fishing) && IsGen4SurfOptimumRequest(requestedCriteria) &&
+                requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31;
+
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
-                audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
+                audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
 
             for (int attempt = 0; attempt < attempts; attempt++)
             {
@@ -709,7 +719,11 @@ public static class APILegality
                     optimizedGen4 = set.Shiny
                         ? TryGenerateGen4SurfMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
                         : TryGenerateGen4SurfMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
-                if ((bestGen4Static || bestGen4Grass || bestGen4Surf) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
+                if (bestGen4Fishing && attempt == 0)
+                    optimizedGen4 = set.Shiny
+                        ? TryGenerateGen4FishingMethodJKBestShinyIndexed(enc, tr, requestedCriteria, out _, out _, out _)
+                        : TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(enc, tr, requestedCriteria, out _, out _);
+                if ((bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing) && attempt == 0 && Gen4ShinyDispatchAudit.Value is { } before)
                     before($"Gen4 dispatch raw found={optimizedGen4 is not null} trainerGeneration={tr.Generation} pid={optimizedGen4?.PID:X8} iv={optimizedGen4?.IV32:X8}");
                 // Remember the verified correlation before the shared edit
                 // pipeline; the raw object may itself be mutated.
@@ -851,7 +865,7 @@ public static class APILegality
                         optimized4.ID32 != optimizedID || optimized4.ID32 != tr.ID32 ||
                         MethodFinder.Analyze(optimized4).Type != PIDType.Method_1)
                         continue;
-                    if (bestGen4Grass || bestGen4Surf)
+                    if (bestGen4Grass || bestGen4Surf || bestGen4Fishing)
                     {
                         if (enc is not EncounterSlot4 requestedSlot || la.EncounterOriginal is not EncounterSlot4 actualSlot ||
                             actualSlot.Species != requestedSlot.Species || actualSlot.Form != requestedSlot.Form ||
@@ -859,7 +873,7 @@ public static class APILegality
                             actualSlot.Type != requestedSlot.Type || optimized4.MetLevel != optimizedLevel ||
                             actualSlot.LevelMin > optimizedLevel || actualSlot.LevelMax < optimizedLevel)
                             continue;
-                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Surf ? "surf" : "grass")} dispatch accepted valid={la.Valid} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} score={GetConstrainedIVScore(pk, set)}");
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Fishing ? "fishing" : bestGen4Surf ? "surf" : "grass")} dispatch accepted valid={la.Valid} shiny={pk.IsShiny} gender={pk.Gender} sameID={pk.ID32 == optimizedID} score={GetConstrainedIVScore(pk, set)}");
                     }
                     else if (optimized4.Gender != 2 ||
                         enc is not EncounterStatic4 requested4 || la.EncounterOriginal is not EncounterStatic4 actual4 ||
@@ -885,10 +899,10 @@ public static class APILegality
                     // A proven global score ceiling can stop the entire
                     // search, not merely this encounter. Do not use the
                     // encounter-local optimum as a global ceiling.
-                    if ((bestGen4Grass || bestGen4Surf) && optimizedGen4 is not null &&
+                    if ((bestGen4Grass || bestGen4Surf || bestGen4Fishing) && optimizedGen4 is not null &&
                         score == GetConstrainedIVScoreUpperBound(set))
                     {
-                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
+                        Gen4ShinyDispatchAudit.Value?.Invoke($"Gen4 {(bestGen4Fishing ? "fishing" : bestGen4Surf ? "surf" : "grass")} dispatch ceiling={score}");
                         satisfied = LegalizationResult.Regenerated;
                         return pk;
                     }
@@ -2705,36 +2719,83 @@ public static class APILegality
         if ((hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc)) ||
             criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
             return null;
-        CheckSearchBudget();
-        patterns++;
-        var exact = TryGenerateGen4GrassMethodJKExact(enc, trainer, criteria, out int count);
-        searched += count;
-        if (exact is not null)
-            return exact;
-        for (int deficit = 1; deficit <= 31; deficit++)
+        return TryGenerateGen4WildSingleDeficitCore(enc, trainer, criteria, hgss, null, out patterns, out searched);
+    }
+
+    // Fixed grass keeps the native no-level-roll frame, unlike Surf and rods.
+    internal static PK4? TryGenerateGen4GrassMethodJKBestNonshinyTwoDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+            criteria.Shiny != Shiny.Never || !IsGen4SurfOptimumRequest(criteria) ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
+            return null;
+        return TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss, null, out patterns, out searched);
+    }
+
+    // Narrow research path: dual zeroes plus Fighting Hidden Power force
+    // at least three initially perfect IVs to become even. Search that
+    // domain directly in score order, without repeating impossible tiers.
+    internal static PK4? TryGenerateGen4GrassFightingDualZeroThreeDeficit(IEncounterable encounter,
+        ITrainerInfo trainer, EncounterCriteria criteria, out int patterns, out int searched)
+    {
+        patterns = searched = 0;
+        if (encounter is not EncounterSlot4 enc || enc.Type != SlotType4.Grass ||
+            enc.LevelMin != enc.LevelMax || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Species == (ushort)Species.Unown || enc.Form != 0 ||
+            PersonalTable.HGSS[enc.Species].FormCount > 1 || trainer.Generation != 4 ||
+            criteria.Shiny != Shiny.Never || !IsGen4SurfOptimumRequest(criteria) ||
+            criteria.IV_ATK != 0 || criteria.IV_SPE != 0 || criteria.HiddenPowerType != 0 ||
+            criteria.IsSpecifiedLevelRange() && !criteria.IsSatisfiedLevelRange(enc.LevelMin))
+            return null;
+        bool hgss = enc.Version is GameVersion.HG or GameVersion.SS;
+        if (!hgss && enc.Version is not (GameVersion.D or GameVersion.P or GameVersion.Pt))
+            return null;
+        if (hgss ? MethodK.IsLevelRand(enc) : MethodJ.IsLevelRand(enc))
+            return null;
+
+        // Both special stats must be even. Exactly one of HP and Defense
+        // must remain 31 in a three-deficit solution. All deficits are odd.
+        // Increasing their sum visits the globally descending score tiers.
+        const uint target = 31u | (31u << 10) | (31u << 20) | (31u << 25);
+        for (int total = 3; total <= 93; total += 2)
         {
-            sbyte iv = (sbyte)(31 - deficit);
-            for (int stat = 0; stat < 6; stat++)
+            CheckSearchBudget();
+            for (int shift = 0; shift <= 10; shift += 10)
             {
-                if (stat == 1 && criteria.IV_ATK == 0 || stat == 3 && criteria.IV_SPE == 0)
-                    continue;
-                CheckSearchBudget();
-                var request = stat switch
+                for (int a = 1; a <= 31; a += 2)
+                for (int b = 1; b <= 31; b += 2)
                 {
-                    0 => criteria with { IV_HP = iv },
-                    1 => criteria with { IV_ATK = iv },
-                    2 => criteria with { IV_DEF = iv },
-                    3 => criteria with { IV_SPE = iv },
-                    4 => criteria with { IV_SPA = iv },
-                    _ => criteria with { IV_SPD = iv },
-                };
-                patterns++;
-                var pk = TryGenerateGen4GrassMethodJKExact(enc, trainer, request, out count);
-                searched += count;
-                if (pk is not null)
-                    return pk;
+                    int d = total - a - b;
+                    if (d < 1 || d > 31)
+                        continue;
+                    uint iv = target - ((uint)a << shift) - ((uint)b << 20) - ((uint)d << 25);
+                    if (!criteria.IsSatisfiedHiddenPower(iv))
+                        continue;
+                    CheckSearchBudget();
+                    var request = criteria with
+                    {
+                        IV_HP = (sbyte)(iv & 31), IV_DEF = (sbyte)((iv >> 10) & 31),
+                        IV_SPA = (sbyte)((iv >> 20) & 31), IV_SPD = (sbyte)((iv >> 25) & 31),
+                    };
+                    patterns++;
+                    var pk = TryGenerateGen4MethodJKExactCore(enc, trainer, request, hgss, null, out int count);
+                    searched += count;
+                    if (pk is not null)
+                        return pk;
+                }
             }
         }
+        // No three-deficit solution does not exclude four-deficit solutions.
         return null;
     }
 
@@ -3060,6 +3121,35 @@ public static class APILegality
             new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out searched);
     }
 
+    internal static bool IsVerifiedGen4FishingSlot(EncounterSlot4 enc)
+    {
+        if (enc.Form != 0 || enc.FixedBall != Ball.None || enc.IsRerollMinimum31 ||
+            enc.Parent.IsCoronetFeebasArea)
+            return false;
+        if (enc.Version is GameVersion.D or GameVersion.P or GameVersion.Pt)
+        {
+            if (enc.Species == 129 && enc.Location == 1 && enc.SlotNumber == 0 &&
+                (enc.Type == SlotType4.Old_Rod && enc.LevelMin == 4 && enc.LevelMax == 6 ||
+                 enc.Type == SlotType4.Good_Rod && enc.LevelMin == 15 && enc.LevelMax == 20))
+                return true;
+            if (enc.Type != SlotType4.Super_Rod)
+                return false;
+            return enc.Version == GameVersion.Pt
+                ? enc.Species == 129 && enc.Location == 83 && enc.SlotNumber == 0 && enc.LevelMin == 40 && enc.LevelMax == 60
+                : enc.Species == 120 && enc.Location == 7 && enc.SlotNumber == 2 && enc.LevelMin == 20 && enc.LevelMax == 40;
+        }
+        if (enc.Version is not (GameVersion.HG or GameVersion.SS) || enc.Species != 129)
+            return false;
+        return enc.Type switch
+        {
+            SlotType4.Old_Rod => enc.Location == 126 && enc.SlotNumber == 0 && enc.LevelMin == 10 && enc.LevelMax == 10,
+            SlotType4.Good_Rod => enc.Location == 126 && enc.SlotNumber == 0 && enc.LevelMin == 20 && enc.LevelMax == 20,
+            SlotType4.Super_Rod => (enc.Location == 126 && enc.SlotNumber == 0 || enc.Location == 128 && enc.SlotNumber == 2)
+                                  && enc.LevelMin == 40 && enc.LevelMax == 40,
+            _ => false,
+        };
+    }
+
     private static bool IsGen4FishingRangeEligible(EncounterSlot4 enc, ITrainerInfo trainer,
         EncounterCriteria criteria, out bool hgss)
     {
@@ -3147,14 +3237,16 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
-        return TryGenerateGen4RandomLevelSingleDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+        return TryGenerateGen4WildSingleDeficitCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out patterns, out searched);
     }
 
-    private static PK4? TryGenerateGen4RandomLevelSingleDeficitCore(EncounterSlot4 enc,
-        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out int patterns, out int searched)
+    private static PK4? TryGenerateGen4WildSingleDeficitCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
+        out int patterns, out int searched)
     {
         patterns = searched = 0;
-        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
+        CheckSearchBudget();
         patterns++;
         var exact = TryGenerateGen4MethodJKExactCore(enc, trainer, criteria, hgss, levels, out int count);
         searched += count;
@@ -3197,7 +3289,8 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4SurfRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
-        return TryGenerateGen4RandomLevelTwoDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+        return TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out patterns, out searched);
     }
 
     internal static PK4? TryGenerateGen4FishingMethodJKBestNonshinyTwoDeficit(IEncounterable encounter,
@@ -3207,17 +3300,18 @@ public static class APILegality
         if (encounter is not EncounterSlot4 enc || criteria.Shiny != Shiny.Never ||
             !IsGen4SurfOptimumRequest(criteria) || !IsGen4FishingRangeEligible(enc, trainer, criteria, out bool hgss))
             return null;
-        return TryGenerateGen4RandomLevelTwoDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+        return TryGenerateGen4WildTwoDeficitCore(enc, trainer, criteria, hgss,
+            new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax), out patterns, out searched);
     }
 
-    private static PK4? TryGenerateGen4RandomLevelTwoDeficitCore(EncounterSlot4 enc,
-        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, out int patterns, out int searched)
+    private static PK4? TryGenerateGen4WildTwoDeficitCore(EncounterSlot4 enc,
+        ITrainerInfo trainer, EncounterCriteria criteria, bool hgss, Gen4CaptureLevel? levels,
+        out int patterns, out int searched)
     {
-        var best = TryGenerateGen4RandomLevelSingleDeficitCore(enc, trainer, criteria, hgss, out patterns, out searched);
+        var best = TryGenerateGen4WildSingleDeficitCore(enc, trainer, criteria, hgss, levels, out patterns, out searched);
         if (best is not null)
             return best;
 
-        var levels = new Gen4CaptureLevel(enc.LevelMin, enc.LevelMax);
         uint target = (uint)criteria.IV_HP | ((uint)criteria.IV_ATK << 5) |
             ((uint)criteria.IV_DEF << 10) | ((uint)criteria.IV_SPE << 15) |
             ((uint)criteria.IV_SPA << 20) | ((uint)criteria.IV_SPD << 25);

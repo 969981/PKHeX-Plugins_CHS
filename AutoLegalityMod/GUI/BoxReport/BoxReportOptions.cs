@@ -2,19 +2,6 @@ using System;
 
 namespace AutoModPlugins.GUI;
 
-/// <summary>
-/// PDF rendering engine selection.
-/// PDF 渲染引擎选择。
-/// </summary>
-public enum PdfEngine
-{
-    /// <summary>QuestPDF - Modern fluent API PDF engine (default) / QuestPDF - 现代流式 API PDF 引擎（默认）</summary>
-    QuestPDF,
-
-    /// <summary>Legacy compatibility value. PDF export now always uses QuestPDF. / 兼容旧配置的保留值，当前 PDF 导出始终使用 QuestPDF。</summary>
-    PdfSharpCore,
-}
-
 [Flags]
 public enum ReportAdvancedFields
 {
@@ -104,11 +91,6 @@ public class BoxReportOptions
     public bool ExportPDF { get; set; } = true;
 
 
-    /// <summary>Legacy compatibility option retained for older serialized settings. PDF export now always uses QuestPDF. / 为兼容旧设置保留，当前 PDF 导出始终使用 QuestPDF。</summary>
-    public bool NativePDF { get; set; }
-
-    /// <summary>Legacy compatibility option retained for older callers. PDF export now always uses QuestPDF. / 为兼容旧调用方保留，当前 PDF 导出始终使用 QuestPDF。</summary>
-    public PdfEngine PdfEngine { get; set; } = PdfEngine.QuestPDF;
 
     /// <summary>Export as DOCX document / 导出为 DOCX 文档</summary>
     public bool ExportDOCX { get; set; }
