@@ -1902,7 +1902,7 @@ public class BoxReportGeneratorTests
     }
 
     [Fact]
-    public void GenerateReport_Markdown_DuplicatePidDoesNotOverwriteSprite()
+    public void GenerateReport_Markdown_IdenticalDuplicatePidReusesSprite()
     {
         var dir = Directory.CreateTempSubdirectory();
         try
@@ -1920,11 +1920,10 @@ public class BoxReportGeneratorTests
             var markdown = File.ReadAllText(report.GeneratedFiles.Single());
             var assets = Directory.GetDirectories(dir.FullName).Single();
             var first = $"{pk.Species}_{pk.PID:X8}.png";
-            var other = $"{pk.Species}_{pk.PID:X8}_2.png";
             File.Exists(Path.Combine(assets, first)).Should().BeTrue();
-            File.Exists(Path.Combine(assets, other)).Should().BeTrue();
-            markdown.Should().Contain($"/{first}");
-            markdown.Should().Contain($"/{other}");
+            Directory.GetFiles(assets, "*.png").Should().ContainSingle();
+            System.Text.RegularExpressions.Regex.Matches(markdown, System.Text.RegularExpressions.Regex.Escape($"/{first}"))
+                .Count.Should().Be(2);
         }
         finally { dir.Delete(true); }
     }
