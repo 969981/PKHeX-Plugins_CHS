@@ -1,0 +1,72 @@
+name: Box report Markdown historical comparison
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoLegalityMod/GUI/BoxReport/MarkdownAssetCache.cs'
+      - 'AutoModTests/BoxReportGeneratorTests.MarkdownBenchmark.cs'
+      - '.github/workflows/box-report-markdown-comparison.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [1000, 6000, 10000]
+        fixture: [mixed, diverse]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CHS_CORE_MODE: fallback
+      BOX_REPORT_BENCHMARK: '1'
+      BOX_REPORT_COUNT: ${{ matrix.count }}
+      BOX_REPORT_FIXTURE: ${{ matrix.fixture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: f9d80ff2031766529dfdc08c5d6e2151e41c48f0
+          path: baseline
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build both versions with identical benchmark
+        shell: pwsh
+        run: |
+          Copy-Item candidate/AutoModTests/BoxReportGeneratorTests.MarkdownBenchmark.cs baseline/AutoModTests/
+          foreach ($version in @('baseline','candidate')) {
+            dotnet build "$version/AutoModTests/AutoModTests.csproj" -c Release
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Compare Markdown pipeline
+        shell: pwsh
+        run: |
+          $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'
+          New-Item -ItemType Directory -Force $env:BOX_REPORT_RESULTS | Out-Null
+          foreach ($repeat in @(1,2)) {
+            $env:BOX_REPORT_REPEAT = "$repeat"
+            $order = if ($repeat -eq 1) { @('baseline','candidate') } else { @('candidate','baseline') }
+            foreach ($version in $order) {
+              $env:BOX_REPORT_VERSION = $version
+              dotnet test "$version/AutoModTests/AutoModTests.csproj" -c Release --no-build --filter 'FullyQualifiedName~BoxReportGeneratorTests_MarkdownBenchmark.CompareMarkdownAssetPipeline' --logger 'console;verbosity=detailed'
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          $rows = @(Get-ChildItem $env:BOX_REPORT_RESULTS -Filter '*.csv' | ForEach-Object { Import-Csv $_.FullName })
+          if ($rows.Count -ne 4) { throw 'Incomplete matrix' }
+          if (@($rows.content_sha256 | Sort-Object -Unique).Count -ne 1) { throw 'Markdown image or text parity failed' }
+          $rows | Format-Table version,fixture,count,repeat,elapsed_ms,allocated_bytes,references,asset_files,unique_content,asset_bytes
+          $rows | Export-Csv (Join-Path $env:BOX_REPORT_RESULTS 'comparison.csv') -NoTypeInformation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: markdown-comparison-${{ matrix.fixture }}-${{ matrix.count }}
+          path: report-benchmarks
+          if-no-files-found: warn

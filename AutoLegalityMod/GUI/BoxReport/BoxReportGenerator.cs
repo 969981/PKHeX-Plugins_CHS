@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -26,6 +25,7 @@ public partial class BoxReportGenerator
     private string? _assetsFolder;
     // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
     private ReportImageEncodingCache? _sharedReportImages;
+    private MarkdownAssetCache? _markdownAssets;
     // Internal A/B comparison seam; production uses shared encodings by default.
     internal bool DisableSharedImageEncodingForBenchmark { get; set; }
 
@@ -78,10 +78,18 @@ public partial class BoxReportGenerator
             var needsMarkdownAssets = _options.ExportMarkdown &&
                 (_options.IncludeSprite || _options.IncludeRibbons || _options.IncludeBasicInfo);
 
+            // Initialize before data collection: Markdown assets are written while building entries.
+            int imageDocumentCount = (needsMarkdownAssets ? 1 : 0) + (_options.ExportPDF ? 1 : 0) +
+                (_options.ExportDOCX ? 1 : 0) +
+                (_options.ExportExcel && _options.ExcelIncludeImages && _options.IncludeSprite ? 1 : 0);
+            if (imageDocumentCount > 1 && !DisableSharedImageEncodingForBenchmark)
+                _sharedReportImages = new ReportImageEncodingCache();
+
             if (needsMarkdownAssets)
             {
                 _assetsFolder = Path.Combine(_outputFolder, $"{reportStem}_assets");
                 Directory.CreateDirectory(_assetsFolder);
+                _markdownAssets = new MarkdownAssetCache(_assetsFolder, _sharedReportImages);
             }
 
             // Initialize data collector
@@ -113,7 +121,7 @@ public partial class BoxReportGenerator
                         legality = ReportDataCollector.AnalyzeLegality(pk);
                         ReportDataCollector.CountLegality(summary, legality.Value);
                     }
-                    var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources, index);
+                    var entry = BuildEntry(pk, sav, collector, boxIndex, slotIndex, legality, collectionPlan, resources);
                     entries.Add(entry);
                 }
                 catch (Exception ex)
@@ -137,13 +145,6 @@ public partial class BoxReportGenerator
                 completedFormats++;
                 progress?.Report(80 + completedFormats * 20 / Math.Max(1, formatCount));
             }
-
-            // Share compressed PNG bytes only when multiple document formats use images.
-            // PNG/JPEG page exports and Markdown assets remain independent.
-            int imageDocumentCount = (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) +
-                (_options.ExportExcel && _options.ExcelIncludeImages && _options.IncludeSprite ? 1 : 0);
-            if (imageDocumentCount > 1 && !DisableSharedImageEncodingForBenchmark)
-                _sharedReportImages = new ReportImageEncodingCache();
 
             // Generate output files based on options
             if (_options.ExportMarkdown)
@@ -205,6 +206,7 @@ public partial class BoxReportGenerator
         }
         finally
         {
+            _markdownAssets = null;
             _sharedReportImages = null;
             var assets = _assetsFolder;
             _assetsFolder = null;
@@ -253,7 +255,7 @@ public partial class BoxReportGenerator
     /// 为单只宝可梦构建报告条目。
     /// </summary>
     private PokemonReportEntry BuildEntry(PKM pk, SaveFile sav, ReportDataCollector collector, int boxIndex, int slotIndex,
-        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan, ReportResourceCache resources, int inputIndex)
+        ReportDataCollector.ReportLegalityResult? legality, ReportCollectionPlan collectionPlan, ReportResourceCache resources)
     {
         // Use collector for comprehensive data collection
         var entry = collector.CollectPokemonData(pk, sav, boxIndex, slotIndex, legality, collectionPlan);
@@ -268,20 +270,11 @@ public partial class BoxReportGenerator
                 {
                     entry.SpriteImage = sprite;
 
-                    if (_assetsFolder != null)
+                    if (_markdownAssets != null)
                     {
-                        var fileName = $"{pk.Species}_{pk.PID:X8}.png";
-                        var spritePath = Path.Combine(_assetsFolder, fileName);
-                        // PID is not a unique slot identifier. Preserve the original name
-                        // when possible, but never overwrite a previous entry's sprite.
-                        if (File.Exists(spritePath))
-                        {
-                            fileName = $"{pk.Species}_{pk.PID:X8}_{inputIndex + 1}.png";
-                            spritePath = Path.Combine(_assetsFolder, fileName);
-                        }
-                        sprite.Save(spritePath, ImageFormat.Png);
-                        entry.SpritePath = spritePath;
-                        entry.SpriteRelativePath = Path.Combine(Path.GetFileName(_assetsFolder), fileName);
+                        var asset = _markdownAssets.GetOrWrite(sprite, MarkdownAssetKind.Sprite, 0, $"{pk.Species}_{pk.PID:X8}.png");
+                        entry.SpritePath = asset.FullPath;
+                        entry.SpriteRelativePath = asset.RelativePath;
                     }
                 }
             }
@@ -292,17 +285,15 @@ public partial class BoxReportGenerator
         }
 
         // Handle markdown asset generation
-        if (_assetsFolder != null)
+        if (_markdownAssets != null)
         {
             // Save held item icon
             if (entry.HeldItemIcon != null && entry.HeldItemId > 0)
             {
                 try
                 {
-                    var itemPath = Path.Combine(_assetsFolder, $"item_{entry.HeldItemId}.png");
-                    if (!File.Exists(itemPath))
-                        entry.HeldItemIcon.Save(itemPath, ImageFormat.Png);
-                    entry.HeldItemIconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"item_{entry.HeldItemId}.png");
+                    entry.HeldItemIconPath = _markdownAssets.GetOrWrite(entry.HeldItemIcon, MarkdownAssetKind.Item,
+                        entry.HeldItemId, $"item_{entry.HeldItemId}.png").RelativePath;
                 }
                 catch (Exception ex)
                 {
@@ -319,10 +310,8 @@ public partial class BoxReportGenerator
                     {
                         try
                         {
-                            var ribbonPath = Path.Combine(_assetsFolder, $"ribbon_{ribbon.Index}.png");
-                            if (!File.Exists(ribbonPath))
-                                ribbon.Icon.Save(ribbonPath, ImageFormat.Png);
-                            ribbon.IconPath = Path.Combine(Path.GetFileName(_assetsFolder), $"ribbon_{ribbon.Index}.png");
+                            ribbon.IconPath = _markdownAssets.GetOrWrite(ribbon.Icon, MarkdownAssetKind.Ribbon,
+                                (int)ribbon.Index, $"ribbon_{ribbon.Index}.png").RelativePath;
                         }
                         catch (Exception ex)
                         {
