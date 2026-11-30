@@ -394,9 +394,9 @@ public partial class BoxReportGenerator
     {
         var text = ReportText;
         var parts = new List<string>();
-        if (entry.Scale > 0)
+        if ((entry.HasScale || entry.Scale > 0))
             parts.Add($"{text.Scale}: {entry.Scale}");
-        else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+        else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
             parts.Add($"{text.HeightWeight}: {entry.HeightScalar}/{entry.WeightScalar}");
 
         if (parts.Count > 0)
@@ -411,7 +411,7 @@ public partial class BoxReportGenerator
         }
 
         var otherParts = new List<string>();
-        if (entry.DynamaxLevel > 0)
+        if ((entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax))
         {
             otherParts.Add($"{text.DynamaxLevel}: {entry.DynamaxLevel}");
             if (entry.CanGigantamax) otherParts.Add(text.Gigantamax);

@@ -203,16 +203,16 @@ public partial class BoxReportGenerator
         // Game-specific info
         if (_options.IncludeGameSpecific)
         {
-            var hasGameSpecific = entry.TeraTypeCurrent > 0 || entry.DynamaxLevel > 0 || entry.IsAlpha || entry.Scale > 0 || entry.HeightScalar > 0 || entry.WeightScalar > 0;
+            var hasGameSpecific = !string.IsNullOrEmpty(entry.TeraTypeCurrentName) || (entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax) || entry.IsAlpha || (entry.HasScale || entry.Scale > 0) || entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0;
             if (hasGameSpecific)
             {
                 writer.WriteLine();
                 writer.WriteLine($"### {text.GameSpecific}");
 
                 // Size/Scale info
-                if (entry.Scale > 0)
+                if ((entry.HasScale || entry.Scale > 0))
                     writer.WriteLine($"- **{text.Scale}**: {entry.Scale}");
-                else if (entry.HeightScalar > 0 || entry.WeightScalar > 0)
+                else if (entry.HasHeightWeight || entry.HeightScalar > 0 || entry.WeightScalar > 0)
                     writer.WriteLine($"- **{text.HeightWeight}**: {entry.HeightScalar} / {entry.WeightScalar}");
 
                 // Tera Type (SV)
@@ -225,7 +225,7 @@ public partial class BoxReportGenerator
                 }
 
                 // Dynamax (SwSh)
-                if (entry.DynamaxLevel > 0)
+                if ((entry.HasDynamaxLevel || entry.DynamaxLevel > 0 || entry.CanGigantamax))
                 {
                     writer.WriteLine($"- **{text.DynamaxLevel}**: {entry.DynamaxLevel}");
                     if (entry.CanGigantamax)

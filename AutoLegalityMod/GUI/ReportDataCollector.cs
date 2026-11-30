@@ -37,7 +37,7 @@ public class ReportDataCollector
     {
         var summary = new ReportSummary
         {
-            TrainerName = sav.OT,
+            TrainerName = NormalizeReportText(sav.OT),
             TrainerGender = sav.Gender switch { 0 => "♂", 1 => "♀", _ => "-" },
             TID16 = sav.TID16,
             SID16 = sav.SID16,
@@ -114,7 +114,7 @@ public class ReportDataCollector
             Form = pk.Form,
             SpeciesName = SpeciesName.GetSpeciesName(pk.Species, _languageId),
             FormName = GetFormName(pk),
-            Nickname = pk.Nickname,
+            Nickname = NormalizeReportText(pk.Nickname),
             Level = pk.CurrentLevel,
             IsShiny = pk.IsShiny,
             IsEgg = pk.IsEgg,
@@ -124,7 +124,7 @@ public class ReportDataCollector
             // Location info
             BoxIndex = boxIndex,
             SlotIndex = slotIndex,
-            BoxName = boxIndex >= 0 && sav is IBoxDetailNameRead boxNames ? boxNames.GetBoxName(boxIndex) : "",
+            BoxName = boxIndex >= 0 && sav is IBoxDetailNameRead boxNames ? NormalizeReportText(boxNames.GetBoxName(boxIndex)) : "",
 
             // Basic stats
             Nature = _strings.natures[(int)pk.Nature],
@@ -156,7 +156,7 @@ public class ReportDataCollector
             EVs = $"{pk.EV_HP}/{pk.EV_ATK}/{pk.EV_DEF}/{pk.EV_SPA}/{pk.EV_SPD}/{pk.EV_SPE}",
 
             // OT Info
-            OT = pk.OriginalTrainerName,
+            OT = NormalizeReportText(pk.OriginalTrainerName),
             TID = pk.TID16,
             SID = pk.SID16,
             OriginalTrainerGender = pk.OriginalTrainerGender switch { 0 => "♂", 1 => "♀", _ => "-" },
@@ -251,6 +251,33 @@ public class ReportDataCollector
         return entry;
     }
 
+    // Legacy string terminators and malformed UTF-16 are not printable report text.
+    // Preserve all valid Unicode scalars, including supplementary characters.
+    internal static string NormalizeReportText(string value)
+    {
+        System.Text.StringBuilder? result = null;
+        for (int i = 0; i < value.Length;)
+        {
+            int length = char.IsHighSurrogate(value[i]) && i + 1 < value.Length &&
+                char.IsLowSurrogate(value[i + 1]) ? 2 : 1;
+            int scalar = length == 2 ? char.ConvertToUtf32(value, i) : value[i];
+            bool invalid = (length == 1 && char.IsSurrogate(value[i])) ||
+                (scalar < 32 && scalar is not (9 or 10 or 13)) ||
+                scalar is >= 0xFDD0 and <= 0xFDEF ||
+                (scalar & 0xFFFF) is 0xFFFE or 0xFFFF;
+            if (invalid)
+            {
+                result ??= new System.Text.StringBuilder(value.Length).Append(value, 0, i);
+            }
+            else if (result != null)
+            {
+                result.Append(value, i, length);
+            }
+            i += length;
+        }
+        return result?.ToString() ?? value;
+    }
+
     private string GetCharacteristicText(PKM pk)
     {
         var index = pk.Characteristic;
@@ -273,11 +300,11 @@ public class ReportDataCollector
             }
 
             // Tera type icons (SV)
-            if (needs.TeraIcons && entry.TeraTypeOriginal > 0)
+            if (needs.TeraIcons && entry.HasTeraType && entry.TeraTypeOriginal <= TeraTypeUtil.MaxType)
             {
                 entry.TeraTypeOriginalIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeOriginal);
             }
-            if (needs.TeraIcons && entry.TeraTypeCurrent > 0)
+            if (needs.TeraIcons && entry.HasTeraType && entry.TeraTypeCurrent <= TeraTypeUtil.MaxType)
             {
                 entry.TeraTypeCurrentIcon = GetIcon(ReportIconKind.Type, entry.TeraTypeCurrent);
             }
@@ -364,11 +391,19 @@ public class ReportDataCollector
         entry.BST = pi.HP + pi.ATK + pi.DEF + pi.SPA + pi.SPD + pi.SPE;
 
         // Types
-        entry.Type1 = pi.Type1;
-        entry.Type2 = pi.Type2;
-        entry.Type1Name = _strings.types[pi.Type1];
-        entry.Type2Name = pi.Type1 != pi.Type2 ? _strings.types[pi.Type2] : "";
+        // GB personal tables store cartridge type IDs (Electric = 23),
+        // while the localized strings and icon resources use modern IDs (Electric = 12).
+        entry.Type1 = NormalizePersonalType(pi.Type1, pk.Format);
+        entry.Type2 = NormalizePersonalType(pi.Type2, pk.Format);
+        entry.Type1Name = GetReportTypeName(entry.Type1);
+        entry.Type2Name = entry.Type1 != entry.Type2 ? GetReportTypeName(entry.Type2) : "";
     }
+
+    internal static byte NormalizePersonalType(byte type, byte format) =>
+        (byte)((MoveType)type).GetMoveTypeGeneration(format);
+
+    private string GetReportTypeName(int type) =>
+        (uint)type < _strings.types.Length ? _strings.types[type] : $"Type {type}";
 
     private void CollectActualStats(PKM pk, PokemonReportEntry entry)
     {
@@ -385,21 +420,30 @@ public class ReportDataCollector
         };
     }
 
+    private string GetTeraTypeName(byte type)
+    {
+        int index = type == TeraTypeUtil.Stellar ? TeraTypeUtil.StellarTypeDisplayStringIndex : type;
+        return index < _strings.types.Length && (type <= TeraTypeUtil.MaxType || type == TeraTypeUtil.Stellar)
+            ? _strings.types[index] : $"Type {type}";
+    }
+
     private void CollectGameSpecificData(PKM pk, PokemonReportEntry entry)
     {
         // Tera Type (Scarlet/Violet)
         if (pk is ITeraType tera)
         {
+            entry.HasTeraType = true;
             entry.TeraTypeOriginal = (byte)tera.TeraTypeOriginal;
             entry.TeraTypeCurrent = (byte)tera.TeraType;
-            entry.TeraTypeOriginalName = _strings.types[(int)tera.TeraTypeOriginal];
-            entry.TeraTypeCurrentName = _strings.types[(int)tera.TeraType];
+            entry.TeraTypeOriginalName = GetTeraTypeName(entry.TeraTypeOriginal);
+            entry.TeraTypeCurrentName = GetTeraTypeName(entry.TeraTypeCurrent);
             entry.HasTeraTypeOverride = tera.TeraTypeOriginal != tera.TeraType;
         }
 
         // Dynamax (Sword/Shield)
         if (pk is IDynamaxLevel dmax)
         {
+            entry.HasDynamaxLevel = true;
             entry.DynamaxLevel = dmax.DynamaxLevel;
         }
         if (pk is IGigantamax gmax)
@@ -416,10 +460,12 @@ public class ReportDataCollector
         // Scale (SV)
         if (pk is IScaledSize3 scaled3)
         {
+            entry.HasScale = true;
             entry.Scale = scaled3.Scale;
         }
-        else if (pk is IScaledSize scaled)
+        if (pk is IScaledSize scaled)
         {
+            entry.HasHeightWeight = true;
             entry.HeightScalar = scaled.HeightScalar;
             entry.WeightScalar = scaled.WeightScalar;
         }
@@ -520,9 +566,13 @@ public class ReportDataCollector
     /// </summary>
     private string GetAbilityDisplayName(PKM pk)
     {
-        var abilityName = pk.Ability < _strings.abilitylist.Length
-            ? _strings.abilitylist[pk.Ability]
-            : $"Ability {pk.Ability}";
+        // Gen1/2 have no ability field; upstream exposes -1 as the sentinel.
+        var ability = pk.Ability;
+        if (ability < 0)
+            return "";
+        var abilityName = (uint)ability < _strings.abilitylist.Length
+            ? _strings.abilitylist[ability]
+            : $"Ability {ability}";
         var slot = GetAbilitySlotLabel(pk.AbilityNumber);
         return $"{abilityName}{slot}";
     }
