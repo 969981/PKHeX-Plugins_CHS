@@ -359,6 +359,8 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             !source.IsShiny, source.Nature, source.Gender, 32, out int invalidPatterns, out _));
         Assert.Equal(0, invalidPatterns);
         output.WriteLine($"CT-015 nearest Gen3 fixture={name} exact={exactCount} adjusted={adjusted} total={closestTargets.Count}");
+        AssertWildShinyOptimum(source, method, name);
+
 
         output.WriteLine($"CT-006 wild fixture={name} method={method} accepted={accepted}/8 rejected={rejected} directEligible={directEligible} maxStates={maxStates} elapsedMs={watch.Elapsed.TotalMilliseconds:F3}");
     }
@@ -452,8 +454,114 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
             }
             Assert.Equal(before, source.Data.ToArray());
+            if (i == 0)
+                AssertWildShinyOptimum(source, PIDType.Method_1, version.ToString());
         }
         output.WriteLine($"CT-014 native Gen4 grass version={version} accepted={accepted}/{cases}");
+    }
+
+    // Reference full PID-domain scan without the production cache or
+    // bucket index. Core lattice reversal is shared; frame replay and
+    // scoring are independently expressed here.
+    private void AssertWildShinyOptimum(PKM source, PIDType method, string label)
+    {
+        var original = new LegalityAnalysis(source);
+        var before = source.Data.ToArray();
+        var nature = source.IsShiny ? (Nature)(((int)source.Nature + 1) % 25) : source.Nature;
+        int gender = source.Gender;
+        uint iv = (source is PK3 p3 ? p3.IV32 : ((PK4)source).IV32);
+        int Score(uint value)
+        {
+            int distance = 0, sum = 0;
+            for (int stat = 0; stat < 6; stat++)
+            {
+                int oldIV = (int)((iv >> (stat * 5)) & 31);
+                int newIV = (int)((value >> (stat * 5)) & 31);
+                if (oldIV == 0 && newIV != 0)
+                    return int.MaxValue;
+                distance += Math.Abs(oldIV - newIV);
+                sum += newIV;
+            }
+            return distance * 256 + 186 - sum;
+        }
+        int best = int.MaxValue;
+        uint xor = (uint)(source.TID16 ^ source.SID16);
+        Span<uint> seeds = stackalloc uint[32];
+        for (uint low = 0; low <= ushort.MaxValue; low++)
+        {
+            if ((low & 1) != (source.PID & 1))
+                continue;
+            for (uint shiny = 0; shiny < 8; shiny++)
+            {
+                uint high = low ^ xor ^ shiny;
+                uint pid = (high << 16) | low;
+                if (pid % 25 != (uint)nature || EntityGender.GetFromPID(source.Species, pid) != gender)
+                    continue;
+                int count = method == PIDType.Method_3
+                    ? LCRNGReversalSkip.GetSeeds(seeds, low << 16, high << 16)
+                    : LCRNGReversal.GetSeeds(seeds, low << 16, high << 16);
+                foreach (uint origin in seeds[..count])
+                {
+                    uint first = method is PIDType.Method_2 or PIDType.Method_3
+                        ? LCRNG.Next(LCRNG.Next(LCRNG.Next(LCRNG.Next(origin))))
+                        : LCRNG.Next(LCRNG.Next(LCRNG.Next(origin)));
+                    uint second = method == PIDType.Method_4 ? LCRNG.Next(LCRNG.Next(first)) : LCRNG.Next(first);
+                    uint value = ((first >> 16) & 0x7FFF) | (((second >> 16) & 0x7FFF) << 15);
+                    int score = Score(value);
+                    if (score >= best)
+                        continue;
+                    if (original.EncounterOriginal is EncounterSlot4 grass)
+                    {
+                        bool hgss = grass.Version is GameVersion.HG or GameVersion.SS;
+                        if (!(hgss ? MethodK.GetSeed(grass, origin) : MethodJ.GetSeed(grass, origin)).IsValid)
+                            continue;
+                    }
+                    var probe = source.Clone();
+                    probe.PID = pid;
+                    if (probe is PK3 pk3)
+                        pk3.IV32 = (iv & 0xC0000000u) | value;
+                    else if (probe is PK4 pk4)
+                        pk4.IV32 = (iv & 0xC0000000u) | value;
+                    probe.ResetPartyStats();
+                    probe.RefreshChecksum();
+                    if (!probe.IsShiny || probe.Nature != nature || probe.Gender != gender ||
+                        probe.Ability != source.Ability || probe.Form != source.Form ||
+                        MethodFinder.Analyze(probe).Type != method)
+                        continue;
+                    var analysis = new LegalityAnalysis(probe);
+                    if (analysis.Valid && Equals(analysis.EncounterOriginal, original.EncounterOriginal))
+                        best = score;
+                }
+            }
+        }
+        APILegality.ResetHistoricalIVIndex();
+        var result = APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out int keys, out int states);
+        Assert.Equal(1 << 19, keys);
+        Assert.Equal(best != int.MaxValue, result is not null);
+        if (result is not null)
+        {
+            uint actual = result is PK3 p ? p.IV32 : ((PK4)result).IV32;
+            Assert.Equal(best, Score(actual));
+            Assert.Equal(source.ID32, result.ID32);
+            Assert.Equal(source.MetLevel, result.MetLevel);
+            Assert.Equal(source.CurrentLevel, result.CurrentLevel);
+            Assert.Equal(source.Ability, result.Ability);
+            Assert.Equal(source.Form, result.Form);
+            Assert.True(result.IsShiny);
+            Assert.Equal(nature, result.Nature);
+            Assert.Equal(gender, (int)result.Gender);
+            var final = new LegalityAnalysis(result);
+            Assert.True(final.Valid, final.Report());
+            Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
+        }
+        var warm = APILegality.TryChangeNativeWildShinyClosestIV(source, nature, gender, out int warmKeys, out int warmStates);
+        Assert.Equal(0, warmKeys);
+        Assert.Equal(states, warmStates);
+        Assert.Equal(result is null, warm is null);
+        if (result is not null)
+            Assert.Equal(result.Data.ToArray(), warm!.Data.ToArray());
+        Assert.Equal(before, source.Data.ToArray());
+        output.WriteLine($"CT-015DE wild optimum label={label} method={method} found={result is not null} score={best} coldKeys={keys} warmKeys={warmKeys} states={states}");
     }
 
     // Independent exhaustive 16-bit lower-half oracle. It does not call the
