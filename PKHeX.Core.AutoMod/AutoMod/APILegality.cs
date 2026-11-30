@@ -675,15 +675,16 @@ public static class APILegality
                 (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
                  ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
-            // Ordinary fishing pilot: only exact 6V targets on audited
-            // native slots. Broader competitive-zero dispatch follows separate CI.
+            // Ordinary fishing pilot: audited native slots, preserve hard
+            // competitive zeroes only under the explicit opt-in strategy.
             bool bestGen4Fishing = optimizeConstrainedIVs && dest.Generation == 4 &&
                 !batchedit && !regen.SeedFilters.Any() &&
                 (set.Shiny ? regen.Extra.ShinyType == Shiny.Always : regen.Extra.ShinyType == Shiny.Never) &&
                 enc is EncounterSlot4 fishing && IsNativeGen4SurfDestination(fishing.Version, dest.Version) &&
                 fishing.Species == set.Species && fishing.Form == set.Form &&
                 IsVerifiedGen4FishingSlot(fishing) && IsGen4SurfOptimumRequest(requestedCriteria) &&
-                requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31;
+                (requestedCriteria.IV_ATK == 31 && requestedCriteria.IV_SPE == 31 ||
+                 ConstrainedIVStrategy == CorrelationConstrainedIVStrategy.PreferHighestLegalIVsPreserveCompetitiveZeroes);
 
             if (Gen4ShinyDispatchAudit.Value is { } audit && enc is EncounterStatic4 or EncounterSlot4)
                 audit($"Gen4 dispatch eligibility={bestGen4Static || bestGen4Grass || bestGen4Surf || bestGen4Fishing} batch={batchedit} optimize={optimizeConstrainedIVs} shiny={set.Shiny} criteria={requestedCriteria} encounter={enc}");
