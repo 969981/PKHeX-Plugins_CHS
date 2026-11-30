@@ -181,8 +181,10 @@ public class BoxReportGeneratorTests_ExcelRowBoundary
         finally { dir.Delete(true); }
     }
 
-    [Fact]
-    public void StreamingSplit_ImagesShareMediaAcrossWorksheets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StreamingSplit_ImagesShareMediaAcrossWorksheets(bool memory)
     {
         TestUtil.InitializePKHeXEnvironment();
         var dir = Directory.CreateTempSubdirectory();
@@ -197,6 +199,7 @@ public class BoxReportGeneratorTests_ExcelRowBoundary
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 ExcelWorksheetRowLimit = 3, ReportImagePayloadBudget = 0,
+                UseMemoryExcelDrawingIndexForBenchmark = memory,
             };
             var pk = new PK9 { Species = 25, Version = GameVersion.SL };
             pk.CurrentLevel = 50;
