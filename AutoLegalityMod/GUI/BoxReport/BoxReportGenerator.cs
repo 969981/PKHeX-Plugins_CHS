@@ -24,6 +24,8 @@ public partial class BoxReportGenerator
     private readonly int _languageId;
     private readonly List<string> _warnings = [];
     private string? _assetsFolder;
+    // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
+    private ReportImageEncodingCache? _sharedReportImages;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BoxReportGenerator"/> class.
@@ -134,6 +136,13 @@ public partial class BoxReportGenerator
                 progress?.Report(80 + completedFormats * 20 / Math.Max(1, formatCount));
             }
 
+            // Share compressed PNG bytes only when multiple document formats use images.
+            // PNG/JPEG page exports and Markdown assets remain independent.
+            int imageDocumentCount = (_options.ExportPDF ? 1 : 0) + (_options.ExportDOCX ? 1 : 0) +
+                (_options.ExportExcel && _options.ExcelIncludeImages && _options.IncludeSprite ? 1 : 0);
+            if (imageDocumentCount > 1)
+                _sharedReportImages = new ReportImageEncodingCache();
+
             // Generate output files based on options
             if (_options.ExportMarkdown)
             {
@@ -189,10 +198,12 @@ public partial class BoxReportGenerator
 
             progress?.Report(100);
             result.Warnings.AddRange(_warnings);
+            result.SharedImageEncodingCount = _sharedReportImages?.EncodingCount;
             return result;
         }
         finally
         {
+            _sharedReportImages = null;
             var assets = _assetsFolder;
             _assetsFolder = null;
             if (!markdownPublished && assets != null)

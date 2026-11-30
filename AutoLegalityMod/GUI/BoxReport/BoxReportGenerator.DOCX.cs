@@ -18,7 +18,7 @@ public partial class BoxReportGenerator
         var text = ReportText;
         // Collect only images actually referenced by document.xml.
         var images = new Dictionary<string, DocxImagePlacement>();
-        var imageCache = new ReportImageCache();
+        var imageCache = new ReportImageCache(_sharedReportImages);
 
         for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++)
         {

@@ -49,7 +49,7 @@ public partial class BoxReportGenerator
             throw new InvalidOperationException(QuestPdfHelper.UnavailableReason ?? "QuestPDF unavailable");
         var text = ReportText;
         var fontFamilies = QuestPdfHelper.GetFontFamilies(_languageId);
-        var images = new QuestPdfImageCache();
+        var images = new QuestPdfImageCache(_sharedReportImages);
         if (mode == QuestPdfLayoutMode.Automatic)
             mode = SelectQuestPdfLayout(entries.Count);
 
