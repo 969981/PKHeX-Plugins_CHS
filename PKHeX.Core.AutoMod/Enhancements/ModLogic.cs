@@ -2807,6 +2807,10 @@ public static class ModLogic
         if (independent is not null)
             return independent;
 
+        var giftAbilityRepair = MatchedGiftAbilityRepair.TryRepair(candidate, la);
+        if (giftAbilityRepair is not null)
+            return giftAbilityRepair;
+
         var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
         if (abilityRepair is not null)
             return abilityRepair;
