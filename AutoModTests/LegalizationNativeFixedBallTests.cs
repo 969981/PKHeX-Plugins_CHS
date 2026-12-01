@@ -325,7 +325,7 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
     [InlineData(GameVersion.GP, (int)RepairDiagnosticField.OriginVersion, 2)]
     [InlineData(GameVersion.Pt, (int)RepairDiagnosticField.OriginVersion, 3)]
     [InlineData(GameVersion.SL, (int)RepairDiagnosticField.OriginVersion, 2)]
-    [InlineData(GameVersion.E, (int)RepairDiagnosticField.MetLocation, -1)]
+    [InlineData(GameVersion.E, (int)RepairDiagnosticField.MetLocation, 200)]
     public void AuditAmbiguousCandidateReport(GameVersion game, int fieldId, int expectedCount)
     {
         var field = (RepairDiagnosticField)fieldId;
@@ -368,6 +368,15 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.All(report.Candidates, x => Assert.False(string.IsNullOrEmpty(x.EncounterType)));
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         Assert.Equal("NotEligible", RepairAmbiguityDiagnostic.Inspect(original, field).Status);
+        // The known fixture value simulates an explicit external choice.
+        // It is never inferred from the compatible candidate order.
+        var chosen = RepairAmbiguityDiagnostic.TryCreateSelected(input, field, originalValue);
+        Assert.NotNull(chosen);
+        Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
+        Assert.NotSame(input, chosen);
+        Assert.Null(RepairAmbiguityDiagnostic.TryCreateSelected(input, field, -1));
+        Assert.Null(RepairAmbiguityDiagnostic.TryCreateSelected(original, field, originalValue));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"AMBIGUITY_AUDIT {game} {field} status={report.Status} attempted={report.Attempted} candidates={report.Candidates.Length}");
     }
 }
