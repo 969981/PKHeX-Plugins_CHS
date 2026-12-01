@@ -2811,6 +2811,10 @@ public static class ModLogic
         if (giftAbilityRepair is not null)
             return giftAbilityRepair;
 
+        var correlatedAbility = NativeCorrelatedAbilityRepair.TryRepair(candidate, la);
+        if (correlatedAbility is not null)
+            return correlatedAbility;
+
         var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
         if (abilityRepair is not null)
             return abilityRepair;
