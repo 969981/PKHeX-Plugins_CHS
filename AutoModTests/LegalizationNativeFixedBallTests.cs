@@ -384,6 +384,12 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.NotEqual(RepairPath.Regeneration, localPath);
         Assert.Same(input, localOnly);
         Assert.Equal(RepairPath.Unrepaired, localPath);
+        var batch = new List<PKM> { input, original };
+        Assert.Equal(0, sav.LegalizeAll(batch, RepairRegenerationPolicy.LocalOnly));
+        Assert.Same(input, batch[0]);
+        Assert.Same(original, batch[1]);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+
         var chosen = RepairAmbiguityDiagnostic.TryCreateSelected(input, field, originalValue);
         Assert.NotNull(chosen);
         Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
