@@ -51,10 +51,23 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         var set = new RegenTemplate(new ShowdownSet(species), sav.Generation) { Level = 100 };
         var generated = sav.GetLegalFromSet(set);
         var baseline = generated.Created;
+        string fixtureMethod = "ALM";
         var initial = new LegalityAnalysis(baseline);
+        if (generated.Status != LegalizationResult.Regenerated || !initial.Valid || baseline.Species != set.Species)
+        {
+            // Do not require the generator under test to provide every fixture.
+            // Independently convert actual Core encounters for missing controls.
+            var native = TryCreateCoreFixture(sav, set.Species);
+            if (native != null)
+            {
+                baseline = native;
+                initial = new LegalityAnalysis(baseline);
+                fixtureMethod = "CoreEncounter";
+            }
+        }
         var records = new List<RepairRow>();
         var expectedSpecies = set.Species;
-        bool fixtureValid = generated.Status == LegalizationResult.Regenerated && initial.Valid &&
+        bool fixtureValid = (fixtureMethod == "CoreEncounter" || generated.Status == LegalizationResult.Regenerated) && initial.Valid &&
                             baseline.Species == expectedSpecies && !baseline.IsEgg;
         if (!fixtureValid)
         {
@@ -154,9 +167,32 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()))
             unsafeCases.Add("fixture was mutated");
         Publish(game, new(game.ToString(), species, generated.Status.ToString(), true,
-            initial.Report(), Convert.ToBase64String(baselineBytes), records));
+            initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod));
         Assert.Contains(records, x => x.Status == "AlreadyLegal");
         Assert.Empty(unsafeCases);
+    }
+
+    private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
+    {
+        var template = EntityBlank.GetBlank(sav);
+        template.Version = sav.Version;
+        template.Species = species;
+        template.Form = 0;
+        template.SetGender(template.GetSaneGender());
+        var timer = Stopwatch.StartNew();
+        var encounters = EncounterMovesetGenerator.GenerateEncounters(template, sav,
+            ReadOnlyMemory<ushort>.Empty, sav.Version);
+        foreach (var enc in encounters.Take(128))
+        {
+            if (timer.Elapsed.TotalSeconds >= 30) break;
+            if (enc.Species != species || enc.Form != 0) continue;
+            var raw = enc.ConvertToPKM(sav, EncounterCriteria.Unrestricted with { Shiny = Shiny.Never });
+            var candidate = EntityConverter.ConvertToType(raw, template.GetType(), out _);
+            if (candidate is null || candidate.IsEgg || candidate.Species != species) continue;
+            candidate.RefreshChecksum();
+            if (new LegalityAnalysis(candidate).Valid) return candidate;
+        }
+        return null;
     }
 
     private static string[] Changes(PKM original, PKM result)
@@ -203,7 +239,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
     }
 
     private sealed record RepairRun(string Game, string Species, string FixtureStatus, bool FixtureValid,
-        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows);
+        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM");
     private sealed record RepairRow(string Fault, string Status, long ElapsedMs, string Before,
         string? After, string[] Changes, bool SourceUnchanged, string? InputBytes);
 }

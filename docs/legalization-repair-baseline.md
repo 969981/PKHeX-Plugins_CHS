@@ -17,3 +17,7 @@
 分类：AlreadyLegal、NotInvalid（故障并未导致非法，不计入修复率分母）、Repaired、Unrepaired、Exception、ControlChanged、InvalidReplacement。不能将 Unrepaired 自动解释为不存在合法解，也不能仅据耗时认定 Timeout。后续将增加结构化诊断及确定性固定样本回放。fixture 生成失败独立记录，不能从分母静默删除。CI 成功表示安全断言通过，不代表所有非法个体均已修复。
 
 后续优先：复验来源回写、严格版本过滤和超时丢弃合法候选；再对照最小修复和分阶段修复，保持默认 Showdown 导入语义不变。禁止伪造 HOME tracker。
+
+## 第一轮实测（46553910012）
+
+source/fallback 各自 8/13 个合法对照、37/60 修复成功、23 未修复、14 未造成非法、8 合法对照未变。两环境分类一致。失败集中于 EV 6、遭遇地点 6、遭遇等级 4、结束符 4、特性 3。X/US/GP/PLA 生成对照失败（空招式），B 对照遭遇匹配失败。本轮增加独立 Core 遭遇转换作为对照生成回退，记录 FixtureMethod；不改变实际修复算法。新对照不可直接与旧对照计算配对提升。
