@@ -533,7 +533,10 @@ public static class APILegality
     /// <param name="trainerOverride">可选的来源训练家覆盖，用于需要显式地区/来源数据的兼容转移生成。</param>
     /// <param name="rejectFixedTrainer">是否跳过固定 NPC/礼物训练家遭遇；用于要求当前存档自 ID 的普通 Living Dex 生成。</param>
     /// <returns>生成并处理后的 <see cref="PKM"/>（若失败则可能返回原模板或最后一次尝试的结果）。</returns>
-    public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null, ITrainerInfo? trainerOverride = null, bool rejectFixedTrainer = false)
+    public static PKM GetLegalFromTemplate(this ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc = null, ITrainerInfo? trainerOverride = null, bool rejectFixedTrainer = false) =>
+        GetLegalFromTemplateCore(dest, template, set, out satisfied, ogenc, trainerOverride, rejectFixedTrainer, null);
+
+    private static PKM GetLegalFromTemplateCore(ITrainerInfo dest, PKM template, IBattleTemplate set, out LegalizationResult satisfied, IEncounterable? ogenc, ITrainerInfo? trainerOverride, bool rejectFixedTrainer, RepairCandidateCheckpoint? checkpoint)
     {
         var gen5Trace = dest.Generation == 5 ? Gen5WildDispatchAudit.Value : null;
         gen5Trace?.Invoke("Gen5 entry");
@@ -921,6 +924,7 @@ public static class APILegality
                     {
                         bestLegal = pk;
                         bestLegalScore = score;
+                        checkpoint?.Capture(pk);
                     }
                     continue;
                 }
@@ -992,6 +996,7 @@ public static class APILegality
                     {
                         bestLegal = pk;
                         bestLegalScore = score;
+                        checkpoint?.Capture(pk);
                     }
                     // A proven global score ceiling can stop the entire
                     // search, not merely this encounter. Do not use the
@@ -5672,13 +5677,20 @@ public static class APILegality
         GetLegalFromTemplateTimeout(dest, template, set, CancellationToken.None, enc);
 
     /// <summary>Cooperative cancellation and a shared deadline for normal and egg generation.</summary>
-    public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc = null)
+    public static AsyncLegalizationResult GetLegalFromTemplateTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc = null) =>
+        GetLegalFromTemplateTimeoutCore(dest, template, set, cancellationToken, enc, false);
+
+    internal static AsyncLegalizationResult GetLegalFromTemplateRepairTimeout(this ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc = null) =>
+        GetLegalFromTemplateTimeoutCore(dest, template, set, cancellationToken, enc, true);
+
+    private static AsyncLegalizationResult GetLegalFromTemplateTimeoutCore(ITrainerInfo dest, PKM template, IBattleTemplate set, CancellationToken cancellationToken, IEncounterable? enc, bool retainAccepted)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var previousSettings = ActiveSettings.Value;
         ActiveSettings.Value = previousSettings ?? CaptureSettings();
         var timer = Stopwatch.StartNew();
         using var budget = EnterSearchBudget(Timeout, cancellationToken);
+        RepairCandidateCheckpoint? checkpoint = retainAccepted ? new(template) : null;
         AsyncLegalizationResult Complete(PKM candidate, LegalizationResult status, string stage, string code, string message) =>
             new(candidate, status)
             {
@@ -5702,16 +5714,30 @@ public static class APILegality
             if (isEggRequest)
                 res = dest.GenerateEgg((RegenTemplate)set, out status);
             else
-                res = dest.GetLegalFromTemplate(template, set, out status, enc);
+                res = GetLegalFromTemplateCore(dest, template, set, out status, enc, null, false, checkpoint);
 
             if (InvocationExpired() || status == LegalizationResult.Timeout)
+            {
+                // Never infer acceptance from the returned timeout template. Only the
+                // generator's explicit success or its validated score checkpoint qualifies.
+                if (!isEggRequest && checkpoint is not null)
+                {
+                    if (status == LegalizationResult.Regenerated)
+                        checkpoint.Capture(res);
+                    if (checkpoint.TryGet(cancellationToken) is { } accepted)
+                        return Complete(accepted, LegalizationResult.Regenerated, "", "", "");
+                }
                 return Complete(res, LegalizationResult.Timeout, "Search", "DeadlineExceeded", "The invocation budget expired during generation.");
+            }
             if (status == LegalizationResult.Regenerated && !FinalLegalityValidator.IsAccepted(res))
                 return Complete(res, LegalizationResult.Failed, "FinalValidation", "InvalidCandidate", "The generated candidate failed the final legality check.");
             return Complete(res, status, isEggRequest ? "EggSearch" : "EncounterSearch", "GenerationFailed", "No accepted candidate was generated.");
         }
         catch (LegalizationDeadlineException)
         {
+            if (checkpoint?.TryGet(cancellationToken) is { } accepted)
+                return Complete(accepted, LegalizationResult.Regenerated, "", "", "");
+            cancellationToken.ThrowIfCancellationRequested();
             return Complete(template, LegalizationResult.Timeout, "RngSearch", "DeadlineExceeded", "The invocation budget expired inside an RNG search.");
         }
         catch (MissingMethodException)

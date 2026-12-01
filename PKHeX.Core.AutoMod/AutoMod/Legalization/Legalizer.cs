@@ -53,7 +53,7 @@ public static class Legalizer
         bool repairMet = EncounterMetadataRepair.CanRepair(pk, la);
         if (repairMet)
             set.Regen = new RegenSet(pk, preserveMetData: false);
-        var result = tr.TryAPIConvert(set, pk.Clone(), la.EncounterOriginal);
+        var result = TryAPIConvertCore(tr, set, RepairEntityClone.CopyDecoded(pk), CancellationToken.None, la.EncounterOriginal, true);
         // Metadata repair does not authorize changing the source version.
         if (repairMet && result.Status == LegalizationResult.Regenerated && result.Created.Version != pk.Version)
             return null;
@@ -296,9 +296,14 @@ public static class Legalizer
     public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, IEncounterable? enc = null) =>
         TryAPIConvert(tr, set, template, CancellationToken.None, enc);
 
-    public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc = null)
+    public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc = null) =>
+        TryAPIConvertCore(tr, set, template, cancellationToken, enc, false);
+
+    private static AsyncLegalizationResult TryAPIConvertCore(ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc, bool retainAccepted)
     {
-        var almres = tr.GetLegalFromTemplateTimeout(template, set, cancellationToken, enc);
+        var almres = retainAccepted
+            ? tr.GetLegalFromTemplateRepairTimeout(template, set, cancellationToken, enc)
+            : tr.GetLegalFromTemplateTimeout(template, set, cancellationToken, enc);
         cancellationToken.ThrowIfCancellationRequested();
         if (almres.Status != LegalizationResult.Regenerated)
             return almres;
