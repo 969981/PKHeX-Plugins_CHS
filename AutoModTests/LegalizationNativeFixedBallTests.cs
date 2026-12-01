@@ -370,6 +370,13 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.Equal("NotEligible", RepairAmbiguityDiagnostic.Inspect(original, field).Status);
         // The known fixture value simulates an explicit external choice.
         // It is never inferred from the compatible candidate order.
+        var preview = report.GetPreviewOrder();
+        var preferred = report.GetPreviewOrder(originalValue);
+        Assert.Equal(report.Candidates.Length, preview.Length);
+        Assert.Equal(originalValue, preferred[0].Value);
+        for (int i = 1; i < preview.Length; i++)
+            Assert.True(preview[i - 1].Value < preview[i].Value);
+        Assert.Equal("Ambiguous", report.Status);
         var chosen = RepairAmbiguityDiagnostic.TryCreateSelected(input, field, originalValue);
         Assert.NotNull(chosen);
         Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
