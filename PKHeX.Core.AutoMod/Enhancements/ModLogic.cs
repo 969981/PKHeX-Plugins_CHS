@@ -2784,7 +2784,8 @@ public static class ModLogic
     public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null) =>
         LegalizeWithTrashAndTerminator(sav, pk, out _, la);
 
-    internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null)
+    internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null,
+        Action<RepairTrainerTransition>? trainerAudit = null)
     {
         path = RepairPath.Unrepaired;
         la ??= new LegalityAnalysis(pk);
@@ -2886,7 +2887,7 @@ public static class ModLogic
             return metRepair;
         }
 
-        var result = sav.TryRegenerateForRepair(candidate, la);
+        var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
             return pk;

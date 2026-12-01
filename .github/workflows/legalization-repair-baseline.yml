@@ -86,6 +86,13 @@ jobs:
           $identityCollateral | ForEach-Object { $_.Collateral.NonTargetIdentityFields } | Group-Object | Format-Table Name, Count
           Write-Host "Successful repair paths:"
           $repaired | Group-Object Path | Format-Table Name, Count
+          $regenerated = @($repaired | Where-Object Path -eq 'Regeneration')
+          $traced = @($regenerated | Where-Object { $null -ne $_.TrainerTransition })
+          Write-Host "Regeneration trainer transition coverage: $($traced.Count)/$($regenerated.Count)"
+          Write-Host "Generator-stage trainer changes:"
+          $traced | ForEach-Object { $_.TrainerTransition.GenerationChanges } | Group-Object | Format-Table Name, Count
+          Write-Host "Finalization-stage trainer changes:"
+          $traced | ForEach-Object { $_.TrainerTransition.FinalizationChanges } | Group-Object | Format-Table Name, Count
           if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
       - uses: actions/upload-artifact@v4
         if: always()

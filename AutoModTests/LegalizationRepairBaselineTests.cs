@@ -143,7 +143,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 }
                 inputSnapshot = RepairSnapshot.Capture(input);
                 timer.Start();
-                var result = sav.LegalizeWithTrashAndTerminator(input, out var repairPath, before);
+                RepairTrainerTransition? trainerTransition = null;
+                var result = sav.LegalizeWithTrashAndTerminator(input, out var repairPath, before, x => trainerTransition = x);
                 timer.Stop();
                 var after = new LegalityAnalysis(result);
                 bool unchanged = inputSnapshot.Diff(RepairSnapshot.Capture(input)).Buffers.Length == 0;
@@ -157,13 +158,16 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var changes = Changes(baseline, result);
                 string status = before.Valid ? after.Valid && ReferenceEquals(result, input) ? "AlreadyLegal" : "ControlChanged"
                     : after.Valid ? "Repaired" : ReferenceEquals(result, input) ? "Unrepaired" : "InvalidReplacement";
+                if (repairPath == RepairPath.Regeneration && (trainerTransition is null || !trainerTransition.FinalValid))
+                    unsafeCases.Add(fault + ": missing accepted regeneration audit");
                 if (!unchanged || !invariant || status is "ControlChanged" or "InvalidReplacement")
                     unsafeCases.Add(fault + ": " + status);
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
                     changes, unchanged, Convert.ToBase64String(bytes),
                     RepairEncounterDiagnostic.Capture(input, before), RepairEncounterDiagnostic.Capture(result, after),
                     repairDelta, referenceDelta, injectedDelta, collateral, repairPath.ToString(),
-                    fault == "origin-version" ? OriginVersionProbe.Inspect(input) : null));
+                    fault == "origin-version" ? OriginVersionProbe.Inspect(input) : null,
+                    trainerTransition));
             }
             catch (Exception ex)
             {
@@ -296,6 +300,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 output.WriteLine($"REPAIR_DELTA {game}/{row.Fault} changed={string.Join(",", delta.Fields.Select(z => z.Name))} identity={string.Join(",", delta.IdentityFields)} reference={row.ReferenceDelta?.Fields.Length ?? 0} buffers={delta.Buffers.Length}");
             if (row.Path is { } path)
                 output.WriteLine($"REPAIR_PATH {game}/{row.Fault} path={path}");
+            if (row.TrainerTransition is { } trainer)
+                output.WriteLine($"REPAIR_TRAINER {game}/{row.Fault} generated={string.Join(",", trainer.GenerationChanges)} finalized={string.Join(",", trainer.FinalizationChanges)} finalValid={trainer.FinalValid}");
             if (row.VersionProbe is { } probe)
                 output.WriteLine($"REPAIR_VERSION_PROBE {game}/{row.Fault} tested={probe.Attempted} compatible={string.Join(",", probe.CompatibleVersions)}");
             if (row.Status == "Repaired" && row.Collateral is { } c)
@@ -318,5 +324,5 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         RepairEncounterDiagnostic? BeforeDiagnostic = null, RepairEncounterDiagnostic? AfterDiagnostic = null,
         RepairDelta? RepairDelta = null, RepairDelta? ReferenceDelta = null,
         RepairDelta? InjectedDelta = null, RepairCollateral? Collateral = null,
-        string? Path = null, OriginVersionProbe? VersionProbe = null);
+        string? Path = null, OriginVersionProbe? VersionProbe = null, RepairTrainerTransition? TrainerTransition = null);
 }

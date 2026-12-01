@@ -27,6 +27,28 @@ public sealed class LegalizationRepairPathTests
         Assert.True(new LegalityAnalysis(repaired).Valid);
     }
 
+    [Fact]
+    public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        var before = RepairTrainerState.Capture(original);
+        var generated = RepairEntityClone.CopyDecoded(original);
+        generated.OriginalTrainerName = "GEN";
+        generated.TID16 ^= 1;
+        var intermediate = RepairTrainerState.Capture(generated);
+        generated.HandlingTrainerName = "HANDLER";
+        var finalized = RepairTrainerState.Capture(generated);
+        var delta = RepairTrainerTransition.Compare(before, intermediate, finalized, true);
+        Assert.Contains("OT", delta.GenerationChanges);
+        Assert.Contains("TrainerID", delta.GenerationChanges);
+        Assert.DoesNotContain("HT", delta.GenerationChanges);
+        Assert.Contains("HT", delta.FinalizationChanges);
+        Assert.DoesNotContain("OT", delta.FinalizationChanges);
+        Assert.True(delta.FinalValid);
+        Assert.Equal(before, RepairTrainerState.Capture(original));
+    }
+
     [Theory]
     [InlineData(GameVersion.B)]
     [InlineData(GameVersion.SL)]

@@ -44,8 +44,10 @@ public static class Legalizer
         return result == LegalizationResult.VersionMismatch ? throw new MissingMethodException("PKHeX and Plugins have a version mismatch") : almres.Created;
     }
     // Batch repair must never accept an Easter egg or another best-effort failure.
-    internal static PKM? TryRegenerateForRepair(this ITrainerInfo tr, PKM pk, LegalityAnalysis la)
+    internal static PKM? TryRegenerateForRepair(this ITrainerInfo tr, PKM pk, LegalityAnalysis la,
+        Action<RepairTrainerTransition>? trainerAudit = null)
     {
+        var sourceTrainer = trainerAudit is null ? null : RepairTrainerState.Capture(pk);
         var set = new RegenTemplate(pk, pk.Format);
         // Repair is not a new competitive build: don't apply the global
         // Showdown level-50-to-100 preference to an existing entity.
@@ -53,7 +55,11 @@ public static class Legalizer
         bool repairMet = EncounterMetadataRepair.CanRepair(pk, la);
         if (repairMet)
             set.Regen = new RegenSet(pk, preserveMetData: false);
-        var result = TryAPIConvertCore(tr, set, RepairEntityClone.CopyDecoded(pk), CancellationToken.None, la.EncounterOriginal, true);
+        Action<RepairTrainerState, RepairTrainerState, bool>? finalizationAudit = null;
+        if (trainerAudit is not null && sourceTrainer is not null)
+            finalizationAudit = (generated, finalized, valid) =>
+                trainerAudit(RepairTrainerTransition.Compare(sourceTrainer, generated, finalized, valid));
+        var result = TryAPIConvertCore(tr, set, RepairEntityClone.CopyDecoded(pk), CancellationToken.None, la.EncounterOriginal, true, finalizationAudit);
         // Metadata repair does not authorize changing the source version.
         if (repairMet && result.Status == LegalizationResult.Regenerated && result.Created.Version != pk.Version)
             return null;
@@ -299,7 +305,8 @@ public static class Legalizer
     public static AsyncLegalizationResult TryAPIConvert(this ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc = null) =>
         TryAPIConvertCore(tr, set, template, cancellationToken, enc, false);
 
-    private static AsyncLegalizationResult TryAPIConvertCore(ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc, bool retainAccepted)
+    private static AsyncLegalizationResult TryAPIConvertCore(ITrainerInfo tr, IBattleTemplate set, PKM template, CancellationToken cancellationToken, IEncounterable? enc, bool retainAccepted,
+        Action<RepairTrainerState, RepairTrainerState, bool>? trainerAudit = null)
     {
         var almres = retainAccepted
             ? tr.GetLegalFromTemplateRepairTimeout(template, set, cancellationToken, enc)
@@ -309,10 +316,14 @@ public static class Legalizer
             return almres;
 
         // Never mutate the last accepted candidate in place. Re-check after handler edits.
+        var generatedTrainer = trainerAudit is null ? null : RepairTrainerState.Capture(almres.Created);
         var pkm = almres.Created.Clone();
         pkm.SetAllTrainerData(tr);
         cancellationToken.ThrowIfCancellationRequested();
-        return FinalLegalityValidator.IsAccepted(pkm)
+        bool finalValid = FinalLegalityValidator.IsAccepted(pkm);
+        if (trainerAudit is not null && generatedTrainer is not null)
+            trainerAudit(generatedTrainer, RepairTrainerState.Capture(pkm), finalValid);
+        return finalValid
             ? almres with { Created = pkm }
             : almres with
             {
