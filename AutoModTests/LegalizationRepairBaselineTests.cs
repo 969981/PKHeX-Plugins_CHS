@@ -351,6 +351,79 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
             Assert.Contains(oracle, candidates);
     }
 
+    [Theory]
+    [InlineData(GameVersion.X, 10)]
+    [InlineData(GameVersion.US, 10)]
+    [InlineData(GameVersion.GP, 10)]
+    [InlineData(GameVersion.SW, 5)]
+    [InlineData(GameVersion.SL, 25)]
+    public void NativeGiftMetLevelRepairRestoresExactFixture(GameVersion game, int expected)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var legal = new LegalityAnalysis(original);
+        Assert.True(legal.Valid);
+        Assert.IsAssignableFrom<MysteryGift>(legal.EncounterOriginal);
+        Assert.Equal(expected, (int)original.MetLevel);
+        Assert.Null(NativeGiftMetLevelRepair.TryRepair(original, legal));
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.MetLevel = 0;
+        input.RefreshChecksum();
+        var before = new LegalityAnalysis(input);
+        Assert.False(before.Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var direct = NativeGiftMetLevelRepair.TryRepair(input, before);
+        Assert.NotNull(direct);
+        Assert.Equal(original.Data.ToArray(), direct!.Data.ToArray());
+        APILegality.Timeout = 0;
+        var result = sav.LegalizeWithTrashAndTerminator(input, RepairRegenerationPolicy.LocalOnly, out var path, before);
+        Assert.Equal(RepairPath.GiftMetLevel, path);
+        Assert.Equal(original.Data.ToArray(), result.Data.ToArray());
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        var delta = RepairChangeReport.Compare(input, result);
+        Assert.All(delta.Fields, z => Assert.True(z.Field is "MetLevel" or "ChecksumValid", z.Field));
+        Assert.Equal(input.PID, result.PID);
+        Assert.Equal(input.EncryptionConstant, result.EncryptionConstant);
+        var multiFault = RepairEntityClone.CopyDecoded(input);
+        multiFault.Version = GameVersion.Any;
+        multiFault.RefreshChecksum();
+        Assert.Null(NativeGiftMetLevelRepair.TryRepair(multiFault, new LegalityAnalysis(multiFault)));
+    }
+
+    [Theory]
+    [InlineData(GameVersion.X, 2)]
+    [InlineData(GameVersion.US, 4)]
+    public void AmbiguousGiftOriginVersionRequiresExplicitSelection(GameVersion game, int count)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var source = RepairEntityClone.CopyDecoded(original);
+        source.Version = GameVersion.Any;
+        source.RefreshChecksum();
+        var before = RepairSnapshot.Capture(source);
+        var report = RepairAmbiguityDiagnostic.Inspect(source, RepairDiagnosticField.OriginVersion);
+        Assert.True(report.Complete);
+        Assert.Equal("Ambiguous", report.Status);
+        Assert.Equal(count, report.Candidates.Length);
+        var local = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.LocalOnly, out var path);
+        Assert.Same(source, local);
+        Assert.Equal(RepairPath.Unrepaired, path);
+        var chosen = RepairAmbiguityDiagnostic.TryCreateSelected(source, RepairDiagnosticField.OriginVersion, (int)original.Version);
+        Assert.NotNull(chosen);
+        Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
     {
         var template = EntityBlank.GetBlank(sav);
