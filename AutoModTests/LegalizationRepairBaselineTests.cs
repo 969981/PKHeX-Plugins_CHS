@@ -133,7 +133,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                     historicalInputs.Add(fault + ":" + Convert.ToBase64String(bytes));
                 if (before.Valid && fault != "control")
                 {
-                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, Convert.ToBase64String(bytes)));
+                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, Convert.ToBase64String(bytes),
+                        RepairEncounterDiagnostic.Capture(input, before)));
                     return;
                 }
                 var inputNickname = input.NicknameTrash.ToArray();
@@ -155,7 +156,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 if (!unchanged || !invariant || status is "ControlChanged" or "InvalidReplacement")
                     unsafeCases.Add(fault + ": " + status);
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
-                    changes, unchanged, Convert.ToBase64String(bytes)));
+                    changes, unchanged, Convert.ToBase64String(bytes),
+                    RepairEncounterDiagnostic.Capture(input, before), RepairEncounterDiagnostic.Capture(result, after)));
             }
             catch (Exception ex)
             {
@@ -280,7 +282,11 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         output.WriteLine($"REPAIR_BASELINE {game} fixture={run.FixtureValid} " +
             string.Join(" ", run.Rows.GroupBy(x => x.Status).Select(g => $"{g.Key}={g.Count()}")));
         foreach (var row in run.Rows)
+        {
             output.WriteLine($"{game}/{row.Fault}: {row.Status} {row.ElapsedMs}ms changes={string.Join(",", row.Changes)}");
+            if (row.Status == "Unrepaired" && row.BeforeDiagnostic is { } d)
+                output.WriteLine($"REPAIR_DIAGNOSTIC {game}/{row.Fault} origin={d.OriginClass} match={d.MatchType} original={d.OriginalType} codes={string.Join(",", d.InvalidCodes)}");
+        }
         string? folder = Environment.GetEnvironmentVariable("CHS_REPAIR_BASELINE");
         if (string.IsNullOrWhiteSpace(folder)) return;
         Directory.CreateDirectory(folder);
@@ -292,5 +298,6 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM",
         string? FixtureNicknameBytes = null, string? FixtureOTBytes = null, string? FixtureHTBytes = null);
     private sealed record RepairRow(string Fault, string Status, long ElapsedMs, string Before,
-        string? After, string[] Changes, bool SourceUnchanged, string? InputBytes);
+        string? After, string[] Changes, bool SourceUnchanged, string? InputBytes,
+        RepairEncounterDiagnostic? BeforeDiagnostic = null, RepairEncounterDiagnostic? AfterDiagnostic = null);
 }
