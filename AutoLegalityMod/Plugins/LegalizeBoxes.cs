@@ -74,31 +74,21 @@ public class LegalizeBoxes : AutoModPlugin
     private void LegalizeCurrent()
     {
         var sav = SaveFileEditor.SAV;
-        var count = sav.LegalizeBox(sav.CurrentBox, _settings.RepairPolicy);
-        if (count <= 0) // failed to modify anything, let the user know.
-        {
-            WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoCurrent", "Unable to legalize any of the Pokémon in the Current Box"));
-            return;
-        }
-
-        SaveFileEditor.ReloadSlots();
-        var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_CountCurrent", "Legalized {0} Pokémon in Current Box!");
-        WinFormsUtil.Alert(string.Format(msg, count));
+        ShowBatchReport(sav.LegalizeBoxWithReport(sav.CurrentBox, _settings.RepairPolicy));
     }
 
     private void LegalizeAllBoxes()
     {
         var sav = SaveFileEditor.SAV;
-        var count = sav.LegalizeBoxes(_settings.RepairPolicy);
-        if (count <= 0) // failed to modify anything, let the user know.
-        {
-            WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoAll", "Unable to legalize any of the Pokémon in All Boxes"));
-            return;
-        }
+        ShowBatchReport(sav.LegalizeBoxesWithReport(_settings.RepairPolicy));
+    }
 
-        SaveFileEditor.ReloadSlots();
-        var msg = WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_CountAll", "Legalized {0} Pokémon across all boxes!");
-        WinFormsUtil.Alert(string.Format(msg, count));
+    private void ShowBatchReport(RepairBatchReport report)
+    {
+        if (report.Repaired > 0)
+            SaveFileEditor.ReloadSlots();
+        using var dialog = new GUI.RepairBatchDialog(report);
+        dialog.ShowDialog();
     }
 
     private void LegalizeActive()

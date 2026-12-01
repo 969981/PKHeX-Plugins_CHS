@@ -2695,7 +2695,32 @@ public static class ModLogic
     public static int LegalizeBox(this SaveFile sav, int box) =>
         LegalizeBox(sav, box, RepairRegenerationPolicy.ExistingFallback);
 
-    public static int LegalizeBox(this SaveFile sav, int box, RepairRegenerationPolicy policy)
+    public static int LegalizeBox(this SaveFile sav, int box, RepairRegenerationPolicy policy) =>
+        LegalizeBoxCore(sav, box, policy, null);
+
+    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy)
+    {
+        var collector = new RepairBatchCollector(policy);
+        return collector.Finish(sav.LegalizeBoxCore(box, policy, collector));
+    }
+
+    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy)
+    {
+        var collector = new RepairBatchCollector(policy);
+        if (!sav.HasBox)
+            return collector.Finish(-1);
+        int count = 0;
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            int repaired = sav.LegalizeBoxCore(box, policy, collector);
+            if (repaired < 0)
+                return collector.Finish(-1);
+            count += repaired;
+        }
+        return collector.Finish(count);
+    }
+
+    private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report)
     {
         if ((uint)box >= sav.BoxCount)
             return -1;
@@ -2705,13 +2730,27 @@ public static class ModLogic
         for (int slot = 0; slot < data.Length; slot++)
         {
             var index = box * sav.BoxSlotCount + slot;
+            var source = data[slot];
             if (sav.IsBoxSlotOverwriteProtected(index))
+            {
+                report?.Add(box, slot, source, RepairBatchOutcome.Protected);
                 continue;
-            var result = TryLegalizeBoxEntry(sav, data[slot], policy);
-            if (result is null || sav.IsBoxSlotOverwriteProtected(index))
+            }
+            var result = TryLegalizeBoxEntry(sav, source, policy, out var path, out var outcome);
+            if (result is null)
+            {
+                report?.Add(box, slot, source, outcome, path);
                 continue;
+            }
+            if (sav.IsBoxSlotOverwriteProtected(index))
+            {
+                report?.Add(box, slot, source, RepairBatchOutcome.Protected);
+                continue;
+            }
+            var delta = report is null ? null : RepairChangeReport.Compare(source, result);
             sav.SetBoxSlotAtIndex(result, box, slot);
             ctr++;
+            report?.Add(box, slot, source, RepairBatchOutcome.Repaired, path, delta);
         }
         return ctr;
     }
@@ -2758,7 +2797,7 @@ public static class ModLogic
         var ctr = 0;
         for (int i = 0; i < data.Count; i++)
         {
-            var result = TryLegalizeBoxEntry(sav, data[i], policy);
+            var result = TryLegalizeBoxEntry(sav, data[i], policy, out _, out _);
             if (result is null)
                 continue;
             data[i] = result;
@@ -2768,18 +2807,32 @@ public static class ModLogic
         return ctr;
     }
 
-    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source, RepairRegenerationPolicy policy)
+    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source, RepairRegenerationPolicy policy,
+        out RepairPath path, out RepairBatchOutcome outcome)
     {
+        path = RepairPath.Unrepaired;
+        outcome = RepairBatchOutcome.Empty;
         if (source.Species == 0)
             return null;
         var analysis = new LegalityAnalysis(source);
         if (analysis.Valid)
+        {
+            path = RepairPath.AlreadyLegal;
+            outcome = RepairBatchOutcome.AlreadyLegal;
             return null;
-        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, analysis);
+        }
+        outcome = RepairBatchOutcome.Unrepaired;
+        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, out path, analysis);
         if (ReferenceEquals(candidate, source))
             return null;
         candidate.Heal();
-        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+        if (!FinalLegalityValidator.IsAccepted(candidate))
+        {
+            outcome = RepairBatchOutcome.RejectedCandidate;
+            return null;
+        }
+        outcome = RepairBatchOutcome.Repaired;
+        return candidate;
     }
 
     /// <summary>

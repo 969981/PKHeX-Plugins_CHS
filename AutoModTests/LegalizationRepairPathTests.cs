@@ -28,6 +28,55 @@ public sealed class LegalizationRepairPathTests
     }
 
     [Fact]
+    public void BatchReportCountsCommittedRepairAndPreservesControl()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Ball = 0;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(original, 0, 0);
+        sav.SetBoxSlotAtIndex(damaged, 0, 1);
+        APILegality.Timeout = 0;
+        var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.LocalOnly);
+        Assert.Equal(1, report.WriteCount);
+        Assert.Equal(1, report.Repaired);
+        Assert.Equal(1, report.AlreadyLegal);
+        Assert.Equal(0, report.Failed);
+        Assert.Equal(0, report.PIDChanged);
+        Assert.Equal(0, report.ECChanged);
+        Assert.Equal(sav.BoxSlotCount, report.Entries.Length);
+        Assert.Equal(RepairPath.FixedBall, report.Entries[1].Path);
+        Assert.Contains(report.Entries[1].Changes!.Fields, z => z.Field == "Ball");
+        Assert.True(new LegalityAnalysis(sav.GetBoxData(0)[1]).Valid);
+        Assert.Contains("\"FixedBall\"", report.ToJson());
+        Assert.Equal(0, sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.LocalOnly).Repaired);
+        Assert.False(sav.LegalizeBoxWithReport(-1, RepairRegenerationPolicy.LocalOnly).ValidScope);
+    }
+
+    [Fact]
+    public void BatchCollectorNeverSelectsAnAmbiguousCandidate()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        source.Version = GameVersion.Any;
+        source.RefreshChecksum();
+        var before = RepairSnapshot.Capture(source);
+        var collector = new RepairBatchCollector(RepairRegenerationPolicy.LocalOnly);
+        collector.Add(0, 0, source, RepairBatchOutcome.Unrepaired);
+        var report = collector.Finish(0);
+        Assert.Equal(1, report.Failed);
+        Assert.Equal(0, report.Repaired);
+        Assert.Null(report.Entries[0].Changes);
+        Assert.Contains(report.Entries[0].Diagnostics, z => z.Field == RepairDiagnosticField.OriginVersion);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
+    [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");

@@ -1,0 +1,74 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using System.Windows.Forms;
+using PKHeX.Core.AutoMod;
+
+namespace AutoModPlugins.GUI;
+
+/// <summary>Post-write summary, not a preview or rollback dialog.</summary>
+internal sealed class RepairBatchDialog : Form
+{
+    internal RepairBatchDialog(RepairBatchReport report)
+    {
+        Text = "批量合法化结果 / Batch repair results";
+        StartPosition = FormStartPosition.CenterParent;
+        ClientSize = new Size(820, 540);
+        MinimumSize = new Size(560, 360);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ShowInTaskbar = false;
+        MinimizeBox = false;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        var summary = new Label { Dock = DockStyle.Fill, Text =
+            $"策略 / Policy: {report.Policy} | 有效范围 / Valid scope: {report.ValidScope}\n" +
+            $"已写入 / Repaired: {report.Repaired} (Local: {report.LocalRepaired}, Regen: {report.Regenerated}) | Failed: {report.Failed}\n" +
+            $"Already legal: {report.AlreadyLegal} | Empty: {report.Empty} | Protected: {report.Protected}\n" +
+            $"Ambiguous: {report.Ambiguous} | Incomplete diagnostics: {report.IncompleteDiagnostics} | PID: {report.PIDChanged} | EC: {report.ECChanged}\n" +
+            "已完成写入；关闭不撤销。 / Results already applied; closing does not undo." };
+        var text = new StringBuilder();
+        foreach (var entry in report.Entries)
+        {
+            if (entry.Outcome is RepairBatchOutcome.Empty or RepairBatchOutcome.AlreadyLegal)
+                continue;
+            text.AppendLine($"Box {entry.Box + 1}, Slot {entry.Slot + 1} | #{entry.Species} | {entry.Outcome} | {entry.Path}");
+            if (entry.Changes is { } changes)
+                foreach (var field in changes.Fields)
+                    text.AppendLine($"  {field.Field}: {field.Before} → {field.After}");
+            foreach (var diagnostic in entry.Diagnostics)
+            {
+                text.AppendLine($"  {diagnostic.Field}: {diagnostic.Status} ({diagnostic.Attempted} attempted)");
+                foreach (var candidate in diagnostic.Candidates)
+                    text.AppendLine($"    {candidate.Value}: {candidate.EncounterType} / {candidate.EncounterVersion}");
+            }
+            if (!entry.DiagnosticsComplete)
+                text.AppendLine("  Diagnostic coverage incomplete.");
+        }
+        var details = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, Text = text.ToString() };
+        var close = new Button { Text = "关闭 / Close", AutoSize = true, DialogResult = DialogResult.OK };
+        var export = new Button { Text = "导出 JSON / Export JSON", AutoSize = true };
+        export.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, "报告可能含训练家名称与 ID。 / Report may contain trainer names and IDs. Export?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+            using var picker = new SaveFileDialog { Filter = "JSON (*.json)|*.json", FileName = "legalization-batch-report.json", AddExtension = true, DefaultExt = "json" };
+            if (picker.ShowDialog(this) != DialogResult.OK)
+                return;
+            try { File.WriteAllText(picker.FileName, report.ToJson()); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        buttons.Controls.Add(close);
+        buttons.Controls.Add(export);
+        layout.Controls.Add(summary, 0, 0);
+        layout.Controls.Add(details, 0, 1);
+        layout.Controls.Add(buttons, 0, 2);
+        Controls.Add(layout);
+        CancelButton = close;
+        ActiveControl = close;
+    }
+}
