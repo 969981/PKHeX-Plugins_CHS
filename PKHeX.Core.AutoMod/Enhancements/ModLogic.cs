@@ -2946,6 +2946,13 @@ public static class ModLogic
             return fixedBall;
         }
 
+        var giftLocationRepair = NativeGiftMetLocationRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (giftLocationRepair is not null)
+        {
+            path = RepairPath.GiftMetLocation;
+            return giftLocationRepair;
+        }
+
         var giftLevelRepair = NativeGiftMetLevelRepair.TryRepair(pk, new LegalityAnalysis(pk));
         if (giftLevelRepair is not null)
         {

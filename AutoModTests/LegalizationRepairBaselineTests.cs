@@ -424,6 +424,88 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         Assert.Empty(before.Diff(RepairSnapshot.Capture(source)).Buffers);
     }
 
+    [Theory]
+    [InlineData(GameVersion.X, 40010)]
+    [InlineData(GameVersion.US, 40010)]
+    [InlineData(GameVersion.GP, 40001)]
+    [InlineData(GameVersion.SW, 30018)]
+    [InlineData(GameVersion.SL, 40011)]
+    public void NativeGiftMetLocationRestoresExactFixture(GameVersion game, int expected)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var legal = new LegalityAnalysis(original);
+        Assert.True(legal.Valid);
+        var gift = Assert.IsAssignableFrom<MysteryGift>(legal.EncounterOriginal);
+        Assert.Equal(expected, (int)original.MetLocation);
+        Assert.Equal(expected, (int)gift.Location);
+        Assert.Null(NativeGiftMetLocationRepair.TryRepair(original, legal));
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.MetLocation = ushort.MaxValue;
+        input.RefreshChecksum();
+        var before = new LegalityAnalysis(input);
+        Assert.False(before.Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var direct = NativeGiftMetLocationRepair.TryRepair(input, before);
+        Assert.NotNull(direct);
+        Assert.Equal(original.Data.ToArray(), direct!.Data.ToArray());
+        APILegality.Timeout = 0;
+        var result = sav.LegalizeWithTrashAndTerminator(input, RepairRegenerationPolicy.LocalOnly, out var path, before);
+        Assert.Equal(RepairPath.GiftMetLocation, path);
+        Assert.Equal(original.Data.ToArray(), result.Data.ToArray());
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        var delta = RepairChangeReport.Compare(input, result);
+        Assert.All(delta.Fields, z => Assert.True(z.Field is "MetLocation" or "ChecksumValid", z.Field));
+        var multiFault = RepairEntityClone.CopyDecoded(input);
+        multiFault.MetLevel = 0;
+        multiFault.RefreshChecksum();
+        Assert.Null(NativeGiftMetLocationRepair.TryRepair(multiFault, new LegalityAnalysis(multiFault)));
+    }
+
+    [Theory]
+    [InlineData(GameVersion.Pt, 124)]
+    [InlineData(GameVersion.B, 112)]
+    [InlineData(GameVersion.BD, 598)]
+    public void NativeHatchedLocationRequiresExplicitSelection(GameVersion game, int count)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.MetLocation = ushort.MaxValue;
+        input.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(input);
+        var before = new LegalityAnalysis(input);
+        Assert.False(before.Valid);
+        Assert.Null(NativeGiftMetLocationRepair.TryRepair(input, before));
+        var report = RepairAmbiguityDiagnostic.Inspect(input, RepairDiagnosticField.MetLocation);
+        Assert.True(report.Eligible);
+        Assert.True(report.Complete);
+        Assert.Equal("Ambiguous", report.Status);
+        Assert.Equal(count, report.Candidates.Length);
+        Assert.Contains(report.Candidates, z => z.Value == original.MetLocation);
+        var local = sav.LegalizeWithTrashAndTerminator(input, RepairRegenerationPolicy.LocalOnly, out var path, before);
+        Assert.Same(input, local);
+        Assert.Equal(RepairPath.Unrepaired, path);
+        var selected = RepairAmbiguityDiagnostic.TryCreateSelected(input, RepairDiagnosticField.MetLocation, original.MetLocation);
+        Assert.NotNull(selected);
+        Assert.Equal(original.Data.ToArray(), selected!.Data.ToArray());
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        var collector = new RepairBatchCollector(RepairRegenerationPolicy.LocalOnly);
+        collector.Add(0, 0, input, RepairBatchOutcome.Unrepaired);
+        var batch = collector.Finish(0);
+        Assert.Equal(1, batch.Ambiguous);
+        Assert.Equal(0, batch.Repaired);
+    }
+
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
     {
         var template = EntityBlank.GetBlank(sav);

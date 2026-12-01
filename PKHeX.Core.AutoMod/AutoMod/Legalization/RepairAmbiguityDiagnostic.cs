@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 namespace PKHeX.Core.AutoMod;
 
@@ -58,6 +59,13 @@ public static class RepairAmbiguityDiagnostic
                 source.Version.IsValidSavedVersion() && source.Version.Context == source.Context &&
                 source.MetLocation == byte.MaxValue:
                 for (int i = 0; i <= byte.MaxValue; i++) values.Add(i);
+                break;
+            case RepairDiagnosticField.MetLocation when source.WasEgg && !source.FatefulEncounter &&
+                source.Context is EntityContext.Gen4 or EntityContext.Gen5 or EntityContext.Gen8b &&
+                source.Version.IsValidSavedVersion() && source.Version.Context == source.Context &&
+                source.HasOriginalMetLocation && source.MetLocation == ushort.MaxValue:
+                values.AddRange(GameInfo.GetLocationList(source.Version, source.Context, egg: false)
+                    .Select(z => z.Value).Where(z => z >= 0 && z < ushort.MaxValue).Distinct());
                 break;
             default:
                 return new(field, false, false, 0, []);
@@ -118,6 +126,21 @@ public static class RepairAmbiguityDiagnostic
             copy.EncryptionConstant != source.EncryptionConstant ||
             copy.Species != source.Species || copy.Form != source.Form ||
             copy.IsShiny != source.IsShiny || copy.IsEgg != source.IsEgg)
+            return null;
+        if (field == RepairDiagnosticField.MetLocation && source.WasEgg && source is not PK3 &&
+            (analysis.EncounterOriginal is not IEncounterEgg egg || egg.Context != source.Context ||
+             !egg.Version.Contains(source.Version)))
+            return null;
+        var expectedField = field switch
+        {
+            RepairDiagnosticField.Ball => "Ball",
+            RepairDiagnosticField.OriginVersion => "Version",
+            RepairDiagnosticField.MetLocation => "MetLocation",
+            _ => "",
+        };
+        var delta = RepairChangeReport.Compare(source, copy);
+        if (!delta.Fields.Any(z => z.Field == expectedField) ||
+            delta.Fields.Any(z => z.Field != expectedField && z.Field != "ChecksumValid"))
             return null;
         description = new(value, analysis.EncounterOriginal.GetType().Name,
             analysis.EncounterOriginal.Version.ToString());
