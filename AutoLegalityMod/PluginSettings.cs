@@ -254,6 +254,12 @@ public class PluginSettings
     public BattleTemplateDisplayStyle ExportFormat { get; set; } = BattleTemplateDisplayStyle.Showdown;
 
     // Legality
+    /// <summary>Controls whether one-click legalization may regenerate an encounter after local repair fails.</summary>
+    [Category(Legality)]
+    [DisplayName("一键合法化修复策略")]
+    [Description("ExistingFallback：允许局部修复失败后完整重生成；LocalOnly：仅局部修复，失败时保留原始个体。适用于当前个体、当前盒子及全部盒子。")]
+    public RepairRegenerationPolicy RepairPolicy { get; set; } = RepairRegenerationPolicy.ExistingFallback;
+
     /// <summary>
     /// Global timeout per Pokémon being generated (in seconds).
     /// 生成每只宝可梦的全局超时时间（以秒为单位）。
