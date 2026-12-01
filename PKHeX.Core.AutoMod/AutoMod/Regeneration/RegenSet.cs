@@ -66,7 +66,9 @@ public sealed class RegenSet
     /// 使用 PKM 对象构造 <see cref="RegenSet"/>，从 PKM 中提取额外设置、训练家、版本过滤器与批量指令。
     /// </summary>
     /// <param name="pk">源 <see cref="PKM"/> 实例。</param>
-    public RegenSet(PKM pk) : this([], pk.Format)
+    public RegenSet(PKM pk) : this(pk, preserveMetData: true) { }
+
+    internal RegenSet(PKM pk, bool preserveMetData) : this([], pk.Format)
     {
         Extra.Ball = (Ball)pk.Ball;
         Extra.ShinyType = pk.ShinyXor == 0 ? Shiny.AlwaysSquare : pk.IsShiny ? Shiny.AlwaysStar : Shiny.Never;
@@ -90,9 +92,11 @@ public sealed class RegenSet
             }
         }
 
-        modified.Add($".MetLocation={pk.MetLocation}");
+        if (preserveMetData)
+            modified.Add($".MetLocation={pk.MetLocation}");
         modified.Add($".MetDate={pk.MetDate:yyyyMMdd}");
-        modified.Add($".MetLevel={pk.MetLevel}");
+        if (preserveMetData)
+            modified.Add($".MetLevel={pk.MetLevel}");
         if (pk is IFormArgument { FormArgument: not 0 } fa)
             modified.Add($".FormArgument={fa.FormArgument}");
         if (pk.IsEgg)

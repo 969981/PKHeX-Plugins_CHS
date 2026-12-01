@@ -65,7 +65,7 @@ internal static class IndependentStatRepair
     private static bool RepairPP(PKM pk)
     {
         // Do not infer the rules for games with a different PP model.
-        if (pk is PA8 || pk.Version == GameVersion.ZA) return false;
+        if (pk is PA8 || pk.Context == EntityContext.Gen9a) return false;
         Span<ushort> moves = stackalloc ushort[4];
         pk.GetMoves(moves);
         Span<int> pp = [pk.Move1_PP, pk.Move2_PP, pk.Move3_PP, pk.Move4_PP];

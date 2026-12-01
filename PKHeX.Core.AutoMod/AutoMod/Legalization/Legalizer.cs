@@ -50,7 +50,13 @@ public static class Legalizer
         // Repair is not a new competitive build: don't apply the global
         // Showdown level-50-to-100 preference to an existing entity.
         set.Level = pk.CurrentLevel;
-        var result = tr.TryAPIConvert(set, pk, la.EncounterOriginal);
+        bool repairMet = EncounterMetadataRepair.CanRepair(pk, la);
+        if (repairMet)
+            set.Regen = new RegenSet(pk, preserveMetData: false);
+        var result = tr.TryAPIConvert(set, pk.Clone(), la.EncounterOriginal);
+        // Metadata repair does not authorize changing the source version.
+        if (repairMet && result.Status == LegalizationResult.Regenerated && result.Created.Version != pk.Version)
+            return null;
         if (result.Status == LegalizationResult.VersionMismatch)
             throw new MissingMethodException("PKHeX and Plugins have a version mismatch");
         return result.Status == LegalizationResult.Regenerated ? result.Created : null;

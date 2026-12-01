@@ -2805,6 +2805,10 @@ public static class ModLogic
         if (local is not null)
             return local;
 
+        var metRepair = EncounterMetadataRepair.TryRepair(sav, candidate, la);
+        if (metRepair is not null)
+            return metRepair;
+
         var result = sav.TryRegenerateForRepair(candidate, la);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
