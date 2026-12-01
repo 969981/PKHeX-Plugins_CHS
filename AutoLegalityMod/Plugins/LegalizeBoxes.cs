@@ -111,7 +111,34 @@ public class LegalizeBoxes : AutoModPlugin
         }
 
         var sav = SaveFileEditor.SAV;
-        var result = sav.LegalizeWithTrashAndTerminator(pk, _settings.RepairPolicy, la);
+        var policy = _settings.RepairPolicy;
+        var result = sav.LegalizeWithTrashAndTerminator(pk, policy, la);
+
+        // Only the explicitly selected local-only policy opens the candidate
+        // dialog. Batch actions and the default fallback remain unchanged.
+        if (policy == RepairRegenerationPolicy.LocalOnly && !new LegalityAnalysis(result).Valid)
+        {
+            var reports = new System.Collections.Generic.List<RepairAmbiguityReport>();
+            foreach (var field in Enum.GetValues<RepairDiagnosticField>())
+            {
+                var report = RepairAmbiguityDiagnostic.Inspect(pk, field);
+                if (report.Eligible && report.Complete && report.Candidates.Length != 0)
+                    reports.Add(report);
+            }
+            if (reports.Count != 0)
+            {
+                using var dialog = new GUI.RepairCandidateDialog(pk, reports);
+                if (dialog.ShowDialog() != DialogResult.OK)
+                    return;
+                var selected = RepairAmbiguityDiagnostic.TryCreateSelected(pk, dialog.SelectedField, dialog.SelectedValue);
+                if (selected is null)
+                {
+                    WinFormsUtil.Alert("候选重新验证失败，原始个体未修改。 / Candidate revalidation failed; original Pokémon unchanged.");
+                    return;
+                }
+                result = selected;
+            }
+        }
 
         // let's double check
 
