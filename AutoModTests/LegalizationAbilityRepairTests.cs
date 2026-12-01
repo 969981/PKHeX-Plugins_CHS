@@ -21,9 +21,7 @@ public sealed class LegalizationAbilityRepairTests
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
         RecentTrainerCache.SetRecentTrainer(sav);
         TrainerSettings.Register(sav);
-        var generated = sav.GetLegalFromSet(new RegenTemplate(new ShowdownSet("Pikachu"), sav.Generation) { Level = 100 });
-        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
-        var original = generated.Created;
+        var original = NativeRepairFixture.Create(sav);
         Assert.True(new LegalityAnalysis(original).Valid);
         var input = original.Clone();
         input.Ability = 0;
@@ -32,6 +30,9 @@ public sealed class LegalizationAbilityRepairTests
         Assert.False(before.Valid);
         var bytes = input.Data.ToArray();
         APILegality.Timeout = 0;
+        var direct = AbilityMetadataRepair.TryRepair(input, before);
+        Assert.True(direct is not null,
+            $"Native local repair rejected: {input.GetType().Name} {input.Version}/{input.Context} slot={input.AbilityNumber} egg={input.IsEgg}/{input.WasEgg} fateful={input.FatefulEncounter} parsed={before.Parsed} encounter={before.EncounterMatch.GetType().Name} {before.Report()}");
         var repaired = sav.LegalizeWithTrashAndTerminator(input, before);
         Assert.True(new LegalityAnalysis(repaired).Valid, new LegalityAnalysis(repaired).Report());
         Assert.Equal(bytes, input.Data.ToArray());

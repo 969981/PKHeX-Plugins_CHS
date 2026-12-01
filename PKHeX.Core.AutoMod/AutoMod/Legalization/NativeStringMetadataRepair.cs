@@ -14,6 +14,8 @@ internal static class NativeStringMetadataRepair
             !source.Version.IsValidSavedVersion() || source.Context != source.Version.Context)
             return null;
 
+        bool Has(CheckIdentifier field, LegalityCheckResultCode code) =>
+            analysis.Results.Any(z => z.Identifier == field && z.Result == code);
         bool clear = analysis.Results.Any(z => z.Result == TrashBytesShouldBeEmpty);
         bool final = analysis.Results.Any(z => z.Result == TrashBytesMissingTerminatorFinal);
         if (!clear && !final) return null;
@@ -23,11 +25,14 @@ internal static class NativeStringMetadataRepair
         ReadOnlySpan<int> masks = [1, 2, 4, 3, 5, 6, 7];
         foreach (int mask in masks)
         {
-            var candidate = source.Clone();
+            var candidate = RepairEntityClone.CopyDecoded(source);
             bool changed = false;
-            if ((mask & 1) != 0) changed |= Repair(candidate.NicknameTrash, clear, final);
-            if ((mask & 2) != 0) changed |= Repair(candidate.OriginalTrainerTrash, clear, final);
-            if ((mask & 4) != 0) changed |= Repair(candidate.HandlingTrainerTrash, clear, final);
+            if ((mask & 1) != 0) changed |= Repair(candidate.NicknameTrash,
+                Has(CheckIdentifier.Nickname, TrashBytesShouldBeEmpty), Has(CheckIdentifier.Nickname, TrashBytesMissingTerminatorFinal));
+            if ((mask & 2) != 0) changed |= Repair(candidate.OriginalTrainerTrash,
+                Has(CheckIdentifier.Trainer, TrashBytesShouldBeEmpty), Has(CheckIdentifier.Trainer, TrashBytesMissingTerminatorFinal));
+            if ((mask & 4) != 0) changed |= Repair(candidate.HandlingTrainerTrash,
+                Has(CheckIdentifier.Handler, TrashBytesShouldBeEmpty), Has(CheckIdentifier.Handler, TrashBytesMissingTerminatorFinal));
             if (!changed || candidate.Nickname != source.Nickname ||
                 candidate.OriginalTrainerName != source.OriginalTrainerName ||
                 candidate.HandlingTrainerName != source.HandlingTrainerName ||

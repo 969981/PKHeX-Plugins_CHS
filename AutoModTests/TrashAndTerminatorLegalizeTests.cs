@@ -70,6 +70,23 @@ public class TrashAndTerminatorLegalizeTests
     }
 
     [Fact]
+    public void DetachedDecodedClonePreservesCorruptedBytes()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        var input = GetGeneratedLegalPokemon(sav);
+        CorruptFinalTerminator(input.OriginalTrainerTrash);
+        input.RefreshChecksum();
+        var bytes = input.Data.ToArray();
+        var copy = RepairEntityClone.CopyDecoded(input);
+        Assert.NotSame(input, copy);
+        Assert.Equal(bytes, copy.Data.ToArray());
+        Assert.Equal(input.Species, copy.Species);
+        Assert.Equal(input.PID, copy.PID);
+        copy.OriginalTrainerTrash[^1] = 0;
+        Assert.Equal(bytes, input.Data.ToArray());
+    }
+
+    [Fact]
     public void NativeTerminatorRepairKeepsOtherBuffersAndVisibleNames()
     {
         using var scope = APILegality.EnterSettingsScope();
@@ -102,10 +119,7 @@ public class TrashAndTerminatorLegalizeTests
 
     private static PKM GetGeneratedLegalPokemon(SaveFile sav)
     {
-        const string setText = "Pikachu";
-        var set = new RegenTemplate(new ShowdownSet(setText), sav.Generation);
-        var alm = sav.GetLegalFromSet(set);
-        var pk = alm.Created;
+        var pk = NativeRepairFixture.Create(sav);
         new LegalityAnalysis(pk).Valid.Should().BeTrue("generated baseline Pokémon should be legal for the test");
         return pk;
     }

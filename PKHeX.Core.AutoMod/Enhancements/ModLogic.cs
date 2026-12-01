@@ -2792,8 +2792,9 @@ public static class ModLogic
         if (stringRepair is not null)
             return stringRepair;
 
-        // Work on a detached candidate. Failed repairs cannot leak into the source.
-        var candidate = pk.Clone();
+        // Preserve the exact already-decoded bytes even if malformed terminators
+        // would make a Core clone constructor misclassify them as encrypted.
+        var candidate = RepairEntityClone.CopyDecoded(pk);
         if (candidate.TryRepairTrashAndTerminatorInPlace(la))
         {
             la = new LegalityAnalysis(candidate);

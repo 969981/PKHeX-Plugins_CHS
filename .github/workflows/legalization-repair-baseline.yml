@@ -8,6 +8,7 @@ on:
       - 'AutoModTests/LegalizationEncounterMetadataRepairTests.cs'
       - 'AutoModTests/LegalizationAbilityRepairTests.cs'
       - 'AutoModTests/TrashAndTerminatorLegalizeTests.cs'
+      - 'AutoModTests/NativeRepairFixture.cs'
       - 'PKHeX.Core.AutoMod/AutoMod/Legalization/**'
       - 'PKHeX.Core.AutoMod/AutoMod/Regeneration/**'
       - 'PKHeX.Core.AutoMod/AutoMod/APILegality.cs'
