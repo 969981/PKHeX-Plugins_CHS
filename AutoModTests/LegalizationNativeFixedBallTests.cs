@@ -314,4 +314,60 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"EMERALD_MET_ONLY_AUDIT original={original.MetLocation} damaged={input.MetLocation} originalMatch={originalAnalysis.EncounterOriginal.GetType().Name} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
+
+    [Theory]
+    [InlineData(GameVersion.BD, (int)RepairDiagnosticField.Ball, 24)]
+    [InlineData(GameVersion.PLA, (int)RepairDiagnosticField.Ball, 9)]
+    [InlineData(GameVersion.ZA, (int)RepairDiagnosticField.Ball, 25)]
+    [InlineData(GameVersion.B, (int)RepairDiagnosticField.OriginVersion, 4)]
+    [InlineData(GameVersion.BD, (int)RepairDiagnosticField.OriginVersion, 2)]
+    [InlineData(GameVersion.E, (int)RepairDiagnosticField.OriginVersion, 5)]
+    [InlineData(GameVersion.GP, (int)RepairDiagnosticField.OriginVersion, 2)]
+    [InlineData(GameVersion.Pt, (int)RepairDiagnosticField.OriginVersion, 3)]
+    [InlineData(GameVersion.SL, (int)RepairDiagnosticField.OriginVersion, 2)]
+    [InlineData(GameVersion.E, (int)RepairDiagnosticField.MetLocation, -1)]
+    public void AuditAmbiguousCandidateReport(GameVersion game, int fieldId, int expectedCount)
+    {
+        var field = (RepairDiagnosticField)fieldId;
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var input = RepairEntityClone.CopyDecoded(original);
+        int originalValue;
+        switch (field)
+        {
+            case RepairDiagnosticField.Ball:
+                originalValue = original.Ball;
+                input.Ball = 0;
+                break;
+            case RepairDiagnosticField.OriginVersion:
+                originalValue = (int)original.Version;
+                input.Version = GameVersion.Any;
+                break;
+            default:
+                originalValue = original.MetLocation;
+                input.MetLocation = ushort.MaxValue;
+                break;
+        }
+        input.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(input).Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var report = RepairAmbiguityDiagnostic.Inspect(input, field);
+        Assert.True(report.Eligible);
+        Assert.True(report.Complete);
+        Assert.Equal("Ambiguous", report.Status);
+        Assert.True(report.Candidates.Length > 1);
+        if (expectedCount >= 0) Assert.Equal(expectedCount, report.Candidates.Length);
+        Assert.Contains(report.Candidates, x => x.Value == originalValue);
+        Assert.All(report.Candidates, x => Assert.False(string.IsNullOrEmpty(x.EncounterType)));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        Assert.Equal("NotEligible", RepairAmbiguityDiagnostic.Inspect(original, field).Status);
+        output.WriteLine($"AMBIGUITY_AUDIT {game} {field} status={report.Status} attempted={report.Attempted} candidates={report.Candidates.Length}");
+    }
 }
