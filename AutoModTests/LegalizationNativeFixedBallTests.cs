@@ -255,6 +255,15 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
                 Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
         }
         Assert.Contains(original.IV_HP, compatible);
+        Assert.Single(compatible);
+        var recovered = MatchedGiftIvRepair.TryRepair(input, new LegalityAnalysis(input));
+        Assert.NotNull(recovered);
+        Assert.Equal(original.Data.ToArray(), recovered!.Data.ToArray());
+        APILegality.Timeout = 0;
+        var result = sav.LegalizeWithTrashAndTerminator(input, out var path, new LegalityAnalysis(input));
+        Assert.Equal(RepairPath.MatchedGiftIV, path);
+        Assert.Equal(original.Data.ToArray(), result.Data.ToArray());
+        Assert.Null(MatchedGiftIvRepair.TryRepair(original, originalAnalysis));
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"WC9_IV_HP_AUDIT original={original.IV_HP} damaged={input.IV_HP} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
