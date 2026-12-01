@@ -25,6 +25,9 @@ public sealed class LegalizationHatchedMetLevelTests
         Assert.True(original.WasEgg);
         Assert.Equal(1, (int)original.MetLevel);
 
+        // Historical PB8 fixture carries a zero checksum. Compare against the
+        // canonical refreshed control, not stale checksum bytes in the archive.
+        original.RefreshChecksum();
         var input = RepairEntityClone.CopyDecoded(original);
         input.MetLevel = 0;
         input.RefreshChecksum();

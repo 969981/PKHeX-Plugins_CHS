@@ -7,6 +7,7 @@ on:
       - 'AutoModTests/FixedRepairCorpus.cs'
       - 'AutoModTests/LegalizationPlaMetadataTests.cs'
       - 'AutoModTests/LegalizationHatchedMetLevelTests.cs'
+      - 'AutoModTests/LegalizationDecodedCloneAuditTests.cs'
       - 'AutoModTests/LegalizationIndependentStatRepairTests.cs'
       - 'AutoModTests/LegalizationEncounterMetadataRepairTests.cs'
       - 'AutoModTests/LegalizationAbilityRepairTests.cs'
@@ -48,7 +49,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Measure production repair API
         working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
       - name: Summarize measured outcomes
         if: always()
         shell: pwsh

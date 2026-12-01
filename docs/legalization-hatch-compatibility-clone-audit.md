@@ -1,0 +1,7 @@
+# Hatch repair compatibility and decoded clone audit
+
+Run 46566187936: source 35/36 tests; fixed replay 85/105 (20 remaining), B and BD met-level improved. Fallback cannot compile HasOriginalMetLevel (CS1061). Pinned upstream implementation shows that the native supported contexts already guarded by HasOriginalMetLocation and exact source version/context exclude the transfer cases checked by HasOriginalMetLevel. Remove redundant API dependency. Source BD test differs at checksum bytes 6–7 (historical PB8 zero checksum versus refreshed 0x1EC8); normalize expected control with RefreshChecksum before making the test corruption. Preserve strict complete byte equality against that canonical control; no change to historical corpus digest.
+
+Structured source diagnostics from run 46566187936 identify remaining 20: 3 native hatch location (Pt/B/BD, EggLocationInvalid; BD also DateCalendarInvalidMet), 10 gift/fateful met fields (EncGiftNotFound/FatefulInvalid, sometimes memory/ribbon/PID or awakening errors), 5 matched gift ability errors (WC6, WC7, WB7, WC8, WC9; AbilityUnexpected), 2 unmatched gift origin version (X/US). Do not invent a location, distribution identity, or transfer history. These are classifier results and not historical provenance. No gift repair added.
+
+Add 13-game decoded clone audit for main bytes and independent name buffers, including intentional modern terminator corruption and mutation isolation. No claim of coverage of every PKM subtype or all malformed input. CI pending.

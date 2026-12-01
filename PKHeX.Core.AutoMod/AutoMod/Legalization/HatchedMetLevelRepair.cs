@@ -11,7 +11,7 @@ internal static class HatchedMetLevelRepair
         if (!analysis.Parsed || analysis.Valid || source.Species == 0 ||
             source.IsEgg || !source.WasEgg || source.FatefulEncounter ||
             !source.Version.IsValidSavedVersion() || source.Context != source.Version.Context ||
-            !source.HasOriginalMetLocation || !source.HasOriginalMetLevel ||
+            !source.HasOriginalMetLocation ||
             source is IHomeTrack { HasTracker: true })
             return null;
 
