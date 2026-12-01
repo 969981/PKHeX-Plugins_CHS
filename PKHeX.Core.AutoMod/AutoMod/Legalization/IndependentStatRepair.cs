@@ -8,12 +8,20 @@ internal static class IndependentStatRepair
     internal static PKM? TryRepair(PKM source)
     {
         if (source.Species == 0 || source.IsEgg) return null;
-        var candidate = source.Clone();
-        bool changed = RepairEVs(candidate);
-        changed |= RepairPP(candidate);
-        if (!changed) return null;
+        var candidate = RepairEntityClone.CopyDecoded(source);
+        if (!ApplyKnownBounds(candidate)) return null;
         candidate.RefreshChecksum();
         return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+    }
+
+    // Tentative edits on a detached working copy only. The caller must validate
+    // the complete candidate before exposing it to a save file.
+    internal static bool ApplyKnownBounds(PKM candidate)
+    {
+        if (candidate.Species == 0 || candidate.IsEgg) return false;
+        bool changed = RepairEVs(candidate);
+        changed |= RepairPP(candidate);
+        return changed;
     }
 
     private static bool RepairEVs(PKM pk)

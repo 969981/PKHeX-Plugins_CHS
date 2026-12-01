@@ -2811,6 +2811,10 @@ public static class ModLogic
         if (abilityRepair is not null)
             return abilityRepair;
 
+        var combined = CombinedLocalRepair.TryRepair(candidate);
+        if (combined is not null)
+            return combined;
+
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
             return local;

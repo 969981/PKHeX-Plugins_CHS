@@ -5,6 +5,14 @@ internal static class AbilityMetadataRepair
 {
     internal static PKM? TryRepair(PKM source, LegalityAnalysis analysis)
     {
+        var candidate = TryCreateCandidate(source, analysis);
+        return candidate is not null && FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+    }
+
+    // Tentative candidate for the combined repair transaction. Never publish
+    // this result without a fresh whole-entity legality check.
+    internal static PKM? TryCreateCandidate(PKM source, LegalityAnalysis analysis)
+    {
         // Start with ordinary native entities with independent ability fields.
         // Do not infer a hidden ability or rewrite PID-correlated legacy slots.
         if (!analysis.Parsed || analysis.Valid || source.Species == 0 ||
@@ -23,6 +31,6 @@ internal static class AbilityMetadataRepair
             return null;
 
         candidate.RefreshChecksum();
-        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+        return candidate;
     }
 }
