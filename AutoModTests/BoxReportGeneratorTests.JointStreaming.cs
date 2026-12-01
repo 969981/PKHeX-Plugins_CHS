@@ -58,9 +58,11 @@ public class BoxReportGeneratorTests_JointStreaming
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(12)]
-    public void JointStreaming_MatchesMaterializedMarkdownExcelDocx(int count)
+    [InlineData(0, false)]
+    [InlineData(12, false)]
+    [InlineData(0, true)]
+    [InlineData(12, true)]
+    public void JointStreaming_MatchesMaterializedMarkdownExcelDocx(int count, bool diskImages)
     {
         TestUtil.InitializePKHeXEnvironment();
         var root = Directory.CreateTempSubdirectory();
@@ -87,7 +89,10 @@ public class BoxReportGeneratorTests_JointStreaming
             {
                 options.StreamJointReports = streaming;
                 var dir = Directory.CreateDirectory(Path.Combine(root.FullName, streaming ? "stream" : "baseline"));
-                var generator = new BoxReportGenerator(options, dir.FullName) { ReportImagePayloadBudget = 0 };
+                var generator = new BoxReportGenerator(options, dir.FullName)
+                {
+                    ReportImagePayloadBudget = 0, UseDiskJointImagesForBenchmark = streaming && diskImages,
+                };
                 int enumerations = 0;
                 IEnumerable<PKM> Source()
                 {
@@ -156,8 +161,10 @@ public class BoxReportGeneratorTests_JointStreaming
         finally { dir.Delete(true); }
     }
 
-    [Fact]
-    public void JointStreaming_AllFiveFormatsUseOneSourceAndPublishCompleteOutputs()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JointStreaming_AllFiveFormatsUseOneSourceAndPublishCompleteOutputs(bool diskImages)
     {
         TestUtil.InitializePKHeXEnvironment();
         var dir = Directory.CreateTempSubdirectory();
@@ -183,6 +190,7 @@ public class BoxReportGeneratorTests_JointStreaming
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 ReportImagePayloadBudget = 0, StreamingImagePageEntryLimit = 2,
+                UseDiskJointImagesForBenchmark = diskImages,
             };
             var result = generator.GenerateReportFromSequence(Input(), new SAV9SV(), 3);
             enumerations.Should().Be(1);
@@ -207,7 +215,7 @@ public class BoxReportGeneratorTests_JointStreaming
         TestUtil.InitializePKHeXEnvironment();
         int count = int.Parse(Environment.GetEnvironmentVariable("BOX_REPORT_COUNT") ?? "10000");
         string mode = Environment.GetEnvironmentVariable("BOX_REPORT_JOINT_MODE") ?? "materialized";
-        bool streaming = mode is "spool" or "spool-text" or "spool-brotli" or "spool-raw";
+        bool streaming = mode is "spool" or "spool-text" or "spool-brotli" or "spool-raw" or "spool-disk-images";
         var dir = Directory.CreateTempSubdirectory();
         try
         {
@@ -231,6 +239,7 @@ public class BoxReportGeneratorTests_JointStreaming
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 UseLegacyJointSpoolForBenchmark = mode == "spool-text",
+                UseDiskJointImagesForBenchmark = mode == "spool-disk-images",
                 JointSpoolCompressionForBenchmark = mode switch
                 {
                     "spool-brotli" => ReportSpoolCompression.Brotli,
@@ -357,5 +366,36 @@ public class BoxReportGeneratorTests_JointStreaming
         spool.Replay().Should().BeEmpty();
         Action append = () => spool.Append(new PokemonReportEntry());
         append.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void ReplayBitmaps_PreserveAlphaPixelsAndOriginalEncodedMediaAfterEviction()
+    {
+        using var source = new Bitmap(8, 8, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        source.SetPixel(2, 3, Color.FromArgb(127, 220, 40, 90));
+        using var other = new Bitmap(8, 8);
+        other.SetPixel(0, 0, Color.Blue);
+        using var media = new ReportImageEncodingCache(0);
+        using var store = new ReportSpoolBitmapStore(media, 1);
+        int first = store.Add(source), second = store.Add(other);
+        first.Should().NotBe(second);
+        var restored = store.Read(first);
+        restored.Should().NotBeSameAs(source);
+        restored.Size.Should().Be(source.Size);
+        for (int y = 0; y < source.Height; y++)
+            for (int x = 0; x < source.Width; x++)
+                restored.GetPixel(x, y).ToArgb().Should().Be(source.GetPixel(x, y).ToArgb());
+        var bytes = SHA256.HashData(media.ReadMedia(first - 1));
+        media.GetOrAdd(restored).Should().Be(first);
+        media.EncodingCount.Should().Be(2);
+        store.Read(second).GetPixel(0, 0).ToArgb().Should().Be(Color.Blue.ToArgb());
+        store.HotCount.Should().Be(1);
+        // Eviction must not invalidate an image still held by a report entry.
+        restored.GetPixel(2, 3).ToArgb().Should().Be(source.GetPixel(2, 3).ToArgb());
+        store.Read(first).Should().BeSameAs(restored);
+        SHA256.HashData(media.ReadMedia(first - 1)).Should().Equal(bytes);
+        store.Dispose();
+        source.Width.Should().Be(8);
+        other.Width.Should().Be(8);
     }
 }

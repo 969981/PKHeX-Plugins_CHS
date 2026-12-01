@@ -74,6 +74,21 @@ internal sealed class ReportImageEncodingCache : IDisposable
         return id;
     }
 
+    // A reconstructed image may be rendered from original PNG bytes without
+    // re-encoding it. Callers must establish pixel equivalence before aliasing.
+    internal void RegisterReplayImage(Image image, int mediaId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (mediaId <= 0 || mediaId > _records.Count)
+            throw new ArgumentOutOfRangeException(nameof(mediaId));
+        if (_byReference.TryGetValue(image, out var existing))
+        {
+            if (existing.Value != mediaId) throw new InvalidOperationException("Conflicting media alias.");
+            return;
+        }
+        _byReference.Add(image, new MediaId(mediaId));
+    }
+
     private FileStream GetSpool()
     {
         if (_spool is not null) return _spool;
