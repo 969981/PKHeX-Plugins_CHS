@@ -85,7 +85,7 @@ public static class APILegality
         }, cancellationToken);
     }
 
-    private sealed class LegalizationDeadlineException : Exception { }
+    internal sealed class LegalizationDeadlineException : Exception { }
 
     internal static void CheckSearchBudget()
     {
@@ -96,7 +96,7 @@ public static class APILegality
     // Per logical invocation, not a mutable global cancellation flag.
     private static readonly AsyncLocal<LegalizationBudget?> ActiveBudget = new();
 
-    private sealed class LegalizationBudget(int timeoutSeconds, CancellationToken cancellationToken)
+    private sealed class LegalizationBudget(int timeoutSeconds, CancellationToken cancellationToken, LegalizationBudget? parent)
     {
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         public bool Expired
@@ -104,7 +104,7 @@ public static class APILegality
             get
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return _timer.Elapsed.TotalSeconds >= timeoutSeconds;
+                return (parent?.Expired ?? false) || _timer.Elapsed.TotalSeconds >= timeoutSeconds;
             }
         }
     }
@@ -119,7 +119,7 @@ public static class APILegality
         private readonly LegalizationBudget? previous = ActiveBudget.Value;
 
         public SearchBudgetScope(int timeoutSeconds, CancellationToken cancellationToken) =>
-            ActiveBudget.Value = new LegalizationBudget(Math.Max(0, timeoutSeconds), cancellationToken);
+            ActiveBudget.Value = new LegalizationBudget(Math.Max(0, timeoutSeconds), cancellationToken, previous);
 
         public void Dispose() => ActiveBudget.Value = previous;
     }

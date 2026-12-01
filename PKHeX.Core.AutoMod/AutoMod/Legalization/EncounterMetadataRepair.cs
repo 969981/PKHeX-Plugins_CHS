@@ -27,7 +27,11 @@ internal static class EncounterMetadataRepair
         var candidate = RepairEntityClone.CopyDecoded(source);
         var ranking = new MetRepairCandidateRanking(source);
         var seen = new HashSet<(ushort Location, byte Level)>();
-        bool Available() => seen.Count < 256 && timer.ElapsedMilliseconds < 1500;
+        bool Available()
+        {
+            APILegality.CheckSearchBudget();
+            return seen.Count < 256 && timer.ElapsedMilliseconds < 1500;
+        }
         PKM? Try(ushort location, int level)
         {
             if (!Available() || level < 0 || level > source.CurrentLevel ||

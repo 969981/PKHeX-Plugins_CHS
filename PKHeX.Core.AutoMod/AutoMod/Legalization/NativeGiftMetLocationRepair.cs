@@ -28,6 +28,7 @@ internal static class NativeGiftMetLocationRepair
         bool uniqueGift = false;
         foreach (int location in locations)
         {
+            APILegality.CheckSearchBudget();
             if (timer.ElapsedMilliseconds >= 3000)
                 return null;
             var copy = RepairEntityClone.CopyDecoded(source);

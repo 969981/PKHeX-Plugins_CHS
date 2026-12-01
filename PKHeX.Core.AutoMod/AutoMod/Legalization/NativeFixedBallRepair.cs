@@ -59,6 +59,7 @@ internal static class NativeFixedBallRepair
         int max = System.Math.Min((int)source.MaxBallID, byte.MaxValue);
         for (int ball = 1; ball <= max; ball++)
         {
+            APILegality.CheckSearchBudget();
             var candidate = RepairEntityClone.CopyDecoded(source);
             candidate.Ball = (byte)ball;
             if (candidate.Ball != ball) continue;

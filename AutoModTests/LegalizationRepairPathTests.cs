@@ -348,6 +348,53 @@ public sealed class LegalizationRepairPathTests
     }
 
     [Fact]
+    public void NestedSearchBudgetCannotExtendParentDeadline()
+    {
+        using var parent = APILegality.EnterSearchBudget(0, System.Threading.CancellationToken.None);
+        using var child = APILegality.EnterSearchBudget(60, System.Threading.CancellationToken.None);
+        Assert.Throws<APILegality.LegalizationDeadlineException>(() => APILegality.CheckSearchBudget());
+    }
+
+    [Fact]
+    public void ParentCancellationPropagatesThroughNestedSearchBudget()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        using var parent = APILegality.EnterSearchBudget(60, cts.Token);
+        using var child = APILegality.EnterSearchBudget(60, System.Threading.CancellationToken.None);
+        cts.Cancel();
+        Assert.Throws<System.OperationCanceledException>(() => APILegality.CheckSearchBudget());
+    }
+
+    [Fact]
+    public void RepairDeadlinePreservesSourceAndDoesNotRegenerate()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.Timeout = 15;
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        source.Ball = 0;
+        source.RefreshChecksum();
+        var before = RepairSnapshot.Capture(source);
+        using (APILegality.EnterSearchBudget(0, System.Threading.CancellationToken.None))
+        {
+            bool regenerated = false;
+            var result = sav.LegalizeWithTrashAndTerminator(source, out var path, null,
+                _ => regenerated = true, RepairRegenerationPolicy.ExistingFallback);
+            Assert.Same(source, result);
+            Assert.Equal(RepairPath.RepairDeadlineExceeded, path);
+            Assert.False(regenerated);
+        }
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(source)).Buffers);
+        // Deadline scope must not poison the next independent invocation.
+        RecentTrainerCache.SetRecentTrainer(sav);
+        APILegality.Timeout = 0;
+        var local = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.LocalOnly, out var localPath);
+        Assert.Equal(RepairPath.FixedBall, localPath);
+        Assert.True(new LegalityAnalysis(local).Valid);
+    }
+
+    [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");

@@ -25,6 +25,7 @@ internal static class NativeGiftMetLevelRepair
         // do not trust a partial search even after finding a legal candidate.
         for (int level = 1; level <= 100; level++)
         {
+            APILegality.CheckSearchBudget();
             if (timer.ElapsedMilliseconds >= 3000)
                 return null;
             var copy = RepairEntityClone.CopyDecoded(source);

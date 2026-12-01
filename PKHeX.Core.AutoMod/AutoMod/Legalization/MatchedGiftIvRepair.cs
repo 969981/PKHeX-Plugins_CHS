@@ -30,6 +30,7 @@ internal static class MatchedGiftIvRepair
         {
             for (int value = 0; value <= 31; value++)
             {
+                APILegality.CheckSearchBudget();
                 if (value == original[stat]) continue;
                 if (timer.ElapsedMilliseconds >= 1500) return null;
                 var candidate = RepairEntityClone.CopyDecoded(source);

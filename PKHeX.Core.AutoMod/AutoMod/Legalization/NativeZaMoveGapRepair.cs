@@ -21,6 +21,7 @@ internal static class NativeZaMoveGapRepair
         bool emptySeen = false, hasGap = false;
         foreach (var move in moves)
         {
+            APILegality.CheckSearchBudget();
             if (move == 0) emptySeen = true;
             else if (emptySeen) hasGap = true;
         }

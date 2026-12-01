@@ -25,6 +25,7 @@ internal static class NativeStringMetadataRepair
         ReadOnlySpan<int> masks = [1, 2, 4, 3, 5, 6, 7];
         foreach (int mask in masks)
         {
+            APILegality.CheckSearchBudget();
             var candidate = RepairEntityClone.CopyDecoded(source);
             bool changed = false;
             if ((mask & 1) != 0) changed |= Repair(candidate.NicknameTrash,

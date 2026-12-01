@@ -20,6 +20,7 @@ internal static class NativeOriginVersionRepair
         var seen = new HashSet<GameVersion>();
         foreach (var version in Enum.GetValues<GameVersion>())
         {
+            APILegality.CheckSearchBudget();
             if (!seen.Add(version) || !version.IsValidSavedVersion() || version.Context != source.Context)
                 continue;
             var candidate = RepairEntityClone.CopyDecoded(source);

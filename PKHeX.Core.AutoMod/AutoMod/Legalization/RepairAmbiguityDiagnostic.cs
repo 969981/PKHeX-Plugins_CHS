@@ -81,6 +81,7 @@ public static class RepairAmbiguityDiagnostic
         foreach (int value in values)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            APILegality.CheckSearchBudget();
             if (timer.ElapsedMilliseconds >= 3000)
                 return new(field, true, false, attempted, candidates.ToArray());
             attempted++;

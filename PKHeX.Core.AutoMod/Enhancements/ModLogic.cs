@@ -2865,16 +2865,31 @@ public static class ModLogic
         Action<RepairTrainerTransition>? trainerAudit = null, RepairRegenerationPolicy policy = RepairRegenerationPolicy.ExistingFallback,
         CancellationToken cancellationToken = default)
     {
-        // Check before work and before returning any candidate, including a fast local repair.
-        var result = LegalizeWithTrashAndTerminatorCore(sav, pk, out path, la, trainerAudit, policy, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        return result;
+        // A positive timeout covers the entire repair, including nested generation.
+        // Zero/negative preserves the legacy local-only timing behavior; the
+        // generator still observes its existing zero/negative search timeout.
+        using var budget = APILegality.EnterSearchBudget(APILegality.Timeout > 0 ? APILegality.Timeout : int.MaxValue, cancellationToken);
+        try
+        {
+            APILegality.CheckSearchBudget();
+            var result = LegalizeWithTrashAndTerminatorCore(sav, pk, out path, la, trainerAudit, policy, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            APILegality.CheckSearchBudget();
+            return result;
+        }
+        catch (APILegality.LegalizationDeadlineException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            path = RepairPath.RepairDeadlineExceeded;
+            return pk;
+        }
     }
 
     private static PKM LegalizeWithTrashAndTerminatorCore(SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la,
         Action<RepairTrainerTransition>? trainerAudit, RepairRegenerationPolicy policy, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         path = RepairPath.Unrepaired;
         la ??= new LegalityAnalysis(pk);
         if (la.Valid)
@@ -2885,6 +2900,7 @@ public static class ModLogic
 
         // Prefer a fully validated, minimal string-buffer repair before the legacy broad cleanup.
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var stringRepair = NativeStringMetadataRepair.TryRepair(pk, la);
         if (stringRepair is not null)
         {
@@ -2895,6 +2911,7 @@ public static class ModLogic
         // Preserve the exact already-decoded bytes even if malformed terminators
         // would make a Core clone constructor misclassify them as encrypted.
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var candidate = RepairEntityClone.CopyDecoded(pk);
         if (candidate.TryRepairTrashAndTerminatorInPlace(la))
         {
@@ -2908,6 +2925,7 @@ public static class ModLogic
 
         // Independent EV/PP corrections must not regenerate the encounter identity.
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var independent = IndependentStatRepair.TryRepair(candidate);
         if (independent is not null)
         {
@@ -2916,6 +2934,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftAbilityRepair = MatchedGiftAbilityRepair.TryRepair(candidate, la);
         if (giftAbilityRepair is not null)
         {
@@ -2924,6 +2943,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var correlatedAbility = NativeCorrelatedAbilityRepair.TryRepair(candidate, la);
         if (correlatedAbility is not null)
         {
@@ -2932,6 +2952,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
         if (abilityRepair is not null)
         {
@@ -2940,6 +2961,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var combined = CombinedLocalRepair.TryRepair(candidate);
         if (combined is not null)
         {
@@ -2948,6 +2970,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var zaGap = NativeZaMoveGapRepair.TryRepair(candidate, la);
         if (zaGap is not null)
         {
@@ -2956,6 +2979,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
         {
@@ -2964,6 +2988,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la)
             ?? NativeFixedBallRepair.TryRepairMissingGiftBall(pk, la);
         if (fixedBall is not null)
@@ -2973,6 +2998,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftLocationRepair = NativeGiftMetLocationRepair.TryRepair(pk, new LegalityAnalysis(pk));
         if (giftLocationRepair is not null)
         {
@@ -2981,6 +3007,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftLevelRepair = NativeGiftMetLevelRepair.TryRepair(pk, new LegalityAnalysis(pk));
         if (giftLevelRepair is not null)
         {
@@ -2989,6 +3016,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var hatchLevelRepair = HatchedMetLevelRepair.TryRepair(candidate, la);
         if (hatchLevelRepair is not null)
         {
@@ -2997,6 +3025,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var metRepair = EncounterMetadataRepair.TryRepair(sav, candidate, la);
         if (metRepair is not null)
         {
@@ -3005,6 +3034,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var originVersion = NativeOriginVersionRepair.TryRepair(pk, la);
         if (originVersion is not null)
         {
@@ -3013,6 +3043,7 @@ public static class ModLogic
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftIv = MatchedGiftIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
         if (giftIv is not null)
         {
@@ -3022,12 +3053,14 @@ public static class ModLogic
 
         // PreferIdentity permits fallback only when supported searches found no candidates.
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         if (policy == RepairRegenerationPolicy.PreferIdentity)
         {
             bool incomplete = false;
             foreach (var field in Enum.GetValues<RepairDiagnosticField>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                APILegality.CheckSearchBudget();
                 var report = RepairAmbiguityDiagnostic.Inspect(pk, field, cancellationToken);
                 if (!report.Eligible) continue;
                 if (report.Complete && report.Candidates.Length != 0)
@@ -3047,6 +3080,7 @@ public static class ModLogic
             return pk;
 
         cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit, cancellationToken);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
