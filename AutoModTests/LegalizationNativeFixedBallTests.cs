@@ -123,4 +123,61 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"BALL_ONLY_AUDIT {game} original={original.Ball} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
+
+    // A known fixture is a research oracle, not evidence that a compatible
+    // candidate is the actual historical origin of an arbitrary damaged input.
+    [Theory]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.GP)]
+    [InlineData(GameVersion.PLA)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.SL)]
+    [InlineData(GameVersion.ZA)]
+    public void AuditVersionOnlyIdentityPreservation(GameVersion game)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var originalAnalysis = new LegalityAnalysis(original);
+        Assert.True(originalAnalysis.Valid, originalAnalysis.Report());
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.Version = GameVersion.Any;
+        input.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(input).Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var compatible = new List<string>();
+        var sameEncounter = new List<string>();
+        var seen = new HashSet<GameVersion>();
+        foreach (var version in System.Enum.GetValues<GameVersion>())
+        {
+            if (!seen.Add(version) || !version.IsValidSavedVersion() || version.Context != input.Context)
+                continue;
+            var candidate = RepairEntityClone.CopyDecoded(input);
+            candidate.Version = version;
+            if (candidate.Version != version) continue;
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (!analysis.Valid) continue;
+            Assert.Equal(input.PID, candidate.PID);
+            Assert.Equal(input.EncryptionConstant, candidate.EncryptionConstant);
+            var delta = snapshot.Diff(RepairSnapshot.Capture(candidate));
+            Assert.Equal(new[] { "Version" }, delta.IdentityFields);
+            Assert.All(delta.Fields, change => Assert.Contains(change.Name, new[] { "Version", "ChecksumValid" }));
+            compatible.Add(version.ToString());
+            if (Equals(originalAnalysis.EncounterOriginal, analysis.EncounterOriginal))
+                sameEncounter.Add(version.ToString());
+            if (version == original.Version)
+                Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
+        }
+        Assert.Contains(original.Version.ToString(), compatible);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        output.WriteLine($"VERSION_ONLY_AUDIT {game} original={original.Version} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
+    }
 }
