@@ -112,7 +112,7 @@ public class LegalizeBoxes : AutoModPlugin
 
         var sav = SaveFileEditor.SAV;
         var policy = _settings.RepairPolicy;
-        var result = sav.LegalizeWithTrashAndTerminator(pk, policy, la);
+        var result = sav.LegalizeWithTrashAndTerminator(pk, policy, out var path, la);
 
         // Only the explicitly selected local-only policy opens the candidate
         // dialog. Batch actions and the default fallback remain unchanged.
@@ -137,6 +137,7 @@ public class LegalizeBoxes : AutoModPlugin
                     return;
                 }
                 result = selected;
+                path = RepairPath.ExplicitCandidate;
             }
         }
 
@@ -160,6 +161,13 @@ public class LegalizeBoxes : AutoModPlugin
                 });
             }
             return;
+        }
+
+        if (_settings.ShowRepairChangePreview)
+        {
+            using var preview = new GUI.RepairChangeDialog(path, RepairChangeReport.Compare(pk, result));
+            if (preview.ShowDialog() != DialogResult.OK)
+                return;
         }
 
         PKMEditor.PopulateFields(result);
