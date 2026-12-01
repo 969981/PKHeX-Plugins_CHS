@@ -394,6 +394,17 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.NotNull(chosen);
         Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
         Assert.NotSame(input, chosen);
+        var changes = RepairChangeReport.Compare(input, chosen!);
+        var fieldChange = Assert.Single(changes.Fields);
+        Assert.Equal(field == RepairDiagnosticField.OriginVersion ? "Version" : field.ToString(), fieldChange.Field);
+        Assert.True(fieldChange.Identity);
+        Assert.True(changes.IdentityChanged);
+        Assert.Contains(changes.Buffers, z => z.Buffer == "Data" && z.ChangedByteCount > 0);
+        var unchanged = RepairChangeReport.Compare(input, input);
+        Assert.Empty(unchanged.Fields);
+        Assert.Empty(unchanged.Buffers);
+        Assert.False(unchanged.IdentityChanged);
+
         Assert.Null(RepairAmbiguityDiagnostic.TryCreateSelected(input, field, -1));
         Assert.Null(RepairAmbiguityDiagnostic.TryCreateSelected(original, field, originalValue));
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
