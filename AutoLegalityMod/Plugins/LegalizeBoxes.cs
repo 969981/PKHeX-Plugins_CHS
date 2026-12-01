@@ -74,7 +74,7 @@ public class LegalizeBoxes : AutoModPlugin
     private void LegalizeCurrent()
     {
         var sav = SaveFileEditor.SAV;
-        var count = sav.LegalizeBox(sav.CurrentBox);
+        var count = sav.LegalizeBox(sav.CurrentBox, _settings.RepairPolicy);
         if (count <= 0) // failed to modify anything, let the user know.
         {
             WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoCurrent", "Unable to legalize any of the Pokémon in the Current Box"));
@@ -89,7 +89,7 @@ public class LegalizeBoxes : AutoModPlugin
     private void LegalizeAllBoxes()
     {
         var sav = SaveFileEditor.SAV;
-        var count = sav.LegalizeBoxes();
+        var count = sav.LegalizeBoxes(_settings.RepairPolicy);
         if (count <= 0) // failed to modify anything, let the user know.
         {
             WinFormsUtil.Alert(WinFormsTranslator.GetContext(WinFormsTranslator.CurrentLanguage).GetTranslatedText("LegalizeBoxes_Alert_NoAll", "Unable to legalize any of the Pokémon in All Boxes"));
@@ -111,7 +111,7 @@ public class LegalizeBoxes : AutoModPlugin
         }
 
         var sav = SaveFileEditor.SAV;
-        var result = sav.LegalizeWithTrashAndTerminator(pk, la);
+        var result = sav.LegalizeWithTrashAndTerminator(pk, _settings.RepairPolicy, la);
 
         // let's double check
 
