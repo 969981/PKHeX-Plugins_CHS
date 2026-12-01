@@ -1,11 +1,13 @@
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 using Xunit;
+using Xunit.Abstractions;
+using System.Collections.Generic;
 
 namespace AutoModTests;
 
 [Collection(GlobalStateTestCollection.Name)]
-public sealed class LegalizationNativeFixedBallTests
+public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData(GameVersion.Pt)]
@@ -66,5 +68,59 @@ public sealed class LegalizationNativeFixedBallTests
         snapshot = RepairSnapshot.Capture(gift);
         Assert.Null(NativeFixedBallRepair.TryRepair(gift, new LegalityAnalysis(gift)));
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(gift)).Buffers);
+    }
+
+    // Discovery only: do not select a historical ball from compatible candidates.
+    // The known synthetic baseline is an oracle for the audit, never a production input.
+    [Theory]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.GP)]
+    [InlineData(GameVersion.PLA)]
+    [InlineData(GameVersion.SL)]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.X)]
+    [InlineData(GameVersion.ZA)]
+    public void AuditBallOnlyIdentityPreservation(GameVersion game)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var originalAnalysis = new LegalityAnalysis(original);
+        Assert.True(originalAnalysis.Valid, originalAnalysis.Report());
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.Ball = 0;
+        input.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(input).Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var compatible = new List<int>();
+        var sameEncounter = new List<int>();
+        int maxBall = System.Math.Min((int)input.MaxBallID, byte.MaxValue);
+        for (int ball = 1; ball <= maxBall; ball++)
+        {
+            var candidate = RepairEntityClone.CopyDecoded(input);
+            candidate.Ball = (byte)ball;
+            if (candidate.Ball != ball) continue;
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (!analysis.Valid) continue;
+            Assert.Equal(input.PID, candidate.PID);
+            Assert.Equal(input.EncryptionConstant, candidate.EncryptionConstant);
+            var delta = snapshot.Diff(RepairSnapshot.Capture(candidate));
+            Assert.Equal(new[] { "Ball" }, delta.IdentityFields);
+            Assert.All(delta.Fields, change => Assert.Contains(change.Name, new[] { "Ball", "ChecksumValid" }));
+            compatible.Add(ball);
+            if (Equals(originalAnalysis.EncounterOriginal, analysis.EncounterOriginal))
+                sameEncounter.Add(ball);
+            if (ball == original.Ball)
+                Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
+        }
+        Assert.Contains((int)original.Ball, compatible);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        output.WriteLine($"BALL_ONLY_AUDIT {game} original={original.Ball} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
 }
