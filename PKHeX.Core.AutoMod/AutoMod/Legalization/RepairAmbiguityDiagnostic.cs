@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 
 namespace PKHeX.Core.AutoMod;
 
@@ -35,8 +36,11 @@ public sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool Eli
 /// </summary>
 public static class RepairAmbiguityDiagnostic
 {
-    public static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field)
+    public static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field) => Inspect(source, field, CancellationToken.None);
+
+    public static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (source.Species == 0 || source.Format < 3 || source.IsEgg ||
             source is IHomeTrack { HasTracker: true } || new LegalityAnalysis(source).Valid)
             return new(field, false, false, 0, []);
@@ -76,12 +80,14 @@ public static class RepairAmbiguityDiagnostic
         int attempted = 0;
         foreach (int value in values)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (timer.ElapsedMilliseconds >= 3000)
                 return new(field, true, false, attempted, candidates.ToArray());
             attempted++;
             if (TryCreateCandidate(source, field, value, out var description) is not null)
                 candidates.Add(description!);
         }
+        cancellationToken.ThrowIfCancellationRequested();
         return new(field, true, true, attempted, candidates.ToArray());
     }
 

@@ -240,6 +240,113 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal(GameVersion.Any, sav.GetBoxSlotAtIndex(0, 1).Version);
     }
 
+    [Theory]
+    [InlineData(GameVersion.E, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.Pt, RepairDiagnosticField.MetLocation)]
+    [InlineData(GameVersion.X, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.BD, RepairDiagnosticField.Ball)]
+    [InlineData(GameVersion.SL, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.ZA, RepairDiagnosticField.Ball)]
+    public void BatchSelectionAcrossBoxesPreservesBytesOnFailure(GameVersion game, RepairDiagnosticField field)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        int expected;
+        switch (field)
+        {
+            case RepairDiagnosticField.Ball:
+                expected = original.Ball; damaged.Ball = 0; break;
+            case RepairDiagnosticField.OriginVersion:
+                expected = (int)original.Version; damaged.Version = GameVersion.Any; break;
+            default:
+                expected = original.MetLocation; damaged.MetLocation = ushort.MaxValue; break;
+        }
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, 0, EntityImportSettings.None);
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 1, 0, EntityImportSettings.None);
+        var before0 = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0));
+        var before1 = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(1, 0));
+        var report = sav.LegalizeBoxesWithReport(RepairRegenerationPolicy.PreferIdentity);
+        Assert.Equal(2, report.PendingSelection);
+        Assert.Equal(0, report.Repaired);
+        bool injected = false;
+        var session = new RepairBatchSelectionSession(sav, report, (pk, box, slot) =>
+        {
+            sav.SetBoxSlotAtIndex(pk, box, slot, EntityImportSettings.None);
+            if (box == 1 && !injected)
+            {
+                injected = true;
+                throw new System.InvalidOperationException("Injected second box failure");
+            }
+        });
+        Assert.True(session.TryStage(0, 0, field, expected, out _));
+        Assert.True(session.TryStage(1, 0, field, expected, out _));
+        var result = session.Commit(sav);
+        Assert.True(injected, result.Error);
+        Assert.False(result.Complete);
+        Assert.True(result.RollbackComplete, result.Error);
+        Assert.Equal(2, result.RolledBack);
+        Assert.Equal(0, result.Written);
+        Assert.Empty(before0.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0))).Buffers);
+        Assert.Empty(before1.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(1, 0))).Buffers);
+        // A new session from a fresh scan should still be able to apply the same choices.
+        var fresh = sav.LegalizeBoxesWithReport(RepairRegenerationPolicy.PreferIdentity);
+        var retry = new RepairBatchSelectionSession(sav, fresh);
+        Assert.True(retry.TryStage(0, 0, field, expected, out _));
+        Assert.True(retry.TryStage(1, 0, field, expected, out _));
+        var success = retry.Commit(sav);
+        Assert.True(success.Complete, success.Error);
+        Assert.Equal(2, success.Written);
+        Assert.True(new LegalityAnalysis(sav.GetBoxSlotAtIndex(0, 0)).Valid);
+        Assert.True(new LegalityAnalysis(sav.GetBoxSlotAtIndex(1, 0)).Valid);
+        Assert.Equal(original.PID, sav.GetBoxSlotAtIndex(0, 0).PID);
+        Assert.Equal(original.EncryptionConstant, sav.GetBoxSlotAtIndex(1, 0).EncryptionConstant);
+    }
+
+    [Fact]
+    public void CancellableSingleRepairRejectsPrecancelledInputWithoutMutation()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var source = RepairEntityClone.CopyDecoded(original);
+        source.Ball = 0;
+        source.RefreshChecksum();
+        var before = RepairSnapshot.Capture(source);
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<System.OperationCanceledException>(() =>
+            sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, cts.Token, out _));
+        Assert.Throws<System.OperationCanceledException>(() =>
+            RepairAmbiguityDiagnostic.Inspect(source, RepairDiagnosticField.Ball, cts.Token));
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
+    [Fact]
+    public void CancellableSingleRepairWithLiveTokenKeepsLocalBehavior()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var source = RepairEntityClone.CopyDecoded(original);
+        source.Ball = 0;
+        source.RefreshChecksum();
+        using var cts = new System.Threading.CancellationTokenSource();
+        var repaired = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, cts.Token, out var path);
+        Assert.Equal(RepairPath.FixedBall, path);
+        Assert.True(new LegalityAnalysis(repaired).Valid);
+        Assert.Equal(original.PID, repaired.PID);
+        Assert.Equal(original.EncryptionConstant, repaired.EncryptionConstant);
+    }
+
     [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
