@@ -195,6 +195,22 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
                 Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
         }
         Assert.Contains(original.Version.ToString(), compatible);
+        var repaired = NativeOriginVersionRepair.TryRepair(input, new LegalityAnalysis(input));
+        if (game is GameVersion.PLA or GameVersion.ZA)
+        {
+            Assert.Single(compatible);
+            Assert.NotNull(repaired);
+            Assert.Equal(original.Data.ToArray(), repaired!.Data.ToArray());
+            APILegality.Timeout = 0;
+            var result = sav.LegalizeWithTrashAndTerminator(input, out var path, new LegalityAnalysis(input));
+            Assert.Equal(RepairPath.OriginVersion, path);
+            Assert.Equal(original.Data.ToArray(), result.Data.ToArray());
+        }
+        else
+        {
+            Assert.True(compatible.Count > 1);
+            Assert.Null(repaired);
+        }
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"VERSION_ONLY_AUDIT {game} original={original.Version} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
