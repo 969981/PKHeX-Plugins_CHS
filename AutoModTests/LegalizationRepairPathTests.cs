@@ -49,6 +49,32 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal(before, RepairTrainerState.Capture(original));
     }
 
+    [Fact]
+    public void Gen3RepairTemplateRetainsSourceLanguageWithoutChangingOrdinaryConstructor()
+    {
+        var pk = new PK3
+        {
+            Species = (ushort)Species.Zigzagoon, Version = GameVersion.E,
+            Language = (int)LanguageID.Japanese, OriginalTrainerName = "ＡＢ",
+            TID16 = 12345, SID16 = 54321, OriginalTrainerGender = 1,
+            MetLocation = 16, MetLevel = 3
+        };
+        var original = RepairSnapshot.Capture(pk);
+        var ordinary = new RegenSet(pk);
+        var repair = new RegenSet(pk, preserveMetData: false, preserveNativeTrainerLanguage: true);
+        Assert.Null(ordinary.Extra.Language);
+        Assert.Equal((int)LanguageID.English, ordinary.Trainer!.Language);
+        Assert.Equal(LanguageID.Japanese, repair.Extra.Language);
+        Assert.Equal(pk.Language, repair.Trainer!.Language);
+        Assert.Equal(pk.OriginalTrainerName, repair.Trainer.OT);
+        Assert.Equal(pk.ID32, repair.Trainer.ID32);
+        Assert.Equal(pk.OriginalTrainerGender, repair.Trainer.Gender);
+        Assert.False(repair.TryGetBatchValue("MetLocation", out _));
+        Assert.Empty(original.Diff(RepairSnapshot.Capture(pk)).Buffers);
+        pk.FatefulEncounter = true;
+        Assert.Null(new RegenSet(pk, false, true).Extra.Language);
+    }
+
     [Theory]
     [InlineData(GameVersion.B)]
     [InlineData(GameVersion.SL)]

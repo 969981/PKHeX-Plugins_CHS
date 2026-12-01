@@ -53,8 +53,10 @@ public static class Legalizer
         // Showdown level-50-to-100 preference to an existing entity.
         set.Level = pk.CurrentLevel;
         bool repairMet = EncounterMetadataRepair.CanRepair(pk, la);
-        if (repairMet)
-            set.Regen = new RegenSet(pk, preserveMetData: false);
+        // Preserve a valid native Gen3 source language in the repair template.
+        // The existing trainer/encounter selection and final legality gates
+        // still decide whether the candidate is acceptable.
+        set.Regen = new RegenSet(pk, preserveMetData: !repairMet, preserveNativeTrainerLanguage: true);
         Action<RepairTrainerState, RepairTrainerState, bool>? finalizationAudit = null;
         if (trainerAudit is not null && sourceTrainer is not null)
             finalizationAudit = (generated, finalized, valid) =>
