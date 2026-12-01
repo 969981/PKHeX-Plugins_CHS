@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using DrawingImage = System.Drawing.Image;
 using PdfImage = QuestPDF.Infrastructure.Image;
 
@@ -9,7 +10,7 @@ internal sealed class QuestPdfImageCache
 {
     private readonly ReportImageEncodingCache? _shared;
     private readonly Dictionary<int, PdfImage> _sharedImages = [];
-    private readonly Dictionary<DrawingImage, PdfImage> _byReference = new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<DrawingImage, PdfImage> _byReference = new();
     private readonly Dictionary<ReportImageHash, PdfImage> _byContent = [];
     private readonly ReportPngEncoder _encoder = new();
     private int _encodingCount;

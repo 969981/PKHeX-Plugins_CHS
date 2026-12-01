@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace AutoModPlugins.GUI;
 
@@ -14,7 +15,8 @@ internal sealed class MarkdownAssetCache(string directory, ReportImageEncodingCa
 {
     private readonly ReportImageEncodingCache? _shared = sharedEncoding;
     private readonly ReportPngEncoder _encoder = new();
-    private readonly Dictionary<Image, ReportImageHash> _hashByReference = new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<Image, HashReference> _hashByReference = new();
+    private sealed record HashReference(ReportImageHash Value);
     private readonly Dictionary<ReportImageHash, string> _writtenByHash = [];
     private readonly Dictionary<(MarkdownAssetKind Kind, int SemanticId, ReportImageHash Hash), MarkdownAsset> _assets = [];
     private readonly Dictionary<(MarkdownAssetKind Kind, int SemanticId, int MediaId), MarkdownAsset> _sharedAssets = [];
@@ -38,7 +40,10 @@ internal sealed class MarkdownAssetCache(string directory, ReportImageEncodingCa
         }
 
         ReadOnlySpan<byte> encoded = default;
-        if (!_hashByReference.TryGetValue(image, out var hash))
+        bool known = _hashByReference.TryGetValue(image, out var reference);
+        ReportImageHash hash;
+        if (known) hash = reference!.Value;
+        else
         {
             encoded = _encoder.Encode(image, out hash);
             StandaloneEncodingCount++;
@@ -55,7 +60,7 @@ internal sealed class MarkdownAssetCache(string directory, ReportImageEncodingCa
         }
 
         // Never remember a reference until its output is successfully available.
-        _hashByReference.TryAdd(image, hash);
+        if (!known) _hashByReference.Add(image, new HashReference(hash));
         return asset;
     }
 

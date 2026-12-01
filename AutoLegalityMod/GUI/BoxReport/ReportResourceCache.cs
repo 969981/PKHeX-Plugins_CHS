@@ -21,6 +21,9 @@ internal sealed class ReportResourceCache
 {
     private readonly Dictionary<ReportIconKey, Bitmap?> _icons = [];
     private readonly Dictionary<ReportSpriteKey, Bitmap?> _sprites = [];
+    private readonly Queue<ReportSpriteKey> _spriteOrder = new();
+    private readonly int _spriteLimit;
+    internal const int DefaultSpriteLimit = 4096;
     private readonly Func<ReportIconKey, Bitmap?> _loadIcon;
     private readonly Func<ReportSpriteKey, Bitmap?> _loadSprite;
 
@@ -28,8 +31,11 @@ internal sealed class ReportResourceCache
         key => SpriteUtil.GetSprite(key.Species, key.Form, key.Gender, key.FormArgument,
             key.Item, key.IsEgg, key.Shiny, key.Context)) { }
 
-    internal ReportResourceCache(Func<ReportIconKey, Bitmap?> loadIcon, Func<ReportSpriteKey, Bitmap?> loadSprite)
+    internal ReportResourceCache(Func<ReportIconKey, Bitmap?> loadIcon, Func<ReportSpriteKey, Bitmap?> loadSprite,
+        int spriteLimit = DefaultSpriteLimit)
     {
+        if (spriteLimit < 0) throw new ArgumentOutOfRangeException(nameof(spriteLimit));
+        _spriteLimit = spriteLimit;
         _loadIcon = loadIcon;
         _loadSprite = loadSprite;
     }
@@ -58,7 +64,15 @@ internal sealed class ReportResourceCache
             if (!_sprites.TryGetValue(key, out var image))
             {
                 image = _loadSprite(key);
-                _sprites.Add(key, image);
+                // FIFO bounds retained lookup references. Borrowed bitmaps must
+                // not be disposed here: an active renderer or report entry may use them.
+                if (_spriteLimit > 0)
+                {
+                    if (_sprites.Count == _spriteLimit)
+                        _sprites.Remove(_spriteOrder.Dequeue());
+                    _sprites.Add(key, image);
+                    _spriteOrder.Enqueue(key);
+                }
             }
             return image;
         }

@@ -28,7 +28,7 @@ jobs:
     env:
       CHS_CORE_MODE: fallback
       BOX_REPORT_BENCHMARK: '1'
-      BOX_REPORT_COUNT: ${{ inputs.count || '1100000' }}
+      BOX_REPORT_COUNT: ${{ inputs.count || '2000000' }}
       BOX_REPORT_STREAMING_EXCEL: streaming
       BOX_REPORT_LAZY_INPUT: '1'
       BOX_REPORT_DYNAMIC_COLUMNS: ${{ matrix.dynamic }}
@@ -53,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lazy-multisheet-excel-${{ matrix.dynamic }}
+          name: lazy-multisheet-excel-${{ env.BOX_REPORT_COUNT }}-${{ matrix.dynamic }}
           path: report-benchmarks
           if-no-files-found: warn
