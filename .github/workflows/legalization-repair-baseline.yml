@@ -1,0 +1,61 @@
+name: One-click legalization repair baseline
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'AutoModTests/LegalizationRepairBaselineTests.cs'
+      - 'AutoModTests/LegalizationIndependentStatRepairTests.cs'
+      - 'PKHeX.Core.AutoMod/AutoMod/Legalization/**'
+      - 'PKHeX.Core.AutoMod/AutoMod/Regeneration/**'
+      - 'PKHeX.Core.AutoMod/AutoMod/APILegality.cs'
+      - 'PKHeX.Core.AutoMod/Enhancements/ModLogic.cs'
+      - '.github/workflows/legalization-repair-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  repair:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fallback, source]
+    env:
+      CHS_CORE_MODE: ${{ matrix.core }}
+      CHS_REPAIR_BASELINE: ${{ github.workspace }}/repair-baseline
+    steps:
+      - uses: actions/checkout@v4
+        if: matrix.core == 'source'
+        with:
+          repository: kwsch/PKHeX
+          ref: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+          path: PKHeX
+      - uses: actions/checkout@v4
+        with:
+          path: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Measure production repair API
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
+      - name: Summarize measured outcomes
+        if: always()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem $env:CHS_REPAIR_BASELINE -Filter '*.json' -ErrorAction SilentlyContinue)
+          $runs = @($files | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+          $rows = @($runs | ForEach-Object { $_.Rows } | Where-Object { $_ })
+          Write-Host "Fixtures: $($runs.Count); valid: $(@($runs | Where-Object FixtureValid).Count)"
+          $rows | Group-Object Status | Format-Table Name, Count
+          $rows | Group-Object Fault | ForEach-Object {
+            [PSCustomObject]@{ Fault=$_.Name; Outcomes=(($_.Group | Group-Object Status | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ', ') }
+          } | Format-Table -AutoSize
+          if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repair-baseline-${{ matrix.core }}
+          path: repair-baseline/
+          if-no-files-found: warn

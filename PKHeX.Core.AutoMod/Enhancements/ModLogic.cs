@@ -2796,6 +2796,11 @@ public static class ModLogic
                 return candidate;
         }
 
+        // Independent EV/PP corrections must not regenerate the encounter identity.
+        var independent = IndependentStatRepair.TryRepair(candidate);
+        if (independent is not null)
+            return independent;
+
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
             return local;
