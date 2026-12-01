@@ -2798,6 +2798,11 @@ public static class ModLogic
         LegalityAnalysis? la = null) =>
         LegalizeWithTrashAndTerminator(sav, pk, out _, la, policy: policy);
 
+    /// <summary>Repairs and reports the actual terminal path, without inferring it from data changes.</summary>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, RepairRegenerationPolicy policy,
+        out RepairPath path, LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out path, la, policy: policy);
+
     internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null,
         Action<RepairTrainerTransition>? trainerAudit = null, RepairRegenerationPolicy policy = RepairRegenerationPolicy.ExistingFallback)
     {
