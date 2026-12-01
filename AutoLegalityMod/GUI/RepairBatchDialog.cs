@@ -85,7 +85,7 @@ internal sealed class RepairBatchDialog : Form
                 report = report with { SelectionResult = manager.SelectionResult };
                 if (manager.SelectionResult is { } result)
                 {
-                    summary.Text += $"\n人工选择已验证 / Verified choices: {result.Written}/{result.Requested}";
+                    summary.Text += $"\n人工选择保留 / Retained: {result.Written}/{result.Requested} | Restored: {result.RolledBack} | Uncertain: {result.Uncertain}";
                     var followup = new StringBuilder();
                     followup.AppendLine("\n--- Explicit candidate commit ---");
                     foreach (var choice in result.Entries)

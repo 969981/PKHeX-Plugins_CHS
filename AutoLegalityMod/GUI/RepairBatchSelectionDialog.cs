@@ -104,7 +104,7 @@ internal sealed class RepairBatchSelectionDialog : Form
         var result = session.Commit(currentSave());
         SelectionResult = result;
         string failed = result.FailedBox is int box && result.FailedSlot is int slot ? $"\nBox {box + 1}, Slot {slot + 1}" : "";
-        MessageBox.Show(this, $"已验证写入 / Verified writes: {result.Written}/{result.Requested}\n{result.Error}{failed}",
+        MessageBox.Show(this, $"最终保留写入 / Retained writes: {result.Written}/{result.Requested}\n已恢复 / Restored: {result.RolledBack} | 待核对 / Uncertain: {result.Uncertain}\n{result.Error}{failed}",
             Text, MessageBoxButtons.OK, result.Complete ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         // Even a partial write ends this UI session; re-scan before retry.
         DialogResult = DialogResult.OK;

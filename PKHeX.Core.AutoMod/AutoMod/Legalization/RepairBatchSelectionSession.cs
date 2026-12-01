@@ -11,6 +11,10 @@ public sealed record RepairBatchSelectionResult(int Requested, int Written, stri
 {
     public bool Complete => Error is null && Requested == Written;
     public RepairBatchSelectionAudit[] Entries { get; init; } = [];
+    public bool RollbackAttempted { get; init; }
+    public int RolledBack => Entries.Count(z => z.Status == "RolledBack");
+    public int Uncertain => Entries.Count(z => z.Status == "Uncertain");
+    public bool RollbackComplete => RollbackAttempted && Uncertain == 0 && Written == 0;
 }
 
 /// <summary>
@@ -20,14 +24,20 @@ public sealed record RepairBatchSelectionResult(int Requested, int Written, stri
 public sealed class RepairBatchSelectionSession
 {
     private readonly SaveFile save;
+    private readonly Action<PKM, int, int> writeSlot;
     private readonly Dictionary<(int Box, int Slot), RepairBatchEntry> pending;
     private readonly Dictionary<(int Box, int Slot), Selection> staged = new();
     private bool finished;
     private sealed record Selection(RepairDiagnosticField Field, int Value, PKM Preview);
 
     public RepairBatchSelectionSession(SaveFile save, RepairBatchReport report)
+        : this(save, report, (pk, box, slot) => save.SetBoxSlotAtIndex(pk, box, slot, EntityImportSettings.None)) { }
+
+    // Injection seam for deterministic write-failure tests only.
+    internal RepairBatchSelectionSession(SaveFile save, RepairBatchReport report, Action<PKM, int, int> writeSlot)
     {
         this.save = save;
+        this.writeSlot = writeSlot;
         if (!report.ValidScope || !ReferenceEquals(save, report.SourceSave))
             throw new ArgumentException("Report is not bound to this save.", nameof(report));
         pending = report.Entries.Where(z => z.CanSelect).ToDictionary(z => (z.Box, z.Slot));
@@ -62,62 +72,102 @@ public sealed class RepairBatchSelectionSession
     public RepairBatchSelectionResult Commit(SaveFile currentSave)
     {
         int requested = staged.Count;
-        var verified = new HashSet<(int Box, int Slot)>();
+        var statuses = new Dictionary<(int Box, int Slot), string>();
         var audit = new Dictionary<(int Box, int Slot), RepairChangeReport>();
-        RepairBatchSelectionResult Finish(int written, string? error, int? box = null, int? slot = null, bool uncertain = false)
+        bool rollbackAttempted = false;
+        RepairBatchSelectionResult Finish(string? error, int? box = null, int? slot = null)
         {
             var entries = staged.OrderBy(z => z.Key.Box).ThenBy(z => z.Key.Slot).Select(z =>
             {
                 var key = z.Key;
-                var status = verified.Contains(key) ? "Verified" :
-                    uncertain && key.Box == box && key.Slot == slot ? "Uncertain" : "NotWritten";
                 return new RepairBatchSelectionAudit(key.Box, key.Slot, z.Value.Field, z.Value.Value,
-                    status, audit.GetValueOrDefault(key));
+                    statuses.GetValueOrDefault(key, "NotWritten"), audit.GetValueOrDefault(key));
             }).ToArray();
-            return new(requested, written, error, box, slot) { Entries = entries };
+            return new(requested, entries.Count(z => z.Status == "Verified"), error, box, slot)
+                { Entries = entries, RollbackAttempted = rollbackAttempted };
         }
         if (finished || !ReferenceEquals(save, currentSave))
-            return Finish(0, "Review session ended or save changed.");
+            return Finish("Review session ended or save changed.");
         if (requested == 0)
-            return Finish(0, null);
+            return Finish(null);
 
-        // Preflight every selected slot before any write. Recompute candidates
-        // from fresh bytes and require the exact preview, not just legality.
-        var plan = new List<((int Box, int Slot) Key, PKM Candidate)>();
+        // Recompute every choice and keep detached before/after snapshots.
+        var plan = new List<((int Box, int Slot) Key, PKM Before, PKM Candidate)>();
         foreach (var (key, selection) in staged.OrderBy(z => z.Key.Box).ThenBy(z => z.Key.Slot))
         {
-            if (!TryGetCurrent(key.Box, key.Slot, out var source))
-                return Finish(0, "Slot changed or is protected.", key.Box, key.Slot);
-            var candidate = RepairAmbiguityDiagnostic.TryCreateSelected(source!, selection.Field, selection.Value);
-            if (candidate is null || !SameBytes(candidate, selection.Preview))
-                return Finish(0, "Candidate changed or cannot be revalidated.", key.Box, key.Slot);
-            audit[key] = RepairChangeReport.Compare(source!, candidate);
-            plan.Add((key, candidate));
-        }
-
-        finished = true;
-        int written = 0;
-        foreach (var (key, candidate) in plan)
-        {
-            if (!TryGetCurrent(key.Box, key.Slot, out _))
-                return Finish(written, "Slot changed or is protected before write.", key.Box, key.Slot);
             try
             {
-                // No Heal, trainer update, or dex side effects requested.
-                save.SetBoxSlotAtIndex(candidate, key.Box, key.Slot, EntityImportSettings.None);
-                var actual = save.GetBoxSlotAtIndex(key.Box, key.Slot);
-                if (!SameBytes(candidate, actual) || !new LegalityAnalysis(actual).Valid)
-                    return Finish(written, "Write could not be verified; inspect this slot.", key.Box, key.Slot, uncertain: true);
-                verified.Add(key);
-                written++;
+                if (!TryGetCurrent(key.Box, key.Slot, out var source))
+                    return Finish("Slot changed or is protected.", key.Box, key.Slot);
+                var candidate = RepairAmbiguityDiagnostic.TryCreateSelected(source!, selection.Field, selection.Value);
+                if (candidate is null || !SameBytes(candidate, selection.Preview))
+                    return Finish("Candidate changed or cannot be revalidated.", key.Box, key.Slot);
+                audit[key] = RepairChangeReport.Compare(source!, candidate);
+                plan.Add((key, RepairEntityClone.CopyDecoded(source!), RepairEntityClone.CopyDecoded(candidate)));
             }
             catch (Exception ex)
             {
-                // A save API exception may follow a partial write. Do not claim rollback.
-                return Finish(written, $"Write failed; inspect this slot: {ex.Message}", key.Box, key.Slot, uncertain: true);
+                return Finish($"Preflight failed: {ex.Message}", key.Box, key.Slot);
             }
         }
-        return Finish(written, null);
+
+        finished = true;
+        var attempted = new List<((int Box, int Slot) Key, PKM Before, PKM Candidate)>();
+        RepairBatchSelectionResult Compensate(string error, (int Box, int Slot) failed)
+        {
+            rollbackAttempted = attempted.Count != 0;
+            for (int i = attempted.Count - 1; i >= 0; i--)
+            {
+                var (key, before, candidate) = attempted[i];
+                // A failed write might have done nothing, fully written, or left
+                // unknown bytes. Restore only our exact candidate, never unknown
+                // or externally modified contents, and never a protected slot.
+                statuses[key] = "Uncertain";
+                try
+                {
+                    var actual = save.GetBoxSlotAtIndex(key.Box, key.Slot);
+                    if (SameBytes(actual, before))
+                    {
+                        statuses[key] = "RolledBack";
+                        continue;
+                    }
+                    if (!SameBytes(actual, candidate) ||
+                        save.IsBoxSlotOverwriteProtected(key.Box * save.BoxSlotCount + key.Slot))
+                        continue;
+                    try { writeSlot(RepairEntityClone.CopyDecoded(before), key.Box, key.Slot); }
+                    catch (Exception) { /* A write can throw after completion; inspect below. */ }
+                    actual = save.GetBoxSlotAtIndex(key.Box, key.Slot);
+                    if (SameBytes(actual, before))
+                        statuses[key] = "RolledBack";
+                    else if (SameBytes(actual, candidate) && new LegalityAnalysis(actual).Valid)
+                        statuses[key] = "Verified";
+                }
+                catch (Exception) { /* Unknown readback stays Uncertain; continue compensating other slots. */ }
+            }
+            return Finish(error, failed.Box, failed.Slot);
+        }
+
+        foreach (var item in plan)
+        {
+            var (key, before, candidate) = item;
+            try
+            {
+                if (!TryGetCurrent(key.Box, key.Slot, out _))
+                    return Compensate("Slot changed or is protected before write.", key);
+                attempted.Add(item);
+                // Pass a clone: the save writer must not alter the expected bytes.
+                writeSlot(RepairEntityClone.CopyDecoded(candidate), key.Box, key.Slot);
+                var actual = save.GetBoxSlotAtIndex(key.Box, key.Slot);
+                if (!SameBytes(candidate, actual) || !new LegalityAnalysis(actual).Valid)
+                    return Compensate("Write could not be verified.", key);
+                statuses[key] = "Verified";
+            }
+            catch (Exception ex)
+            {
+                return Compensate($"Write failed: {ex.Message}", key);
+            }
+        }
+        return Finish(null);
     }
 
     private bool TryGetCurrent(int box, int slot, out PKM? current)

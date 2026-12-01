@@ -108,7 +108,7 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal("Verified", result.Entries[0].Status);
         Assert.Equal(0, result.Entries[0].Slot);
         var finalReport = report with { SelectionResult = result };
-        Assert.Equal(3, finalReport.SchemaVersion);
+        Assert.Equal(4, finalReport.SchemaVersion);
         Assert.Equal(1, finalReport.TotalVerifiedWrites);
         Assert.Contains("\"Verified\"", finalReport.ToJson());
         Assert.DoesNotContain("PendingSource", finalReport.ToJson());
@@ -148,6 +148,96 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal(2, result.Entries.Length);
         Assert.All(result.Entries, z => Assert.Equal("NotWritten", z.Status));
         Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxData(0)[0])).Buffers);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void BatchSelectionCompensatesWriteFailure(int failedSlot, bool afterWrite)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Version = GameVersion.Any;
+        damaged.RefreshChecksum();
+        for (int slot = 0; slot < 3; slot++)
+            sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, slot, EntityImportSettings.None);
+        var snapshot = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0));
+        var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
+        bool injected = false;
+        var session = new RepairBatchSelectionSession(sav, report, (pk, box, slot) =>
+        {
+            if (!injected && slot == failedSlot && pk.Version == original.Version)
+            {
+                injected = true;
+                if (afterWrite) sav.SetBoxSlotAtIndex(pk, box, slot, EntityImportSettings.None);
+                throw new System.InvalidOperationException("Injected write failure");
+            }
+            sav.SetBoxSlotAtIndex(pk, box, slot, EntityImportSettings.None);
+        });
+        for (int slot = 0; slot < 3; slot++)
+            Assert.True(session.TryStage(0, slot, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
+        var result = session.Commit(sav);
+        Assert.True(injected);
+        Assert.False(result.Complete);
+        Assert.True(result.RollbackComplete);
+        Assert.Equal(0, result.Written);
+        Assert.Equal(failedSlot + 1, result.RolledBack);
+        Assert.Equal(0, result.Uncertain);
+        Assert.Equal(failedSlot, result.FailedSlot);
+        for (int slot = 0; slot < 3; slot++)
+            Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, slot))).Buffers);
+        Assert.False(session.Commit(sav).Complete);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchSelectionDoesNotOverwriteUnknownBytesOrHideFailedRollback(bool externalChange)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Version = GameVersion.Any;
+        damaged.RefreshChecksum();
+        for (int slot = 0; slot < 2; slot++)
+            sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, slot, EntityImportSettings.None);
+        var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
+        var external = RepairEntityClone.CopyDecoded(original);
+        external.PID ^= 1;
+        external.RefreshChecksum();
+        var session = new RepairBatchSelectionSession(sav, report, (pk, box, slot) =>
+        {
+            if (slot == 1)
+            {
+                if (externalChange)
+                    sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(external), 0, 0, EntityImportSettings.None);
+                throw new System.InvalidOperationException("Injected second write failure");
+            }
+            if (pk.Version == GameVersion.Any)
+                throw new System.InvalidOperationException("Injected rollback failure");
+            sav.SetBoxSlotAtIndex(pk, box, slot, EntityImportSettings.None);
+        });
+        for (int slot = 0; slot < 2; slot++)
+            Assert.True(session.TryStage(0, slot, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
+        var result = session.Commit(sav);
+        Assert.False(result.Complete);
+        Assert.True(result.RollbackAttempted);
+        Assert.False(result.RollbackComplete);
+        Assert.Equal(1, result.RolledBack);
+        Assert.Equal(externalChange ? "Uncertain" : "Verified", result.Entries[0].Status);
+        Assert.Equal(externalChange ? 1 : 0, result.Uncertain);
+        Assert.Equal(externalChange ? 0 : 1, result.Written);
+        Assert.Equal(externalChange ? external.PID : original.PID, sav.GetBoxSlotAtIndex(0, 0).PID);
+        Assert.Equal(GameVersion.Any, sav.GetBoxSlotAtIndex(0, 1).Version);
     }
 
     [Fact]
