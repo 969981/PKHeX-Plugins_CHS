@@ -160,6 +160,14 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                     : after.Valid ? "Repaired" : ReferenceEquals(result, input) ? "Unrepaired" : "InvalidReplacement";
                 if (repairPath == RepairPath.Regeneration && (trainerTransition is null || !trainerTransition.FinalValid))
                     unsafeCases.Add(fault + ": missing accepted regeneration audit");
+                // Pin the known Emerald regression only for the immutable fixture;
+                // do not force a particular repair path or any historical origin.
+                if (fixedFixture is not null && game == GameVersion.E && fault == "met-location")
+                {
+                    if (status != "Repaired" ||
+                        !RepairTrainerState.Capture(input).Equals(RepairTrainerState.Capture(result)))
+                        unsafeCases.Add(fault + ": fixed Emerald trainer preservation regression");
+                }
                 if (!unchanged || !invariant || status is "ControlChanged" or "InvalidReplacement")
                     unsafeCases.Add(fault + ": " + status);
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
@@ -302,6 +310,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 output.WriteLine($"REPAIR_PATH {game}/{row.Fault} path={path}");
             if (row.TrainerTransition is { } trainer)
                 output.WriteLine($"REPAIR_TRAINER {game}/{row.Fault} generated={string.Join(",", trainer.GenerationChanges)} finalized={string.Join(",", trainer.FinalizationChanges)} finalValid={trainer.FinalValid}");
+            if (row.Path == nameof(RepairPath.Regeneration) && row.BeforeDiagnostic is { } prior && row.AfterDiagnostic is { } next)
+                output.WriteLine($"REPAIR_ENCOUNTER_TRANSITION {game}/{row.Fault} before={prior.OriginalType}:{prior.EncounterVersion}:{prior.EncounterSpecies}:fixed={prior.FixedTrainer} after={next.OriginalType}:{next.EncounterVersion}:{next.EncounterSpecies}:fixed={next.FixedTrainer}");
             if (row.VersionProbe is { } probe)
                 output.WriteLine($"REPAIR_VERSION_PROBE {game}/{row.Fault} tested={probe.Attempted} compatible={string.Join(",", probe.CompatibleVersions)}");
             if (row.Status == "Repaired" && row.Collateral is { } c)
