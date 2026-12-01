@@ -258,4 +258,51 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"WC9_IV_HP_AUDIT original={original.IV_HP} damaged={input.IV_HP} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
+
+    [Fact]
+    public void AuditEmeraldMetLocationOnlyIdentityPreservation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(GameVersion.E, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.E));
+        original.RefreshChecksum();
+        var originalAnalysis = new LegalityAnalysis(original);
+        Assert.True(originalAnalysis.Valid, originalAnalysis.Report());
+        Assert.IsType<PK3>(original);
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.MetLocation = ushort.MaxValue;
+        input.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(input).Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var compatible = new List<string>();
+        var sameEncounter = new List<int>();
+        // PK3 stores the met location in one byte. The known baseline is
+        // an offline oracle only; never infer history from legality alone.
+        for (int location = 0; location <= byte.MaxValue; location++)
+        {
+            var candidate = RepairEntityClone.CopyDecoded(input);
+            candidate.MetLocation = (ushort)location;
+            if (candidate.MetLocation != location) continue;
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (!analysis.Valid) continue;
+            Assert.Equal(input.PID, candidate.PID);
+            Assert.Equal(input.EncryptionConstant, candidate.EncryptionConstant);
+            var delta = snapshot.Diff(RepairSnapshot.Capture(candidate));
+            Assert.Equal(new[] { "MetLocation" }, delta.IdentityFields);
+            Assert.All(delta.Fields, change => Assert.Contains(change.Name, new[] { "MetLocation", "ChecksumValid" }));
+            compatible.Add($"{location}:{analysis.EncounterOriginal.GetType().Name}");
+            if (Equals(originalAnalysis.EncounterOriginal, analysis.EncounterOriginal))
+                sameEncounter.Add(location);
+            if (location == original.MetLocation)
+                Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
+        }
+        Assert.Contains((int)original.MetLocation, sameEncounter);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        output.WriteLine($"EMERALD_MET_ONLY_AUDIT original={original.MetLocation} damaged={input.MetLocation} originalMatch={originalAnalysis.EncounterOriginal.GetType().Name} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
+    }
 }
