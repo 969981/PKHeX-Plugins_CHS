@@ -2692,7 +2692,10 @@ public static class ModLogic
     /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
     /// <param name="box">Box to legalize. 要合法化的盒子索引。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeBox(this SaveFile sav, int box)
+    public static int LegalizeBox(this SaveFile sav, int box) =>
+        LegalizeBox(sav, box, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeBox(this SaveFile sav, int box, RepairRegenerationPolicy policy)
     {
         if ((uint)box >= sav.BoxCount)
             return -1;
@@ -2704,7 +2707,7 @@ public static class ModLogic
             var index = box * sav.BoxSlotCount + slot;
             if (sav.IsBoxSlotOverwriteProtected(index))
                 continue;
-            var result = TryLegalizeBoxEntry(sav, data[slot]);
+            var result = TryLegalizeBoxEntry(sav, data[slot], policy);
             if (result is null || sav.IsBoxSlotOverwriteProtected(index))
                 continue;
             sav.SetBoxSlotAtIndex(result, box, slot);
@@ -2719,7 +2722,10 @@ public static class ModLogic
     /// </summary>
     /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeBoxes(this SaveFile sav)
+    public static int LegalizeBoxes(this SaveFile sav) =>
+        LegalizeBoxes(sav, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeBoxes(this SaveFile sav, RepairRegenerationPolicy policy)
     {
         if (!sav.HasBox)
             return -1;
@@ -2727,7 +2733,7 @@ public static class ModLogic
         var ctr = 0;
         for (int i = 0; i < sav.BoxCount; i++)
         {
-            var result = sav.LegalizeBox(i);
+            var result = sav.LegalizeBox(i, policy);
             if (result < 0)
                 return result;
 
@@ -2744,12 +2750,15 @@ public static class ModLogic
     /// <param name="sav">Save File context to legalize with. 用于合法化的存档文件上下文。</param>
     /// <param name="data">Data to legalize. 要合法化的数据。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeAll(this SaveFile sav, IList<PKM> data)
+    public static int LegalizeAll(this SaveFile sav, IList<PKM> data) =>
+        LegalizeAll(sav, data, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeAll(this SaveFile sav, IList<PKM> data, RepairRegenerationPolicy policy)
     {
         var ctr = 0;
         for (int i = 0; i < data.Count; i++)
         {
-            var result = TryLegalizeBoxEntry(sav, data[i]);
+            var result = TryLegalizeBoxEntry(sav, data[i], policy);
             if (result is null)
                 continue;
             data[i] = result;
@@ -2759,14 +2768,14 @@ public static class ModLogic
         return ctr;
     }
 
-    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source)
+    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source, RepairRegenerationPolicy policy)
     {
         if (source.Species == 0)
             return null;
         var analysis = new LegalityAnalysis(source);
         if (analysis.Valid)
             return null;
-        var candidate = sav.LegalizeWithTrashAndTerminator(source, analysis);
+        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, analysis);
         if (ReferenceEquals(candidate, source))
             return null;
         candidate.Heal();
