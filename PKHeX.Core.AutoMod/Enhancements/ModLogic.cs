@@ -2827,6 +2827,10 @@ public static class ModLogic
         if (local is not null)
             return local;
 
+        var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la);
+        if (fixedBall is not null)
+            return fixedBall;
+
         var hatchLevelRepair = HatchedMetLevelRepair.TryRepair(candidate, la);
         if (hatchLevelRepair is not null)
             return hatchLevelRepair;
