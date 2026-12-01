@@ -1,0 +1,91 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+
+namespace PKHeX.Core.AutoMod;
+
+internal enum RepairDiagnosticField { Ball, OriginVersion, MetLocation }
+
+internal sealed record RepairCompatibleValue(int Value, string EncounterType, string EncounterVersion);
+internal sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool Eligible, bool Complete,
+    int Attempted, RepairCompatibleValue[] Candidates)
+{
+    internal string Status => !Eligible ? "NotEligible" : !Complete ? "Incomplete" :
+        Candidates.Length == 0 ? "NoCandidate" : Candidates.Length == 1 ? "Unique" : "Ambiguous";
+}
+
+/// <summary>
+/// Read-only, bounded compatibility diagnostic. Does not select a repair, return
+/// writable entities, or establish historical provenance. Domains are limited
+/// to representable same-context values, not cross-game transfer recovery.
+/// </summary>
+internal static class RepairAmbiguityDiagnostic
+{
+    internal static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field)
+    {
+        if (source.Species == 0 || source.Format < 3 || source.IsEgg ||
+            source is IHomeTrack { HasTracker: true } || new LegalityAnalysis(source).Valid)
+            return new(field, false, false, 0, []);
+
+        var values = new List<int>();
+        switch (field)
+        {
+            case RepairDiagnosticField.Ball when source.Ball == 0 &&
+                source.Version.IsValidSavedVersion() && source.Version.Context == source.Context:
+                for (int i = 1; i <= Math.Min((int)source.MaxBallID, byte.MaxValue); i++)
+                    values.Add(i);
+                break;
+            case RepairDiagnosticField.OriginVersion when !source.Version.IsValidSavedVersion():
+                var seen = new HashSet<GameVersion>();
+                foreach (var version in Enum.GetValues<GameVersion>())
+                    if (seen.Add(version) && version.IsValidSavedVersion() && version.Context == source.Context)
+                        values.Add((int)version);
+                break;
+            case RepairDiagnosticField.MetLocation when source is PK3 &&
+                source.Version.IsValidSavedVersion() && source.Version.Context == source.Context &&
+                source.MetLocation == byte.MaxValue:
+                for (int i = 0; i <= byte.MaxValue; i++) values.Add(i);
+                break;
+            default:
+                return new(field, false, false, 0, []);
+        }
+
+        var candidates = new List<RepairCompatibleValue>();
+        var timer = Stopwatch.StartNew();
+        int attempted = 0;
+        foreach (int value in values)
+        {
+            if (timer.ElapsedMilliseconds >= 3000)
+                return new(field, true, false, attempted, candidates.ToArray());
+            var copy = RepairEntityClone.CopyDecoded(source);
+            bool stored;
+            switch (field)
+            {
+                case RepairDiagnosticField.Ball:
+                    copy.Ball = (byte)value;
+                    stored = copy.Ball == value;
+                    break;
+                case RepairDiagnosticField.OriginVersion:
+                    copy.Version = (GameVersion)value;
+                    stored = copy.Version == (GameVersion)value;
+                    break;
+                default:
+                    copy.MetLocation = (ushort)value;
+                    stored = copy.MetLocation == value;
+                    break;
+            }
+            attempted++;
+            if (!stored) continue;
+            copy.RefreshChecksum();
+            var analysis = new LegalityAnalysis(copy);
+            if (!analysis.Valid || copy.PID != source.PID ||
+                copy.EncryptionConstant != source.EncryptionConstant ||
+                copy.Species != source.Species || copy.Form != source.Form ||
+                copy.IsShiny != source.IsShiny || copy.IsEgg != source.IsEgg)
+                continue;
+            candidates.Add(new(value, analysis.EncounterOriginal.GetType().Name,
+                analysis.EncounterOriginal.Version.ToString()));
+        }
+        return new(field, true, true, attempted, candidates.ToArray());
+    }
+}
