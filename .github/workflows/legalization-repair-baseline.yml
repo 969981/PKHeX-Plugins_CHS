@@ -6,6 +6,8 @@ on:
       - 'AutoModTests/LegalizationRepairBaselineTests.cs'
       - 'AutoModTests/FixedRepairCorpus.cs'
       - 'AutoModTests/RepairSnapshot.cs'
+      - 'AutoModTests/OriginVersionProbe.cs'
+      - 'AutoModTests/LegalizationRepairPathTests.cs'
       - 'AutoModTests/LegalizationSpecialStatRepairTests.cs'
       - 'AutoModTests/LegalizationCorrelatedAbilityTests.cs'
       - 'AutoModTests/LegalizationNativeFixedBallTests.cs'
@@ -56,7 +58,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Measure production repair API
         working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests|FullyQualifiedName~LegalizationMatchedGiftAbilityTests|FullyQualifiedName~LegalizationRepairDeltaTests|FullyQualifiedName~LegalizationSpecialStatRepairTests|FullyQualifiedName~LegalizationCorrelatedAbilityTests|FullyQualifiedName~LegalizationNativeFixedBallTests|FullyQualifiedName~LegalizationZaMoveGapTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests|FullyQualifiedName~LegalizationMatchedGiftAbilityTests|FullyQualifiedName~LegalizationRepairDeltaTests|FullyQualifiedName~LegalizationSpecialStatRepairTests|FullyQualifiedName~LegalizationCorrelatedAbilityTests|FullyQualifiedName~LegalizationNativeFixedBallTests|FullyQualifiedName~LegalizationZaMoveGapTests|FullyQualifiedName~LegalizationRepairPathTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
       - name: Summarize measured outcomes
         if: always()
         shell: pwsh
@@ -82,6 +84,8 @@ jobs:
           Write-Host "Successful repairs with non-target semantic field changes: $($collateral.Count)/$($audited.Count)"
           Write-Host "Successful repairs with non-target identity changes: $($identityCollateral.Count)/$($audited.Count)"
           $identityCollateral | ForEach-Object { $_.Collateral.NonTargetIdentityFields } | Group-Object | Format-Table Name, Count
+          Write-Host "Successful repair paths:"
+          $repaired | Group-Object Path | Format-Table Name, Count
           if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
       - uses: actions/upload-artifact@v4
         if: always()

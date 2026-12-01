@@ -143,7 +143,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 }
                 inputSnapshot = RepairSnapshot.Capture(input);
                 timer.Start();
-                var result = sav.LegalizeWithTrashAndTerminator(input, before);
+                var result = sav.LegalizeWithTrashAndTerminator(input, out var repairPath, before);
                 timer.Stop();
                 var after = new LegalityAnalysis(result);
                 bool unchanged = inputSnapshot.Diff(RepairSnapshot.Capture(input)).Buffers.Length == 0;
@@ -162,7 +162,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
                     changes, unchanged, Convert.ToBase64String(bytes),
                     RepairEncounterDiagnostic.Capture(input, before), RepairEncounterDiagnostic.Capture(result, after),
-                    repairDelta, referenceDelta, injectedDelta, collateral));
+                    repairDelta, referenceDelta, injectedDelta, collateral, repairPath.ToString(),
+                    fault == "origin-version" ? OriginVersionProbe.Inspect(input) : null));
             }
             catch (Exception ex)
             {
@@ -293,6 +294,10 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
             output.WriteLine($"{game}/{row.Fault}: {row.Status} {row.ElapsedMs}ms changes={string.Join(",", row.Changes)}");
             if (row.Status == "Repaired" && row.RepairDelta is { } delta)
                 output.WriteLine($"REPAIR_DELTA {game}/{row.Fault} changed={string.Join(",", delta.Fields.Select(z => z.Name))} identity={string.Join(",", delta.IdentityFields)} reference={row.ReferenceDelta?.Fields.Length ?? 0} buffers={delta.Buffers.Length}");
+            if (row.Path is { } path)
+                output.WriteLine($"REPAIR_PATH {game}/{row.Fault} path={path}");
+            if (row.VersionProbe is { } probe)
+                output.WriteLine($"REPAIR_VERSION_PROBE {game}/{row.Fault} tested={probe.Attempted} compatible={string.Join(",", probe.CompatibleVersions)}");
             if (row.Status == "Repaired" && row.Collateral is { } c)
                 output.WriteLine($"REPAIR_COLLATERAL {game}/{row.Fault} target={string.Join(",", c.TargetFields)} nonTarget={string.Join(",", c.NonTargetFields)} identity={string.Join(",", c.NonTargetIdentityFields)}");
             if (row.Status == "Unrepaired" && row.BeforeDiagnostic is { } d)
@@ -312,5 +317,6 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         string? After, string[] Changes, bool SourceUnchanged, string? InputBytes,
         RepairEncounterDiagnostic? BeforeDiagnostic = null, RepairEncounterDiagnostic? AfterDiagnostic = null,
         RepairDelta? RepairDelta = null, RepairDelta? ReferenceDelta = null,
-        RepairDelta? InjectedDelta = null, RepairCollateral? Collateral = null);
+        RepairDelta? InjectedDelta = null, RepairCollateral? Collateral = null,
+        string? Path = null, OriginVersionProbe? VersionProbe = null);
 }

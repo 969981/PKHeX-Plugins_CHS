@@ -2781,16 +2781,26 @@ public static class ModLogic
     /// <param name="pk">Pokémon to legalize. 要合法化的宝可梦。</param>
     /// <param name="la">Existing legality analysis if already available. 可选的已计算合法性分析。</param>
     /// <returns>A legalized (or best effort) Pokémon instance. 合法化后的（或尽力处理后的）宝可梦实例。</returns>
-    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null)
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out _, la);
+
+    internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null)
     {
+        path = RepairPath.Unrepaired;
         la ??= new LegalityAnalysis(pk);
         if (la.Valid)
+        {
+            path = RepairPath.AlreadyLegal;
             return pk;
+        }
 
         // Prefer a fully validated, minimal string-buffer repair before the legacy broad cleanup.
         var stringRepair = NativeStringMetadataRepair.TryRepair(pk, la);
         if (stringRepair is not null)
+        {
+            path = RepairPath.NativeString;
             return stringRepair;
+        }
 
         // Preserve the exact already-decoded bytes even if malformed terminators
         // would make a Core clone constructor misclassify them as encrypted.
@@ -2799,56 +2809,92 @@ public static class ModLogic
         {
             la = new LegalityAnalysis(candidate);
             if (la.Valid)
+            {
+                path = RepairPath.LegacyString;
                 return candidate;
+            }
         }
 
         // Independent EV/PP corrections must not regenerate the encounter identity.
         var independent = IndependentStatRepair.TryRepair(candidate);
         if (independent is not null)
+        {
+            path = RepairPath.IndependentStats;
             return independent;
+        }
 
         var giftAbilityRepair = MatchedGiftAbilityRepair.TryRepair(candidate, la);
         if (giftAbilityRepair is not null)
+        {
+            path = RepairPath.MatchedGiftAbility;
             return giftAbilityRepair;
+        }
 
         var correlatedAbility = NativeCorrelatedAbilityRepair.TryRepair(candidate, la);
         if (correlatedAbility is not null)
+        {
+            path = RepairPath.CorrelatedAbility;
             return correlatedAbility;
+        }
 
         var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
         if (abilityRepair is not null)
+        {
+            path = RepairPath.NativeAbility;
             return abilityRepair;
+        }
 
         var combined = CombinedLocalRepair.TryRepair(candidate);
         if (combined is not null)
+        {
+            path = RepairPath.CombinedLocal;
             return combined;
+        }
 
         var zaGap = NativeZaMoveGapRepair.TryRepair(candidate, la);
         if (zaGap is not null)
+        {
+            path = RepairPath.ZaMoveGap;
             return zaGap;
+        }
 
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
+        {
+            path = RepairPath.MoveSlots;
             return local;
+        }
 
         var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la);
         if (fixedBall is not null)
+        {
+            path = RepairPath.FixedBall;
             return fixedBall;
+        }
 
         var hatchLevelRepair = HatchedMetLevelRepair.TryRepair(candidate, la);
         if (hatchLevelRepair is not null)
+        {
+            path = RepairPath.HatchedMetLevel;
             return hatchLevelRepair;
+        }
 
         var metRepair = EncounterMetadataRepair.TryRepair(sav, candidate, la);
         if (metRepair is not null)
+        {
+            path = RepairPath.EncounterMetadata;
             return metRepair;
+        }
 
         var result = sav.TryRegenerateForRepair(candidate, la);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
             return pk;
 
-        return FinalLegalityValidator.IsAccepted(result) ? result : pk;
+        if (!FinalLegalityValidator.IsAccepted(result))
+            return pk;
+        path = RepairPath.Regeneration;
+        return result;
     }
 
     // A move-only correction should not invoke the encounter RNG generator or
