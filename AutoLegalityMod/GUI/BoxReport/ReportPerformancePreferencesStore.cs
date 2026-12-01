@@ -35,7 +35,7 @@ internal static class ReportPerformancePreferencesStore
             if (settings != normalized) warning = "报告性能设置包含无效值，已使用安全默认值。";
             return normalized;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         {
             warning = "无法读取报告性能设置，已使用默认值：" + ex.Message;
             return ReportPerformancePreferences.Default;

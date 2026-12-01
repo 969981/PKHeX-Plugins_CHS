@@ -20,6 +20,7 @@ public partial class BoxReportGenerator
     // Bound both unique string count and retained UTF-16 payload, not the entire workbook.
     internal const int ExcelMaximumWorksheetRows = 1_048_576;
     internal int ExcelWorksheetRowLimit { get; set; } = ExcelMaximumWorksheetRows;
+    internal bool UseMemoryExcelDrawingIndexForBenchmark { get; set; }
     internal int ExcelSharedStringLimit { get; set; } = 32768;
     internal long ExcelSharedStringCharLimit { get; set; } = 4 * 1024 * 1024;
 
@@ -85,7 +86,7 @@ public partial class BoxReportGenerator
                 using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/drawing1.xml").Open(), Encoding.UTF8))
                     WriteExcelDrawing(writer, images);
                 using (var writer = new StreamWriter(archive.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open(), Encoding.UTF8))
-                    WriteExcelDrawingRels(writer, images);
+                    WriteExcelDrawingRels(writer, images.Values.Distinct());
 
                 // sheet1 rels for drawing
                 WriteEntry(archive, "xl/worksheets/_rels/sheet1.xml.rels", GetExcelSheet1Rels());
@@ -113,7 +114,7 @@ public partial class BoxReportGenerator
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
         using var imageCache = new ReportImageCache(_sharedReportImages, ReportImagePayloadBudget);
         bool includeImages = _options.ExcelIncludeImages && _options.IncludeSprite;
-        var images = new Dictionary<int, int>();
+        using var images = new ExcelDrawingIndex(UseMemoryExcelDrawingIndexForBenchmark);
         var drawingSheets = new List<int>();
         var sharedStrings = new SharedStringTable(ExcelSharedStringLimit, ExcelSharedStringCharLimit);
         int dataSheets = 0, sequence = 1;
@@ -127,8 +128,15 @@ public partial class BoxReportGenerator
         void CollectImage(PokemonReportEntry entry, int index, int globalIndex)
         {
             if (!includeImages || entry.SpriteImage == null) return;
-            try { images[index] = imageCache.GetOrAdd(entry.SpriteImage); }
-            catch (Exception ex) { AddWarning($"Excel精灵图片导出失败（第 {globalIndex + 1} 行）: {ex.Message}"); }
+            int mediaId;
+            try { mediaId = imageCache.GetOrAdd(entry.SpriteImage); }
+            catch (Exception ex)
+            {
+                AddWarning($"Excel精灵图片导出失败（第 {globalIndex + 1} 行）: {ex.Message}");
+                return;
+            }
+            // Index I/O failures must abort the workbook, not silently omit an image.
+            images.Append(index, mediaId);
         }
 
         void WriteDrawings(int sheetId)
@@ -136,9 +144,9 @@ public partial class BoxReportGenerator
             if (images.Count == 0) return;
             drawingSheets.Add(sheetId);
             using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/drawing{sheetId}.xml").Open(), Encoding.UTF8))
-                WriteExcelDrawing(writer, images);
+                WriteExcelDrawing(writer, images.Read(cancellationToken));
             using (var writer = new StreamWriter(archive.CreateEntry($"xl/drawings/_rels/drawing{sheetId}.xml.rels").Open(), Encoding.UTF8))
-                WriteExcelDrawingRels(writer, images);
+                WriteExcelDrawingRels(writer, images.MediaIds);
             WriteEntry(archive, $"xl/worksheets/_rels/sheet{sheetId}.xml.rels", GetExcelSheet1Rels(sheetId));
             images.Clear();
         }
@@ -789,12 +797,12 @@ public partial class BoxReportGenerator
             """;
     }
 
-    private static void WriteExcelDrawingRels(TextWriter writer, Dictionary<int, int> images)
+    private static void WriteExcelDrawingRels(TextWriter writer, IEnumerable<int> mediaIds)
     {
         writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         writer.WriteLine("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
         // One relationship per unique media part; every row still has its own drawing.
-        foreach (var mediaId in images.Values.Distinct())
+        foreach (var mediaId in mediaIds)
             writer.WriteLine($"""  <Relationship Id="rId{mediaId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image{mediaId}.png"/>""");
         writer.WriteLine("""</Relationships>""");
     }
@@ -803,7 +811,7 @@ public partial class BoxReportGenerator
     /// Generates an Excel drawing XML that places sprite images in the dedicated image column (col 0) of each data row.
     /// 生成 Excel 绘图 XML，将精灵图片放置在每行数据的专用图片列。
     /// </summary>
-    private static void WriteExcelDrawing(TextWriter writer, Dictionary<int, int> images)
+    private static void WriteExcelDrawing(TextWriter writer, IEnumerable<KeyValuePair<int, int>> images)
     {
         writer.WriteLine("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""");
         writer.WriteLine("""<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""");
