@@ -132,6 +132,7 @@ public class BoxReportGeneratorTests_BoundedStrings
             var generator = new BoxReportGenerator(options, dir.FullName)
             {
                 DisableStreamingExcelForBenchmark = mode == "materialized",
+                UseMemoryExcelDrawingIndexForBenchmark = mode == "streaming-memory",
             };
             var warm = generator.GenerateReport(input.Take(100).ToList(), new SAV9SV());
             foreach (var file in warm.GeneratedFiles) File.Delete(file);
