@@ -4,17 +4,17 @@ using System.Diagnostics;
 
 namespace PKHeX.Core.AutoMod;
 
-internal enum RepairDiagnosticField { Ball, OriginVersion, MetLocation }
+public enum RepairDiagnosticField { Ball, OriginVersion, MetLocation }
 
-internal sealed record RepairCompatibleValue(int Value, string EncounterType, string EncounterVersion);
-internal sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool Eligible, bool Complete,
+public sealed record RepairCompatibleValue(int Value, string EncounterType, string EncounterVersion);
+public sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool Eligible, bool Complete,
     int Attempted, RepairCompatibleValue[] Candidates)
 {
-    internal string Status => !Eligible ? "NotEligible" : !Complete ? "Incomplete" :
+    public string Status => !Eligible ? "NotEligible" : !Complete ? "Incomplete" :
         Candidates.Length == 0 ? "NoCandidate" : Candidates.Length == 1 ? "Unique" : "Ambiguous";
     // All candidates in this diagnostic change exactly one requested field.
     // Numeric ordering is presentation only; it must never break a repair tie.
-    internal RepairCompatibleValue[] GetPreviewOrder(int? externallyPreferredValue = null)
+    public RepairCompatibleValue[] GetPreviewOrder(int? externallyPreferredValue = null)
     {
         var result = (RepairCompatibleValue[])Candidates.Clone();
         Array.Sort(result, (left, right) =>
@@ -32,9 +32,9 @@ internal sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool E
 /// writable entities, or establish historical provenance. Domains are limited
 /// to representable same-context values, not cross-game transfer recovery.
 /// </summary>
-internal static class RepairAmbiguityDiagnostic
+public static class RepairAmbiguityDiagnostic
 {
-    internal static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field)
+    public static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field)
     {
         if (source.Species == 0 || source.Format < 3 || source.IsEgg ||
             source is IHomeTrack { HasTracker: true } || new LegalityAnalysis(source).Valid)
@@ -79,7 +79,7 @@ internal static class RepairAmbiguityDiagnostic
 
     // Explicit selection only, using a fresh complete report; a stale or
     // incomplete preview must never authorize a write. Caller owns the result.
-    internal static PKM? TryCreateSelected(PKM source, RepairDiagnosticField field, int selectedValue)
+    public static PKM? TryCreateSelected(PKM source, RepairDiagnosticField field, int selectedValue)
     {
         var report = Inspect(source, field);
         if (!report.Eligible || !report.Complete ||
