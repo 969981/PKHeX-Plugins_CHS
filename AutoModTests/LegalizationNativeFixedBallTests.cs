@@ -131,6 +131,8 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
             var result = sav.LegalizeWithTrashAndTerminator(input, out var path, new LegalityAnalysis(input));
             Assert.Equal(RepairPath.FixedBall, path);
             Assert.Equal(original.Data.ToArray(), result.Data.ToArray());
+            var localOnly = sav.LegalizeWithTrashAndTerminator(input, RepairRegenerationPolicy.LocalOnly);
+            Assert.Equal(original.Data.ToArray(), localOnly.Data.ToArray());
         }
         else
         {
@@ -377,6 +379,11 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         for (int i = 1; i < preview.Length; i++)
             Assert.True(preview[i - 1].Value < preview[i].Value);
         Assert.Equal("Ambiguous", report.Status);
+        var localOnly = sav.LegalizeWithTrashAndTerminator(input, out var localPath,
+            new LegalityAnalysis(input), policy: RepairRegenerationPolicy.LocalOnly);
+        Assert.NotEqual(RepairPath.Regeneration, localPath);
+        Assert.Same(input, localOnly);
+        Assert.Equal(RepairPath.Unrepaired, localPath);
         var chosen = RepairAmbiguityDiagnostic.TryCreateSelected(input, field, originalValue);
         Assert.NotNull(chosen);
         Assert.Equal(original.Data.ToArray(), chosen!.Data.ToArray());
