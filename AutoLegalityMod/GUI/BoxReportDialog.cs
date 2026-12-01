@@ -259,6 +259,19 @@ public partial class BoxReportDialog : Form
             var preferences = _performancePage.Selection;
             ReportPerformancePolicy.Apply(options, preferences.Profile, pkWithLocation.Count, preferences.PdfVolumeEntries);
 
+            // Inspect the resolved plan and free space before creating any report files.
+            // Drive probes can block on network storage, so keep them off the UI thread.
+            var preflight = await Task.Run(() => ReportExportPreflight.Inspect(
+                options, pkWithLocation.Count, outputFolder, Path.GetTempPath()), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (preferences.Profile != ReportPerformanceProfile.Compatible || preflight.HasWarning)
+            {
+                var decision = MessageBox.Show(this, preflight.Describe(), "报告导出预检",
+                    MessageBoxButtons.OKCancel, preflight.HasWarning ? MessageBoxIcon.Warning : MessageBoxIcon.Information,
+                    preflight.HasWarning ? MessageBoxDefaultButton.Button2 : MessageBoxDefaultButton.Button1);
+                if (decision != DialogResult.OK) return;
+            }
+
             var progress = new Progress<int>(value =>
             {
                 if (IsDisposed)
