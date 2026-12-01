@@ -5,13 +5,15 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 
 namespace AutoModPlugins.GUI;
 
 /// <summary>Per-export PNG store with stable IDs and optional bounded resident payload bytes.</summary>
 internal sealed class ReportImageEncodingCache : IDisposable
 {
-    private readonly Dictionary<Image, int> _byReference = new(ReferenceEqualityComparer.Instance);
+    private readonly ConditionalWeakTable<Image, MediaId> _byReference = new();
+    private sealed record MediaId(int Value);
     private readonly Dictionary<ReportImageHash, int> _byContent = [];
     private readonly List<MediaRecord> _records = [];
     private readonly ReportPngEncoder _encoder = new();
@@ -37,12 +39,12 @@ internal sealed class ReportImageEncodingCache : IDisposable
     internal int GetOrAdd(Image image)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_byReference.TryGetValue(image, out var id))
-            return id;
+        if (_byReference.TryGetValue(image, out var reference))
+            return reference.Value;
 
         var encoded = _encoder.Encode(image, out var hash);
         EncodingCount++;
-        if (!_byContent.TryGetValue(hash, out id))
+        if (!_byContent.TryGetValue(hash, out int id))
         {
             if (encoded.Length <= _budget - ResidentPayloadBytes)
             {
@@ -68,8 +70,23 @@ internal sealed class ReportImageEncodingCache : IDisposable
             id = _records.Count;
             _byContent.Add(hash, id);
         }
-        _byReference.Add(image, id);
+        _byReference.Add(image, new MediaId(id));
         return id;
+    }
+
+    // A reconstructed image may be rendered from original PNG bytes without
+    // re-encoding it. Callers must establish pixel equivalence before aliasing.
+    internal void RegisterReplayImage(Image image, int mediaId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (mediaId <= 0 || mediaId > _records.Count)
+            throw new ArgumentOutOfRangeException(nameof(mediaId));
+        if (_byReference.TryGetValue(image, out var existing))
+        {
+            if (existing.Value != mediaId) throw new InvalidOperationException("Conflicting media alias.");
+            return;
+        }
+        _byReference.Add(image, new MediaId(mediaId));
     }
 
     private FileStream GetSpool()

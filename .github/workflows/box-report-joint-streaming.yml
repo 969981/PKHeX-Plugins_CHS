@@ -19,11 +19,11 @@ jobs:
       matrix:
         include:
           - count: 25000
-            modes: materialized,spool,spool-brotli,spool-raw
-            expected: 8
-          - count: 100000
-            modes: materialized,spool
-            expected: 4
+            modes: materialized,spool,spool-disk-images
+            expected: 6
+          - count: 250000
+            modes: materialized,spool,spool-disk-images
+            expected: 6
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -39,7 +39,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         run: dotnet build AutoModTests/AutoModTests.csproj -c Release
-      - name: Compare compression strategies and large joint exports
+      - name: Compare borrowed and disk-backed image replay at 25k and 250k
         shell: pwsh
         run: |
           $env:BOX_REPORT_RESULTS = Join-Path $PWD 'report-benchmarks'

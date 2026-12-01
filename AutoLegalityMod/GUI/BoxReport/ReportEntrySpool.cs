@@ -15,13 +15,13 @@ internal enum ReportSpoolCompression { Gzip, Brotli, None }
 
 /// <summary>
 /// Export-local compressed record spool. Only one entry is serialized or deserialized at a time.
-/// Bitmap references remain borrowed and are indexed by identity, not encoded in each record.
+/// Default bitmap references remain borrowed; experimental replay stores shared media IDs.
 /// No persistent format or cross-process compatibility is promised.
 /// </summary>
 internal sealed class ReportEntrySpool : IDisposable
 {
     private readonly FileStream _file;
-    private readonly BitmapReferenceConverter _bitmaps = new();
+    private readonly BitmapReferenceConverter _bitmaps;
     private readonly JsonSerializerOptions _json = new();
     private StreamWriter? _writer;
     private BinaryWriter? _binary;
@@ -38,10 +38,12 @@ internal sealed class ReportEntrySpool : IDisposable
     internal int BitmapCount => _bitmaps.Count;
     internal long CompressedBytes => _sealed ? _file.Length : throw new InvalidOperationException("Spool is not sealed.");
 
-    internal ReportEntrySpool(bool legacyText = false, ReportSpoolCompression compression = ReportSpoolCompression.Gzip)
+    internal ReportEntrySpool(bool legacyText = false, ReportSpoolCompression compression = ReportSpoolCompression.Gzip,
+        ReportImageEncodingCache? replayMedia = null, int replayHotLimit = 256)
     {
         _legacyText = legacyText;
         _compression = compression;
+        _bitmaps = new BitmapReferenceConverter(replayMedia == null ? null : new ReportSpoolBitmapStore(replayMedia, replayHotLimit));
         _json.Converters.Add(_bitmaps);
         var path = Path.Combine(Path.GetTempPath(), $"box-report-entries-{Guid.NewGuid():N}.tmp");
         _file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite,
@@ -195,19 +197,25 @@ internal sealed class ReportEntrySpool : IDisposable
         }
     }
 
-    private sealed class BitmapReferenceConverter : JsonConverter<Bitmap>
+    private sealed class BitmapReferenceConverter(ReportSpoolBitmapStore? replay) : JsonConverter<Bitmap>
     {
         private readonly Dictionary<Bitmap, int> _ids = new(ReferenceEqualityComparer.Instance);
         private readonly List<Bitmap> _images = [];
-        internal int Count => _images.Count;
+        internal int Count => replay?.Count ?? _images.Count;
         public override Bitmap Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             int id = reader.GetInt32();
+            if (replay != null) return replay.Read(id);
             if ((uint)id >= (uint)_images.Count) throw new JsonException("Invalid report bitmap reference.");
             return _images[id];
         }
         public override void Write(Utf8JsonWriter writer, Bitmap value, JsonSerializerOptions options)
         {
+            if (replay != null)
+            {
+                writer.WriteNumberValue(replay.Add(value));
+                return;
+            }
             if (!_ids.TryGetValue(value, out int id))
             {
                 id = _images.Count;
@@ -219,6 +227,7 @@ internal sealed class ReportEntrySpool : IDisposable
         internal void Clear()
         {
             // Borrowed resources: never dispose the referenced bitmaps.
+            replay?.Dispose();
             _ids.Clear();
             _images.Clear();
         }
