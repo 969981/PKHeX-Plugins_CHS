@@ -2888,6 +2888,13 @@ public static class ModLogic
             return metRepair;
         }
 
+        var originVersion = NativeOriginVersionRepair.TryRepair(pk, la);
+        if (originVersion is not null)
+        {
+            path = RepairPath.OriginVersion;
+            return originVersion;
+        }
+
         var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
