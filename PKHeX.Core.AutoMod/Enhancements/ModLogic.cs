@@ -2866,7 +2866,8 @@ public static class ModLogic
             return local;
         }
 
-        var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la);
+        var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la)
+            ?? NativeFixedBallRepair.TryRepairMissingGiftBall(pk, la);
         if (fixedBall is not null)
         {
             path = RepairPath.FixedBall;
