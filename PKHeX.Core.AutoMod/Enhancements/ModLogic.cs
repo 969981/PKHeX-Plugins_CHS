@@ -2784,8 +2784,13 @@ public static class ModLogic
     public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null) =>
         LegalizeWithTrashAndTerminator(sav, pk, out _, la);
 
+    /// <summary>Repairs with an explicit per-invocation regeneration policy.</summary>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, RepairRegenerationPolicy policy,
+        LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out _, la, policy: policy);
+
     internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null,
-        Action<RepairTrainerTransition>? trainerAudit = null)
+        Action<RepairTrainerTransition>? trainerAudit = null, RepairRegenerationPolicy policy = RepairRegenerationPolicy.ExistingFallback)
     {
         path = RepairPath.Unrepaired;
         la ??= new LegalityAnalysis(pk);
@@ -2901,6 +2906,11 @@ public static class ModLogic
             path = RepairPath.MatchedGiftIV;
             return giftIv;
         }
+
+        // LocalOnly must not invoke the encounter generator, even for ambiguous
+        // candidates. Unknown policy values also fail closed.
+        if (policy != RepairRegenerationPolicy.ExistingFallback)
+            return pk;
 
         var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
