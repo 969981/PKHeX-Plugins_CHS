@@ -26,6 +26,29 @@ public sealed class LegalizationEncounterMetadataRepairTests
         Assert.True(repair.TryGetBatchValue("MetDate", out _) == normal.TryGetBatchValue("MetDate", out _));
     }
 
+    [Fact]
+    public void MetadataRankingKeepsDetachedFallbackAndPrefersOneField()
+    {
+        var input = new PK9 { Species = (ushort)Species.Pikachu, Version = GameVersion.SL, MetLocation = 100, MetLevel = 5 };
+        var ranking = new MetRepairCandidateRanking(input);
+        var trial = RepairEntityClone.CopyDecoded(input);
+        trial.MetLocation = 200;
+        trial.MetLevel = 10;
+        Assert.Null(ranking.ConsiderVerified(trial)); // two-field fallback, not terminal
+        Assert.True(ranking.HasCandidate);
+        trial.MetLocation = 300;
+        Assert.Equal((ushort)200, ranking.GetBest()!.MetLocation);
+        Assert.Null(ranking.ConsiderVerified(trial)); // tied cost, first wins
+        trial.MetLevel = input.MetLevel;
+        var winner = ranking.ConsiderVerified(trial);
+        Assert.NotNull(winner);
+        Assert.Equal((ushort)300, winner!.MetLocation);
+        Assert.Equal(input.MetLevel, winner.MetLevel);
+        winner.MetLocation = 400;
+        Assert.Equal((ushort)300, ranking.GetBest()!.MetLocation);
+        Assert.Equal((ushort)100, input.MetLocation);
+    }
+
     [Theory]
     [InlineData("location")]
     [InlineData("level")]
