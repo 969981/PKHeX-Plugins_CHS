@@ -8,4 +8,7 @@ public enum RepairRegenerationPolicy
 
     /// <summary>Return the original input if existing local repair paths cannot produce a legal result.</summary>
     LocalOnly = 1,
+
+    /// <summary>Defer regeneration when compatible local candidates exist or their search is incomplete.</summary>
+    PreferIdentity = 2,
 }

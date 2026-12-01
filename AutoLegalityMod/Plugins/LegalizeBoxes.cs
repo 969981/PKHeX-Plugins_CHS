@@ -104,9 +104,9 @@ public class LegalizeBoxes : AutoModPlugin
         var policy = _settings.RepairPolicy;
         var result = sav.LegalizeWithTrashAndTerminator(pk, policy, out var path, la);
 
-        // Only the explicitly selected local-only policy opens the candidate
-        // dialog. Batch actions and the default fallback remain unchanged.
-        if (policy == RepairRegenerationPolicy.LocalOnly && !new LegalityAnalysis(result).Valid)
+        // Explicit choice for identity-oriented policies; batch never selects a candidate.
+        if ((policy is RepairRegenerationPolicy.LocalOnly or RepairRegenerationPolicy.PreferIdentity) &&
+            !new LegalityAnalysis(result).Valid)
         {
             var reports = new System.Collections.Generic.List<RepairAmbiguityReport>();
             foreach (var field in Enum.GetValues<RepairDiagnosticField>())
@@ -129,6 +129,12 @@ public class LegalizeBoxes : AutoModPlugin
                 result = selected;
                 path = RepairPath.ExplicitCandidate;
             }
+        }
+
+        if (path == RepairPath.CandidateSearchIncomplete && !new LegalityAnalysis(result).Valid)
+        {
+            WinFormsUtil.Alert("候选搜索未完成，已阻止重生成并保留原始个体。 / Candidate search incomplete; regeneration was blocked.");
+            return;
         }
 
         // let's double check

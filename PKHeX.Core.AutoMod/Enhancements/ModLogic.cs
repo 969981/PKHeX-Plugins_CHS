@@ -2988,9 +2988,28 @@ public static class ModLogic
             return giftIv;
         }
 
-        // LocalOnly must not invoke the encounter generator, even for ambiguous
-        // candidates. Unknown policy values also fail closed.
-        if (policy != RepairRegenerationPolicy.ExistingFallback)
+        // PreferIdentity permits fallback only when supported searches found no candidates.
+        if (policy == RepairRegenerationPolicy.PreferIdentity)
+        {
+            bool incomplete = false;
+            foreach (var field in Enum.GetValues<RepairDiagnosticField>())
+            {
+                var report = RepairAmbiguityDiagnostic.Inspect(pk, field);
+                if (!report.Eligible) continue;
+                if (report.Complete && report.Candidates.Length != 0)
+                {
+                    path = RepairPath.CandidateSelectionRequired;
+                    return pk;
+                }
+                incomplete |= !report.Complete;
+            }
+            if (incomplete)
+            {
+                path = RepairPath.CandidateSearchIncomplete;
+                return pk;
+            }
+        }
+        else if (policy != RepairRegenerationPolicy.ExistingFallback)
             return pk;
 
         var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);

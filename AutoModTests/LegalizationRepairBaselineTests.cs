@@ -506,6 +506,86 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         Assert.Equal(0, batch.Repaired);
     }
 
+    [Theory]
+    [InlineData(GameVersion.BD, RepairDiagnosticField.Ball)]
+    [InlineData(GameVersion.PLA, RepairDiagnosticField.Ball)]
+    [InlineData(GameVersion.ZA, RepairDiagnosticField.Ball)]
+    [InlineData(GameVersion.E, RepairDiagnosticField.MetLocation)]
+    [InlineData(GameVersion.E, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.Pt, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.B, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.BD, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.GP, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.SL, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.X, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.US, RepairDiagnosticField.OriginVersion)]
+    [InlineData(GameVersion.Pt, RepairDiagnosticField.MetLocation)]
+    [InlineData(GameVersion.B, RepairDiagnosticField.MetLocation)]
+    [InlineData(GameVersion.BD, RepairDiagnosticField.MetLocation)]
+    public void PreferIdentityDefersAllKnownAmbiguousMetadata(GameVersion game, RepairDiagnosticField field)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.Timeout = 15;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var source = RepairEntityClone.CopyDecoded(original);
+        int expected;
+        switch (field)
+        {
+            case RepairDiagnosticField.Ball:
+                expected = original.Ball; source.Ball = 0; break;
+            case RepairDiagnosticField.OriginVersion:
+                expected = (int)original.Version; source.Version = GameVersion.Any; break;
+            default:
+                expected = original.MetLocation; source.MetLocation = ushort.MaxValue; break;
+        }
+        source.RefreshChecksum();
+        var analysis = new LegalityAnalysis(source);
+        Assert.False(analysis.Valid);
+        var snapshot = RepairSnapshot.Capture(source);
+        var report = RepairAmbiguityDiagnostic.Inspect(source, field);
+        Assert.True(report.Complete);
+        Assert.Equal("Ambiguous", report.Status);
+        Assert.Contains(report.Candidates, z => z.Value == expected);
+        bool regenerationObserved = false;
+        var result = sav.LegalizeWithTrashAndTerminator(source, out var path, analysis,
+            _ => regenerationObserved = true, RepairRegenerationPolicy.PreferIdentity);
+        Assert.False(regenerationObserved);
+        Assert.Same(source, result);
+        Assert.Equal(RepairPath.CandidateSelectionRequired, path);
+        var selected = RepairAmbiguityDiagnostic.TryCreateSelected(source, field, expected);
+        Assert.NotNull(selected);
+        Assert.Equal(original.Data.ToArray(), selected!.Data.ToArray());
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+        Assert.Equal(source.PID, selected.PID);
+        Assert.Equal(source.EncryptionConstant, selected.EncryptionConstant);
+        output.WriteLine($"PREFER_IDENTITY {game}/{field} count={report.Candidates.Length} path={path} exact=true");
+    }
+
+    [Fact]
+    public void PreferIdentityKeepsDeterministicLocalRepair()
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var source = RepairEntityClone.CopyDecoded(original);
+        source.Ball = 0;
+        source.RefreshChecksum();
+        var result = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, out var path);
+        Assert.Equal(RepairPath.FixedBall, path);
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.Equal(original.PID, result.PID);
+        Assert.Equal(original.EncryptionConstant, result.EncryptionConstant);
+    }
+
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
     {
         var template = EntityBlank.GetBlank(sav);
