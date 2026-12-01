@@ -16,7 +16,7 @@ internal static class AbilityMetadataRepair
         // Start with ordinary native entities with independent ability fields.
         // Do not infer a hidden ability or rewrite PID-correlated legacy slots.
         if (!analysis.Parsed || analysis.Valid || source.Species == 0 ||
-            source.Format < 6 || source is PB7 or PA8 || source.Context == EntityContext.Gen9a ||
+            source.Format < 6 || source is PB7 || source.Context == EntityContext.Gen9a ||
             source.IsEgg || source.FatefulEncounter ||
             !source.Version.IsValidSavedVersion() || source.Context != source.Version.Context ||
             analysis.EncounterMatch is EncounterInvalid)

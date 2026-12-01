@@ -26,9 +26,11 @@ internal static class IndependentStatRepair
 
     private static bool RepairEVs(PKM pk)
     {
-        // GB stat experience, Let's Go awakening values and PLA effort levels
-        // are not the ordinary 510-point EV model.
-        if (pk.Format < 3 || pk is PB7 or PA8) return false;
+        // GB stat experience and Let's Go awakening values are not ordinary EVs.
+        // PA8 has separate stored EV bytes and Ganbaru values; Core validates
+        // the former with the standard EV limits. Do not touch the latter.
+        if (pk.Format < 3 || pk is PB7) return false;
+        if (pk is PA8 && pk.Version != GameVersion.PLA) return false;
         Span<int> evs = stackalloc int[6];
         pk.GetEVs(evs);
         bool changed = false;

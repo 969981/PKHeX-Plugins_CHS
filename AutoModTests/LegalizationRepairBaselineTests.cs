@@ -58,10 +58,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         string fixtureStatus;
         if (fixedFixture is not null)
         {
-            baseline = EntityBlank.GetBlank(sav);
-            var decoded = Convert.FromBase64String(fixedFixture.Bytes);
-            Assert.Equal(baseline.Data.Length, decoded.Length);
-            decoded.AsSpan().CopyTo(baseline.Data);
+            baseline = FixedRepairCorpus.Load(sav, fixedFixture);
             fixtureMethod = "FixedCorpusV1";
             fixtureStatus = "Pinned";
         }
@@ -111,6 +108,9 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.ForceLevel100for50 = true;
         APILegality.Timeout = 15;
         var baselineBytes = baseline.Data.ToArray();
+        var baselineNickname = baseline.NicknameTrash.ToArray();
+        var baselineOT = baseline.OriginalTrainerTrash.ToArray();
+        var baselineHT = baseline.HandlingTrainerTrash.ToArray();
         var unsafeCases = new List<string>();
         var historicalInputs = new List<string>();
         var pairedChanges = new List<string>();
@@ -136,11 +136,17 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                     records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, Convert.ToBase64String(bytes)));
                     return;
                 }
+                var inputNickname = input.NicknameTrash.ToArray();
+                var inputOT = input.OriginalTrainerTrash.ToArray();
+                var inputHT = input.HandlingTrainerTrash.ToArray();
                 timer.Start();
                 var result = sav.LegalizeWithTrashAndTerminator(input, before);
                 timer.Stop();
                 var after = new LegalityAnalysis(result);
-                bool unchanged = bytes.SequenceEqual(input.Data.ToArray());
+                bool unchanged = bytes.SequenceEqual(input.Data.ToArray()) &&
+                    inputNickname.SequenceEqual(input.NicknameTrash.ToArray()) &&
+                    inputOT.SequenceEqual(input.OriginalTrainerTrash.ToArray()) &&
+                    inputHT.SequenceEqual(input.HandlingTrainerTrash.ToArray());
                 bool invariant = result.Species == input.Species && result.Form == input.Form &&
                                  result.IsShiny == input.IsShiny && result.IsEgg == input.IsEgg;
                 var changes = Changes(baseline, result);
@@ -188,10 +194,15 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var trash = pk.OriginalTrainerTrash;
                 if (trash.Length >= 2) { trash[^2] = 0x12; trash[^1] = 0x34; }
             });
-        if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()))
+        if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()) ||
+            !baselineNickname.SequenceEqual(baseline.NicknameTrash.ToArray()) ||
+            !baselineOT.SequenceEqual(baseline.OriginalTrainerTrash.ToArray()) ||
+            !baselineHT.SequenceEqual(baseline.HandlingTrainerTrash.ToArray()))
             unsafeCases.Add("fixture was mutated");
         Publish(game, new(game.ToString(), species, fixtureStatus, true,
-            initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod));
+            initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod,
+            Convert.ToBase64String(baselineNickname), Convert.ToBase64String(baselineOT),
+            Convert.ToBase64String(baselineHT)));
         Assert.Contains(records, x => x.Status == "AlreadyLegal");
         Assert.Empty(unsafeCases);
         if (fixedFixture is not null)
@@ -278,7 +289,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
     }
 
     private sealed record RepairRun(string Game, string Species, string FixtureStatus, bool FixtureValid,
-        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM");
+        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM",
+        string? FixtureNicknameBytes = null, string? FixtureOTBytes = null, string? FixtureHTBytes = null);
     private sealed record RepairRow(string Fault, string Status, long ElapsedMs, string Before,
         string? After, string[] Changes, bool SourceUnchanged, string? InputBytes);
 }

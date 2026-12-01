@@ -17,6 +17,24 @@ internal static class FixedRepairCorpus
         return new(row[1], row[2], row[3]);
     }
 
+    internal static PKM Load(SaveFile sav, Entry entry)
+    {
+        var pk = EntityBlank.GetBlank(sav);
+        var decoded = Convert.FromBase64String(entry.Bytes);
+        if (pk.Data.Length != decoded.Length)
+            throw new InvalidOperationException("Pinned fixture size mismatch.");
+        decoded.AsSpan().CopyTo(pk.Data);
+        // Historical V1 artifacts omitted Game Boy's external name buffers.
+        // Reconstruct the documented synthetic trainer and default English species
+        // nickname; historical digests still attest only to the main Data buffer.
+        if (pk is GBPKML gb)
+        {
+            gb.OriginalTrainerName = sav.OT;
+            gb.SetNotNicknamed((int)LanguageID.English);
+        }
+        return pk;
+    }
+
     internal static string Status(char status) => status switch
     {
         'A' => "AlreadyLegal",
