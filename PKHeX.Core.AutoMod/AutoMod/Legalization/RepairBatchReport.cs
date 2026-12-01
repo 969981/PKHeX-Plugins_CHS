@@ -13,6 +13,9 @@ public enum RepairBatchOutcome { Empty, Protected, AlreadyLegal, Repaired, Unrep
 public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairBatchOutcome Outcome,
     RepairPath Path, RepairChangeReport? Changes, RepairAmbiguityReport[] Diagnostics, bool DiagnosticsComplete)
 {
+    // In-memory guard only. Never serialize the source entity into exported reports.
+    internal PKM? PendingSource { get; init; }
+    public bool CanSelect => PendingSource is not null && Failed && Diagnostics.Any(z => z.Eligible && z.Complete && z.Candidates.Length != 0);
     public bool Failed => Outcome is RepairBatchOutcome.Unrepaired or RepairBatchOutcome.RejectedCandidate;
     public bool HasAmbiguity => Diagnostics.Any(z => z.Complete && z.Candidates.Length > 1);
     public bool IdentityChanged => Changes?.IdentityChanged == true;
@@ -22,7 +25,9 @@ public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairB
 
 public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int WriteCount, RepairBatchEntry[] Entries)
 {
-    public int SchemaVersion => 1;
+    internal SaveFile? SourceSave { get; init; }
+    public int SchemaVersion => 2;
+    public int PendingSelection => Entries.Count(z => z.CanSelect);
     public bool ValidScope => WriteCount >= 0;
     public int Repaired => Entries.Count(z => z.Outcome == RepairBatchOutcome.Repaired);
     public int Empty => Entries.Count(z => z.Outcome == RepairBatchOutcome.Empty);
@@ -79,7 +84,10 @@ internal sealed class RepairBatchCollector(RepairRegenerationPolicy policy)
             }
             finally { diagnosticTime.Stop(); }
         }
-        entries.Add(new(box, slot, source.Species, outcome, path, changes, diagnostics.ToArray(), complete));
+        var snapshot = diagnostics.Any(z => z.Eligible && z.Complete && z.Candidates.Length != 0)
+            ? RepairEntityClone.CopyDecoded(source) : null;
+        entries.Add(new(box, slot, source.Species, outcome, path, changes, diagnostics.ToArray(), complete)
+            { PendingSource = snapshot });
     }
 
     public RepairBatchReport Finish(int count) => new(policy, count, entries.ToArray());

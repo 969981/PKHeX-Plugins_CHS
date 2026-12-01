@@ -2701,7 +2701,7 @@ public static class ModLogic
     public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy)
     {
         var collector = new RepairBatchCollector(policy);
-        return collector.Finish(sav.LegalizeBoxCore(box, policy, collector));
+        return collector.Finish(sav.LegalizeBoxCore(box, policy, collector)) with { SourceSave = sav };
     }
 
     public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy)
@@ -2717,7 +2717,7 @@ public static class ModLogic
                 return collector.Finish(-1);
             count += repaired;
         }
-        return collector.Finish(count);
+        return collector.Finish(count) with { SourceSave = sav };
     }
 
     private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report)

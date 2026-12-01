@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
+using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins.GUI;
@@ -10,7 +11,9 @@ namespace AutoModPlugins.GUI;
 /// <summary>Post-write summary, not a preview or rollback dialog.</summary>
 internal sealed class RepairBatchDialog : Form
 {
-    internal RepairBatchDialog(RepairBatchReport report)
+    internal bool SelectionAttempted { get; private set; }
+
+    internal RepairBatchDialog(SaveFile save, RepairBatchReport report, Func<SaveFile> currentSave)
     {
         Text = "批量合法化结果 / Batch repair results";
         StartPosition = FormStartPosition.CenterParent;
@@ -64,6 +67,26 @@ internal sealed class RepairBatchDialog : Form
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         buttons.Controls.Add(close);
         buttons.Controls.Add(export);
+        var review = new Button { Text = $"处理待选择 / Review ({report.PendingSelection})", AutoSize = true,
+            Enabled = report.ValidScope && report.PendingSelection > 0 };
+        review.Click += (_, _) =>
+        {
+            if (!ReferenceEquals(save, currentSave()))
+            {
+                MessageBox.Show(this, "存档已切换 / Save changed.", Text);
+                return;
+            }
+            using var manager = new RepairBatchSelectionDialog(new RepairBatchSelectionSession(save, report), currentSave);
+            manager.ShowDialog(this);
+            if (manager.CommitAttempted)
+            {
+                SelectionAttempted = true;
+                // Initial report is historical; do not pretend it includes the later writes.
+                review.Enabled = false;
+                summary.Text += "\n待选择提交已尝试；本报告为初始扫描 / Initial report only.";
+            }
+        };
+        buttons.Controls.Add(review);
         layout.Controls.Add(summary, 0, 0);
         layout.Controls.Add(details, 0, 1);
         layout.Controls.Add(buttons, 0, 2);

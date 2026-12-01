@@ -74,21 +74,23 @@ public class LegalizeBoxes : AutoModPlugin
     private void LegalizeCurrent()
     {
         var sav = SaveFileEditor.SAV;
-        ShowBatchReport(sav.LegalizeBoxWithReport(sav.CurrentBox, _settings.RepairPolicy));
+        ShowBatchReport(sav, sav.LegalizeBoxWithReport(sav.CurrentBox, _settings.RepairPolicy));
     }
 
     private void LegalizeAllBoxes()
     {
         var sav = SaveFileEditor.SAV;
-        ShowBatchReport(sav.LegalizeBoxesWithReport(_settings.RepairPolicy));
+        ShowBatchReport(sav, sav.LegalizeBoxesWithReport(_settings.RepairPolicy));
     }
 
-    private void ShowBatchReport(RepairBatchReport report)
+    private void ShowBatchReport(SaveFile sav, RepairBatchReport report)
     {
         if (report.Repaired > 0)
             SaveFileEditor.ReloadSlots();
-        using var dialog = new GUI.RepairBatchDialog(report);
+        using var dialog = new GUI.RepairBatchDialog(sav, report, () => SaveFileEditor.SAV);
         dialog.ShowDialog();
+        if (dialog.SelectionAttempted)
+            SaveFileEditor.ReloadSlots();
     }
 
     private void LegalizeActive()

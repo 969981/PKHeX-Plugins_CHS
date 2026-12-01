@@ -77,6 +77,70 @@ public sealed class LegalizationRepairPathTests
     }
 
     [Fact]
+    public void BatchSelectionStagesAndCommitsOnlyExplicitChoices()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        original.RefreshChecksum();
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Version = GameVersion.Any;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.Verbatim);
+        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.Verbatim);
+        var before = RepairSnapshot.Capture(sav.GetBoxData(0)[0]);
+        var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
+        Assert.Equal(2, report.PendingSelection);
+        Assert.Equal(0, report.Repaired);
+        var session = new RepairBatchSelectionSession(sav, report);
+        Assert.False(session.TryStage(0, 0, RepairDiagnosticField.OriginVersion, -1, out _));
+        Assert.True(session.TryStage(0, 0, RepairDiagnosticField.OriginVersion, (int)original.Version, out var delta));
+        Assert.Contains(delta!.Fields, z => z.Field == "Version");
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxData(0)[0])).Buffers);
+        Assert.True(session.TryStage(0, 1, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
+        session.Unstage(0, 1);
+        var result = session.Commit(sav);
+        Assert.True(result.Complete, result.Error);
+        Assert.Equal(1, result.Written);
+        Assert.True(new LegalityAnalysis(sav.GetBoxData(0)[0]).Valid);
+        Assert.Equal(original.PID, sav.GetBoxData(0)[0].PID);
+        Assert.Equal(original.EncryptionConstant, sav.GetBoxData(0)[0].EncryptionConstant);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxData(0)[1])).Buffers);
+        Assert.False(session.Commit(sav).Complete);
+    }
+
+    [Fact]
+    public void BatchSelectionPreflightRejectsStaleSlotBeforeAnyWrite()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Version = GameVersion.Any;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.Verbatim);
+        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.Verbatim);
+        var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
+        var session = new RepairBatchSelectionSession(sav, report);
+        Assert.True(session.TryStage(0, 0, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
+        Assert.True(session.TryStage(0, 1, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
+        var before = RepairSnapshot.Capture(sav.GetBoxData(0)[0]);
+        var other = BlankSaveFile.Get(GameVersion.B, "ALM");
+        Assert.False(session.Commit(other).Complete);
+        Assert.Throws<System.ArgumentException>(() => new RepairBatchSelectionSession(other, report));
+        sav.SetBoxSlotAtIndex(original, 0, 1, EntityImportSettings.Verbatim);
+        var result = session.Commit(sav);
+        Assert.False(result.Complete);
+        Assert.Equal(0, result.Written);
+        Assert.Equal(1, result.FailedSlot);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxData(0)[0])).Buffers);
+    }
+
+    [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
