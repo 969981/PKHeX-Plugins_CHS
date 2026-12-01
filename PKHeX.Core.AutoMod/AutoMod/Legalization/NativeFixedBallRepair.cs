@@ -42,4 +42,35 @@ internal static class NativeFixedBallRepair
         var after = new LegalityAnalysis(candidate);
         return after.Valid && Equals(enc, after.EncounterOriginal) ? candidate : null;
     }
+
+    // Restrict lost-match recovery to native, untracked, fateful entities
+    // whose ball is missing. Enumerate the entire representable ball domain:
+    // a second legal value is ambiguity, not permission to choose a ball.
+    internal static PKM? TryRepairMissingGiftBall(PKM source, LegalityAnalysis analysis)
+    {
+        if (analysis.Valid || source.Ball != 0 || source.Format < 6 || source.Species == 0 ||
+            !source.FatefulEncounter || source.IsEgg || source.WasEgg ||
+            source is IHomeTrack { HasTracker: true } ||
+            !source.Version.IsValidSavedVersion() || source.Context != source.Version.Context)
+            return null;
+
+        PKM? unique = null;
+        bool uniqueGift = false;
+        int max = System.Math.Min((int)source.MaxBallID, byte.MaxValue);
+        for (int ball = 1; ball <= max; ball++)
+        {
+            var candidate = RepairEntityClone.CopyDecoded(source);
+            candidate.Ball = (byte)ball;
+            if (candidate.Ball != ball) continue;
+            candidate.RefreshChecksum();
+            var after = new LegalityAnalysis(candidate);
+            if (!after.Valid) continue;
+            if (unique is not null) return null;
+            unique = candidate;
+            uniqueGift = after.EncounterOriginal is MysteryGift;
+        }
+
+        // Compatibility is not proof of historical provenance.
+        return uniqueGift ? unique : null;
+    }
 }
