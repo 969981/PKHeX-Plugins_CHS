@@ -26,10 +26,18 @@ internal static class IndependentStatRepair
 
     private static bool RepairEVs(PKM pk)
     {
-        // GB stat experience and Let's Go awakening values are not ordinary EVs.
-        // PA8 has separate stored EV bytes and Ganbaru values; Core validates
-        // the former with the standard EV limits. Do not touch the latter.
-        if (pk.Format < 3 || pk is PB7) return false;
+        // GB stat experience is not ordinary EVs. Let's Go has separate
+        // awakening values; its stored EV fields must be zero.
+        if (pk.Format < 3) return false;
+        if (pk is PB7)
+        {
+            if (!pk.Version.IsValidSavedVersion() || pk.Version.Context != pk.Context ||
+                pk is IHomeTrack { HasTracker: true } || pk.EVTotal == 0)
+                return false;
+            pk.SetEVs([0, 0, 0, 0, 0, 0]);
+            return true;
+        }
+        // PA8 has separate stored EV bytes and Ganbaru values. Do not touch GV.
         if (pk is PA8 && pk.Version != GameVersion.PLA) return false;
         Span<int> evs = stackalloc int[6];
         pk.GetEVs(evs);
@@ -74,8 +82,13 @@ internal static class IndependentStatRepair
 
     private static bool RepairPP(PKM pk)
     {
-        // Do not infer the rules for games with a different PP model.
-        if (pk is PA8 || pk.Context == EntityContext.Gen9a) return false;
+        // Core's special PP rules: PLA has no PP Ups; native Z-A has
+        // unused PP stored at the base maximum. Do not apply the Z-A
+        // rule to HOME arrivals, which may legitimately retain zero PP.
+        bool legends = pk is PA8 || pk.Context == EntityContext.Gen9a;
+        bool za = pk.Context == EntityContext.Gen9a;
+        if (legends && (!pk.Version.IsValidSavedVersion() || pk.Version.Context != pk.Context ||
+            pk is IHomeTrack { HasTracker: true })) return false;
         Span<ushort> moves = stackalloc ushort[4];
         pk.GetMoves(moves);
         Span<int> pp = [pk.Move1_PP, pk.Move2_PP, pk.Move3_PP, pk.Move4_PP];
@@ -85,9 +98,9 @@ internal static class IndependentStatRepair
         {
             ushort move = moves[i];
             if (move > pk.MaxMoveID) continue;
-            int newUps = move == 0 ? 0 : Math.Clamp(ups[i], 0, 3);
+            int newUps = legends || move == 0 ? 0 : Math.Clamp(ups[i], 0, 3);
             int maxPP = move == 0 ? 0 : pk.GetMovePP(move, newUps);
-            int newPP = Math.Clamp(pp[i], 0, maxPP);
+            int newPP = za ? maxPP : Math.Clamp(pp[i], 0, maxPP);
             changed |= newUps != ups[i] || newPP != pp[i];
             ups[i] = newUps;
             pp[i] = newPP;
