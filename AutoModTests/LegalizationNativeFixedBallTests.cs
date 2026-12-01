@@ -214,4 +214,48 @@ public sealed class LegalizationNativeFixedBallTests(ITestOutputHelper output)
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
         output.WriteLine($"VERSION_ONLY_AUDIT {game} original={original.Version} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
     }
+
+    [Fact]
+    public void AuditWc9HpIvOnlyIdentityPreservation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        original.RefreshChecksum();
+        var originalAnalysis = new LegalityAnalysis(original);
+        Assert.True(originalAnalysis.Valid, originalAnalysis.Report());
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.IV_HP = input.IV_HP == 0 ? 31 : 0;
+        input.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(input).Valid);
+        var snapshot = RepairSnapshot.Capture(input);
+        var compatible = new List<int>();
+        var sameEncounter = new List<int>();
+        for (int iv = 0; iv <= 31; iv++)
+        {
+            var candidate = RepairEntityClone.CopyDecoded(input);
+            candidate.IV_HP = iv;
+            if (candidate.IV_HP != iv) continue;
+            candidate.RefreshChecksum();
+            var analysis = new LegalityAnalysis(candidate);
+            if (!analysis.Valid) continue;
+            Assert.Equal(input.PID, candidate.PID);
+            Assert.Equal(input.EncryptionConstant, candidate.EncryptionConstant);
+            var delta = snapshot.Diff(RepairSnapshot.Capture(candidate));
+            Assert.Empty(delta.IdentityFields);
+            Assert.All(delta.Fields, change => Assert.Contains(change.Name, new[] { "IVs", "ChecksumValid" }));
+            compatible.Add(iv);
+            if (Equals(originalAnalysis.EncounterOriginal, analysis.EncounterOriginal))
+                sameEncounter.Add(iv);
+            if (iv == original.IV_HP)
+                Assert.Equal(original.Data.ToArray(), candidate.Data.ToArray());
+        }
+        Assert.Contains(original.IV_HP, compatible);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+        output.WriteLine($"WC9_IV_HP_AUDIT original={original.IV_HP} damaged={input.IV_HP} compatible=[{string.Join(",", compatible)}] sameKnownEncounter=[{string.Join(",", sameEncounter)}]");
+    }
 }
