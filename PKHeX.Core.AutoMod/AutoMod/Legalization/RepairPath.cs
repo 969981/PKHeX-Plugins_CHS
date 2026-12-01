@@ -5,5 +5,5 @@ internal enum RepairPath
 {
     Unrepaired, AlreadyLegal, NativeString, LegacyString, IndependentStats,
     MatchedGiftAbility, CorrelatedAbility, NativeAbility, CombinedLocal,
-    ZaMoveGap, MoveSlots, FixedBall, HatchedMetLevel, EncounterMetadata, Regeneration
+    ZaMoveGap, MoveSlots, FixedBall, HatchedMetLevel, EncounterMetadata, Regeneration, OriginVersion
 }
