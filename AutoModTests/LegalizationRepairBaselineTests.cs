@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -49,31 +51,47 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
         APILegality.Timeout = 30;
         var set = new RegenTemplate(new ShowdownSet(species), sav.Generation) { Level = 100 };
-        var generated = sav.GetLegalFromSet(set);
-        var baseline = generated.Created;
-        string fixtureMethod = "ALM";
-        var initial = new LegalityAnalysis(baseline);
-        if (generated.Status != LegalizationResult.Regenerated || !initial.Valid || baseline.Species != set.Species)
+        bool random = Environment.GetEnvironmentVariable("CHS_REPAIR_RANDOM") == "1";
+        var fixedFixture = random ? null : FixedRepairCorpus.Get(game);
+        PKM baseline;
+        string fixtureMethod;
+        string fixtureStatus;
+        if (fixedFixture is not null)
         {
-            // Do not require the generator under test to provide every fixture.
-            // Independently convert actual Core encounters for missing controls.
-            var native = TryCreateCoreFixture(sav, set.Species);
-            if (native != null)
+            baseline = EntityBlank.GetBlank(sav);
+            var decoded = Convert.FromBase64String(fixedFixture.Bytes);
+            Assert.Equal(baseline.Data.Length, decoded.Length);
+            decoded.AsSpan().CopyTo(baseline.Data);
+            fixtureMethod = "FixedCorpusV1";
+            fixtureStatus = "Pinned";
+        }
+        else
+        {
+            var generated = sav.GetLegalFromSet(set);
+            baseline = generated.Created;
+            fixtureMethod = "ALM";
+            fixtureStatus = generated.Status.ToString();
+            var generatedAnalysis = new LegalityAnalysis(baseline);
+            if (generated.Status != LegalizationResult.Regenerated || !generatedAnalysis.Valid || baseline.Species != set.Species)
             {
-                baseline = native;
-                initial = new LegalityAnalysis(baseline);
-                fixtureMethod = "CoreEncounter";
+                var native = TryCreateCoreFixture(sav, set.Species);
+                if (native != null)
+                {
+                    baseline = native;
+                    fixtureMethod = "CoreEncounter";
+                }
             }
         }
+        var initial = new LegalityAnalysis(baseline);
         var records = new List<RepairRow>();
         var expectedSpecies = set.Species;
-        bool fixtureValid = (fixtureMethod == "CoreEncounter" || generated.Status == LegalizationResult.Regenerated) && initial.Valid &&
+        bool fixtureValid = (fixedFixture is not null || fixtureMethod == "CoreEncounter" || fixtureStatus == nameof(LegalizationResult.Regenerated)) && initial.Valid &&
                             baseline.Species == expectedSpecies && !baseline.IsEgg;
         if (!fixtureValid)
         {
-            Publish(game, new(game.ToString(), species, generated.Status.ToString(), false,
+            Publish(game, new(game.ToString(), species, fixtureStatus, false,
                 initial.Report(), null, records));
-            Assert.True(fixtureValid, $"No legal fixture: {game}/{species}: {generated.Status} {initial.Report()}");
+            Assert.True(fixtureValid, $"No legal fixture: {game}/{species}: {fixtureStatus} {initial.Report()}");
             return;
         }
 
@@ -94,9 +112,13 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.Timeout = 15;
         var baselineBytes = baseline.Data.ToArray();
         var unsafeCases = new List<string>();
+        var historicalInputs = new List<string>();
+        var pairedChanges = new List<string>();
+        int rowIndex = 0;
         void Measure(string fault, Action<PKM> mutate)
         {
-            var input = baseline.Clone();
+            int index = rowIndex++;
+            var input = RepairEntityClone.CopyDecoded(baseline);
             string beforeReport = "";
             byte[] bytes = [];
             var timer = new Stopwatch();
@@ -107,9 +129,11 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var before = new LegalityAnalysis(input);
                 beforeReport = before.Report();
                 bytes = input.Data.ToArray();
+                if (fixedFixture is not null && fixedFixture.Outcomes[index] != 'N')
+                    historicalInputs.Add(fault + ":" + Convert.ToBase64String(bytes));
                 if (before.Valid && fault != "control")
                 {
-                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, null));
+                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, Convert.ToBase64String(bytes)));
                     return;
                 }
                 timer.Start();
@@ -166,10 +190,25 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
             });
         if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()))
             unsafeCases.Add("fixture was mutated");
-        Publish(game, new(game.ToString(), species, generated.Status.ToString(), true,
+        Publish(game, new(game.ToString(), species, fixtureStatus, true,
             initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod));
         Assert.Contains(records, x => x.Status == "AlreadyLegal");
         Assert.Empty(unsafeCases);
+        if (fixedFixture is not null)
+        {
+            Assert.Equal(fixedFixture.Outcomes.Length, rowIndex);
+            Assert.Equal(rowIndex, records.Count);
+            var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", historicalInputs))));
+            Assert.Equal(fixedFixture.InputDigest, digest);
+            for (int i = 0; i < records.Count; i++)
+            {
+                var previous = FixedRepairCorpus.Status(fixedFixture.Outcomes[i]);
+                if (previous != records[i].Status)
+                    pairedChanges.Add($"{records[i].Fault}: {previous} -> {records[i].Status}");
+            }
+            output.WriteLine($"FIXED_REPLAY {game} digest={digest} changes={pairedChanges.Count}");
+            foreach (var change in pairedChanges) output.WriteLine(change);
+        }
     }
 
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)

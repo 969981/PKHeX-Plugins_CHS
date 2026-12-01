@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths:
       - 'AutoModTests/LegalizationRepairBaselineTests.cs'
+      - 'AutoModTests/FixedRepairCorpus.cs'
       - 'AutoModTests/LegalizationIndependentStatRepairTests.cs'
       - 'AutoModTests/LegalizationEncounterMetadataRepairTests.cs'
       - 'AutoModTests/LegalizationAbilityRepairTests.cs'
