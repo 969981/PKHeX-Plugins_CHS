@@ -2895,6 +2895,13 @@ public static class ModLogic
             return originVersion;
         }
 
+        var giftIv = MatchedGiftIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (giftIv is not null)
+        {
+            path = RepairPath.MatchedGiftIV;
+            return giftIv;
+        }
+
         var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
