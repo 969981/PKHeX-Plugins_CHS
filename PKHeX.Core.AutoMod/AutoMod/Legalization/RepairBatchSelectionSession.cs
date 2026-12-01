@@ -4,9 +4,13 @@ using System.Linq;
 
 namespace PKHeX.Core.AutoMod;
 
+public sealed record RepairBatchSelectionAudit(int Box, int Slot, RepairDiagnosticField Field, int Value,
+    string Status, RepairChangeReport? Changes);
+
 public sealed record RepairBatchSelectionResult(int Requested, int Written, string? Error, int? FailedBox = null, int? FailedSlot = null)
 {
     public bool Complete => Error is null && Requested == Written;
+    public RepairBatchSelectionAudit[] Entries { get; init; } = [];
 }
 
 /// <summary>
@@ -58,10 +62,24 @@ public sealed class RepairBatchSelectionSession
     public RepairBatchSelectionResult Commit(SaveFile currentSave)
     {
         int requested = staged.Count;
+        var verified = new HashSet<(int Box, int Slot)>();
+        var audit = new Dictionary<(int Box, int Slot), RepairChangeReport>();
+        RepairBatchSelectionResult Finish(int written, string? error, int? box = null, int? slot = null, bool uncertain = false)
+        {
+            var entries = staged.OrderBy(z => z.Key.Box).ThenBy(z => z.Key.Slot).Select(z =>
+            {
+                var key = z.Key;
+                var status = verified.Contains(key) ? "Verified" :
+                    uncertain && key.Box == box && key.Slot == slot ? "Uncertain" : "NotWritten";
+                return new RepairBatchSelectionAudit(key.Box, key.Slot, z.Value.Field, z.Value.Value,
+                    status, audit.GetValueOrDefault(key));
+            }).ToArray();
+            return new(requested, written, error, box, slot) { Entries = entries };
+        }
         if (finished || !ReferenceEquals(save, currentSave))
-            return new(requested, 0, "Review session ended or save changed.");
+            return Finish(0, "Review session ended or save changed.");
         if (requested == 0)
-            return new(0, 0, null);
+            return Finish(0, null);
 
         // Preflight every selected slot before any write. Recompute candidates
         // from fresh bytes and require the exact preview, not just legality.
@@ -69,10 +87,11 @@ public sealed class RepairBatchSelectionSession
         foreach (var (key, selection) in staged.OrderBy(z => z.Key.Box).ThenBy(z => z.Key.Slot))
         {
             if (!TryGetCurrent(key.Box, key.Slot, out var source))
-                return new(requested, 0, "Slot changed or is protected.", key.Box, key.Slot);
+                return Finish(0, "Slot changed or is protected.", key.Box, key.Slot);
             var candidate = RepairAmbiguityDiagnostic.TryCreateSelected(source!, selection.Field, selection.Value);
             if (candidate is null || !SameBytes(candidate, selection.Preview))
-                return new(requested, 0, "Candidate changed or cannot be revalidated.", key.Box, key.Slot);
+                return Finish(0, "Candidate changed or cannot be revalidated.", key.Box, key.Slot);
+            audit[key] = RepairChangeReport.Compare(source!, candidate);
             plan.Add((key, candidate));
         }
 
@@ -81,23 +100,24 @@ public sealed class RepairBatchSelectionSession
         foreach (var (key, candidate) in plan)
         {
             if (!TryGetCurrent(key.Box, key.Slot, out _))
-                return new(requested, written, "Slot changed or is protected before write.", key.Box, key.Slot);
+                return Finish(written, "Slot changed or is protected before write.", key.Box, key.Slot);
             try
             {
                 // No Heal, trainer update, or dex side effects requested.
-                save.SetBoxSlotAtIndex(candidate, key.Box, key.Slot, EntityImportSettings.Verbatim);
-                var actual = save.GetBoxData(key.Box)[key.Slot];
+                save.SetBoxSlotAtIndex(candidate, key.Box, key.Slot, EntityImportSettings.None);
+                var actual = save.GetBoxSlotAtIndex(key.Box, key.Slot);
                 if (!SameBytes(candidate, actual) || !new LegalityAnalysis(actual).Valid)
-                    return new(requested, written, "Write could not be verified; inspect this slot.", key.Box, key.Slot);
+                    return Finish(written, "Write could not be verified; inspect this slot.", key.Box, key.Slot, uncertain: true);
+                verified.Add(key);
                 written++;
             }
             catch (Exception ex)
             {
                 // A save API exception may follow a partial write. Do not claim rollback.
-                return new(requested, written, $"Write failed; inspect this slot: {ex.Message}", key.Box, key.Slot);
+                return Finish(written, $"Write failed; inspect this slot: {ex.Message}", key.Box, key.Slot, uncertain: true);
             }
         }
-        return new(requested, written, null);
+        return Finish(written, null);
     }
 
     private bool TryGetCurrent(int box, int slot, out PKM? current)
@@ -108,7 +128,7 @@ public sealed class RepairBatchSelectionSession
             (uint)box >= save.BoxCount || (uint)slot >= save.BoxSlotCount ||
             save.IsBoxSlotOverwriteProtected(box * save.BoxSlotCount + slot))
             return false;
-        current = save.GetBoxData(box)[slot];
+        current = save.GetBoxSlotAtIndex(box, slot);
         return SameBytes(snapshot, current);
     }
 

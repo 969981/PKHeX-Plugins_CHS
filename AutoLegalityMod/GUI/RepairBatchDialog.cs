@@ -23,7 +23,7 @@ internal sealed class RepairBatchDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 130));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         var summary = new Label { Dock = DockStyle.Fill, Text =
@@ -81,9 +81,23 @@ internal sealed class RepairBatchDialog : Form
             if (manager.CommitAttempted)
             {
                 SelectionAttempted = true;
-                // Initial report is historical; do not pretend it includes the later writes.
                 review.Enabled = false;
-                summary.Text += "\n待选择提交已尝试；本报告为初始扫描 / Initial report only.";
+                report = report with { SelectionResult = manager.SelectionResult };
+                if (manager.SelectionResult is { } result)
+                {
+                    summary.Text += $"\n人工选择已验证 / Verified choices: {result.Written}/{result.Requested}";
+                    var followup = new StringBuilder();
+                    followup.AppendLine("\n--- Explicit candidate commit ---");
+                    foreach (var choice in result.Entries)
+                    {
+                        followup.AppendLine($"Box {choice.Box + 1}, Slot {choice.Slot + 1} | {choice.Field}={choice.Value} | {choice.Status}");
+                        if (choice.Changes is { } changes)
+                            foreach (var field in changes.Fields)
+                                followup.AppendLine($"  Preview {field.Field}: {field.Before} → {field.After}");
+                    }
+                    if (result.Error is not null) followup.AppendLine(result.Error);
+                    details.AppendText(followup.ToString());
+                }
             }
         };
         buttons.Controls.Add(review);

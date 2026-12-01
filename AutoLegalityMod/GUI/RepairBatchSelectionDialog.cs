@@ -16,6 +16,7 @@ internal sealed class RepairBatchSelectionDialog : Form
     private readonly Button apply = new() { Text = "统一提交 / Commit", AutoSize = true, Enabled = false };
     private readonly Label status = new() { Dock = DockStyle.Fill };
     internal bool CommitAttempted { get; private set; }
+    internal RepairBatchSelectionResult? SelectionResult { get; private set; }
 
     internal RepairBatchSelectionDialog(RepairBatchSelectionSession session, Func<SaveFile> currentSave)
     {
@@ -101,6 +102,7 @@ internal sealed class RepairBatchSelectionDialog : Form
             Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         CommitAttempted = true;
         var result = session.Commit(currentSave());
+        SelectionResult = result;
         string failed = result.FailedBox is int box && result.FailedSlot is int slot ? $"\nBox {box + 1}, Slot {slot + 1}" : "";
         MessageBox.Show(this, $"已验证写入 / Verified writes: {result.Written}/{result.Requested}\n{result.Error}{failed}",
             Text, MessageBoxButtons.OK, result.Complete ? MessageBoxIcon.Information : MessageBoxIcon.Warning);

@@ -88,8 +88,8 @@ public sealed class LegalizationRepairPathTests
         var damaged = RepairEntityClone.CopyDecoded(original);
         damaged.Version = GameVersion.Any;
         damaged.RefreshChecksum();
-        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.Verbatim);
-        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.Verbatim);
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.None);
+        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.None);
         var before = RepairSnapshot.Capture(sav.GetBoxData(0)[0]);
         var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
         Assert.Equal(2, report.PendingSelection);
@@ -104,6 +104,14 @@ public sealed class LegalizationRepairPathTests
         var result = session.Commit(sav);
         Assert.True(result.Complete, result.Error);
         Assert.Equal(1, result.Written);
+        Assert.Single(result.Entries);
+        Assert.Equal("Verified", result.Entries[0].Status);
+        Assert.Equal(0, result.Entries[0].Slot);
+        var finalReport = report with { SelectionResult = result };
+        Assert.Equal(3, finalReport.SchemaVersion);
+        Assert.Equal(1, finalReport.TotalVerifiedWrites);
+        Assert.Contains("\"Verified\"", finalReport.ToJson());
+        Assert.DoesNotContain("PendingSource", finalReport.ToJson());
         Assert.True(new LegalityAnalysis(sav.GetBoxData(0)[0]).Valid);
         Assert.Equal(original.PID, sav.GetBoxData(0)[0].PID);
         Assert.Equal(original.EncryptionConstant, sav.GetBoxData(0)[0].EncryptionConstant);
@@ -122,8 +130,8 @@ public sealed class LegalizationRepairPathTests
         var damaged = RepairEntityClone.CopyDecoded(original);
         damaged.Version = GameVersion.Any;
         damaged.RefreshChecksum();
-        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.Verbatim);
-        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.Verbatim);
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.None);
+        sav.SetBoxSlotAtIndex(damaged, 0, 1, EntityImportSettings.None);
         var report = sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.PreferIdentity);
         var session = new RepairBatchSelectionSession(sav, report);
         Assert.True(session.TryStage(0, 0, RepairDiagnosticField.OriginVersion, (int)original.Version, out _));
@@ -132,11 +140,13 @@ public sealed class LegalizationRepairPathTests
         var other = BlankSaveFile.Get(GameVersion.B, "ALM");
         Assert.False(session.Commit(other).Complete);
         Assert.Throws<System.ArgumentException>(() => new RepairBatchSelectionSession(other, report));
-        sav.SetBoxSlotAtIndex(original, 0, 1, EntityImportSettings.Verbatim);
+        sav.SetBoxSlotAtIndex(original, 0, 1, EntityImportSettings.None);
         var result = session.Commit(sav);
         Assert.False(result.Complete);
         Assert.Equal(0, result.Written);
         Assert.Equal(1, result.FailedSlot);
+        Assert.Equal(2, result.Entries.Length);
+        Assert.All(result.Entries, z => Assert.Equal("NotWritten", z.Status));
         Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxData(0)[0])).Buffers);
     }
 

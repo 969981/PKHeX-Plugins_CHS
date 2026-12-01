@@ -26,7 +26,10 @@ public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairB
 public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int WriteCount, RepairBatchEntry[] Entries)
 {
     internal SaveFile? SourceSave { get; init; }
-    public int SchemaVersion => 2;
+    public int SchemaVersion => 3;
+    public RepairBatchSelectionResult? SelectionResult { get; init; }
+    public int VerifiedSelectionWrites => SelectionResult?.Written ?? 0;
+    public int TotalVerifiedWrites => Math.Max(WriteCount, 0) + VerifiedSelectionWrites;
     public int PendingSelection => Entries.Count(z => z.CanSelect);
     public bool ValidScope => WriteCount >= 0;
     public int Repaired => Entries.Count(z => z.Outcome == RepairBatchOutcome.Repaired);

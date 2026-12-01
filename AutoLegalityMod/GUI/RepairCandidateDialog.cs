@@ -20,6 +20,9 @@ internal sealed class RepairCandidateDialog : Form
     };
     private readonly Button accept = new() { Text = "应用所选 / Apply", AutoSize = true, Enabled = false };
     private sealed record Selection(RepairDiagnosticField Field, int Value);
+    private readonly List<ListViewItem> allItems = new();
+    private readonly TextBox search = new() { Dock = DockStyle.Fill, PlaceholderText = "搜索名称、编码、版本 / Search name, ID, version" };
+    private readonly Label count = new() { AutoSize = true };
 
     internal RepairDiagnosticField SelectedField { get; private set; }
     internal int SelectedValue { get; private set; }
@@ -35,8 +38,9 @@ internal sealed class RepairCandidateDialog : Form
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         var info = new Label
@@ -57,11 +61,11 @@ internal sealed class RepairCandidateDialog : Form
             foreach (var value in report.GetPreviewOrder())
             {
                 var item = new ListViewItem(report.Field.ToString()) { Tag = new Selection(report.Field, value.Value) };
-                item.SubItems.Add(FormatValue(report.Field, OriginalValue(source, report.Field)));
-                item.SubItems.Add(FormatValue(report.Field, value.Value));
+                item.SubItems.Add(FormatValue(source, report.Field, OriginalValue(source, report.Field)));
+                item.SubItems.Add(FormatValue(source, report.Field, value.Value));
                 item.SubItems.Add(value.EncounterType);
                 item.SubItems.Add(value.EncounterVersion);
-                candidates.Items.Add(item);
+                allItems.Add(item);
             }
         }
 
@@ -80,8 +84,16 @@ internal sealed class RepairCandidateDialog : Form
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(accept);
         layout.Controls.Add(info, 0, 0);
-        layout.Controls.Add(candidates, 0, 1);
-        layout.Controls.Add(buttons, 0, 2);
+        var filter = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+        filter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        filter.Controls.Add(search, 0, 0);
+        filter.Controls.Add(count, 1, 0);
+        search.TextChanged += (_, _) => FilterCandidates();
+        layout.Controls.Add(filter, 0, 1);
+        layout.Controls.Add(candidates, 0, 2);
+        layout.Controls.Add(buttons, 0, 3);
+        FilterCandidates();
         Controls.Add(layout);
         AcceptButton = accept;
         CancelButton = cancel;
@@ -96,10 +108,37 @@ internal sealed class RepairCandidateDialog : Form
         _ => throw new ArgumentOutOfRangeException(nameof(field)),
     };
 
-    private static string FormatValue(RepairDiagnosticField field, int value) => field switch
+    private void FilterCandidates()
     {
-        RepairDiagnosticField.Ball => $"{(Ball)value} ({value})",
-        RepairDiagnosticField.OriginVersion => $"{(GameVersion)value} ({value})",
-        _ => value.ToString(),
-    };
+        var query = search.Text.Trim();
+        candidates.BeginUpdate();
+        try
+        {
+            candidates.Items.Clear();
+            foreach (var item in allItems)
+            {
+                bool match = query.Length == 0;
+                foreach (ListViewItem.ListViewSubItem cell in item.SubItems)
+                    match |= cell.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
+                if (match) { item.Selected = false; candidates.Items.Add(item); }
+            }
+        }
+        finally { candidates.EndUpdate(); }
+        accept.Enabled = false;
+        count.Text = $"{candidates.Items.Count}/{allItems.Count}";
+    }
+
+    private static string FormatValue(PKM source, RepairDiagnosticField field, int value)
+    {
+        string name = field switch
+        {
+            RepairDiagnosticField.Ball when (uint)value < GameInfo.Strings.balllist.Length => GameInfo.Strings.balllist[value],
+            RepairDiagnosticField.Ball => ((Ball)value).ToString(),
+            RepairDiagnosticField.OriginVersion => GameInfo.GetVersionName((GameVersion)value),
+            RepairDiagnosticField.MetLocation when source.Version.IsValidSavedVersion() =>
+                GameInfo.GetLocationName(false, (ushort)value, source.Format, source.Generation, source.Version),
+            _ => "",
+        };
+        return string.IsNullOrWhiteSpace(name) ? value.ToString() : $"{name} ({value})";
+    }
 }
