@@ -57,35 +57,57 @@ internal static class RepairAmbiguityDiagnostic
         {
             if (timer.ElapsedMilliseconds >= 3000)
                 return new(field, true, false, attempted, candidates.ToArray());
-            var copy = RepairEntityClone.CopyDecoded(source);
-            bool stored;
-            switch (field)
-            {
-                case RepairDiagnosticField.Ball:
-                    copy.Ball = (byte)value;
-                    stored = copy.Ball == value;
-                    break;
-                case RepairDiagnosticField.OriginVersion:
-                    copy.Version = (GameVersion)value;
-                    stored = copy.Version == (GameVersion)value;
-                    break;
-                default:
-                    copy.MetLocation = (ushort)value;
-                    stored = copy.MetLocation == value;
-                    break;
-            }
             attempted++;
-            if (!stored) continue;
-            copy.RefreshChecksum();
-            var analysis = new LegalityAnalysis(copy);
-            if (!analysis.Valid || copy.PID != source.PID ||
-                copy.EncryptionConstant != source.EncryptionConstant ||
-                copy.Species != source.Species || copy.Form != source.Form ||
-                copy.IsShiny != source.IsShiny || copy.IsEgg != source.IsEgg)
-                continue;
-            candidates.Add(new(value, analysis.EncounterOriginal.GetType().Name,
-                analysis.EncounterOriginal.Version.ToString()));
+            if (TryCreateCandidate(source, field, value, out var description) is not null)
+                candidates.Add(description!);
         }
         return new(field, true, true, attempted, candidates.ToArray());
+    }
+
+    // Explicit selection only, using a fresh complete report; a stale or
+    // incomplete preview must never authorize a write. Caller owns the result.
+    internal static PKM? TryCreateSelected(PKM source, RepairDiagnosticField field, int selectedValue)
+    {
+        var report = Inspect(source, field);
+        if (!report.Eligible || !report.Complete ||
+            !Array.Exists(report.Candidates, z => z.Value == selectedValue))
+            return null;
+        return TryCreateCandidate(source, field, selectedValue, out _);
+    }
+
+    private static PKM? TryCreateCandidate(PKM source, RepairDiagnosticField field, int value,
+        out RepairCompatibleValue? description)
+    {
+        description = null;
+        var copy = RepairEntityClone.CopyDecoded(source);
+        bool stored;
+        switch (field)
+        {
+            case RepairDiagnosticField.Ball:
+                copy.Ball = (byte)value;
+                stored = copy.Ball == value;
+                break;
+            case RepairDiagnosticField.OriginVersion:
+                copy.Version = (GameVersion)value;
+                stored = copy.Version == (GameVersion)value;
+                break;
+            case RepairDiagnosticField.MetLocation:
+                copy.MetLocation = (ushort)value;
+                stored = copy.MetLocation == value;
+                break;
+            default:
+                return null;
+        }
+        if (!stored) return null;
+        copy.RefreshChecksum();
+        var analysis = new LegalityAnalysis(copy);
+        if (!analysis.Valid || copy.PID != source.PID ||
+            copy.EncryptionConstant != source.EncryptionConstant ||
+            copy.Species != source.Species || copy.Form != source.Form ||
+            copy.IsShiny != source.IsShiny || copy.IsEgg != source.IsEgg)
+            return null;
+        description = new(value, analysis.EncounterOriginal.GetType().Name,
+            analysis.EncounterOriginal.Version.ToString());
+        return copy;
     }
 }
