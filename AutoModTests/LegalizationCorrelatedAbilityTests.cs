@@ -54,4 +54,20 @@ public sealed class LegalizationCorrelatedAbilityTests
         Assert.Null(NativeCorrelatedAbilityRepair.TryRepair(input, new LegalityAnalysis(input)));
         Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
     }
+
+    [Fact]
+    public void ZaProbeDoesNotInventEncounterLocation()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.ZA, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var input = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.ZA));
+        input.Ability = 0;
+        input.MetLocation = ushort.MaxValue;
+        input.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(input);
+        Assert.Null(NativeCorrelatedAbilityRepair.TryRepair(input, new LegalityAnalysis(input)));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(input)).Buffers);
+    }
 }
