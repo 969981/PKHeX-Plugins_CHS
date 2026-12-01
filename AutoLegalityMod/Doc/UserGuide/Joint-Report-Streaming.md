@@ -15,3 +15,7 @@ The optimized spool stores a little-endian record length followed by JSON UTF-8 
 ## Compression comparison
 
 An internal benchmark seam selects GZIP Fastest (production default), Brotli Fastest, or uncompressed framed UTF-8 records. All three share the same serialization and borrowed bitmap references. Production behavior is unchanged until comparison evidence supports a change. The CI matrix compares four strategies at 25k entries and materialized versus GZIP at 100k entries, with two runs per strategy and normalized package hashes. Disk size and end-to-end time must be considered alongside peak working set and managed allocations. Uncompressed spools may be substantially larger.
+
+## Experimental disk-backed image replay
+
+An internal benchmark switch stores shared encoded media IDs in the entry spool instead of borrowed Bitmap objects. On replay, PNGs are decoded lazily with a 256-image strong hot cache and weak references to live decoded images. Original PNG bytes are reused by Office/Markdown/PDF via shared-media aliases. Only reconstructed images are owned and released at the end of the spool; evictions never invalidate in-use report entries. This remains experimental: pixel-format/DPI/alpha and actual renderer parity need validation. Unique media metadata still grows, and GC controls release of unreachable native bitmap objects. Default borrowed reference mode is unchanged. CI compares three modes at 25k/250k and verifies package parity, five-format functional output, alpha pixels and eviction safety.
