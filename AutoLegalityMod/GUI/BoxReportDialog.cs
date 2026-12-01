@@ -23,6 +23,7 @@ public partial class BoxReportDialog : Form
     private readonly CheckBox _chkAdvancedEncounter = new();
     private readonly CheckBox _chkAdvancedLegality = new();
     private readonly ComboBox _pdfStrategy = new();
+    private readonly ReportPerformancePage _performancePage = new(ReportPerformancePreferencesStore.DefaultPath);
     private readonly ProgressBar _exportProgress = new();
     private readonly Label _exportStatus = new();
     private CancellationTokenSource? _exportCancellation;
@@ -107,7 +108,7 @@ public partial class BoxReportDialog : Form
         GB_ImageOptions.Location = new Point(10, 178);
         formatPage.Controls.Add(GB_ImageOptions);
 
-        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage]);
+        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage, _performancePage]);
         Controls.Add(tabs);
         tabs.BringToFront();
     }
@@ -255,6 +256,8 @@ public partial class BoxReportDialog : Form
 
             // Build report options
             var options = BuildReportOptions();
+            var preferences = _performancePage.Selection;
+            ReportPerformancePolicy.Apply(options, preferences.Profile, pkWithLocation.Count, preferences.PdfVolumeEntries);
 
             var progress = new Progress<int>(value =>
             {
@@ -270,9 +273,10 @@ public partial class BoxReportDialog : Form
                 new BoxReportGenerator(options, outputFolder).GenerateReport(
                     pkWithLocation, sav, cancellation.Token, progress), cancellation.Token);
 
+            var fileText = $"\n生成文件 {result.GeneratedFiles.Count} 个。";
             var failureText = result.FailedCount > 0 ? $"\n失败 {result.FailedCount} 只。" : string.Empty;
             var warningText = result.Warnings.Count > 0 ? $"\n警告 {result.Warnings.Count} 条。" : string.Empty;
-            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{failureText}{warningText}\n导出目录: {outputFolder}",
+            MessageBox.Show($"报告导出完成！\n已处理 {result.ProcessedCount} 只宝可梦。{fileText}{failureText}{warningText}\n导出目录: {outputFolder}",
                 "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             SetExporting(false);
@@ -304,6 +308,7 @@ public partial class BoxReportDialog : Form
     private void SetExporting(bool exporting)
     {
         B_Export.Enabled = !exporting;
+        _performancePage.Enabled = !exporting;
         B_Cancel.Text = exporting ? "取消导出" : "取消";
         _exportProgress.Visible = exporting;
         _exportStatus.Visible = exporting;
