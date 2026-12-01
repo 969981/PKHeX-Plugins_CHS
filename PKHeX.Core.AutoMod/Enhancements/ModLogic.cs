@@ -2787,6 +2787,11 @@ public static class ModLogic
         if (la.Valid)
             return pk;
 
+        // Prefer a fully validated, minimal string-buffer repair before the legacy broad cleanup.
+        var stringRepair = NativeStringMetadataRepair.TryRepair(pk, la);
+        if (stringRepair is not null)
+            return stringRepair;
+
         // Work on a detached candidate. Failed repairs cannot leak into the source.
         var candidate = pk.Clone();
         if (candidate.TryRepairTrashAndTerminatorInPlace(la))
