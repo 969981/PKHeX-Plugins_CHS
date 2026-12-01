@@ -12,6 +12,19 @@ internal sealed record RepairAmbiguityReport(RepairDiagnosticField Field, bool E
 {
     internal string Status => !Eligible ? "NotEligible" : !Complete ? "Incomplete" :
         Candidates.Length == 0 ? "NoCandidate" : Candidates.Length == 1 ? "Unique" : "Ambiguous";
+    // All candidates in this diagnostic change exactly one requested field.
+    // Numeric ordering is presentation only; it must never break a repair tie.
+    internal RepairCompatibleValue[] GetPreviewOrder(int? externallyPreferredValue = null)
+    {
+        var result = (RepairCompatibleValue[])Candidates.Clone();
+        Array.Sort(result, (left, right) =>
+        {
+            int preferred = (right.Value == externallyPreferredValue).CompareTo(left.Value == externallyPreferredValue);
+            return preferred != 0 ? preferred : left.Value.CompareTo(right.Value);
+        });
+        return result;
+    }
+
 }
 
 /// <summary>
