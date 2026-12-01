@@ -2698,59 +2698,88 @@ public static class ModLogic
     public static int LegalizeBox(this SaveFile sav, int box, RepairRegenerationPolicy policy) =>
         LegalizeBoxCore(sav, box, policy, null);
 
-    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy)
+    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy) =>
+        sav.LegalizeBoxWithReport(box, policy, CancellationToken.None);
+
+    /// <summary>Runs synchronously on the owning save thread. Completed writes are retained on cancellation.</summary>
+    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy,
+        CancellationToken cancellationToken, Action<RepairBatchProgress>? progress = null)
     {
-        var collector = new RepairBatchCollector(policy);
-        return collector.Finish(sav.LegalizeBoxCore(box, policy, collector)) with { SourceSave = sav };
+        var valid = sav.HasBox && (uint)box < sav.BoxCount;
+        var collector = new RepairBatchCollector(policy, valid ? sav.BoxSlotCount : 0);
+        if (!valid)
+            return collector.Finish(-1);
+        int count = sav.LegalizeBoxCore(box, policy, collector, cancellationToken, progress);
+        return collector.Finish(count, cancellationToken.IsCancellationRequested) with { SourceSave = sav };
     }
 
-    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy)
+    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy) =>
+        sav.LegalizeBoxesWithReport(policy, CancellationToken.None);
+
+    /// <summary>Progress callbacks run inline after recorded slots; they must not edit the save or throw.</summary>
+    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy,
+        CancellationToken cancellationToken, Action<RepairBatchProgress>? progress = null)
     {
-        var collector = new RepairBatchCollector(policy);
+        var collector = new RepairBatchCollector(policy, sav.HasBox ? sav.BoxCount * sav.BoxSlotCount : 0);
         if (!sav.HasBox)
             return collector.Finish(-1);
         int count = 0;
-        for (int box = 0; box < sav.BoxCount; box++)
+        for (int box = 0; box < sav.BoxCount && !cancellationToken.IsCancellationRequested; box++)
         {
-            int repaired = sav.LegalizeBoxCore(box, policy, collector);
+            int repaired = sav.LegalizeBoxCore(box, policy, collector, cancellationToken, progress);
             if (repaired < 0)
                 return collector.Finish(-1);
             count += repaired;
         }
-        return collector.Finish(count) with { SourceSave = sav };
+        return collector.Finish(count, cancellationToken.IsCancellationRequested) with { SourceSave = sav };
     }
 
-    private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report)
+    private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report,
+        CancellationToken cancellationToken = default, Action<RepairBatchProgress>? progress = null)
     {
         if ((uint)box >= sav.BoxCount)
             return -1;
 
-        var data = sav.GetBoxData(box);
         var ctr = 0;
-        for (int slot = 0; slot < data.Length; slot++)
+        for (int slot = 0; slot < sav.BoxSlotCount; slot++)
         {
-            var index = box * sav.BoxSlotCount + slot;
-            var source = data[slot];
-            if (sav.IsBoxSlotOverwriteProtected(index))
+            if (cancellationToken.IsCancellationRequested)
+                break;
+            try
             {
-                report?.Add(box, slot, source, RepairBatchOutcome.Protected);
-                continue;
+                var index = box * sav.BoxSlotCount + slot;
+                var source = sav.GetBoxSlotAtIndex(box, slot);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (sav.IsBoxSlotOverwriteProtected(index))
+                {
+                    report?.Add(box, slot, source, RepairBatchOutcome.Protected, cancellationToken: cancellationToken);
+                }
+                else
+                {
+                    var result = TryLegalizeBoxEntry(sav, source, policy, out var path, out var outcome, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (result is null)
+                        report?.Add(box, slot, source, outcome, path, cancellationToken: cancellationToken);
+                    else if (sav.IsBoxSlotOverwriteProtected(index))
+                        report?.Add(box, slot, source, RepairBatchOutcome.Protected, cancellationToken: cancellationToken);
+                    else
+                    {
+                        var delta = report is null ? null : RepairChangeReport.Compare(source, result);
+                        // Last cancellation checkpoint before the synchronous write.
+                        cancellationToken.ThrowIfCancellationRequested();
+                        sav.SetBoxSlotAtIndex(result, box, slot);
+                        ctr++;
+                        // Record every completed write even if cancellation arrived during it.
+                        report?.Add(box, slot, source, RepairBatchOutcome.Repaired, path, delta, cancellationToken);
+                    }
+                }
+                if (progress is not null && report is not null)
+                    progress(report.GetProgress());
             }
-            var result = TryLegalizeBoxEntry(sav, source, policy, out var path, out var outcome);
-            if (result is null)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                report?.Add(box, slot, source, outcome, path);
-                continue;
+                break;
             }
-            if (sav.IsBoxSlotOverwriteProtected(index))
-            {
-                report?.Add(box, slot, source, RepairBatchOutcome.Protected);
-                continue;
-            }
-            var delta = report is null ? null : RepairChangeReport.Compare(source, result);
-            sav.SetBoxSlotAtIndex(result, box, slot);
-            ctr++;
-            report?.Add(box, slot, source, RepairBatchOutcome.Repaired, path, delta);
         }
         return ctr;
     }
@@ -2808,8 +2837,9 @@ public static class ModLogic
     }
 
     private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source, RepairRegenerationPolicy policy,
-        out RepairPath path, out RepairBatchOutcome outcome)
+        out RepairPath path, out RepairBatchOutcome outcome, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         path = RepairPath.Unrepaired;
         outcome = RepairBatchOutcome.Empty;
         if (source.Species == 0)
@@ -2822,10 +2852,12 @@ public static class ModLogic
             return null;
         }
         outcome = RepairBatchOutcome.Unrepaired;
-        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, out path, analysis);
+        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, cancellationToken, out path, analysis);
+        cancellationToken.ThrowIfCancellationRequested();
         if (ReferenceEquals(candidate, source))
             return null;
         candidate.Heal();
+        cancellationToken.ThrowIfCancellationRequested();
         if (!FinalLegalityValidator.IsAccepted(candidate))
         {
             outcome = RepairBatchOutcome.RejectedCandidate;

@@ -108,7 +108,7 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal("Verified", result.Entries[0].Status);
         Assert.Equal(0, result.Entries[0].Slot);
         var finalReport = report with { SelectionResult = result };
-        Assert.Equal(4, finalReport.SchemaVersion);
+        Assert.Equal(5, finalReport.SchemaVersion);
         Assert.Equal(1, finalReport.TotalVerifiedWrites);
         Assert.Contains("\"Verified\"", finalReport.ToJson());
         Assert.DoesNotContain("PendingSource", finalReport.ToJson());
@@ -392,6 +392,102 @@ public sealed class LegalizationRepairPathTests
         var local = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.LocalOnly, out var localPath);
         Assert.Equal(RepairPath.FixedBall, localPath);
         Assert.True(new LegalityAnalysis(local).Valid);
+    }
+
+    [Fact]
+    public void BatchCancellationBeforeStartDoesNotReadOrWriteSlots()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var damaged = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        damaged.Ball = 0;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.None);
+        var before = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0));
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        var report = sav.LegalizeBoxesWithReport(RepairRegenerationPolicy.PreferIdentity, cts.Token,
+            _ => throw new System.InvalidOperationException("No progress expected"));
+        Assert.True(report.ValidScope);
+        Assert.True(report.Cancelled);
+        Assert.Equal(sav.BoxCount * sav.BoxSlotCount, report.TotalSlots);
+        Assert.Equal(report.TotalSlots, report.UnprocessedSlots);
+        Assert.Empty(report.Entries);
+        Assert.Equal(0, report.WriteCount);
+        Assert.Equal(0, report.Failed);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0))).Buffers);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchCancellationRetainsCompletedWritesAndReportsUnprocessedSlots(bool allBoxes)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Ball = 0;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, 0, EntityImportSettings.None);
+        int nextBox = allBoxes ? 1 : 0;
+        int nextSlot = allBoxes ? 0 : 1;
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), nextBox, nextSlot, EntityImportSettings.None);
+        var before = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(nextBox, nextSlot));
+        using var cts = new System.Threading.CancellationTokenSource();
+        var events = new System.Collections.Generic.List<RepairBatchProgress>();
+        void Progress(RepairBatchProgress value)
+        {
+            events.Add(value);
+            if (value.ProcessedSlots == (allBoxes ? sav.BoxSlotCount : 1))
+                cts.Cancel();
+        }
+        var report = allBoxes
+            ? sav.LegalizeBoxesWithReport(RepairRegenerationPolicy.LocalOnly, cts.Token, Progress)
+            : sav.LegalizeBoxWithReport(0, RepairRegenerationPolicy.LocalOnly, cts.Token, Progress);
+        Assert.True(report.Cancelled);
+        Assert.Equal(allBoxes ? sav.BoxCount * sav.BoxSlotCount : sav.BoxSlotCount, report.TotalSlots);
+        Assert.Equal(allBoxes ? sav.BoxSlotCount : 1, report.ProcessedSlots);
+        Assert.Equal(report.TotalSlots - report.ProcessedSlots, report.UnprocessedSlots);
+        Assert.Equal(report.ProcessedSlots, events.Count);
+        Assert.Equal(1, report.WriteCount);
+        Assert.Equal(1, report.Repaired);
+        Assert.Equal(0, report.Failed);
+        Assert.Equal(1, events[0].Written);
+        Assert.Equal(RepairBatchOutcome.Repaired, events[0].Outcome);
+        for (int i = 0; i < events.Count; i++)
+        {
+            Assert.Equal(i + 1, events[i].ProcessedSlots);
+            Assert.Equal(report.TotalSlots, events[i].TotalSlots);
+            Assert.Equal(0, events[i].Box);
+            Assert.Equal(i, events[i].Slot);
+        }
+        Assert.True(new LegalityAnalysis(sav.GetBoxSlotAtIndex(0, 0)).Valid);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(nextBox, nextSlot))).Buffers);
+    }
+
+    [Fact]
+    public void CancelledOrExpiredDiagnosticIsRecordedWithoutCandidateSearch()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        source.Version = GameVersion.Any;
+        source.RefreshChecksum();
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        var collector = new RepairBatchCollector(RepairRegenerationPolicy.PreferIdentity, 3);
+        collector.Add(0, 0, source, RepairBatchOutcome.Unrepaired, cancellationToken: cts.Token);
+        collector.Add(0, 1, source, RepairBatchOutcome.Unrepaired, RepairPath.RepairDeadlineExceeded);
+        var report = collector.Finish(0, true);
+        Assert.Equal(2, report.Failed);
+        Assert.Equal(2, report.IncompleteDiagnostics);
+        Assert.Equal(1, report.DeadlineExceeded);
+        Assert.Equal(1, report.UnprocessedSlots);
+        Assert.Equal(0, report.PendingSelection);
+        Assert.All(report.Entries, z => Assert.Empty(z.Diagnostics));
     }
 
     [Fact]

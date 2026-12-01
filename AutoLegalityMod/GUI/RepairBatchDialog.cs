@@ -23,15 +23,16 @@ internal sealed class RepairBatchDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 130));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 155));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         var summary = new Label { Dock = DockStyle.Fill, Text =
             $"策略 / Policy: {report.Policy} | 有效范围 / Valid scope: {report.ValidScope}\n" +
+            $"已扫描 / Processed: {report.ProcessedSlots}/{report.TotalSlots} | 未处理 / Unprocessed: {report.UnprocessedSlots} | 取消 / Cancelled: {report.Cancelled} | 超时 / Deadline: {report.DeadlineExceeded}\n" +
             $"已写入 / Repaired: {report.Repaired} (Local: {report.LocalRepaired}, Regen: {report.Regenerated}) | Failed: {report.Failed}\n" +
             $"Already legal: {report.AlreadyLegal} | Empty: {report.Empty} | Protected: {report.Protected}\n" +
             $"Ambiguous: {report.Ambiguous} | Incomplete diagnostics: {report.IncompleteDiagnostics} | PID: {report.PIDChanged} | EC: {report.ECChanged}\n" +
-            "已完成写入；关闭不撤销。 / Results already applied; closing does not undo." };
+            "已完成的写入已保留；取消或关闭不撤销。 / Completed writes retained; cancellation or closing does not undo." };
         var text = new StringBuilder();
         foreach (var entry in report.Entries)
         {

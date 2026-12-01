@@ -4,10 +4,14 @@ using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 namespace PKHeX.Core.AutoMod;
 
 public enum RepairBatchOutcome { Empty, Protected, AlreadyLegal, Repaired, Unrepaired, RejectedCandidate }
+
+/// <summary>Completed scan slots, not just nonempty Pokémon. Coordinates are zero-based.</summary>
+public sealed record RepairBatchProgress(int ProcessedSlots, int TotalSlots, int Written, int Box, int Slot, RepairBatchOutcome Outcome);
 
 /// <summary>Coordinates are zero-based; differences describe the accepted candidate immediately before the save write.</summary>
 public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairBatchOutcome Outcome,
@@ -26,7 +30,12 @@ public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairB
 public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int WriteCount, RepairBatchEntry[] Entries)
 {
     internal SaveFile? SourceSave { get; init; }
-    public int SchemaVersion => 4;
+    public int SchemaVersion => 5;
+    public int TotalSlots { get; init; } = Entries.Length;
+    public bool Cancelled { get; init; }
+    public int ProcessedSlots => Entries.Length;
+    public int UnprocessedSlots => Math.Max(0, TotalSlots - ProcessedSlots);
+    public int DeadlineExceeded => Entries.Count(z => z.Path == RepairPath.RepairDeadlineExceeded);
     public RepairBatchSelectionResult? SelectionResult { get; init; }
     public int VerifiedSelectionWrites => SelectionResult?.Written ?? 0;
     public int TotalVerifiedWrites => Math.Max(WriteCount, 0) + VerifiedSelectionWrites;
@@ -53,45 +62,61 @@ public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int Writ
     });
 }
 
-internal sealed class RepairBatchCollector(RepairRegenerationPolicy policy)
+internal sealed class RepairBatchCollector(RepairRegenerationPolicy policy, int? totalSlots = null)
 {
     private readonly List<RepairBatchEntry> entries = [];
+    private int written;
     // Soft aggregate budget for optional diagnostics, not for repair. A single Core
     // legality call cannot be interrupted here. Incomplete enumeration is explicit.
     private readonly Stopwatch diagnosticTime = new();
     private const int DiagnosticBudgetMilliseconds = 30000;
 
     public void Add(int box, int slot, PKM source, RepairBatchOutcome outcome,
-        RepairPath path = RepairPath.Unrepaired, RepairChangeReport? changes = null)
+        RepairPath path = RepairPath.Unrepaired, RepairChangeReport? changes = null, CancellationToken cancellationToken = default)
     {
         var diagnostics = new List<RepairAmbiguityReport>();
         bool complete = true;
         if (outcome is RepairBatchOutcome.Unrepaired or RepairBatchOutcome.RejectedCandidate)
         {
+            // Do not restart diagnostics after an exhausted repair deadline or cancellation.
+            complete = path != RepairPath.RepairDeadlineExceeded && !cancellationToken.IsCancellationRequested;
             diagnosticTime.Start();
             try
             {
                 foreach (var field in Enum.GetValues<RepairDiagnosticField>())
                 {
-                    if (diagnosticTime.ElapsedMilliseconds >= DiagnosticBudgetMilliseconds)
+                    if (path == RepairPath.RepairDeadlineExceeded || cancellationToken.IsCancellationRequested ||
+                        diagnosticTime.ElapsedMilliseconds >= DiagnosticBudgetMilliseconds)
                     {
                         complete = false;
                         break;
                     }
-                    var result = RepairAmbiguityDiagnostic.Inspect(source, field);
+                    var result = RepairAmbiguityDiagnostic.Inspect(source, field, cancellationToken);
                     if (!result.Eligible)
                         continue;
                     diagnostics.Add(result);
                     complete &= result.Complete;
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { complete = false; }
             finally { diagnosticTime.Stop(); }
         }
         var snapshot = diagnostics.Any(z => z.Eligible && z.Complete && z.Candidates.Length != 0)
             ? RepairEntityClone.CopyDecoded(source) : null;
         entries.Add(new(box, slot, source.Species, outcome, path, changes, diagnostics.ToArray(), complete)
             { PendingSource = snapshot });
+        if (outcome == RepairBatchOutcome.Repaired) written++;
     }
 
-    public RepairBatchReport Finish(int count) => new(policy, count, entries.ToArray());
+    public RepairBatchProgress GetProgress()
+    {
+        var last = entries[^1];
+        return new(entries.Count, totalSlots ?? entries.Count, written, last.Box, last.Slot, last.Outcome);
+    }
+
+    public RepairBatchReport Finish(int count, bool cancelled = false) => new(policy, count, entries.ToArray())
+    {
+        TotalSlots = totalSlots ?? entries.Count,
+        Cancelled = cancelled,
+    };
 }
