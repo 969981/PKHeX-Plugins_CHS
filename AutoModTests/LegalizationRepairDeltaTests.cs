@@ -32,6 +32,30 @@ public sealed class LegalizationRepairDeltaTests
         Assert.Contains("PID", control.Diff(RepairSnapshot.Capture(modified)).IdentityFields);
     }
 
+    [Fact]
+    public void CollateralUsesObservedTargetsAndPreservesIdentityAccounting()
+    {
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        original.RefreshChecksum();
+        var input = RepairEntityClone.CopyDecoded(original);
+        input.Ball = 0;
+        input.RefreshChecksum();
+        var reference = RepairSnapshot.Capture(original);
+        var damaged = RepairSnapshot.Capture(input);
+        var injected = reference.Diff(damaged);
+        var clean = RepairCollateral.Compare(injected, damaged.Diff(reference));
+        Assert.Equal(new[] { "Ball" }, clean.TargetFields);
+        Assert.Empty(clean.NonTargetFields);
+        Assert.Empty(clean.NonTargetIdentityFields);
+        var changed = RepairEntityClone.CopyDecoded(original);
+        changed.PID ^= 1;
+        changed.RefreshChecksum();
+        var collateral = RepairCollateral.Compare(injected, damaged.Diff(RepairSnapshot.Capture(changed)));
+        Assert.Contains("PID", collateral.NonTargetIdentityFields);
+        Assert.DoesNotContain("Ball", collateral.NonTargetFields);
+    }
+
     [Theory]
     [InlineData(GameVersion.RD)]
     [InlineData(GameVersion.GD)]

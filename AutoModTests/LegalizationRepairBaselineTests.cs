@@ -107,6 +107,9 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.UseCompetitiveMarkings = true;
         APILegality.ForceLevel100for50 = true;
         APILegality.Timeout = 15;
+        var canonical = RepairEntityClone.CopyDecoded(baseline);
+        canonical.RefreshChecksum();
+        var referenceSnapshot = RepairSnapshot.Capture(canonical);
         var baselineBytes = baseline.Data.ToArray();
         var baselineNickname = baseline.NicknameTrash.ToArray();
         var baselineOT = baseline.OriginalTrainerTrash.ToArray();
@@ -147,6 +150,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var resultSnapshot = RepairSnapshot.Capture(result);
                 var repairDelta = inputSnapshot.Diff(resultSnapshot);
                 var referenceDelta = RepairSnapshot.Capture(baseline).Diff(resultSnapshot);
+                var injectedDelta = referenceSnapshot.Diff(inputSnapshot);
+                var collateral = RepairCollateral.Compare(injectedDelta, repairDelta);
                 bool invariant = result.Species == input.Species && result.Form == input.Form &&
                                  result.IsShiny == input.IsShiny && result.IsEgg == input.IsEgg;
                 var changes = Changes(baseline, result);
@@ -157,7 +162,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
                     changes, unchanged, Convert.ToBase64String(bytes),
                     RepairEncounterDiagnostic.Capture(input, before), RepairEncounterDiagnostic.Capture(result, after),
-                    repairDelta, referenceDelta));
+                    repairDelta, referenceDelta, injectedDelta, collateral));
             }
             catch (Exception ex)
             {
@@ -288,6 +293,8 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
             output.WriteLine($"{game}/{row.Fault}: {row.Status} {row.ElapsedMs}ms changes={string.Join(",", row.Changes)}");
             if (row.Status == "Repaired" && row.RepairDelta is { } delta)
                 output.WriteLine($"REPAIR_DELTA {game}/{row.Fault} changed={string.Join(",", delta.Fields.Select(z => z.Name))} identity={string.Join(",", delta.IdentityFields)} reference={row.ReferenceDelta?.Fields.Length ?? 0} buffers={delta.Buffers.Length}");
+            if (row.Status == "Repaired" && row.Collateral is { } c)
+                output.WriteLine($"REPAIR_COLLATERAL {game}/{row.Fault} target={string.Join(",", c.TargetFields)} nonTarget={string.Join(",", c.NonTargetFields)} identity={string.Join(",", c.NonTargetIdentityFields)}");
             if (row.Status == "Unrepaired" && row.BeforeDiagnostic is { } d)
                 output.WriteLine($"REPAIR_DIAGNOSTIC {game}/{row.Fault} origin={d.OriginClass} match={d.MatchType} original={d.OriginalType} codes={string.Join(",", d.InvalidCodes)}");
         }
@@ -304,5 +311,6 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
     private sealed record RepairRow(string Fault, string Status, long ElapsedMs, string Before,
         string? After, string[] Changes, bool SourceUnchanged, string? InputBytes,
         RepairEncounterDiagnostic? BeforeDiagnostic = null, RepairEncounterDiagnostic? AfterDiagnostic = null,
-        RepairDelta? RepairDelta = null, RepairDelta? ReferenceDelta = null);
+        RepairDelta? RepairDelta = null, RepairDelta? ReferenceDelta = null,
+        RepairDelta? InjectedDelta = null, RepairCollateral? Collateral = null);
 }

@@ -10,6 +10,21 @@ internal sealed record RepairFieldChange(string Name, string Before, string Afte
 internal sealed record RepairBufferChange(string Name, int BeforeLength, int AfterLength, int[] ChangedOffsets);
 internal sealed record RepairDelta(RepairFieldChange[] Fields, string[] IdentityFields, RepairBufferChange[] Buffers);
 
+/// <summary>Attribute-level comparison to observed injected changes, not an assertion of historical provenance.</summary>
+internal sealed record RepairCollateral(string[] TargetFields, string[] NonTargetFields, string[] NonTargetIdentityFields)
+{
+    internal static RepairCollateral Compare(RepairDelta injected, RepairDelta actual)
+    {
+        var target = injected.Fields.Where(z => z.Name != "ChecksumValid")
+            .Select(z => z.Name).ToHashSet(StringComparer.Ordinal);
+        // Checksum refresh is expected maintenance, not a semantic change.
+        var collateral = actual.Fields.Where(z => z.Name != "ChecksumValid" && !target.Contains(z.Name))
+            .Select(z => z.Name).ToArray();
+        return new(target.OrderBy(z => z, StringComparer.Ordinal).ToArray(), collateral,
+            actual.IdentityFields.Where(z => !target.Contains(z)).ToArray());
+    }
+}
+
 /// <summary>Read-only audit of synthetic fixture repair. Field changes and raw changes are independent evidence.</summary>
 internal sealed class RepairSnapshot
 {

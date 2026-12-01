@@ -9,6 +9,7 @@ on:
       - 'AutoModTests/LegalizationSpecialStatRepairTests.cs'
       - 'AutoModTests/LegalizationCorrelatedAbilityTests.cs'
       - 'AutoModTests/LegalizationNativeFixedBallTests.cs'
+      - 'AutoModTests/LegalizationZaMoveGapTests.cs'
       - 'AutoModTests/LegalizationRepairDeltaTests.cs'
       - 'AutoModTests/LegalizationPlaMetadataTests.cs'
       - 'AutoModTests/LegalizationHatchedMetLevelTests.cs'
@@ -55,7 +56,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Measure production repair API
         working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests|FullyQualifiedName~LegalizationMatchedGiftAbilityTests|FullyQualifiedName~LegalizationRepairDeltaTests|FullyQualifiedName~LegalizationSpecialStatRepairTests|FullyQualifiedName~LegalizationCorrelatedAbilityTests|FullyQualifiedName~LegalizationNativeFixedBallTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests|FullyQualifiedName~LegalizationMatchedGiftAbilityTests|FullyQualifiedName~LegalizationRepairDeltaTests|FullyQualifiedName~LegalizationSpecialStatRepairTests|FullyQualifiedName~LegalizationCorrelatedAbilityTests|FullyQualifiedName~LegalizationNativeFixedBallTests|FullyQualifiedName~LegalizationZaMoveGapTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
       - name: Summarize measured outcomes
         if: always()
         shell: pwsh
@@ -74,6 +75,13 @@ jobs:
           $withIdentityChanges | ForEach-Object {
             $_.RepairDelta.IdentityFields | ForEach-Object { $_ }
           } | Group-Object | Format-Table Name, Count
+          $audited = @($repaired | Where-Object { $null -ne $_.Collateral })
+          $collateral = @($audited | Where-Object { $_.Collateral.NonTargetFields.Count -gt 0 })
+          $identityCollateral = @($audited | Where-Object { $_.Collateral.NonTargetIdentityFields.Count -gt 0 })
+          Write-Host "Successful repairs audited for non-target changes: $($audited.Count)/$($repaired.Count)"
+          Write-Host "Successful repairs with non-target semantic field changes: $($collateral.Count)/$($audited.Count)"
+          Write-Host "Successful repairs with non-target identity changes: $($identityCollateral.Count)/$($audited.Count)"
+          $identityCollateral | ForEach-Object { $_.Collateral.NonTargetIdentityFields } | Group-Object | Format-Table Name, Count
           if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
       - uses: actions/upload-artifact@v4
         if: always()

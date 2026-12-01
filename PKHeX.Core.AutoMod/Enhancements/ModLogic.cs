@@ -2823,6 +2823,10 @@ public static class ModLogic
         if (combined is not null)
             return combined;
 
+        var zaGap = NativeZaMoveGapRepair.TryRepair(candidate, la);
+        if (zaGap is not null)
+            return zaGap;
+
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
             return local;
