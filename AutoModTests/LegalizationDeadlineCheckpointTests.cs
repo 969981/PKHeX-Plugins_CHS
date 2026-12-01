@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
