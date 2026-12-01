@@ -1,0 +1,7 @@
+# Fixed repair corpus V1
+
+Source workflow run 46563476896, commit 2c9a0abd818cec3dd0257c6467ecd373a484b798, artifact 15446408086, ZIP SHA256 4d485552a2e1fa2905037472e6f1e1b8417586d9f446710b4864834c797611ae. Archive digest verified before extracting the synthetic fixture bytes. The repository pins all 13 decoded fixtures as base64, the ordered historical outcome labels (A/R/U/N), and a SHA256 digest of each game's ordered previously captured fault inputs: UTF-8 lines fault:base64, joined by LF without trailing LF. Historical NotInvalid rows did not include input bytes, so are excluded from that digest; new runs record them as well.
+
+Default dual-Core characterization replays the same source corpus; CHS_REPAIR_RANDOM=1 opts into the old exploratory generated fixtures. A fixture-size, legality, or captured-input digest mismatch fails the test instead of silently substituting a new specimen. The comparison is against the source artifact, not the independently generated fallback corpus. Repair results may still vary due to generator RNG and environment; individual outcome transitions are recorded and are not automatic release blockers. The existing source-mutation and invalid-replacement gates are retained.
+
+Historical 142 rows: 13 controls, 24 NotInvalid, 81 repaired, 24 unrepaired (105 invalid). Unrepaired: met-location 8, met-level 7, ability 6, origin-version 2, ev-total 1. Synthetic controls only; not proof of original capture history or HOME transfer acceptance. New replay CI pending.

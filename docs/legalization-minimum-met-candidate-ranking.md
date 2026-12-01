@@ -1,0 +1,5 @@
+# Bounded minimum-change encounter metadata ranking V1
+
+Previous dual-Core run 46581697552: 72/72 each, 90/105 repaired, 29/90 identity changes, 31/90 non-target semantic changes, 20/90 non-target identity changes. ZA move gap passed. Non-target counts include required linked changes and are not evidence of unsafe repairs.
+
+Old metadata helper returned the first legal location/level pair even when changing both fields. New bounded ranking accepts already validated candidates only: one changed field terminates the search, two changes are kept as detached fallback, ties preserve encounter enumeration order. Continue searching one-field candidates across the remaining ranges, including after a two-field candidate; if existing 256-trial / 1500ms budget expires, return saved fallback. This is not global optimization or provenance recovery. Use decoded clone for scratch/template and candidate snapshot; exclude tracker and gift/egg match from this local path. Existing generation fallback, other repair helpers and Showdown behavior unchanged. Added focused ordering and snapshot isolation regression, existing native static end-to-end tests remain. CI pending.

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
@@ -49,31 +51,44 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.GameVersionPriority = GameVersionPriorityType.NativeOnly;
         APILegality.Timeout = 30;
         var set = new RegenTemplate(new ShowdownSet(species), sav.Generation) { Level = 100 };
-        var generated = sav.GetLegalFromSet(set);
-        var baseline = generated.Created;
-        string fixtureMethod = "ALM";
-        var initial = new LegalityAnalysis(baseline);
-        if (generated.Status != LegalizationResult.Regenerated || !initial.Valid || baseline.Species != set.Species)
+        bool random = Environment.GetEnvironmentVariable("CHS_REPAIR_RANDOM") == "1";
+        var fixedFixture = random ? null : FixedRepairCorpus.Get(game);
+        PKM baseline;
+        string fixtureMethod;
+        string fixtureStatus;
+        if (fixedFixture is not null)
         {
-            // Do not require the generator under test to provide every fixture.
-            // Independently convert actual Core encounters for missing controls.
-            var native = TryCreateCoreFixture(sav, set.Species);
-            if (native != null)
+            baseline = FixedRepairCorpus.Load(sav, fixedFixture);
+            fixtureMethod = "FixedCorpusV1";
+            fixtureStatus = "Pinned";
+        }
+        else
+        {
+            var generated = sav.GetLegalFromSet(set);
+            baseline = generated.Created;
+            fixtureMethod = "ALM";
+            fixtureStatus = generated.Status.ToString();
+            var generatedAnalysis = new LegalityAnalysis(baseline);
+            if (generated.Status != LegalizationResult.Regenerated || !generatedAnalysis.Valid || baseline.Species != set.Species)
             {
-                baseline = native;
-                initial = new LegalityAnalysis(baseline);
-                fixtureMethod = "CoreEncounter";
+                var native = TryCreateCoreFixture(sav, set.Species);
+                if (native != null)
+                {
+                    baseline = native;
+                    fixtureMethod = "CoreEncounter";
+                }
             }
         }
+        var initial = new LegalityAnalysis(baseline);
         var records = new List<RepairRow>();
         var expectedSpecies = set.Species;
-        bool fixtureValid = (fixtureMethod == "CoreEncounter" || generated.Status == LegalizationResult.Regenerated) && initial.Valid &&
+        bool fixtureValid = (fixedFixture is not null || fixtureMethod == "CoreEncounter" || fixtureStatus == nameof(LegalizationResult.Regenerated)) && initial.Valid &&
                             baseline.Species == expectedSpecies && !baseline.IsEgg;
         if (!fixtureValid)
         {
-            Publish(game, new(game.ToString(), species, generated.Status.ToString(), false,
+            Publish(game, new(game.ToString(), species, fixtureStatus, false,
                 initial.Report(), null, records));
-            Assert.True(fixtureValid, $"No legal fixture: {game}/{species}: {generated.Status} {initial.Report()}");
+            Assert.True(fixtureValid, $"No legal fixture: {game}/{species}: {fixtureStatus} {initial.Report()}");
             return;
         }
 
@@ -92,13 +107,24 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         APILegality.UseCompetitiveMarkings = true;
         APILegality.ForceLevel100for50 = true;
         APILegality.Timeout = 15;
+        var canonical = RepairEntityClone.CopyDecoded(baseline);
+        canonical.RefreshChecksum();
+        var referenceSnapshot = RepairSnapshot.Capture(canonical);
         var baselineBytes = baseline.Data.ToArray();
+        var baselineNickname = baseline.NicknameTrash.ToArray();
+        var baselineOT = baseline.OriginalTrainerTrash.ToArray();
+        var baselineHT = baseline.HandlingTrainerTrash.ToArray();
         var unsafeCases = new List<string>();
+        var historicalInputs = new List<string>();
+        var pairedChanges = new List<string>();
+        int rowIndex = 0;
         void Measure(string fault, Action<PKM> mutate)
         {
-            var input = baseline.Clone();
+            int index = rowIndex++;
+            var input = RepairEntityClone.CopyDecoded(baseline);
             string beforeReport = "";
             byte[] bytes = [];
+            RepairSnapshot? inputSnapshot = null;
             var timer = new Stopwatch();
             try
             {
@@ -107,31 +133,57 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var before = new LegalityAnalysis(input);
                 beforeReport = before.Report();
                 bytes = input.Data.ToArray();
+                if (fixedFixture is not null && fixedFixture.Outcomes[index] != 'N')
+                    historicalInputs.Add(fault + ":" + Convert.ToBase64String(bytes));
                 if (before.Valid && fault != "control")
                 {
-                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, null));
+                    records.Add(new(fault, "NotInvalid", 0, beforeReport, null, [], true, Convert.ToBase64String(bytes),
+                        RepairEncounterDiagnostic.Capture(input, before)));
                     return;
                 }
+                inputSnapshot = RepairSnapshot.Capture(input);
                 timer.Start();
-                var result = sav.LegalizeWithTrashAndTerminator(input, before);
+                RepairTrainerTransition? trainerTransition = null;
+                var result = sav.LegalizeWithTrashAndTerminator(input, out var repairPath, before, x => trainerTransition = x);
                 timer.Stop();
                 var after = new LegalityAnalysis(result);
-                bool unchanged = bytes.SequenceEqual(input.Data.ToArray());
+                bool unchanged = inputSnapshot.Diff(RepairSnapshot.Capture(input)).Buffers.Length == 0;
+                var resultSnapshot = RepairSnapshot.Capture(result);
+                var repairDelta = inputSnapshot.Diff(resultSnapshot);
+                var referenceDelta = RepairSnapshot.Capture(baseline).Diff(resultSnapshot);
+                var injectedDelta = referenceSnapshot.Diff(inputSnapshot);
+                var collateral = RepairCollateral.Compare(injectedDelta, repairDelta);
                 bool invariant = result.Species == input.Species && result.Form == input.Form &&
                                  result.IsShiny == input.IsShiny && result.IsEgg == input.IsEgg;
                 var changes = Changes(baseline, result);
                 string status = before.Valid ? after.Valid && ReferenceEquals(result, input) ? "AlreadyLegal" : "ControlChanged"
                     : after.Valid ? "Repaired" : ReferenceEquals(result, input) ? "Unrepaired" : "InvalidReplacement";
+                if (repairPath == RepairPath.Regeneration && (trainerTransition is null || !trainerTransition.FinalValid))
+                    unsafeCases.Add(fault + ": missing accepted regeneration audit");
+                // Pin the known Emerald regression only for the immutable fixture;
+                // do not force a particular repair path or any historical origin.
+                if (fixedFixture is not null && game == GameVersion.E && fault == "met-location")
+                {
+                    if (status != "Repaired" ||
+                        !RepairTrainerState.Capture(input).Equals(RepairTrainerState.Capture(result)))
+                        unsafeCases.Add(fault + ": fixed Emerald trainer preservation regression");
+                }
                 if (!unchanged || !invariant || status is "ControlChanged" or "InvalidReplacement")
                     unsafeCases.Add(fault + ": " + status);
                 records.Add(new(fault, status, timer.ElapsedMilliseconds, beforeReport, after.Report(),
-                    changes, unchanged, Convert.ToBase64String(bytes)));
+                    changes, unchanged, Convert.ToBase64String(bytes),
+                    RepairEncounterDiagnostic.Capture(input, before), RepairEncounterDiagnostic.Capture(result, after),
+                    repairDelta, referenceDelta, injectedDelta, collateral, repairPath.ToString(),
+                    fault == "origin-version" ? OriginVersionProbe.Inspect(input) : null,
+                    trainerTransition));
             }
             catch (Exception ex)
             {
                 timer.Stop();
-                bool unchanged = bytes.Length == 0 || bytes.SequenceEqual(input.Data.ToArray());
-                if (!unchanged) unsafeCases.Add(fault + ": mutated on exception");
+                bool unchanged = inputSnapshot is not null
+                    ? inputSnapshot.Diff(RepairSnapshot.Capture(input)).Buffers.Length == 0
+                    : bytes.Length == 0 || bytes.SequenceEqual(input.Data.ToArray());
+                unsafeCases.Add(fault + ": exception " + ex.GetType().Name + (unchanged ? "" : " (source mutated)"));
                 records.Add(new(fault, "Exception", timer.ElapsedMilliseconds, beforeReport,
                     ex.GetType().Name + ": " + ex.Message, [], unchanged,
                     bytes.Length == 0 ? null : Convert.ToBase64String(bytes)));
@@ -164,12 +216,32 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var trash = pk.OriginalTrainerTrash;
                 if (trash.Length >= 2) { trash[^2] = 0x12; trash[^1] = 0x34; }
             });
-        if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()))
+        if (!baselineBytes.SequenceEqual(baseline.Data.ToArray()) ||
+            !baselineNickname.SequenceEqual(baseline.NicknameTrash.ToArray()) ||
+            !baselineOT.SequenceEqual(baseline.OriginalTrainerTrash.ToArray()) ||
+            !baselineHT.SequenceEqual(baseline.HandlingTrainerTrash.ToArray()))
             unsafeCases.Add("fixture was mutated");
-        Publish(game, new(game.ToString(), species, generated.Status.ToString(), true,
-            initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod));
+        Publish(game, new(game.ToString(), species, fixtureStatus, true,
+            initial.Report(), Convert.ToBase64String(baselineBytes), records, fixtureMethod,
+            Convert.ToBase64String(baselineNickname), Convert.ToBase64String(baselineOT),
+            Convert.ToBase64String(baselineHT)));
         Assert.Contains(records, x => x.Status == "AlreadyLegal");
         Assert.Empty(unsafeCases);
+        if (fixedFixture is not null)
+        {
+            Assert.Equal(fixedFixture.Outcomes.Length, rowIndex);
+            Assert.Equal(rowIndex, records.Count);
+            var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", historicalInputs))));
+            Assert.Equal(fixedFixture.InputDigest, digest);
+            for (int i = 0; i < records.Count; i++)
+            {
+                var previous = FixedRepairCorpus.Status(fixedFixture.Outcomes[i]);
+                if (previous != records[i].Status)
+                    pairedChanges.Add($"{records[i].Fault}: {previous} -> {records[i].Status}");
+            }
+            output.WriteLine($"FIXED_REPLAY {game} digest={digest} changes={pairedChanges.Count}");
+            foreach (var change in pairedChanges) output.WriteLine(change);
+        }
     }
 
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
@@ -230,7 +302,23 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         output.WriteLine($"REPAIR_BASELINE {game} fixture={run.FixtureValid} " +
             string.Join(" ", run.Rows.GroupBy(x => x.Status).Select(g => $"{g.Key}={g.Count()}")));
         foreach (var row in run.Rows)
+        {
             output.WriteLine($"{game}/{row.Fault}: {row.Status} {row.ElapsedMs}ms changes={string.Join(",", row.Changes)}");
+            if (row.Status == "Repaired" && row.RepairDelta is { } delta)
+                output.WriteLine($"REPAIR_DELTA {game}/{row.Fault} changed={string.Join(",", delta.Fields.Select(z => z.Name))} identity={string.Join(",", delta.IdentityFields)} reference={row.ReferenceDelta?.Fields.Length ?? 0} buffers={delta.Buffers.Length}");
+            if (row.Path is { } path)
+                output.WriteLine($"REPAIR_PATH {game}/{row.Fault} path={path}");
+            if (row.TrainerTransition is { } trainer)
+                output.WriteLine($"REPAIR_TRAINER {game}/{row.Fault} generated={string.Join(",", trainer.GenerationChanges)} finalized={string.Join(",", trainer.FinalizationChanges)} finalValid={trainer.FinalValid}");
+            if (row.Path == nameof(RepairPath.Regeneration) && row.BeforeDiagnostic is { } prior && row.AfterDiagnostic is { } next)
+                output.WriteLine($"REPAIR_ENCOUNTER_TRANSITION {game}/{row.Fault} before={prior.OriginalType}:{prior.EncounterVersion}:{prior.EncounterSpecies}:fixed={prior.FixedTrainer} after={next.OriginalType}:{next.EncounterVersion}:{next.EncounterSpecies}:fixed={next.FixedTrainer}");
+            if (row.VersionProbe is { } probe)
+                output.WriteLine($"REPAIR_VERSION_PROBE {game}/{row.Fault} tested={probe.Attempted} compatible={string.Join(",", probe.CompatibleVersions)}");
+            if (row.Status == "Repaired" && row.Collateral is { } c)
+                output.WriteLine($"REPAIR_COLLATERAL {game}/{row.Fault} target={string.Join(",", c.TargetFields)} nonTarget={string.Join(",", c.NonTargetFields)} identity={string.Join(",", c.NonTargetIdentityFields)}");
+            if (row.Status == "Unrepaired" && row.BeforeDiagnostic is { } d)
+                output.WriteLine($"REPAIR_DIAGNOSTIC {game}/{row.Fault} origin={d.OriginClass} match={d.MatchType} original={d.OriginalType} codes={string.Join(",", d.InvalidCodes)}");
+        }
         string? folder = Environment.GetEnvironmentVariable("CHS_REPAIR_BASELINE");
         if (string.IsNullOrWhiteSpace(folder)) return;
         Directory.CreateDirectory(folder);
@@ -239,7 +327,12 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
     }
 
     private sealed record RepairRun(string Game, string Species, string FixtureStatus, bool FixtureValid,
-        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM");
+        string FixtureReport, string? FixtureBytes, List<RepairRow> Rows, string FixtureMethod = "ALM",
+        string? FixtureNicknameBytes = null, string? FixtureOTBytes = null, string? FixtureHTBytes = null);
     private sealed record RepairRow(string Fault, string Status, long ElapsedMs, string Before,
-        string? After, string[] Changes, bool SourceUnchanged, string? InputBytes);
+        string? After, string[] Changes, bool SourceUnchanged, string? InputBytes,
+        RepairEncounterDiagnostic? BeforeDiagnostic = null, RepairEncounterDiagnostic? AfterDiagnostic = null,
+        RepairDelta? RepairDelta = null, RepairDelta? ReferenceDelta = null,
+        RepairDelta? InjectedDelta = null, RepairCollateral? Collateral = null,
+        string? Path = null, OriginVersionProbe? VersionProbe = null, RepairTrainerTransition? TrainerTransition = null);
 }

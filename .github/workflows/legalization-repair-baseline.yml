@@ -4,7 +4,26 @@ on:
     branches: [develop]
     paths:
       - 'AutoModTests/LegalizationRepairBaselineTests.cs'
+      - 'AutoModTests/FixedRepairCorpus.cs'
+      - 'AutoModTests/RepairSnapshot.cs'
+      - 'AutoModTests/OriginVersionProbe.cs'
+      - 'AutoModTests/LegalizationRepairPathTests.cs'
+      - 'AutoModTests/LegalizationSpecialStatRepairTests.cs'
+      - 'AutoModTests/LegalizationCorrelatedAbilityTests.cs'
+      - 'AutoModTests/LegalizationNativeFixedBallTests.cs'
+      - 'AutoModTests/LegalizationZaMoveGapTests.cs'
+      - 'AutoModTests/LegalizationRepairDeltaTests.cs'
+      - 'AutoModTests/LegalizationPlaMetadataTests.cs'
+      - 'AutoModTests/LegalizationHatchedMetLevelTests.cs'
+      - 'AutoModTests/LegalizationDecodedCloneAuditTests.cs'
+      - 'AutoModTests/LegalizationMatchedGiftAbilityTests.cs'
       - 'AutoModTests/LegalizationIndependentStatRepairTests.cs'
+      - 'AutoModTests/LegalizationEncounterMetadataRepairTests.cs'
+      - 'AutoModTests/LegalizationAbilityRepairTests.cs'
+      - 'AutoModTests/TrashAndTerminatorLegalizeTests.cs'
+      - 'AutoModTests/NativeRepairFixture.cs'
+      - 'AutoModTests/LegalizationDeadlineCheckpointTests.cs'
+      - 'AutoModTests/LegalizationCombinedLocalRepairTests.cs'
       - 'PKHeX.Core.AutoMod/AutoMod/Legalization/**'
       - 'PKHeX.Core.AutoMod/AutoMod/Regeneration/**'
       - 'PKHeX.Core.AutoMod/AutoMod/APILegality.cs'
@@ -39,7 +58,7 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Measure production repair API
         working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --filter "FullyQualifiedName~LegalizationRepairBaselineTests|FullyQualifiedName~LegalizationIndependentStatRepairTests|FullyQualifiedName~LegalizationEncounterMetadataRepairTests|FullyQualifiedName~LegalizationAbilityRepairTests|FullyQualifiedName~TrashAndTerminatorLegalizeTests|FullyQualifiedName~LegalizationDeadlineCheckpointTests|FullyQualifiedName~LegalizationCombinedLocalRepairTests|FullyQualifiedName~LegalizationPlaMetadataTests|FullyQualifiedName~LegalizationHatchedMetLevelTests|FullyQualifiedName~LegalizationDecodedCloneAuditTests|FullyQualifiedName~LegalizationMatchedGiftAbilityTests|FullyQualifiedName~LegalizationRepairDeltaTests|FullyQualifiedName~LegalizationSpecialStatRepairTests|FullyQualifiedName~LegalizationCorrelatedAbilityTests|FullyQualifiedName~LegalizationNativeFixedBallTests|FullyQualifiedName~LegalizationZaMoveGapTests|FullyQualifiedName~LegalizationRepairPathTests" --logger "console;verbosity=detailed" --logger "trx;LogFileName=repair.trx" --results-directory "${{ github.workspace }}/repair-baseline" --blame-hang --blame-hang-timeout 180s --blame-hang-dump-type none
       - name: Summarize measured outcomes
         if: always()
         shell: pwsh
@@ -52,6 +71,58 @@ jobs:
           $rows | Group-Object Fault | ForEach-Object {
             [PSCustomObject]@{ Fault=$_.Name; Outcomes=(($_.Group | Group-Object Status | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ', ') }
           } | Format-Table -AutoSize
+          $repaired = @($rows | Where-Object Status -eq 'Repaired')
+          $withIdentityChanges = @($repaired | Where-Object { $_.RepairDelta.IdentityFields.Count -gt 0 })
+          Write-Host "Successful repairs with audited identity-field changes: $($withIdentityChanges.Count)/$($repaired.Count)"
+          $withIdentityChanges | ForEach-Object {
+            $_.RepairDelta.IdentityFields | ForEach-Object { $_ }
+          } | Group-Object | Format-Table Name, Count
+          $audited = @($repaired | Where-Object { $null -ne $_.Collateral })
+          $collateral = @($audited | Where-Object { $_.Collateral.NonTargetFields.Count -gt 0 })
+          $identityCollateral = @($audited | Where-Object { $_.Collateral.NonTargetIdentityFields.Count -gt 0 })
+          Write-Host "Successful repairs audited for non-target changes: $($audited.Count)/$($repaired.Count)"
+          Write-Host "Successful repairs with non-target semantic field changes: $($collateral.Count)/$($audited.Count)"
+          Write-Host "Successful repairs with non-target identity changes: $($identityCollateral.Count)/$($audited.Count)"
+          $identityCollateral | ForEach-Object { $_.Collateral.NonTargetIdentityFields } | Group-Object | Format-Table Name, Count
+          Write-Host "Successful repair paths:"
+          $repaired | Group-Object Path | Format-Table Name, Count
+          $regenerated = @($repaired | Where-Object Path -eq 'Regeneration')
+          $traced = @($regenerated | Where-Object { $null -ne $_.TrainerTransition })
+          Write-Host "Regeneration trainer transition coverage: $($traced.Count)/$($regenerated.Count)"
+          Write-Host "Generator-stage trainer changes:"
+          $traced | ForEach-Object { $_.TrainerTransition.GenerationChanges } | Group-Object | Format-Table Name, Count
+          Write-Host "Finalization-stage trainer changes:"
+          $traced | ForEach-Object { $_.TrainerTransition.FinalizationChanges } | Group-Object | Format-Table Name, Count
+          Write-Host "Unrepaired cases by fixture (observed compatibility, not provenance):"
+          $failedRows = @(foreach ($fixture in $runs) {
+            foreach ($row in @($fixture.Rows | Where-Object Status -eq 'Unrepaired')) {
+              [PSCustomObject]@{
+                Game = $fixture.Game
+                Fault = $row.Fault
+                Origin = $row.BeforeDiagnostic.OriginClass
+                Match = $row.BeforeDiagnostic.MatchType
+                Codes = (@($row.BeforeDiagnostic.InvalidCodes) -join ',')
+              }
+            }
+          })
+          $failedRows | Format-Table -AutoSize -Wrap
+          Write-Host "Non-target PID/EC changes by fault and repair path:"
+          $identityCollateral | Where-Object {
+            $_.Collateral.NonTargetIdentityFields -contains 'PID' -or $_.Collateral.NonTargetIdentityFields -contains 'EC'
+          } | Group-Object Fault, Path | Format-Table Name, Count -AutoSize
+          Write-Host "Non-target identity changes by fixture:"
+          @(foreach ($fixture in $runs) {
+            foreach ($row in @($fixture.Rows | Where-Object { $_.Status -eq 'Repaired' -and $_.Collateral.NonTargetIdentityFields.Count -gt 0 })) {
+              [PSCustomObject]@{
+                Game = $fixture.Game
+                Fault = $row.Fault
+                Path = $row.Path
+                Fields = ($row.Collateral.NonTargetIdentityFields -join ',')
+                BeforeMatch = $row.BeforeDiagnostic.MatchType
+                AfterMatch = $row.AfterDiagnostic.MatchType
+              }
+            }
+          }) | Format-Table -AutoSize -Wrap
           if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
       - uses: actions/upload-artifact@v4
         if: always()

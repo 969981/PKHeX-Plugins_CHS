@@ -1,0 +1,5 @@
+# Native correlated ability ID repair V1
+
+Verified predecessor 0afb2ba, run 46569956393: both Core modes 61/61 tests, 90/105 successful, 33/90 with identity-field changes versus 36 previously. GP stored EV and PLA/ZA PP now repair locally.
+
+Core pinned bfe89c74a3f5265805e364b79bc04ad38ebbc5ea: G4PKM.AbilityNumber is 1 << PIDAbility; PK5 uses the hidden flag or 1 << PIDAbility. PIDAbility is the PID low bit for Gen4 and bit 16 for Gen5. PA9 AbilityVerifier.VerifyBirthAbility uses the encounter species/form's personal table entry, with evolved/HOME/mega exceptions. Restrict the new pilot to native matched same-species/form PK4/PK5/PA9, non-fateful non-gift untracked entities, ability-only invalid codes, existing slot, no Gen5 Basculin exception. Set only stored Ability, refresh checksum, require full validity and identical original encounter equality. No PID, hidden bit, ability slot, origin or history inference. The fixed Pt/B/ZA tests require byte equality with canonical reference at zero RNG budget; unknown PA9 slot negative case. No change to ordinary or gift repair rules. CI pending.

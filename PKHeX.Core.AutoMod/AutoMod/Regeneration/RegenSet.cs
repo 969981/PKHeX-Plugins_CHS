@@ -66,7 +66,9 @@ public sealed class RegenSet
     /// 使用 PKM 对象构造 <see cref="RegenSet"/>，从 PKM 中提取额外设置、训练家、版本过滤器与批量指令。
     /// </summary>
     /// <param name="pk">源 <see cref="PKM"/> 实例。</param>
-    public RegenSet(PKM pk) : this([], pk.Format)
+    public RegenSet(PKM pk) : this(pk, preserveMetData: true) { }
+
+    internal RegenSet(PKM pk, bool preserveMetData, bool preserveNativeTrainerLanguage = false) : this([], pk.Format)
     {
         Extra.Ball = (Ball)pk.Ball;
         Extra.ShinyType = pk.ShinyXor == 0 ? Shiny.AlwaysSquare : pk.IsShiny ? Shiny.AlwaysStar : Shiny.Never;
@@ -74,6 +76,18 @@ public sealed class RegenSet
             Extra.Alpha = true;
         HasExtraSettings = true;
         var tr = new SimpleTrainerInfo(pk.Version) { OT = pk.OriginalTrainerName, TID16 = pk.TID16, SID16 = pk.SID16, Gender = pk.OriginalTrainerGender };
+        // The historical constructor defaulted SimpleTrainerInfo.Language
+        // to English even for a Japanese Gen3 original. Repair can explicitly
+        // retain a valid native language, without changing ordinary generation.
+        if (preserveNativeTrainerLanguage && pk is PK3 &&
+            pk.Version is GameVersion.R or GameVersion.S or GameVersion.E or GameVersion.FR or GameVersion.LG &&
+            !pk.IsEgg && !pk.FatefulEncounter &&
+            pk.Language is (int)LanguageID.Japanese or (int)LanguageID.English or
+                (int)LanguageID.French or (int)LanguageID.Italian or (int)LanguageID.German or (int)LanguageID.Spanish)
+        {
+            tr = tr with { Language = pk.Language };
+            Extra.Language = (LanguageID)pk.Language;
+        }
         Trainer = tr;
         HasTrainerSettings = true;
         _ = StringInstruction.TryParseFilter($"=Version={pk.Version}", out var verFilter);
@@ -90,9 +104,11 @@ public sealed class RegenSet
             }
         }
 
-        modified.Add($".MetLocation={pk.MetLocation}");
+        if (preserveMetData)
+            modified.Add($".MetLocation={pk.MetLocation}");
         modified.Add($".MetDate={pk.MetDate:yyyyMMdd}");
-        modified.Add($".MetLevel={pk.MetLevel}");
+        if (preserveMetData)
+            modified.Add($".MetLevel={pk.MetLevel}");
         if (pk is IFormArgument { FormArgument: not 0 } fa)
             modified.Add($".FormArgument={fa.FormArgument}");
         if (pk.IsEgg)
