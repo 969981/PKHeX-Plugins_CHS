@@ -2801,6 +2801,10 @@ public static class ModLogic
         if (independent is not null)
             return independent;
 
+        var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
+        if (abilityRepair is not null)
+            return abilityRepair;
+
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
             return local;
