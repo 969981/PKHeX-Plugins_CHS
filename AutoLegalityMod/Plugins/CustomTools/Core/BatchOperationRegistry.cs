@@ -29,6 +29,13 @@ internal sealed record BatchOperationDefinition(
     {
         if (!Supports(save))
             throw new NotSupportedException($"Operation {Id} is unsupported for this format.");
+        ValidateParameters(parameters);
+        return (source, context) => !SupportsEntity(source) ? null : Compute(source, context, parameters);
+    }
+
+    internal void ValidateParameters(BatchOperationParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
         if (RequiresDateRange)
         {
             if (parameters.StartDate is not { } start || parameters.EndDate is not { } end ||
@@ -49,7 +56,6 @@ internal sealed record BatchOperationDefinition(
         if (!valid || (kind == AttributeParameterKind.Shiny && parameters.Shiny == false &&
             parameters.SearchMode == AttributeSearchMode.FullShinyDomain))
             throw new ArgumentException("Missing, invalid or unrelated attribute parameters.", nameof(parameters));
-        return (source, context) => !SupportsEntity(source) ? null : Compute(source, context, parameters);
     }
 
     internal BatchPlan Prepare(SaveFile snapshot, BatchOperationParameters parameters,
@@ -72,6 +78,9 @@ internal static class BatchOperationRegistry
     internal const string HistoricalNature = "attribute.nature-historical";
     internal const string Ability = "attribute.ability";
     internal const string HyperTraining = "attribute.hyper-training";
+    internal const string SmartStats = "stats.smart";
+    internal const string SmartStatsWithIVs = "stats.smart-with-ivs";
+    internal const string Legalize = "legality.repair";
 
     private static readonly IReadOnlyList<BatchOperationDefinition> definitions = Array.AsReadOnly(
         new BatchOperationDefinition[]
@@ -104,6 +113,15 @@ internal static class BatchOperationRegistry
                 (source, _, p) => AttributeEditCore.GetHyperTrainingCandidate(source, p.PreserveLowAttackSpeed!.Value))
                 { ImportSettings = null, AttributeParameters = AttributeParameterKind.HyperTraining,
                     FormatCapability = entity => entity is IHyperTrain && entity.MaxIV == 31 },
+            new(SmartStats, "智能努力值与性格", 3, false, BatchMutationPolicy.SmartStats,
+                (source, _, _) => StatEditCore.GetSmartStatCandidate(source))
+                { FormatCapability = StatEditCore.SupportsTraditionalEVs },
+            new(SmartStatsWithIVs, "智能努力值与推荐IV", 3, false, BatchMutationPolicy.SmartStatsWithIVs,
+                (source, _, _) => StatEditCore.GetSmartStatCandidate(source, true))
+                { FormatCapability = StatEditCore.SupportsTraditionalEVs },
+            new(Legalize, "一键合法", 1, false, BatchMutationPolicy.Unrestricted,
+                (source, context, _) => LegalityCore.GetLegalizationCandidate(source, context))
+                { ImportSettings = null },
             new(RandomMetDate, "随机遭遇日期", 4, true, BatchMutationPolicy.MetDatesOnly,
                 (source, _, parameters) =>
                 {
