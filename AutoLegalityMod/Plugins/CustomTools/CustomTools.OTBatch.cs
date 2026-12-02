@@ -16,6 +16,8 @@ public partial class CustomTools
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
         public string? OperationId { get; init; }
+        public SaveFile? ExpectedFinalSnapshot { get; init; }
+        public IReadOnlyList<BatchWorkflowStepResult> WorkflowSteps { get; init; } = [];
         public BatchOperationParameters? OperationParameters { get; init; }
         public EntityImportSettings? ImportSettings { get; init; }
         public BatchMutationPolicy MutationPolicy { get; init; }
@@ -44,13 +46,13 @@ public partial class CustomTools
         => new(plan.Snapshot, plan.Changes.Select(z => new OTSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { OperationId = plan.OperationId, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, ExpectedFinalSnapshot = plan.ExpectedFinalSnapshot, WorkflowSteps = plan.WorkflowSteps, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     private static BatchPlan ToCorePlan(OTBatchPlan plan)
         => new(plan.Snapshot, plan.Changes.Select(z => new BatchSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { OperationId = plan.OperationId, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, ExpectedFinalSnapshot = plan.ExpectedFinalSnapshot, WorkflowSteps = plan.WorkflowSteps, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
