@@ -11,7 +11,7 @@ internal enum HistoryStatus
 
 internal sealed record HistoryResult(HistoryStatus Status, string? Detail = null);
 internal sealed record HistoryCommitResult(BatchResult Batch, bool Recorded, string? HistoryDetail = null);
-internal sealed record HistoryEntryInfo(string Operation, int ChangedSlots, DateTimeOffset Timestamp, long EstimatedBytes, string? OperationId = null);
+internal sealed record HistoryEntryInfo(string Operation, int ChangedSlots, DateTimeOffset Timestamp, long EstimatedBytes, string? OperationId = null, BatchOperationParameters? OperationParameters = null);
 
 // One instance per active editor/save session. All methods are UI-thread-only.
 // Snapshots are private; caller must never replay history against a different save.
@@ -126,7 +126,7 @@ internal sealed class UndoRedoCore
                 EstimatedBytes -= undo[0].Info.EstimatedBytes;
                 undo.RemoveAt(0);
             }
-            undo.Add(new(before, after, new(operation, batch.AppliedCount, DateTimeOffset.UtcNow, size, plan.OperationId)));
+            undo.Add(new(before, after, new(operation, batch.AppliedCount, DateTimeOffset.UtcNow, size, plan.OperationId, plan.OperationParameters)));
             EstimatedBytes += size;
             return new(batch, true);
         }
