@@ -169,6 +169,65 @@ public sealed class LegalizationCombinedLocalRepairTests
     }
 
     [Fact]
+    public void FixedGiftIdentityEvidenceDistinguishesRandomAndFixedValues()
+    {
+        var source = new PK9 { PID = 0x12345678, EncryptionConstant = 0x87654321 };
+        var gift = new WC9 { PID = 0x11223344, EncryptionConstant = 0x55667788, PIDType = ShinyType8.FixedValue };
+        Assert.True(GiftIdentityEvidence.TryGetFixedValues(gift, source, GiftIdentityField.PID | GiftIdentityField.EC, out uint pid, out uint ec));
+        Assert.Equal(gift.PID, pid);
+        Assert.Equal(gift.EncryptionConstant, ec);
+        gift.EncryptionConstant = 0;
+        Assert.False(GiftIdentityEvidence.TryGetFixedValues(gift, source, GiftIdentityField.EC, out _, out _));
+        Assert.True(GiftIdentityEvidence.TryGetFixedValues(gift, source, GiftIdentityField.PID, out pid, out ec));
+        Assert.Equal(source.EncryptionConstant, ec);
+        foreach (var type in new[] { ShinyType8.Never, ShinyType8.Random, ShinyType8.AlwaysStar, ShinyType8.AlwaysSquare })
+        {
+            gift.PIDType = type;
+            Assert.False(GiftIdentityEvidence.TryGetFixedValues(gift, source, GiftIdentityField.PID, out _, out _));
+        }
+    }
+
+    [Theory]
+    [InlineData(GiftIdentityField.PID)]
+    [InlineData(GiftIdentityField.EC)]
+    [InlineData(GiftIdentityField.PID | GiftIdentityField.EC)]
+    public void FixedGiftIdentityEvidenceIsReadOnlyAndBounded(GiftIdentityField fields)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        Assert.True(new LegalityAnalysis(original).Valid);
+        Assert.False(GiftIdentityEvidence.Inspect(original, fields).Eligible);
+        var source = RepairEntityClone.CopyDecoded(original);
+        if ((fields & GiftIdentityField.PID) != 0) source.PID ^= 0x00010000u;
+        if ((fields & GiftIdentityField.EC) != 0) source.EncryptionConstant ^= 0x00000001u;
+        source.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(source);
+        var report = GiftIdentityEvidence.Inspect(source, fields);
+        Assert.Equal(!new LegalityAnalysis(source).Valid, report.Eligible);
+        Assert.InRange(report.Candidates.Length, 0, 2048);
+        Assert.Equal(report.TemplatesExamined, report.FixedTemplatesExamined + report.VariableTemplatesSkipped);
+        foreach (var row in report.Candidates)
+        {
+            var copy = RepairEntityClone.CopyDecoded(source);
+            copy.PID = row.PID;
+            copy.EncryptionConstant = row.EC;
+            copy.RefreshChecksum();
+            Assert.True(new LegalityAnalysis(copy).Valid);
+            Assert.Equal(source.IsShiny, copy.IsShiny);
+            if ((fields & GiftIdentityField.PID) == 0) Assert.Equal(source.PID, copy.PID);
+            if ((fields & GiftIdentityField.EC) == 0) Assert.Equal(source.EncryptionConstant, copy.EncryptionConstant);
+        }
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<System.OperationCanceledException>(() => GiftIdentityEvidence.Inspect(source, fields, cts.Token));
+        System.Console.WriteLine($"GIFT_IDENTITY_EVIDENCE {fields} status={report.Status} templates={report.TemplatesExamined} fixed={report.FixedTemplatesExamined} variable={report.VariableTemplatesSkipped} candidates={report.Candidates.Length}");
+    }
+
+    [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {
         using var settings = APILegality.EnterSettingsScope();
