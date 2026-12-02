@@ -1566,4 +1566,24 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(policy, definition.MutationPolicy);
         Assert.Equal(EntityImportSettings.None, definition.ImportSettings);
     }
+
+    [Fact]
+    public void AttributePolicyResolutionRetainsHistoricalSolverCompatibility()
+    {
+        var shiny = BatchOperationRegistry.Get(BatchOperationRegistry.Shiny);
+        var nature = BatchOperationRegistry.Get(BatchOperationRegistry.HistoricalNature);
+        var ability = BatchOperationRegistry.Get(BatchOperationRegistry.Ability);
+        Assert.Equal(BatchMutationPolicy.Unrestricted, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.E)));
+        Assert.Equal(BatchMutationPolicy.Unrestricted, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.Pt)));
+        Assert.Equal(BatchMutationPolicy.Gen5HistoricalNatureOnly, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.B)));
+        Assert.Equal(BatchMutationPolicy.ModernShinyOnly, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.B)));
+        Assert.Equal(BatchMutationPolicy.ModernShinyOnly, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.SL)));
+        Assert.Equal(BatchMutationPolicy.AbilityOnly, ability.ResolveMutationPolicy(MakeHistorySave(GameVersion.B)));
+        Assert.Equal(BatchMutationPolicy.AbilityOnly, ability.ResolveMutationPolicy(MakeHistorySave(GameVersion.SL)));
+        Assert.Equal(EntityImportSettings.None, ability.ImportSettings);
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(MakeSave());
+        var plan = shiny.Prepare(snapshot, new(Shiny: true), CancellationToken.None, include: (_, _) => false);
+        Assert.Equal(BatchMutationPolicy.ModernShinyOnly, plan.MutationPolicy);
+        Assert.Equal(EntityImportSettings.None, plan.ImportSettings);
+    }
 }
