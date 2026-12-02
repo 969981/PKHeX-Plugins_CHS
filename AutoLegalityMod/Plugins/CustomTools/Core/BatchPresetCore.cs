@@ -19,7 +19,7 @@ internal static class BatchPresetCore
 {
     internal const int CurrentVersion = 1;
     internal const int MaxJsonLength = 65536;
-    private static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -31,6 +31,8 @@ internal static class BatchPresetCore
     // Explicit defaults: no relaxed historical RNG mode or identity edits.
     internal static BatchPreset CreateDefault(BatchOperationDefinition operation, DateOnly today)
     {
+        if (operation.RequiresExplicitPreset)
+            throw new ArgumentException("Operation requires explicit trainer identity.", nameof(operation));
         var parameters = operation.AttributeParameters switch
         {
             AttributeParameterKind.Shiny => new BatchOperationParameters(Shiny: true, SearchMode: AttributeSearchMode.Exact),
@@ -96,7 +98,7 @@ internal static class BatchPresetCore
         return preset;
     }
 
-    private static void RejectDuplicateMembers(JsonElement element)
+    internal static void RejectDuplicateMembers(JsonElement element)
     {
         if (element.ValueKind == JsonValueKind.Object)
         {
