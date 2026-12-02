@@ -1055,6 +1055,14 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             Assert.True(original.Valid, original.Report());
             var before = source.Data.ToArray();
             var nature = (Nature)(((int)source.Nature + 1) % 25);
+            var natureOnly = CustomTools.GetHistoricalAttributeCandidate(source, source.IsShiny, nature, source.Gender);
+            Assert.NotNull(natureOnly);
+            Assert.True(BatchMutationGuard.Allows(source, natureOnly!, BatchMutationPolicy.Gen5HistoricalNatureOnly));
+            var pollutedNature = natureOnly!.Clone();
+            pollutedNature.IV_HP = (pollutedNature.IV_HP + 1) % 32;
+            pollutedNature.ResetPartyStats();
+            pollutedNature.RefreshChecksum();
+            Assert.False(BatchMutationGuard.Allows(source, pollutedNature, BatchMutationPolicy.Gen5HistoricalNatureOnly));
             byte gender = (byte)(source.Gender == 0 ? 1 : 0);
             foreach (bool shiny in new[] { false, true })
             {
@@ -1073,6 +1081,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 Assert.Equal(original.EncounterOriginal, final.EncounterOriginal);
                 var inverse = CustomTools.GetShinyCandidate(result, !shiny);
                 Assert.NotNull(inverse);
+                Assert.True(BatchMutationGuard.Allows(result, inverse!, BatchMutationPolicy.ModernShinyOnly));
                 Assert.Equal(!shiny, inverse!.IsShiny);
                 Assert.Equal(result.Nature, inverse.Nature);
                 Assert.Equal(result.Gender, inverse.Gender);
@@ -1123,6 +1132,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                         continue;
                     }
                     Assert.NotNull(result);
+                    Assert.True(BatchMutationGuard.Allows(source, result!, BatchMutationPolicy.Gen5HistoricalNatureOnly));
                     Assert.Equal(nature, result!.Nature);
                     Assert.Equal(source.PID, result.PID);
                     Assert.Equal(source.ID32, result.ID32);
@@ -1178,6 +1188,12 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 int opposite = 1 - ability;
                 var changed = CustomTools.GetAbilityCandidate(target!, opposite);
                 Assert.NotNull(changed);
+                Assert.True(BatchMutationGuard.Allows(target!, changed!, BatchMutationPolicy.AbilityOnly));
+                var polluted = changed!.Clone();
+                polluted.IV_HP = (polluted.IV_HP + 1) % 32;
+                polluted.ResetPartyStats();
+                polluted.RefreshChecksum();
+                Assert.False(BatchMutationGuard.Allows(target!, polluted, BatchMutationPolicy.AbilityOnly));
                 Assert.Equal(1 << opposite, changed!.AbilityNumber);
                 Assert.Equal(source.PersonalInfo.GetAbilityAtIndex(opposite), changed.Ability);
                 Assert.Equal(shiny, changed.IsShiny);
@@ -2225,6 +2241,7 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         var shiny = CustomTools.GetShinyCandidate(source, !source.IsShiny);
         if (shiny is not null)
         {
+            Assert.True(BatchMutationGuard.Allows(source, shiny, BatchMutationPolicy.ModernShinyOnly));
             Assert.NotEqual(source.IsShiny, shiny.IsShiny);
             Assert.Equal(source.ID32, shiny.ID32);
             Assert.Equal(source.EncryptionConstant, shiny.EncryptionConstant);
@@ -2234,6 +2251,11 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
         }
         var hidden = CustomTools.GetAbilityCandidate(source, 2);
         Assert.NotNull(hidden);
+        Assert.True(BatchMutationGuard.Allows(source, hidden!, BatchMutationPolicy.AbilityOnly));
+        var pollutedAbility = hidden!.Clone();
+        pollutedAbility.IV_HP = (pollutedAbility.IV_HP + 1) % 32;
+        pollutedAbility.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, pollutedAbility, BatchMutationPolicy.AbilityOnly));
         Assert.Equal(4, hidden!.AbilityNumber);
         Assert.Equal(source.PID, hidden.PID);
         Assert.Equal(source.ID32, hidden.ID32);
