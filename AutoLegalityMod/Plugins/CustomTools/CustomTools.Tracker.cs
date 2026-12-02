@@ -36,59 +36,13 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int cleared = 0, skipped = 0, noTracker = 0, total = 0;
-
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                total++;
-
-                if (pk is not IHomeTrack ht || !ht.HasTracker)
-                {
-                    noTracker++;
-                    continue;
-                }
-
-                if (!CanClearHomeTracker(pk, sav))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                // Try to clear tracker with legality check
-                ulong originalTracker = ht.Tracker;
-                ht.Tracker = 0;
-                pk.RefreshChecksum();
-
-                if (new LegalityAnalysis(pk).Valid)
-                {
-                    cleared++;
-                    modified = true;
-                }
-                else
-                {
-                    // Revert
-                    ht.Tracker = originalTracker;
-                    pk.RefreshChecksum();
-                    skipped++;
-                }
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
+        int? cleared = RunStagedCandidateBatch(sav, "清除原生追踪码",
+            (source, context) => GetTrackerCandidate(source, context, true),
+            importSettings: EntityImportSettings.None);
+        if (cleared is null)
+            return;
         SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"清除当前世代追踪码完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功清除: {cleared}\n" +
-            $"无追踪码: {noTracker}\n" +
-            $"跳过/还原: {skipped}");
+        WinFormsUtil.Alert($"清除当前世代追踪码完成！\n成功清除：{cleared} 只。");
     }
 
     /// <summary>
@@ -120,38 +74,26 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int cleared = 0, noTracker = 0, total = 0;
-
-        for (int i = 0; i < sav.BoxCount; i++)
-        {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0) continue;
-
-                total++;
-
-                if (pk is not IHomeTrack ht || !ht.HasTracker)
-                {
-                    noTracker++;
-                    continue;
-                }
-
-                ht.Tracker = 0;
-                pk.RefreshChecksum();
-                cleared++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
+        int? cleared = RunStagedCandidateBatch(sav, "清除所有追踪码",
+            (source, context) => GetTrackerCandidate(source, context, false),
+            importSettings: EntityImportSettings.None);
+        if (cleared is null)
+            return;
         SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"清除所有追踪码完成！\n\n" +
-            $"处理总数: {total}\n" +
-            $"成功清除: {cleared}\n" +
-            $"无追踪码: {noTracker}");
+        WinFormsUtil.Alert($"清除所有追踪码完成！\n成功清除：{cleared} 只。");
+    }
+
+    internal static PKM? GetTrackerCandidate(PKM source, SaveFile sav, bool nativeOnly)
+    {
+        if (source is not IHomeTrack original || !original.HasTracker)
+            return null;
+        if (nativeOnly && !CanClearHomeTracker(source, sav))
+            return null;
+        var candidate = source.Clone();
+        if (candidate is not IHomeTrack tracker)
+            return null;
+        tracker.Tracker = 0;
+        candidate.RefreshChecksum();
+        return !nativeOnly || new LegalityAnalysis(candidate).Valid ? candidate : null;
     }
 }

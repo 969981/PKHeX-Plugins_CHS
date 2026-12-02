@@ -27,7 +27,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? successCount = RunStagedCandidateBatch(sav, "垃圾字节清理", (source, _) => GetTrainerTrashCandidate(source));
+        int? successCount = RunStagedCandidateBatch(sav, "垃圾字节清理", (source, _) => GetTrainerTrashCandidate(source), importSettings: EntityImportSettings.None);
         if (successCount is null)
             return;
 

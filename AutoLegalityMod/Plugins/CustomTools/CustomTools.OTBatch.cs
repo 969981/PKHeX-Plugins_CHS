@@ -15,10 +15,11 @@ public partial class CustomTools
         int TotalCount, int UnchangedCount, int ProtectedCount, int IVAdjustedCount,
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
+        public EntityImportSettings? ImportSettings { get; init; }
         public int UnresolvedCount => NoCandidateCount + IdenticalCount;
     }
 
-    internal enum BatchCommitStatus { Applied, Conflict, SlotRollbackVerified, RollbackUnverified, PreflightFailed }
+    internal enum BatchCommitStatus { Applied, Conflict, SlotRollbackVerified, RollbackUnverified, PreflightFailed, SaveRollbackVerified }
 
     // The caller owns an isolated SaveFile clone. Never touch the active editor
     // save from this method; cancellation leaves only a discarded local plan.
@@ -32,8 +33,8 @@ public partial class CustomTools
     internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
         IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null,
-        Func<int, PKM, bool>? include = null)
-        => BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include);
+        Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
+        => BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include, importSettings);
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
@@ -41,30 +42,6 @@ public partial class CustomTools
     internal static BatchCommitStatus CommitCandidateBatch(SaveFile active, OTBatchPlan plan,
         out string? detail, Action<SaveFile, PKM, int>? writer = null)
         => BoxBatchCore.CommitCandidateBatch(active, plan, out detail, writer);
-
-    private static bool ConfirmCandidateBatch(OTBatchPlan plan, string operation)
-    {
-        if (plan.Changes.Count == 0)
-            return true;
-        string sample = string.Join("\n", plan.Changes.Take(8).Select(change =>
-        {
-            var source = plan.Snapshot.GetBoxSlotAtIndex(change.Index);
-            var candidate = change.Candidate;
-            int box = change.Index / plan.Snapshot.BoxSlotCount + 1;
-            int slot = change.Index % plan.Snapshot.BoxSlotCount + 1;
-            return $"盒{box} 槽{slot}：{candidate.Nickname} (#{candidate.Species})" +
-                (HasSameIVs(source, candidate) ? "" :
-                    $" IV {source.IV_HP}/{source.IV_ATK}/{source.IV_DEF}/{source.IV_SPA}/{source.IV_SPD}/{source.IV_SPE}" +
-                    $" → {candidate.IV_HP}/{candidate.IV_ATK}/{candidate.IV_DEF}/{candidate.IV_SPA}/{candidate.IV_SPD}/{candidate.IV_SPE}");
-        }));
-        var answer = MessageBox.Show(
-            $"有效个体：{plan.TotalCount}\n拟修改：{plan.Changes.Count}（其中 IV 调整：{plan.IVAdjustedCount}）\n" +
-            $"已匹配：{plan.UnchangedCount}\n受保护：{plan.ProtectedCount}\n校验和错误：{plan.BadChecksumCount}\n" +
-            $"未返回候选：{plan.NoCandidateCount}\n候选未变化：{plan.IdenticalCount}\n\n" +
-            $"前 {Math.Min(8, plan.Changes.Count)} 项修改预览：\n{sample}\n\n是否提交全部拟修改槽位？",
-            operation + "修改预览", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-        return answer == DialogResult.Yes;
-    }
 
     private bool ConfirmAndCommitCandidateBatch(SaveFile active, OTBatchPlan plan, string operation)
     {
@@ -89,6 +66,11 @@ public partial class CustomTools
             return false;
         }
         SaveFileEditor.ReloadSlots();
+        if (status == BatchCommitStatus.SaveRollbackVerified)
+        {
+            WinFormsUtil.Alert("写入失败，已恢复存档快照并验证序列化数据和槽位，编辑状态已恢复。请检查后再保存。\n" + detail);
+            return false;
+        }
         WinFormsUtil.Alert(status == BatchCommitStatus.SlotRollbackVerified
             ? "写入失败，已验证尝试写入的槽位恢复原样；图鉴等附带状态未保证恢复。请检查存档。\n" + detail
             : "写入失败，无法确认所有槽位已恢复。请不要覆盖原始存档，重新载入备份检查。\n" + detail);
@@ -99,10 +81,10 @@ public partial class CustomTools
         => ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
             PrepareOTBatch(snapshot, target, allowClosestIV, token, progress));
 
-    private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null)
+    private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
     {
         var plan = ShowCandidateBatchProgress(active, operation, (snapshot, token, progress) =>
-            PrepareCandidateBatch(snapshot, compute, token, progress, include: include));
+            PrepareCandidateBatch(snapshot, compute, token, progress, include: include, importSettings: importSettings));
         if (plan is null)
             return null;
         if (!ConfirmAndCommitCandidateBatch(active, plan, operation))

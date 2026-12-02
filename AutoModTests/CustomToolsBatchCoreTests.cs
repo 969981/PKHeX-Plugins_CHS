@@ -52,7 +52,7 @@ public class CustomToolsBatchCoreTests
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Single(plan.Changes);
         var status = CustomTools.CommitCandidateBatch(save, plan, out _, (_, _, _) => { });
-        Assert.Equal(CustomTools.BatchCommitStatus.SlotRollbackVerified, status);
+        Assert.Equal(CustomTools.BatchCommitStatus.SaveRollbackVerified, status);
         Assert.True(save.GetBoxSlotAtIndex(0).Data.SequenceEqual(original));
     }
 
@@ -65,5 +65,37 @@ public class CustomToolsBatchCoreTests
         Assert.Single(plan.Changes);
         Assert.Equal(CustomTools.BatchCommitStatus.Applied, CustomTools.CommitCandidateBatch(save, plan, out _));
         Assert.Equal(plan.Changes[0].Candidate.IV_HP, save.GetBoxSlotAtIndex(0).IV_HP);
+    }
+
+    [Fact]
+    public void FailedWriteRestoresUnplannedSlotAndEditedStateOnSV()
+    {
+        var save = MakeSave();
+        save.State.Edited = false;
+        var original = save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.ToArray();
+        var plan = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index == 0);
+        Assert.Single(plan.Changes);
+        var status = CustomTools.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            var extra = active.GetBoxSlotAtIndex(active.BoxSlotCount);
+            active.SetBoxSlotAtIndex(Change(extra), active.BoxSlotCount, EntityImportSettings.None);
+            active.State.Edited = true;
+            throw new InvalidOperationException("Injected after unrelated slot change.");
+        });
+        Assert.Equal(CustomTools.BatchCommitStatus.SaveRollbackVerified, status);
+        Assert.True(save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.SequenceEqual(original));
+        Assert.False(save.State.Edited);
+    }
+
+    [Fact]
+    public void PreviewReportsExplicitIVAndRawByteDifference()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var candidate = Change(source.Clone());
+        var fields = BatchFieldDiff.Describe(source, candidate);
+        Assert.Contains(fields, z => z.StartsWith("IV:"));
+        Assert.Contains(fields, z => z.StartsWith("原始数据差异："));
     }
 }

@@ -47,7 +47,32 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var result = ConvertBoxesToEggs(sav);
+        var result = new EggConversionResult();
+        int? changed = RunStagedCandidateBatch(sav, "批量转换为蛋", (source, context) =>
+        {
+            if (source.IsEgg)
+            {
+                result.SkippedEggOrEmpty++;
+                return null;
+            }
+            if (source is IHomeTrack ht && ht.HasTracker)
+            {
+                result.SkippedTracker++;
+                return null;
+            }
+            var candidate = TryConvertToEgg(context, source, out var canConvert);
+            if (canConvert && candidate is not null)
+            {
+                candidate.RefreshChecksum();
+                return candidate;
+            }
+            result.SkippedNoEgg++;
+            result.FailedSpecies.Add(((Species)source.Species).ToString());
+            return null;
+        });
+        if (changed is null)
+            return;
+        result.ConvertedCount = changed.Value;
 
         SaveFileEditor.ReloadSlots();
 
@@ -59,66 +84,7 @@ public partial class CustomTools
             $"成功转换：{result.ConvertedCount} 只\n" +
             $"跳过（不支持蛋）：{result.SkippedNoEgg} 只\n" +
             $"跳过（有追踪码）：{result.SkippedTracker} 只\n" +
-            $"跳过（蛋/空位）：{result.SkippedEggOrEmpty} 只" + failedInfo);
-    }
-
-    /// <summary>
-    /// Convert all Pokémon in boxes to eggs.
-    /// 将所有盒子中的宝可梦转换为蛋。
-    /// </summary>
-    private static EggConversionResult ConvertBoxesToEggs(SaveFile sav)
-    {
-        var result = new EggConversionResult();
-
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            var boxData = sav.GetBoxData(box);
-            bool modified = false;
-
-            for (int slot = 0; slot < boxData.Length; slot++)
-            {
-                var pk = boxData[slot];
-                
-                // Skip empty slots and existing eggs
-                // 跳过空位和蛋
-                if (pk.Species == 0 || pk.IsEgg)
-                {
-                    result.SkippedEggOrEmpty++;
-                    continue;
-                }
-
-                // Skip Pokémon with HOME tracker
-                // 跳过有追踪码的宝可梦
-                if (pk is IHomeTrack ht && ht.HasTracker)
-                {
-                    result.SkippedTracker++;
-                    System.Diagnostics.Debug.WriteLine($"跳过有追踪码的宝可梦: {(Species)pk.Species}");
-                    continue;
-                }
-
-                // Try to convert to egg
-                // 尝试转换为蛋
-                var egg = TryConvertToEgg(sav, pk, out var canConvert);
-                if (canConvert && egg != null)
-                {
-                    boxData[slot] = egg;
-                    result.ConvertedCount++;
-                    modified = true;
-                    System.Diagnostics.Debug.WriteLine($"成功转换: {(Species)pk.Species} -> {(Species)egg.Species} 蛋");
-                }
-                else
-                {
-                    result.SkippedNoEgg++;
-                    result.FailedSpecies.Add(((Species)pk.Species).ToString());
-                    System.Diagnostics.Debug.WriteLine($"无法转换: {(Species)pk.Species}");
-                }
-            }
-
-            if (modified)
-                sav.SetBoxData(boxData, box);
-        }
-
-        return result;
+            $"跳过（已有蛋）：{result.SkippedEggOrEmpty} 只" + failedInfo);
     }
 
     /// <summary>

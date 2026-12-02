@@ -31,7 +31,13 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        var result = FixMissingFinalTerminators(sav);
+        var result = new RepairResult();
+        int? changed = RunStagedCandidateBatch(sav, "修复最终结束符",
+            (source, _) => GetTerminatorCandidate(source, result),
+            importSettings: EntityImportSettings.None);
+        if (changed is null)
+            return;
+        result.FixedPokemon = changed.Value;
         SaveFileEditor.ReloadSlots();
 
         WinFormsUtil.Alert(
@@ -44,48 +50,27 @@ public partial class CustomTools
             $"修复失败(已跳过): {result.Unresolved}");
     }
 
-    private static RepairResult FixMissingFinalTerminators(SaveFile sav)
+    private static PKM? GetTerminatorCandidate(PKM source, RepairResult result)
     {
-        var result = new RepairResult();
-
-        for (int box = 0; box < sav.BoxCount; box++)
+        result.Scanned++;
+        if (!HasMissingFinalTerminator(new LegalityAnalysis(source)))
+            return null;
+        result.HasIssue++;
+        var clone = source.Clone();
+        var fixedFields = ApplyFinalTerminatorRepair(clone);
+        if (fixedFields == 0)
         {
-            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
-            {
-                var pk = sav.GetBoxSlotAtIndex(box, slot);
-                if (pk.Species == 0 || !pk.ChecksumValid)
-                    continue;
-
-                result.Scanned++;
-
-                var before = new LegalityAnalysis(pk);
-                if (!HasMissingFinalTerminator(before))
-                    continue;
-
-                result.HasIssue++;
-
-                var clone = pk.Clone();
-                var fixedFields = ApplyFinalTerminatorRepair(clone);
-                if (fixedFields == 0)
-                {
-                    result.Unsupported++;
-                    continue;
-                }
-
-                clone.RefreshChecksum();
-                if (HasMissingFinalTerminator(new LegalityAnalysis(clone)))
-                {
-                    result.Unresolved++;
-                    continue;
-                }
-
-                sav.SetBoxSlotAtIndex(clone, box, slot);
-                result.FixedPokemon++;
-                result.FixedFields += fixedFields;
-            }
+            result.Unsupported++;
+            return null;
         }
-
-        return result;
+        clone.RefreshChecksum();
+        if (HasMissingFinalTerminator(new LegalityAnalysis(clone)))
+        {
+            result.Unresolved++;
+            return null;
+        }
+        result.FixedFields += fixedFields;
+        return clone;
     }
 
     private static bool HasMissingFinalTerminator(LegalityAnalysis analysis)

@@ -12,7 +12,7 @@ internal static class BoxBatchCore
 {
     internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
-        IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null, Func<int, PKM, bool>? include = null)
+        IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
     {
         token.ThrowIfCancellationRequested();
         var changes = new List<OTSlotChange>();
@@ -70,14 +70,13 @@ internal static class BoxBatchCore
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
         return new OTBatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted,
-            badChecksum, noCandidate, identical);
+            badChecksum, noCandidate, identical) { ImportSettings = importSettings };
     }
 
     // UI-thread-only commit. Preflight every planned slot before the first
     // write; a stale source or newly protected slot rejects the entire plan.
-    // Restore slot contents if the writer throws, including the attempted
-    // slot. This does not claim to undo other SaveFile side effects (Dex,
-    // records, dirty state). Keep those limitations visible to the user.
+    // Restore a verified save snapshot on supported block formats, otherwise
+    // restore attempted slots only. External editor state is not covered.
     internal static BatchCommitStatus CommitCandidateBatch(SaveFile active, OTBatchPlan plan,
         out string? detail, Action<SaveFile, PKM, int>? writer = null)
     {
@@ -104,13 +103,21 @@ internal static class BoxBatchCore
         }
         // Preserve the legacy import behavior and normalize expected bytes through
         // the same pinned Core writer on an isolated save before touching the editor.
+        if (plan.Changes.Count == 0)
+            return BatchCommitStatus.Applied;
+        var settings = plan.ImportSettings ?? default;
+        SaveFile? rollbackSnapshot = null;
+        bool originalEdited = active.State.Edited;
         var expected = new List<byte[]>(plan.Changes.Count);
         try
         {
+            // These pinned Core formats implement CopyChangesFrom for all save blocks.
+            if (active is SAV8SWSH or SAV8LA or SAV9SV or SAV9ZA)
+                rollbackSnapshot = active.Clone();
             var shadow = active.Clone();
             foreach (var change in plan.Changes)
             {
-                shadow.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index);
+                shadow.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index, settings);
                 expected.Add(shadow.GetBoxSlotAtIndex(change.Index).Data.ToArray());
             }
         }
@@ -119,7 +126,7 @@ internal static class BoxBatchCore
             detail = ex.Message;
             return BatchCommitStatus.PreflightFailed;
         }
-        writer ??= static (save, pk, index) => save.SetBoxSlotAtIndex(pk, index);
+        writer ??= (save, pk, index) => save.SetBoxSlotAtIndex(pk, index, settings);
         int attempted = 0;
         try
         {
@@ -130,11 +137,36 @@ internal static class BoxBatchCore
                 if (!active.GetBoxSlotAtIndex(change.Index).Data.SequenceEqual(expected[attempted - 1]))
                     throw new InvalidOperationException($"Box slot {change.Index} read-back mismatch.");
             }
+            // Detect interference with earlier slots, not just the most recent write.
+            for (int i = 0; i < plan.Changes.Count; i++)
+                if (!active.GetBoxSlotAtIndex(plan.Changes[i].Index).Data.SequenceEqual(expected[i]))
+                    throw new InvalidOperationException($"Box slot {plan.Changes[i].Index} final read-back mismatch.");
             return BatchCommitStatus.Applied;
         }
         catch (Exception ex)
         {
             detail = ex.Message;
+            if (rollbackSnapshot is not null)
+            {
+                try
+                {
+                    active.CopyChangesFrom(rollbackSnapshot);
+                    // Serialize only clones: Write may update checksums or detached state.
+                    var actual = active.Clone().Write();
+                    var expectedSave = rollbackSnapshot.Clone().Write();
+                    if (actual.Span.SequenceEqual(expectedSave.Span) &&
+                        plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)))
+                    {
+                        active.State.Edited = originalEdited;
+                        return BatchCommitStatus.SaveRollbackVerified;
+                    }
+                    detail += "\nSave snapshot verification mismatch.";
+                }
+                catch (Exception rollback)
+                {
+                    detail += "\nSave snapshot rollback: " + rollback.Message;
+                }
+            }
             bool restored = true;
             for (int i = attempted - 1; i >= 0; i--)
             {

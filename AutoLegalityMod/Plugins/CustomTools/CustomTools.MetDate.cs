@@ -28,15 +28,16 @@ public partial class CustomTools
         // Ensure dateStart <= dateEnd (handled in dialog, but safe to be sure)
         if (dateStart > dateEnd) (dateStart, dateEnd) = (dateEnd, dateStart);
 
+        int slotsPerBox = sav.BoxSlotCount;
         var count = RunStagedCandidateBatch(sav, "随机遭遇日期", (source, _) =>
         {
             var day = dateStart.AddDays(Util.Rand.Next((dateEnd - dateStart).Days + 1));
             return GetMetDateCandidate(source, DateOnly.FromDateTime(day));
-        }, (index, _) => index / sav.BoxSlotCount >= startBox && index / sav.BoxSlotCount <= endBox);
+        }, (index, _) => index / slotsPerBox >= startBox && index / slotsPerBox <= endBox, EntityImportSettings.None);
         if (count is null)
             return;
         SaveFileEditor.ReloadSlots();
-        WinFormsUtil.Alert($"批量随机日期完成！\\n修改了 {count} 只宝可梦。");
+        WinFormsUtil.Alert($"批量随机日期完成！\n修改了 {count} 只宝可梦。");
     }
 
     internal static PKM? GetMetDateCandidate(PKM source, DateOnly date)
