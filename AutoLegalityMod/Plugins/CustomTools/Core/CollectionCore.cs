@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
+using PKHeX.Core;
+
+namespace AutoModPlugins;
+
+internal enum CollectionLegality { NotChecked, Valid, Invalid, BadChecksum }
+internal sealed record CollectionKey(ushort Species, byte Form, bool Shiny);
+internal sealed record CollectionTrainer(string OT, ushort TID16, ushort SID16, byte Gender, int Language);
+internal sealed record CollectionEntry(int Index, int Box, int Slot, CollectionKey Key,
+    CollectionTrainer Trainer, GameVersion Origin, bool IsEgg, bool Protected, CollectionLegality Legality,
+    string DataHash);
+internal sealed record CollectionDuplicateGroup(string Key, IReadOnlyList<int> Indices, int ProtectedCount);
+internal sealed record CollectionCoverage(int ExpectedCount, int PresentCount, IReadOnlyList<CollectionKey> Missing);
+internal sealed record CollectionIndex(string Game, int Capacity, IReadOnlyList<CollectionEntry> Entries)
+{
+    internal int Occupied => Entries.Count;
+    internal int Eggs => Entries.Count(z => z.IsEgg);
+    internal int Protected => Entries.Count(z => z.Protected);
+    internal int UniqueSpecies => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key.Species).Distinct().Count();
+    internal int UniqueForms => Entries.Where(CollectionCore.IsUsable).Select(z => (z.Key.Species, z.Key.Form)).Distinct().Count();
+    internal int UniqueVariants => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key).Distinct().Count();
+    internal int Valid => Entries.Count(z => z.Legality == CollectionLegality.Valid);
+    internal int Invalid => Entries.Count(z => z.Legality == CollectionLegality.Invalid);
+    internal int BadChecksum => Entries.Count(z => z.Legality == CollectionLegality.BadChecksum);
+}
+
+// Read-only inventory. No PKM or save references escape the scan. Grouping
+// by collection key is NOT proof of cloning; exact data hashes are separate.
+internal static class CollectionCore
+{
+    internal static bool IsUsable(CollectionEntry entry) =>
+        !entry.IsEgg && entry.Legality != CollectionLegality.BadChecksum;
+
+    internal static CollectionIndex Scan(SaveFile snapshot, bool checkLegality,
+        CancellationToken token, IProgress<int>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        token.ThrowIfCancellationRequested();
+        int capacity = checked(snapshot.BoxCount * snapshot.BoxSlotCount);
+        var entries = new List<CollectionEntry>();
+        for (int i = 0; i < capacity; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            if ((i & 15) == 0)
+                progress?.Report(i);
+            var pk = snapshot.GetBoxSlotAtIndex(i);
+            if (pk.Species == 0)
+                continue;
+            bool checksum = pk.ChecksumValid;
+            var legality = !checksum ? CollectionLegality.BadChecksum :
+                !checkLegality ? CollectionLegality.NotChecked :
+                new LegalityAnalysis(pk).Valid ? CollectionLegality.Valid : CollectionLegality.Invalid;
+            entries.Add(new(i, i / snapshot.BoxSlotCount + 1, i % snapshot.BoxSlotCount + 1,
+                new(pk.Species, pk.Form, pk.IsShiny),
+                new(pk.OriginalTrainerName, pk.TID16, pk.SID16, pk.OriginalTrainerGender, pk.Language),
+                pk.Version, pk.IsEgg, snapshot.IsBoxSlotOverwriteProtected(i), legality,
+                Convert.ToHexString(SHA256.HashData(pk.Data))));
+        }
+        token.ThrowIfCancellationRequested();
+        progress?.Report(capacity);
+        return new(snapshot.Version.ToString(), capacity, entries.AsReadOnly());
+    }
+
+    internal static IReadOnlyList<CollectionDuplicateGroup> ExactDuplicates(CollectionIndex index) =>
+        GroupDuplicates(index.Entries.Where(z => z.Legality != CollectionLegality.BadChecksum), z => z.DataHash);
+
+    internal static IReadOnlyList<CollectionDuplicateGroup> RepeatedVariants(CollectionIndex index) =>
+        GroupDuplicates(index.Entries.Where(IsUsable), z => $"{z.Key.Species}:{z.Key.Form}:{(z.Key.Shiny ? 1 : 0)}");
+
+    private static IReadOnlyList<CollectionDuplicateGroup> GroupDuplicates(
+        IEnumerable<CollectionEntry> entries, Func<CollectionEntry, string> key) =>
+        Array.AsReadOnly(entries.GroupBy(key, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1).OrderBy(g => g.Min(z => z.Index))
+            .Select(g => new CollectionDuplicateGroup(g.Key,
+                Array.AsReadOnly(g.Select(z => z.Index).OrderBy(z => z).ToArray()),
+                g.Count(z => z.Protected))).ToArray());
+
+    // Explicit caller-supplied target catalog, not the National Dex or a guess
+    // at format support. Unchecked entries never satisfy a legal-only target.
+    internal static CollectionCoverage Coverage(CollectionIndex index,
+        IEnumerable<CollectionKey> expected, bool legalOnly = true)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var target = expected.Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ThenBy(z => z.Shiny).ToArray();
+        if (target.Any(z => z.Species == 0))
+            throw new ArgumentException("Species zero is not a collection target.", nameof(expected));
+        var present = index.Entries.Where(z => IsUsable(z) && (!legalOnly || z.Legality == CollectionLegality.Valid))
+            .Select(z => z.Key).ToHashSet();
+        var missing = target.Where(z => !present.Contains(z)).ToArray();
+        return new(target.Length, target.Length - missing.Length, Array.AsReadOnly(missing));
+    }
+}
