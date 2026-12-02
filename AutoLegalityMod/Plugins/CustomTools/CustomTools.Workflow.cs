@@ -25,7 +25,7 @@ public partial class CustomTools
             return;
         }
         var steps = new List<BatchPreset>();
-        var templates = BatchPresetCore.BuiltIn.Concat(BatchOperationRegistry.All.Select(z =>
+        var templates = BatchPresetCore.BuiltIn.Concat(BatchOperationRegistry.All.Where(z => !z.RequiresExplicitPreset).Select(z =>
             BatchPresetCore.CreateDefault(z, DateOnly.FromDateTime(DateTime.Today))))
             .Where(z => BatchPresetCore.Validate(z).Supports(active)).ToArray();
         BatchWorkflow? selected = null;
