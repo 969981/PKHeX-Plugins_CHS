@@ -135,9 +135,9 @@ internal static class BatchOperationRegistry
                 (source, _, p) => AttributeEditCore.GetAbilityCandidate(source, p.AbilityIndex!.Value))
                 { ImportSettings = null, AttributeParameters = AttributeParameterKind.Ability,
                     FormatCapability = entity => entity is PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
-            new(HyperTraining, "一键合法极限训练", 7, false, BatchMutationPolicy.Unrestricted,
+            new(HyperTraining, "一键合法极限训练", 7, false, BatchMutationPolicy.HyperTrainingOnly,
                 (source, _, p) => AttributeEditCore.GetHyperTrainingCandidate(source, p.PreserveLowAttackSpeed!.Value))
-                { ImportSettings = null, AttributeParameters = AttributeParameterKind.HyperTraining,
+                { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.HyperTraining,
                     FormatCapability = entity => entity is IHyperTrain && entity.MaxIV == 31 },
             new(SmartStats, "智能努力值与性格", 3, false, BatchMutationPolicy.SmartStats,
                 (source, _, _) => StatEditCore.GetSmartStatCandidate(source))
