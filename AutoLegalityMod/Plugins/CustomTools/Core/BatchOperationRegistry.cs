@@ -5,7 +5,11 @@ using PKHeX.Core;
 
 namespace AutoModPlugins;
 
-internal sealed record BatchOperationParameters(DateOnly? StartDate = null, DateOnly? EndDate = null);
+internal enum AttributeParameterKind { None, Shiny, HistoricalNature, Ability, HyperTraining }
+
+internal sealed record BatchOperationParameters(DateOnly? StartDate = null, DateOnly? EndDate = null,
+    bool? Shiny = null, Nature? Nature = null, int? AbilityIndex = null,
+    bool? PreserveLowAttackSpeed = null, AttributeSearchMode? SearchMode = null);
 
 internal sealed record BatchOperationDefinition(
     string Id, string DisplayName, int MinimumFormat, bool RequiresDateRange,
@@ -13,6 +17,7 @@ internal sealed record BatchOperationDefinition(
 {
     internal EntityImportSettings? ImportSettings { get; init; } = EntityImportSettings.None;
     internal Func<PKM, bool>? FormatCapability { get; init; }
+    internal AttributeParameterKind AttributeParameters { get; init; }
     internal bool HasStrictFieldProtection => MutationPolicy != BatchMutationPolicy.Unrestricted;
 
     internal bool Supports(SaveFile save) => SupportsEntity(EntityBlank.GetBlank(save));
@@ -32,6 +37,18 @@ internal sealed record BatchOperationDefinition(
         }
         else if (parameters.StartDate is not null || parameters.EndDate is not null)
             throw new ArgumentException("This operation does not accept date parameters.", nameof(parameters));
+        var kind = AttributeParameters;
+        bool valid =
+            (kind == AttributeParameterKind.Shiny ? parameters.Shiny.HasValue : parameters.Shiny is null) &&
+            (kind == AttributeParameterKind.HistoricalNature ? parameters.Nature is { } nature && (uint)nature < 25 : parameters.Nature is null) &&
+            (kind == AttributeParameterKind.Ability ? parameters.AbilityIndex is >= 0 and <= 2 : parameters.AbilityIndex is null) &&
+            (kind == AttributeParameterKind.HyperTraining ? parameters.PreserveLowAttackSpeed.HasValue : parameters.PreserveLowAttackSpeed is null) &&
+            (kind is AttributeParameterKind.Shiny or AttributeParameterKind.HistoricalNature
+                ? parameters.SearchMode is null || Enum.IsDefined(parameters.SearchMode.Value)
+                : parameters.SearchMode is null);
+        if (!valid || (kind == AttributeParameterKind.Shiny && parameters.Shiny == false &&
+            parameters.SearchMode == AttributeSearchMode.FullShinyDomain))
+            throw new ArgumentException("Missing, invalid or unrelated attribute parameters.", nameof(parameters));
         return (source, context) => !SupportsEntity(source) ? null : Compute(source, context, parameters);
     }
 
@@ -51,6 +68,10 @@ internal static class BatchOperationRegistry
     internal const string MinimumLevel = "level.minimum-legal";
     internal const string TrainerTrash = "trainer.trash-clean";
     internal const string NativeTracker = "tracker.clear-native";
+    internal const string Shiny = "attribute.shiny";
+    internal const string HistoricalNature = "attribute.nature-historical";
+    internal const string Ability = "attribute.ability";
+    internal const string HyperTraining = "attribute.hyper-training";
 
     private static readonly IReadOnlyList<BatchOperationDefinition> definitions = Array.AsReadOnly(
         new BatchOperationDefinition[]
@@ -66,6 +87,23 @@ internal static class BatchOperationRegistry
             new(NativeTracker, "清除原生追踪码", 8, false, BatchMutationPolicy.TrackerOnly,
                 (source, context, _) => TrainerEditCore.GetTrackerCandidate(source, context, true))
                 { FormatCapability = entity => entity is IHomeTrack },
+            new(Shiny, "批量闪光状态", 3, false, BatchMutationPolicy.Unrestricted,
+                (source, _, p) => AttributeEditCore.GetShinyCandidate(source, p.Shiny!.Value, p.SearchMode ?? AttributeSearchMode.Exact))
+                { ImportSettings = null, AttributeParameters = AttributeParameterKind.Shiny,
+                    FormatCapability = entity => entity is PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
+            new(HistoricalNature, "历史性格", 3, false, BatchMutationPolicy.Unrestricted,
+                (source, _, p) => AttributeEditCore.GetHistoricalAttributeCandidate(source, source.IsShiny,
+                    p.Nature!.Value, source.Gender, p.SearchMode ?? AttributeSearchMode.Exact))
+                { ImportSettings = null, AttributeParameters = AttributeParameterKind.HistoricalNature,
+                    FormatCapability = entity => entity is PK3 or PK4 or PK5 },
+            new(Ability, "批量设置特性", 5, false, BatchMutationPolicy.Unrestricted,
+                (source, _, p) => AttributeEditCore.GetAbilityCandidate(source, p.AbilityIndex!.Value))
+                { ImportSettings = null, AttributeParameters = AttributeParameterKind.Ability,
+                    FormatCapability = entity => entity is PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
+            new(HyperTraining, "一键合法极限训练", 7, false, BatchMutationPolicy.Unrestricted,
+                (source, _, p) => AttributeEditCore.GetHyperTrainingCandidate(source, p.PreserveLowAttackSpeed!.Value))
+                { ImportSettings = null, AttributeParameters = AttributeParameterKind.HyperTraining,
+                    FormatCapability = entity => entity is IHyperTrain && entity.MaxIV == 31 },
             new(RandomMetDate, "随机遭遇日期", 4, true, BatchMutationPolicy.MetDatesOnly,
                 (source, _, parameters) =>
                 {
