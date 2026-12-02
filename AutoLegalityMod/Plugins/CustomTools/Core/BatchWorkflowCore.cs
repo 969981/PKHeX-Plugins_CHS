@@ -16,6 +16,24 @@ internal static class BatchWorkflowCore
     internal const string OperationId = "workflow.composite";
     internal const int MaxSteps = 16;
 
+    // Conservative built-in: no identity, tracker, shiny or explicit IV changes.
+    // SmartStats may still set 0 Speed for its existing Trick Room policy.
+    internal static BatchWorkflow CreateRecommendedBuild(SaveFile save)
+    {
+        var scope = new BatchPresetScope(SkipEggs: true, Legality: BatchLegalityFilter.Valid);
+        BatchPreset[] candidates =
+        [
+            new(1, "智能努力值与性格", BatchOperationRegistry.SmartStats, new(), scope),
+            new(1, "推荐招式", BatchOperationRegistry.RecommendedMoves, new(), scope),
+            new(1, "重学技能", BatchOperationRegistry.RelearnMoves, new(), scope),
+            new(1, "合法极限训练", BatchOperationRegistry.HyperTraining, new(PreserveLowAttackSpeed: true), scope),
+        ];
+        var workflow = new BatchWorkflow("合法非蛋推荐构筑", Array.AsReadOnly(candidates
+            .Where(z => BatchOperationRegistry.Get(z.OperationId).Supports(save)).ToArray()));
+        Validate(workflow, save);
+        return workflow;
+    }
+
     internal static void ValidateConfiguration(BatchWorkflow workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
