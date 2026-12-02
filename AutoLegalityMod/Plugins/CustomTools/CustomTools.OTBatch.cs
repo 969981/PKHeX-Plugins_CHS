@@ -112,7 +112,11 @@ public partial class CustomTools
         if (scope is null || !ReferenceEquals(SaveFileEditor.SAV, active))
             return null;
         return ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
-            PrepareOTBatch(snapshot, target, allowClosestIV, token, progress, scope.Includes));
+            snapshot.Generation < 3
+                ? PrepareOTBatch(snapshot, target, allowClosestIV, token, progress, scope.Includes)
+                : FromCorePlan(BatchOperationRegistry.Get(BatchOperationRegistry.TrainerReplace).Prepare(snapshot,
+                    new(Trainer: new(target.OT, target.TID16, target.SID16, (byte)target.Gender, target.Language),
+                        AllowClosestIV: allowClosestIV), token, progress, scope.Includes)));
     }
 
     private int? RunRegisteredBatch(SaveFile active, string operationId, BatchOperationParameters parameters,
