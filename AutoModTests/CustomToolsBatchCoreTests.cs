@@ -1589,4 +1589,79 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(BatchMutationPolicy.ModernShinyOnly, plan.MutationPolicy);
         Assert.Equal(EntityImportSettings.None, plan.ImportSettings);
     }
+
+    [Fact]
+    public void CollectionScanSeparatesExactDuplicatesFromRepeatedVariants()
+    {
+        var save = MakeSave();
+        var source = save.GetBoxSlotAtIndex(0);
+        var variant = Change(source.Clone());
+        save.SetBoxSlotAtIndex(variant, 1, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(source.Clone(), 2, EntityImportSettings.None);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var index = CollectionCore.Scan(save, false, CancellationToken.None);
+        Assert.Equal(3, index.Occupied);
+        Assert.Equal(save.BoxCount * save.BoxSlotCount, index.Capacity);
+        Assert.Equal(1, index.UniqueVariants);
+        Assert.Equal(1, index.UniqueSpecies);
+        Assert.Equal(1, index.UniqueForms);
+        Assert.All(index.Entries, z => Assert.Equal(CollectionLegality.NotChecked, z.Legality));
+        Assert.Equal(new[] { 0, 2 }, Assert.Single(CollectionCore.ExactDuplicates(index)).Indices.ToArray());
+        Assert.Equal(new[] { 0, 1, 2 }, Assert.Single(CollectionCore.RepeatedVariants(index)).Indices.ToArray());
+        Assert.Equal(1, index.Entries[0].Box);
+        Assert.Equal(1, index.Entries[0].Slot);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        Assert.Throws<OperationCanceledException>(() => CollectionCore.Scan(save, false, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void CollectionCoverageSeparatesFormsShinyAndLegalOnly()
+    {
+        var ordinary = new CollectionKey(25, 0, false);
+        var shiny = ordinary with { Shiny = true };
+        var form = ordinary with { Form = 1 };
+        var trainer = new CollectionTrainer("ALM", 1, 2, 0, 2);
+        var index = new CollectionIndex("SL", 30, Array.AsReadOnly(new CollectionEntry[]
+        {
+            new(0, 1, 1, ordinary, trainer, GameVersion.SL, false, false, CollectionLegality.Valid, "A"),
+            new(1, 1, 2, shiny, trainer, GameVersion.SL, true, false, CollectionLegality.Valid, "B"),
+            new(2, 1, 3, form, trainer, GameVersion.SL, false, true, CollectionLegality.NotChecked, "C"),
+            new(3, 1, 4, shiny, trainer, GameVersion.SL, false, false, CollectionLegality.BadChecksum, "D"),
+        }));
+        var target = new[] { ordinary, ordinary, shiny, form };
+        var legal = CollectionCore.Coverage(index, target);
+        Assert.Equal(3, legal.ExpectedCount);
+        Assert.Equal(1, legal.PresentCount);
+        Assert.Equal(2, legal.Missing.Count);
+        var uncheckedCoverage = CollectionCore.Coverage(index, target, false);
+        Assert.Equal(2, uncheckedCoverage.PresentCount);
+        Assert.Equal(shiny, Assert.Single(uncheckedCoverage.Missing));
+        Assert.Equal(1, index.Eggs);
+        Assert.Equal(1, index.Protected);
+        Assert.Equal(1, index.BadChecksum);
+        Assert.Equal(2, index.UniqueForms);
+        Assert.Throws<ArgumentException>(() => CollectionCore.Coverage(index, [new(0, 0, false)]));
+    }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.PLA)]
+    [InlineData(GameVersion.SL)]
+    [InlineData(GameVersion.ZA)]
+    public void CollectionIndexDoesNotAlterCrossGenerationSave(GameVersion version)
+    {
+        var save = MakeHistorySave(version);
+        FillHistorySlots(save, 3);
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        bool edited = save.State.Edited;
+        var result = CollectionCore.Scan(save, false, CancellationToken.None);
+        Assert.Equal(3, result.Occupied);
+        Assert.Equal(1, result.UniqueSpecies);
+        Assert.Equal(edited, save.State.Edited);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+    }
 }
