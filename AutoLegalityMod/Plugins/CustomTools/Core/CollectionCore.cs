@@ -17,15 +17,17 @@ internal sealed record CollectionDuplicateGroup(string Key, IReadOnlyList<int> I
 internal sealed record CollectionCoverage(int ExpectedCount, int PresentCount, IReadOnlyList<CollectionKey> Missing);
 internal sealed record CollectionIndex(string Game, int Capacity, IReadOnlyList<CollectionEntry> Entries)
 {
-    internal int Occupied => Entries.Count;
-    internal int Eggs => Entries.Count(z => z.IsEgg);
-    internal int Protected => Entries.Count(z => z.Protected);
-    internal int UniqueSpecies => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key.Species).Distinct().Count();
-    internal int UniqueForms => Entries.Where(CollectionCore.IsUsable).Select(z => (z.Key.Species, z.Key.Form)).Distinct().Count();
-    internal int UniqueVariants => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key).Distinct().Count();
-    internal int Valid => Entries.Count(z => z.Legality == CollectionLegality.Valid);
-    internal int Invalid => Entries.Count(z => z.Legality == CollectionLegality.Invalid);
-    internal int BadChecksum => Entries.Count(z => z.Legality == CollectionLegality.BadChecksum);
+    public int Occupied => Entries.Count;
+    public int Eggs => Entries.Count(z => z.IsEgg);
+    public int Protected => Entries.Count(z => z.Protected);
+    public int UniqueSpecies => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key.Species).Distinct().Count();
+    public int UniqueForms => Entries.Where(CollectionCore.IsUsable).Select(z => (z.Key.Species, z.Key.Form)).Distinct().Count();
+    public int UniqueVariants => Entries.Where(CollectionCore.IsUsable).Select(z => z.Key).Distinct().Count();
+    public int Valid => Entries.Count(z => z.Legality == CollectionLegality.Valid);
+    public int Invalid => Entries.Count(z => z.Legality == CollectionLegality.Invalid);
+    public int BadChecksum => Entries.Count(z => z.Legality == CollectionLegality.BadChecksum);
+    public int NotChecked => Entries.Count(z => z.Legality == CollectionLegality.NotChecked);
+    public int Empty => Capacity - Occupied;
 }
 
 // Read-only inventory. No PKM or save references escape the scan. Grouping
