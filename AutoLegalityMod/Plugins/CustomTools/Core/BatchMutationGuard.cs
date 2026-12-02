@@ -4,7 +4,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves }
+internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly }
 
 internal static class BatchMutationGuard
 {
@@ -31,6 +31,14 @@ internal static class BatchMutationGuard
                         return false;
                     expected.EggMetDate = met;
                 }
+                break;
+            case BatchMutationPolicy.TrainerTrashOnly:
+                TrainerEditCore.ClearOTTrash(expected, original.OriginalTrainerName);
+                if (expected is IHandlerUpdate)
+                    TrainerEditCore.ClearHTTrash(expected, original.HandlingTrainerName);
+                if (expected.OriginalTrainerName != original.OriginalTrainerName ||
+                    expected.HandlingTrainerName != original.HandlingTrainerName)
+                    return false;
                 break;
             case BatchMutationPolicy.TrackerOnly:
                 if (expected is not IHomeTrack tracker || candidate is not IHomeTrack target || target.Tracker != 0)
