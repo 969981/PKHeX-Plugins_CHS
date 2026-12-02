@@ -36,9 +36,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? cleared = RunStagedCandidateBatch(sav, "清除原生追踪码",
-            (source, context) => GetTrackerCandidate(source, context, true),
-            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.TrackerOnly);
+        int? cleared = RunRegisteredBatch(sav, BatchOperationRegistry.NativeTracker, new());
         if (cleared is null)
             return;
         SaveFileEditor.ReloadSlots();
@@ -84,16 +82,5 @@ public partial class CustomTools
     }
 
     internal static PKM? GetTrackerCandidate(PKM source, SaveFile sav, bool nativeOnly)
-    {
-        if (source is not IHomeTrack original || !original.HasTracker)
-            return null;
-        if (nativeOnly && !CanClearHomeTracker(source, sav))
-            return null;
-        var candidate = source.Clone();
-        if (candidate is not IHomeTrack tracker)
-            return null;
-        tracker.Tracker = 0;
-        candidate.RefreshChecksum();
-        return !nativeOnly || new LegalityAnalysis(candidate).Valid ? candidate : null;
-    }
+        => TrainerEditCore.GetTrackerCandidate(source, sav, nativeOnly);
 }
