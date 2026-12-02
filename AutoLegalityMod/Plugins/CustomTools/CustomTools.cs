@@ -200,6 +200,7 @@ public partial class CustomTools : AutoModPlugin
         clearAllTrackerMenu.Name = "Menu_ClearAllTrackerBoxes";
         cleanupMenu.DropDownItems.Add(clearAllTrackerMenu);
 
+        AddBatchPresetMenu(parentMenu);
         AddBatchHistoryMenu(parentMenu);
 
         // Keep the report dialog as a direct Custom Tools action; it is not a batch mutation.
