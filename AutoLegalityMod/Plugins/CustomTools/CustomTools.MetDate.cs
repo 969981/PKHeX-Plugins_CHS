@@ -29,11 +29,9 @@ public partial class CustomTools
         if (dateStart > dateEnd) (dateStart, dateEnd) = (dateEnd, dateStart);
 
         int slotsPerBox = sav.BoxSlotCount;
-        var count = RunStagedCandidateBatch(sav, "随机遭遇日期", (source, _) =>
-        {
-            var day = dateStart.AddDays(Util.Rand.Next((dateEnd - dateStart).Days + 1));
-            return GetMetDateCandidate(source, DateOnly.FromDateTime(day));
-        }, (index, _) => index / slotsPerBox >= startBox && index / slotsPerBox <= endBox, EntityImportSettings.None, BatchMutationPolicy.MetDatesOnly);
+        var count = RunRegisteredBatch(sav, BatchOperationRegistry.RandomMetDate,
+            new(DateOnly.FromDateTime(dateStart), DateOnly.FromDateTime(dateEnd)),
+            (index, _) => index / slotsPerBox >= startBox && index / slotsPerBox <= endBox);
         if (count is null)
             return;
         SaveFileEditor.ReloadSlots();
