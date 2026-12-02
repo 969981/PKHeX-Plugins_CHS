@@ -15,6 +15,7 @@ public partial class CustomTools
         int TotalCount, int UnchangedCount, int ProtectedCount, int IVAdjustedCount,
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
+        public string? OperationId { get; init; }
         public EntityImportSettings? ImportSettings { get; init; }
         public BatchMutationPolicy MutationPolicy { get; init; }
         public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
@@ -42,13 +43,13 @@ public partial class CustomTools
         => new(plan.Snapshot, plan.Changes.Select(z => new OTSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     private static BatchPlan ToCorePlan(OTBatchPlan plan)
         => new(plan.Snapshot, plan.Changes.Select(z => new BatchSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
@@ -109,6 +110,32 @@ public partial class CustomTools
             return null;
         return ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
             PrepareOTBatch(snapshot, target, allowClosestIV, token, progress, scope.Includes));
+    }
+
+    private int? RunRegisteredBatch(SaveFile active, string operationId, BatchOperationParameters parameters,
+        Func<int, PKM, bool>? include = null)
+    {
+        var definition = BatchOperationRegistry.Get(operationId);
+        try { _ = definition.Bind(active, parameters); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            WinFormsUtil.Alert("批处理参数或格式不支持：" + ex.Message);
+            return null;
+        }
+        if (include is null)
+        {
+            var scope = SelectBatchScope(active, definition.DisplayName);
+            if (scope is null)
+                return null;
+            include = scope.Includes;
+        }
+        if (!ReferenceEquals(SaveFileEditor.SAV, active))
+            return null;
+        var plan = ShowCandidateBatchProgress(active, definition.DisplayName, (snapshot, token, progress) =>
+            FromCorePlan(definition.Prepare(snapshot, parameters, token, progress, include)));
+        if (plan is null || !ConfirmAndCommitCandidateBatch(active, plan, definition.DisplayName))
+            return null;
+        return plan.Changes.Count;
     }
 
     private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
