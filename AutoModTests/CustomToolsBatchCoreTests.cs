@@ -1145,7 +1145,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Empty(plan.Changes);
         Assert.Equal(BatchOperationRegistry.Shiny, plan.OperationId);
         Assert.Equal(parameters, plan.OperationParameters);
-        Assert.Null(plan.ImportSettings);
+        Assert.Equal(EntityImportSettings.None, plan.ImportSettings);
+        Assert.Equal(BatchMutationPolicy.ModernShinyOnly, plan.MutationPolicy);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
         Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
     }
