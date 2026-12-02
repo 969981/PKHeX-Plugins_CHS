@@ -38,7 +38,7 @@ public partial class CustomTools
         var info = new Label
         {
             Dock = DockStyle.Top, Height = 60,
-            Text = "按列表顺序在独立快照中执行。过滤条件以每一步开始时的数据为准。\n无候选可跳过，任何写入失败或最终合法性验证失败将中止整个工作流。"
+            Text = "按列表顺序在独立快照中执行。过滤条件以每一步开始时的数据为准。\n无候选可跳过；组合流程不自动更新图鉴、统计记录或导入适配。任何写入失败或最终合法性验证失败将中止。"
         };
         var selector = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
         selector.Items.AddRange(templates.Select(z => (object)z.Name).ToArray());
