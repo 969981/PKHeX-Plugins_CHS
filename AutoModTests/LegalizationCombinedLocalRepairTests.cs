@@ -313,6 +313,82 @@ public sealed class LegalizationCombinedLocalRepairTests
         Assert.True(confirmed > 0, "No real-card positive diagnostic fixture was verified.");
     }
 
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.Pt)]
+    public void ClassicMethod1EvidenceMatchesIndependentSyntheticVector(GameVersion game)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.Version = game;
+        // Independent constant vector: seed 12345678 -> 0B71C18B,
+        // 84EA22A2, D98A7B6D, F4E023DC. Native Method1 low/high/IV/IV.
+        pk.PID = 0x84EA0B71;
+        uint packed = 0x598A | (0x74E0u << 15);
+        var values = Enumerable.Range(0, 6).Select(i => (int)((packed >> (i * 5)) & 31)).ToArray();
+        pk.SetIVs(values);
+        pk.RefreshChecksum();
+        Assert.Equal(packed, pk.GetIVs());
+        Assert.Equal(pk.PID, pk.EncryptionConstant);
+        var before = RepairSnapshot.Capture(pk);
+        var report = ClassicRngEvidence.Inspect(pk);
+        Assert.True(report.Eligible);
+        Assert.True(report.Method1Compatible);
+        Assert.Contains(0x12345678u, report.Method1OriginSeeds);
+        Assert.True(MethodFinder.GetLCRNGMethod1Match(pk, out _));
+        Assert.InRange(report.PidSeedCount, 1, LCRNG.MaxCountSeedsPID);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(pk)).Buffers);
+
+        // Perturb one IV, not PID; independent Core boolean is the oracle.
+        pk.IV_HP ^= 1;
+        pk.RefreshChecksum();
+        before = RepairSnapshot.Capture(pk);
+        report = ClassicRngEvidence.Inspect(pk);
+        Assert.Equal(MethodFinder.GetLCRNGMethod1Match(pk, out _), report.Method1Compatible);
+        Assert.DoesNotContain(0x12345678u, report.Method1OriginSeeds);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(pk)).Buffers);
+    }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.Pt)]
+    public void ClassicRngEvidenceOnPinnedNativeControl(GameVersion game)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var pk = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        pk.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(pk).Valid);
+        var before = RepairSnapshot.Capture(pk);
+        var report = ClassicRngEvidence.Inspect(pk);
+        // Some fixed corpus specimens are hatched or otherwise excluded.
+        if (report.Eligible)
+        {
+            Assert.True(report.InputLegal);
+            Assert.Equal(MethodFinder.GetLCRNGMethod1Match(pk, out _), report.Method1Compatible);
+            Assert.Equal(MethodFinder.Analyze(pk).Type, report.ObservedMethod);
+        }
+        else
+            Assert.True(pk.IsEgg || pk.WasEgg || pk.Context != pk.Version.Context);
+        Assert.Empty(before.Diff(RepairSnapshot.Capture(pk)).Buffers);
+        System.Console.WriteLine($"CLASSIC_RNG_EVIDENCE {game} status={report.Status} legal={report.InputLegal} observed={report.ObservedMethod} pidSeeds={report.PidSeedCount} method1={report.Method1OriginSeeds.Length}");
+    }
+
+    [Fact]
+    public void ClassicRngEvidenceRejectsModernEntitiesAndCancelledCalls()
+    {
+        Assert.False(ClassicRngEvidence.Inspect(new PK9 { Species = (ushort)Species.Pikachu }).Eligible);
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        Assert.Throws<System.OperationCanceledException>(() => ClassicRngEvidence.Inspect(new PK3(), cts.Token));
+    }
+
     [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {
