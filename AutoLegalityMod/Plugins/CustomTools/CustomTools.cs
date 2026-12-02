@@ -169,8 +169,8 @@ public partial class CustomTools : AutoModPlugin
             {
                 var mode = SelectHistoricalAttributeMode(true);
                 if (mode is not null)
-                    RunAttributeBatch($"历史性格 {targetNature}", source =>
-                        GetHistoricalAttributeCandidate(source, source.IsShiny, targetNature, source.Gender, mode.Value));
+                    RunRegisteredAttributeBatch(BatchOperationRegistry.HistoricalNature,
+                        new(Nature: targetNature, SearchMode: (AttributeSearchMode)mode.Value), $"历史性格 {targetNature}");
             };
             historicalNatureMenu.DropDownItems.Add(natureItem);
         }
@@ -182,7 +182,8 @@ public partial class CustomTools : AutoModPlugin
             int index = i;
             string label = index == 2 ? "Hidden Ability" : $"Ability {index + 1}";
             var item = new ToolStripMenuItem(label) { Name = $"Menu_SetAbilitySlot{index}" };
-            item.Click += (_, _) => RunAttributeBatch($"批量设置{label}", source => GetAbilityCandidate(source, index));
+            item.Click += (_, _) => RunRegisteredAttributeBatch(BatchOperationRegistry.Ability,
+                new(AbilityIndex: index), $"批量设置{label}");
             abilityMenu.DropDownItems.Add(item);
         }
         attributesMenu.DropDownItems.Add(abilityMenu);
