@@ -341,35 +341,12 @@ public partial class CustomTools
     /// </summary>
     internal static void ClearHTTrash(PKM pk, string htName)
     {
-        var t = pk.GetType();
-        var propTrash = t.GetProperty("HandlerTrash") ?? t.GetProperty("HT_Trash");
-
-        if (propTrash == null || !propTrash.CanWrite)
+        var trash = pk.HandlingTrainerTrash;
+        if (trash.IsEmpty)
             return;
-
-        var trash = propTrash.GetValue(pk) as byte[];
-        if (trash == null)
-            return;
-
-        Array.Clear(trash, 0, trash.Length);
-
-        int maxLength = trash.Length / 2;
-        int actualLength = Math.Min(htName.Length, maxLength);
-
-        for (int i = 0; i < actualLength; i++)
-        {
-            char value = htName[i];
-            trash[i * 2] = (byte)value;
-            trash[(i * 2) + 1] = (byte)(value >> 8);
-        }
-
-        if (actualLength < maxLength)
-        {
-            trash[actualLength * 2] = 0x00;
-            trash[(actualLength * 2) + 1] = 0x00;
-        }
-
-        propTrash.SetValue(pk, trash);
+        trash.Clear();
+        // Delegate encoding and terminators to the concrete PKM format.
+        pk.HandlingTrainerName = htName;
     }
 
     // ===================================================================

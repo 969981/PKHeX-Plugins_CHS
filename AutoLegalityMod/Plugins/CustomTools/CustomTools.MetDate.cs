@@ -28,49 +28,31 @@ public partial class CustomTools
         // Ensure dateStart <= dateEnd (handled in dialog, but safe to be sure)
         if (dateStart > dateEnd) (dateStart, dateEnd) = (dateEnd, dateStart);
 
-        int range = (dateEnd - dateStart).Days;
-        int count = 0;
-
-        for (int i = startBox; i <= endBox; i++)
+        var count = RunStagedCandidateBatch(sav, "随机遭遇日期", (source, _) =>
         {
-            var data = sav.GetBoxData(i);
-            bool modified = false;
-            for (int j = 0; j < data.Length; j++)
-            {
-                var pk = data[j];
-                if (pk.Species == 0 || !pk.ChecksumValid)
-                    continue;
+            var day = dateStart.AddDays(Util.Rand.Next((dateEnd - dateStart).Days + 1));
+            return GetMetDateCandidate(source, DateOnly.FromDateTime(day));
+        }, (index, _) => index / sav.BoxSlotCount >= startBox && index / sav.BoxSlotCount <= endBox);
+        if (count is null)
+            return;
+        SaveFileEditor.ReloadSlots();
+        WinFormsUtil.Alert($"批量随机日期完成！\\n修改了 {count} 只宝可梦。");
+    }
 
-                // Gen 3 and below do not have Met Date
-                if (pk.Format < 4)
-                    continue;
-
-                // Randomize date
-                var randDays = Util.Rand.Next(range + 1);
-                var newDate = dateStart.AddDays(randDays);
-                var newDateOnly = DateOnly.FromDateTime(newDate);
-
-                pk.MetDate = newDateOnly;
-                // Also update Egg Met Date if present
-                if (pk.EggLocation != 0 && pk.EggMetDate > pk.MetDate)
-                    pk.EggMetDate = pk.MetDate;
-
-                pk.Heal(); // Refresh checksum
-                count++;
-                modified = true;
-            }
-            if (modified)
-                sav.SetBoxData(data, i);
-        }
-
-        if (count > 0)
-        {
-            SaveFileEditor.ReloadSlots();
-            WinFormsUtil.Alert($"批量随机日期完成！\n处理了 {count} 只宝可梦。");
-        }
-        else
-        {
-            WinFormsUtil.Alert("没有宝可梦被处理。");
-        }
+    internal static PKM? GetMetDateCandidate(PKM source, DateOnly date)
+    {
+        if (source.Format < 4 || source.MetDate == date)
+            return null;
+        var candidate = source.Clone();
+        candidate.MetDate = date;
+        if (candidate.EggLocation != 0 && candidate.EggMetDate > candidate.MetDate)
+            candidate.EggMetDate = candidate.MetDate;
+        candidate.RefreshChecksum();
+        var before = new LegalityAnalysis(source);
+        var after = new LegalityAnalysis(candidate);
+        // Do not introduce new illegality or change the matched encounter.
+        if (!before.Valid || !after.Valid || !Equals(before.EncounterOriginal, after.EncounterOriginal))
+            return null;
+        return candidate;
     }
 }

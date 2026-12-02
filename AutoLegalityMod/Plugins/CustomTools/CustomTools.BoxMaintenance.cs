@@ -43,40 +43,29 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int changed = SetMinimumLegalLevelForBoxes(sav);
+        int? changed = RunStagedCandidateBatch(sav, "最低合法等级", (source, _) => GetMinimumLevelCandidate(source));
+        if (changed is null)
+            return;
         SaveFileEditor.ReloadSlots();
         WinFormsUtil.Alert($"最低合法等级设置完成！\n成功调整 {changed} 只宝可梦。\n无法安全调整的宝可梦已跳过。");
     }
 
     internal static int SetMinimumLegalLevelForBoxes(SaveFile sav)
     {
-        int changed = 0;
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            var data = sav.GetBoxData(box);
-            bool modified = false;
-            for (int slot = 0; slot < data.Length; slot++)
-            {
-                var source = data[slot];
-                if (source.Species == 0)
-                    continue;
+        var plan = PrepareCandidateBatch(sav.Clone(), (source, _) => GetMinimumLevelCandidate(source),
+            System.Threading.CancellationToken.None);
+        return TryCommitOTBatch(sav, plan) ? plan.Changes.Count : 0;
+    }
 
-                var candidate = source.Clone();
-                var isLegal = new LegalityAnalysis(candidate).Valid;
-                if (!EncounterSuggestion.IterateMinimumCurrentLevel(candidate, isLegal) ||
-                    !new LegalityAnalysis(candidate).Valid ||
-                    candidate.CurrentLevel == source.CurrentLevel)
-                    continue;
-
-                data[slot] = candidate;
-                changed++;
-                modified = true;
-            }
-
-            if (modified)
-                sav.SetBoxData(data, box);
-        }
-
-        return changed;
+    internal static PKM? GetMinimumLevelCandidate(PKM source)
+    {
+        var candidate = source.Clone();
+        var isLegal = new LegalityAnalysis(candidate).Valid;
+        if (!EncounterSuggestion.IterateMinimumCurrentLevel(candidate, isLegal) ||
+            !new LegalityAnalysis(candidate).Valid ||
+            candidate.CurrentLevel == source.CurrentLevel)
+            return null;
+        candidate.RefreshChecksum();
+        return candidate;
     }
 }

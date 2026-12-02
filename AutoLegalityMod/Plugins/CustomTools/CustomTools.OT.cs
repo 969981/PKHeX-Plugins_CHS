@@ -156,7 +156,7 @@ public partial class CustomTools
         return (successCount, totalCount, unchangedCount, protectedCount);
     }
 
-    private static bool HasSameIVs(PKM a, PKM b) =>
+    internal static bool HasSameIVs(PKM a, PKM b) =>
         a.IV_HP == b.IV_HP && a.IV_ATK == b.IV_ATK && a.IV_DEF == b.IV_DEF &&
         a.IV_SPA == b.IV_SPA && a.IV_SPD == b.IV_SPD && a.IV_SPE == b.IV_SPE;
 
