@@ -99,6 +99,32 @@ internal static class TrainerEditCore
     }
 
 
+    internal static PKM? GetTrainerTrashCandidate(PKM source)
+    {
+        var clone = source.Clone();
+        ClearOTTrash(clone, clone.OriginalTrainerName);
+        if (clone is IHandlerUpdate)
+            ClearHTTrash(clone, clone.HandlingTrainerName);
+        clone.RefreshChecksum();
+        if (new LegalityAnalysis(source).Valid && !new LegalityAnalysis(clone).Valid)
+            return null;
+        return clone;
+    }
+
+    internal static PKM? GetTrackerCandidate(PKM source, SaveFile save, bool nativeOnly)
+    {
+        if (source is not IHomeTrack original || !original.HasTracker)
+            return null;
+        if (nativeOnly && !CanClearHomeTracker(source, save))
+            return null;
+        var candidate = source.Clone();
+        if (candidate is not IHomeTrack tracker)
+            return null;
+        tracker.Tracker = 0;
+        candidate.RefreshChecksum();
+        return !nativeOnly || new LegalityAnalysis(candidate).Valid ? candidate : null;
+    }
+
     internal static bool CanClearHomeTracker(PKM pk, SaveFile sav)
     {
         if (!PKHeXCompatibilityCore.IsSameVersionPair(pk.Version, sav.Version))
