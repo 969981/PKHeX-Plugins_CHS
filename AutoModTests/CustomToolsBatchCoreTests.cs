@@ -989,10 +989,55 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var save = MakeSave();
         var history = new UndoRedoCore(save);
         Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
-        save.Money = 12345;
+        // Blank SV fixtures do not initialize the scalar Money block type.
+        // OT is an initialized non-box block, also used by the snapshot matrix.
+        save.OT = "ALMUT";
+        Assert.Equal("ALMUT", save.OT);
         var external = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
         Assert.Equal(HistoryStatus.Conflict, history.Undo(save).Status);
         Assert.True(SnapshotStateCore.Matches(save, external));
-        Assert.Equal(12345u, save.Money);
+        Assert.Equal("ALMUT", save.OT);
+    }
+
+    [Fact]
+    public void RegistryHasStableUniqueIdsAndExplicitPolicies()
+    {
+        var definitions = BatchOperationRegistry.All;
+        Assert.Equal(3, definitions.Count);
+        Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
+        Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
+        Assert.Equal(BatchMutationPolicy.MetDatesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RandomMetDate).MutationPolicy);
+        Assert.Throws<System.Collections.Generic.KeyNotFoundException>(() => BatchOperationRegistry.Get("unknown"));
+    }
+
+    [Fact]
+    public void RegistryRejectsInvalidParametersAndUnsupportedFormats()
+    {
+        var save = MakeSave();
+        var date = BatchOperationRegistry.Get(BatchOperationRegistry.RandomMetDate);
+        var moves = BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves);
+        Assert.True(date.Supports(save));
+        Assert.False(date.Supports(new SAV3E()));
+        Assert.False(moves.Supports(new SAV3E()));
+        Assert.Throws<NotSupportedException>(() => date.Bind(new SAV3E(), new()));
+        Assert.Throws<ArgumentException>(() => date.Bind(save, new()));
+        Assert.Throws<ArgumentException>(() => date.Bind(save, new(new DateOnly(2026, 1, 2), new DateOnly(2026, 1, 1))));
+        Assert.Throws<ArgumentException>(() => date.Bind(save, new(new DateOnly(1999, 1, 1), new DateOnly(2026, 1, 1))));
+        Assert.Throws<ArgumentException>(() => moves.Bind(save, new(new DateOnly(2026, 1, 1))));
+    }
+
+    [Fact]
+    public void RegistryPrepareRetainsScopePolicyAndCancellation()
+    {
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var definition = BatchOperationRegistry.Get(BatchOperationRegistry.RandomMetDate);
+        var parameters = new BatchOperationParameters(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1));
+        var plan = definition.Prepare(snapshot, parameters, CancellationToken.None, include: (_, _) => false);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(BatchMutationPolicy.MetDatesOnly, plan.MutationPolicy);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+        Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
     }
 }
