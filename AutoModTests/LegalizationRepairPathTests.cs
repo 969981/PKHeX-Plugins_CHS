@@ -108,7 +108,7 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal("Verified", result.Entries[0].Status);
         Assert.Equal(0, result.Entries[0].Slot);
         var finalReport = report with { SelectionResult = result };
-        Assert.Equal(5, finalReport.SchemaVersion);
+        Assert.Equal(6, finalReport.SchemaVersion);
         Assert.Equal(1, finalReport.TotalVerifiedWrites);
         Assert.Contains("\"Verified\"", finalReport.ToJson());
         Assert.DoesNotContain("PendingSource", finalReport.ToJson());
@@ -488,6 +488,82 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal(1, report.UnprocessedSlots);
         Assert.Equal(0, report.PendingSelection);
         Assert.All(report.Entries, z => Assert.Empty(z.Diagnostics));
+    }
+
+    // A real single-thread message pump for deterministic owner-context tests.
+    private sealed class RepairTestContext : System.Threading.SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.BlockingCollection<(System.Threading.SendOrPostCallback Callback, object? State)> queue = new();
+        public override void Post(System.Threading.SendOrPostCallback d, object? state) => queue.Add((d, state));
+        internal void Run(System.Func<System.Threading.Tasks.Task> action)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                var task = action();
+                while (!task.IsCompleted)
+                {
+                    var item = queue.Take();
+                    item.Callback(item.State);
+                }
+                task.GetAwaiter().GetResult();
+            }
+            finally { SetSynchronizationContext(previous); queue.Dispose(); }
+        }
+    }
+
+    [Fact]
+    public void AsyncBatchRunsCallbacksOnOwnerAndRetainsPartialWrites()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Ball = 0;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, 0, EntityImportSettings.None);
+        sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), 0, 1, EntityImportSettings.None);
+        var before = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 1));
+        using var cts = new System.Threading.CancellationTokenSource();
+        int owner = System.Environment.CurrentManagedThreadId;
+        new RepairTestContext().Run(async () =>
+        {
+            var report = await sav.LegalizeBoxesWithReportAsync(0, RepairRegenerationPolicy.LocalOnly, cts.Token,
+                () => { Assert.Equal(owner, System.Environment.CurrentManagedThreadId); return true; },
+                p => { Assert.Equal(owner, System.Environment.CurrentManagedThreadId); Assert.Equal(1, p.Written); cts.Cancel(); });
+            Assert.True(report.Cancelled);
+            Assert.Equal(1, report.ProcessedSlots);
+            Assert.Equal(1, report.WriteCount);
+            Assert.True(new LegalityAnalysis(sav.GetBoxSlotAtIndex(0, 0)).Valid);
+            Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 1))).Buffers);
+        });
+    }
+
+    [Fact]
+    public void AsyncBatchStopsBeforeWriteWhenSaveChanges()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.B, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var damaged = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.B));
+        damaged.Ball = 0;
+        damaged.RefreshChecksum();
+        sav.SetBoxSlotAtIndex(damaged, 0, 0, EntityImportSettings.None);
+        var before = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0));
+        int checks = 0;
+        new RepairTestContext().Run(async () =>
+        {
+            var report = await sav.LegalizeBoxesWithReportAsync(0, RepairRegenerationPolicy.LocalOnly,
+                System.Threading.CancellationToken.None, () => ++checks < 3);
+            Assert.NotNull(report.Interruption);
+            Assert.Equal(0, report.WriteCount);
+            Assert.Equal(0, report.ProcessedSlots);
+            Assert.Empty(before.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 0))).Buffers);
+        });
     }
 
     [Fact]

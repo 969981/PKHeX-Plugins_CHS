@@ -2734,6 +2734,107 @@ public static class ModLogic
         return collector.Finish(count, cancellationToken.IsCancellationRequested) with { SourceSave = sav };
     }
 
+    /// <summary>
+    /// Async batch repair for an owning UI synchronization context. Only detached
+    /// entities and a private save clone are used for worker computation. All
+    /// live slot reads and writes occur on the captured owning context.
+    /// </summary>
+    public static async Task<RepairBatchReport> LegalizeBoxesWithReportAsync(this SaveFile sav, int? box,
+        RepairRegenerationPolicy policy, CancellationToken cancellationToken,
+        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(isCurrentSave);
+        if (SynchronizationContext.Current is null)
+            throw new InvalidOperationException("An owning synchronization context is required.");
+        bool valid = sav.HasBox && (box is null || (uint)box.Value < sav.BoxCount);
+        int total = valid ? (box is null ? sav.BoxCount : 1) * sav.BoxSlotCount : 0;
+        var collector = new RepairBatchCollector(policy, total);
+        int written = 0;
+        string? interruption = null;
+        int? uncertainBox = null, uncertainSlot = null;
+        RepairBatchReport Finish(int count) => collector.Finish(count, cancellationToken.IsCancellationRequested) with
+        {
+            SourceSave = sav, Interruption = interruption,
+            UncertainWriteBox = uncertainBox, UncertainWriteSlot = uncertainSlot,
+        };
+        if (!valid) return Finish(-1);
+        if (cancellationToken.IsCancellationRequested) return Finish(0);
+        if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(0); }
+
+        // Clone on the owner thread. Worker never reads or writes the live SaveFile.
+        var context = sav.Clone();
+        int first = box ?? 0;
+        int last = box ?? (sav.BoxCount - 1);
+        for (int b = first; b <= last; b++)
+        {
+            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
+            {
+                if (cancellationToken.IsCancellationRequested) return Finish(written);
+                if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(written); }
+                int index = b * sav.BoxSlotCount + slot;
+                var source = RepairEntityClone.CopyDecoded(sav.GetBoxSlotAtIndex(b, slot));
+                if (sav.IsBoxSlotOverwriteProtected(index))
+                    collector.Add(b, slot, source, RepairBatchOutcome.Protected);
+                else if (source.Species == 0)
+                    collector.Add(b, slot, source, RepairBatchOutcome.Empty);
+                else
+                {
+                    PKM? candidate;
+                    RepairPath path;
+                    RepairBatchOutcome outcome;
+                    try
+                    {
+                        // Captures invocation settings on the caller before scheduling.
+                        var result = await APILegality.RunWithCapturedSettingsAsync(() =>
+                        {
+                            var repaired = TryLegalizeBoxEntry(context, source, policy, out var actualPath, out var actualOutcome, cancellationToken);
+                            cancellationToken.ThrowIfCancellationRequested();
+                            if (repaired is null)
+                                collector.Add(b, slot, source, actualOutcome, actualPath, cancellationToken: cancellationToken);
+                            return (repaired, actualPath, actualOutcome);
+                        }, CancellationToken.None);
+                        (candidate, path, outcome) = result;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    { return Finish(written); }
+                    catch (Exception ex)
+                    { interruption = $"Repair failed at Box {b + 1}, Slot {slot + 1}: {ex.Message}"; return Finish(written); }
+
+                    if (candidate is not null)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return Finish(written);
+                        if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(written); }
+                        var current = sav.GetBoxSlotAtIndex(b, slot);
+                        if (!RepairBatchSelectionSession.SameBytes(source, current) || sav.IsBoxSlotOverwriteProtected(index))
+                        {
+                            interruption = $"Box {b + 1}, Slot {slot + 1} changed or is protected.";
+                            return Finish(written);
+                        }
+                        var delta = RepairChangeReport.Compare(source, candidate);
+                        if (cancellationToken.IsCancellationRequested) return Finish(written);
+                        try
+                        {
+                            // Preserve legacy automatic repair import settings.
+                            sav.SetBoxSlotAtIndex(candidate, b, slot);
+                        }
+                        catch (Exception ex)
+                        {
+                            uncertainBox = b; uncertainSlot = slot;
+                            interruption = $"Write failed at Box {b + 1}, Slot {slot + 1}; inspect slot: {ex.Message}";
+                            return Finish(written);
+                        }
+                        written++;
+                        collector.Add(b, slot, source, outcome, path, delta);
+                    }
+                }
+                progress?.Invoke(collector.GetProgress());
+                // Empty/protected slots do not schedule a worker; yield periodically.
+                if ((slot & 15) == 15) await Task.Yield();
+            }
+        }
+        return Finish(written);
+    }
+
     private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report,
         CancellationToken cancellationToken = default, Action<RepairBatchProgress>? progress = null)
     {

@@ -182,7 +182,7 @@ public sealed class RepairBatchSelectionSession
         return SameBytes(snapshot, current);
     }
 
-    private static bool SameBytes(PKM left, PKM right) =>
+    internal static bool SameBytes(PKM left, PKM right) =>
         left.GetType() == right.GetType() && left.Data.SequenceEqual(right.Data) &&
         left.NicknameTrash.SequenceEqual(right.NicknameTrash) &&
         left.OriginalTrainerTrash.SequenceEqual(right.OriginalTrainerTrash) &&

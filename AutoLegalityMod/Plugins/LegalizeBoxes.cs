@@ -15,6 +15,7 @@ public class LegalizeBoxes : AutoModPlugin
 {
     public override string Name => "Legalize Active Pokemon";
     public override int Priority => 1;
+    private static bool batchActive;
 
     protected override void AddPluginControl(ToolStripDropDownItem modmenu)
     {
@@ -32,6 +33,7 @@ public class LegalizeBoxes : AutoModPlugin
     /// <param name="e">Event arguments. / 事件参数。</param>
     private void Legalize(object? sender, EventArgs e)
     {
+        if (batchActive) return;
         try
         {
             var box = (Control.ModifierKeys & Keys.Control) == Keys.Control;
@@ -71,25 +73,51 @@ public class LegalizeBoxes : AutoModPlugin
         }
     }
 
-    private void LegalizeCurrent()
+    private void LegalizeCurrent() => RunBatch(SaveFileEditor.SAV.CurrentBox);
+
+    private void LegalizeAllBoxes() => RunBatch(null);
+
+    private void RunBatch(int? box)
     {
         var sav = SaveFileEditor.SAV;
-        ShowBatchReport(sav, sav.LegalizeBoxWithReport(sav.CurrentBox, _settings.RepairPolicy));
-    }
-
-    private void LegalizeAllBoxes()
-    {
-        var sav = SaveFileEditor.SAV;
-        ShowBatchReport(sav, sav.LegalizeBoxesWithReport(_settings.RepairPolicy));
-    }
-
-    private void ShowBatchReport(SaveFile sav, RepairBatchReport report)
-    {
-        if (report.Repaired > 0)
+        var owner = (SaveFileEditor as Control)?.FindForm() ?? Menu.FindForm();
+        if (owner is null || owner.IsDisposed)
+        {
+            WinFormsUtil.Alert("无法锁定存档编辑窗口，未执行批量操作。 / Cannot lock the save editor.");
+            return;
+        }
+        if (batchActive) return;
+        batchActive = true;
+        try
+        {
+            var policy = _settings.RepairPolicy;
+            using var progress = new GUI.RepairBatchProgressDialog(
+                (token, update) => sav.LegalizeBoxesWithReportAsync(box, policy, token,
+                    () => ReferenceEquals(sav, SaveFileEditor.SAV), update));
+            progress.ShowDialog(owner);
+            if (!ReferenceEquals(sav, SaveFileEditor.SAV))
+            {
+                WinFormsUtil.Alert("存档已切换，请核对原存档的部分写入。 / Save changed; inspect the original save.");
+                return;
+            }
+            // Reload even on an unexpected failure, because completed writes may exist.
             SaveFileEditor.ReloadSlots();
+            if (progress.Error is { } error)
+            {
+                if (error is MissingMethodException) throw error;
+                WinFormsUtil.Alert($"批量操作中断，请核对盒位。 / Batch interrupted; inspect slots.\n{error.Message}");
+            }
+            else if (progress.Report is { } report)
+                ShowBatchReport(sav, report, owner);
+        }
+        finally { batchActive = false; }
+    }
+
+    private void ShowBatchReport(SaveFile sav, RepairBatchReport report, Form owner)
+    {
         using var dialog = new GUI.RepairBatchDialog(sav, report, () => SaveFileEditor.SAV);
-        dialog.ShowDialog();
-        if (dialog.SelectionAttempted)
+        dialog.ShowDialog(owner);
+        if (dialog.SelectionAttempted && ReferenceEquals(sav, SaveFileEditor.SAV))
             SaveFileEditor.ReloadSlots();
     }
 
@@ -105,6 +133,12 @@ public class LegalizeBoxes : AutoModPlugin
         var sav = SaveFileEditor.SAV;
         var policy = _settings.RepairPolicy;
         var result = sav.LegalizeWithTrashAndTerminator(pk, policy, out var path, la);
+
+        if (path == RepairPath.RepairDeadlineExceeded)
+        {
+            WinFormsUtil.Alert("修复超时，原始个体未修改。 / Repair timed out; original Pokémon unchanged.");
+            return;
+        }
 
         // Explicit choice for identity-oriented policies; batch never selects a candidate.
         if ((policy is RepairRegenerationPolicy.LocalOnly or RepairRegenerationPolicy.PreferIdentity) &&

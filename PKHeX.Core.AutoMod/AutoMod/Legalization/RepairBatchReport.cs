@@ -30,7 +30,11 @@ public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairB
 public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int WriteCount, RepairBatchEntry[] Entries)
 {
     internal SaveFile? SourceSave { get; init; }
-    public int SchemaVersion => 5;
+    public int SchemaVersion => 6;
+    public string? Interruption { get; init; }
+    public int? UncertainWriteBox { get; init; }
+    public int? UncertainWriteSlot { get; init; }
+    public bool HasUncertainWrite => UncertainWriteBox.HasValue && UncertainWriteSlot.HasValue;
     public int TotalSlots { get; init; } = Entries.Length;
     public bool Cancelled { get; init; }
     public int ProcessedSlots => Entries.Length;

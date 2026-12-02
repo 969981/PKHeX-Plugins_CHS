@@ -23,7 +23,7 @@ internal sealed class RepairBatchDialog : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 155));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 175));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         var summary = new Label { Dock = DockStyle.Fill, Text =
@@ -34,6 +34,13 @@ internal sealed class RepairBatchDialog : Form
             $"Ambiguous: {report.Ambiguous} | Incomplete diagnostics: {report.IncompleteDiagnostics} | PID: {report.PIDChanged} | EC: {report.ECChanged}\n" +
             "已完成的写入已保留；取消或关闭不撤销。 / Completed writes retained; cancellation or closing does not undo." };
         var text = new StringBuilder();
+        if (report.Interruption is { } interruption)
+        {
+            summary.Text += "\n操作中断 / Interrupted; inspect report.";
+            text.AppendLine(interruption);
+        }
+        if (report.HasUncertainWrite)
+            text.AppendLine($"Uncertain write: Box {report.UncertainWriteBox + 1}, Slot {report.UncertainWriteSlot + 1}");
         foreach (var entry in report.Entries)
         {
             if (entry.Outcome is RepairBatchOutcome.Empty or RepairBatchOutcome.AlreadyLegal)
@@ -69,7 +76,7 @@ internal sealed class RepairBatchDialog : Form
         buttons.Controls.Add(close);
         buttons.Controls.Add(export);
         var review = new Button { Text = $"处理待选择 / Review ({report.PendingSelection})", AutoSize = true,
-            Enabled = report.ValidScope && report.PendingSelection > 0 };
+            Enabled = report.ValidScope && !report.HasUncertainWrite && report.Interruption is null && report.PendingSelection > 0 };
         review.Click += (_, _) =>
         {
             if (!ReferenceEquals(save, currentSave()))
