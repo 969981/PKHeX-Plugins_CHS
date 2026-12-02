@@ -1003,7 +1003,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     public void RegistryHasStableUniqueIdsAndExplicitPolicies()
     {
         var definitions = BatchOperationRegistry.All;
-        Assert.Equal(13, definitions.Count);
+        Assert.Equal(15, definitions.Count);
         Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
         Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
@@ -1201,5 +1201,48 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             BatchPresetCore.Prepare(preset with { Scope = new(0, snapshot.BoxCount) }, snapshot, CancellationToken.None));
         Assert.Throws<OperationCanceledException>(() => BatchPresetCore.Prepare(preset, snapshot, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void PresetTemplatesCoverEveryRegisteredOperation()
+    {
+        foreach (var operation in BatchOperationRegistry.All)
+        {
+            var preset = BatchPresetCore.CreateDefault(operation, new DateOnly(2026, 12, 2));
+            Assert.Equal(operation.Id, BatchPresetCore.Validate(preset).Id);
+            Assert.Equal(preset, BatchPresetCore.Deserialize(BatchPresetCore.Serialize(preset)));
+            Assert.Null(preset.Scope.FirstBox);
+            Assert.Null(preset.Scope.LastBox);
+            if (operation.AttributeParameters is AttributeParameterKind.Shiny or AttributeParameterKind.HistoricalNature)
+                Assert.Equal(AttributeSearchMode.Exact, preset.Parameters.SearchMode);
+        }
+        Assert.Equal(5, BatchPresetCore.BuiltIn.Count);
+        foreach (var preset in BatchPresetCore.BuiltIn)
+            Assert.Equal(preset, BatchPresetCore.Deserialize(BatchPresetCore.Serialize(preset)));
+    }
+
+    [Fact]
+    public void OfflineSmogonRegistryRetainsStrictPoliciesAndRejectsUnknownFormats()
+    {
+        var stats = BatchOperationRegistry.Get(BatchOperationRegistry.CachedSmogon);
+        var moves = BatchOperationRegistry.Get(BatchOperationRegistry.CachedSmogonWithMoves);
+        Assert.Equal(BatchMutationPolicy.CachedBuild, stats.MutationPolicy);
+        Assert.Equal(BatchMutationPolicy.CachedBuildWithMoves, moves.MutationPolicy);
+        Assert.True(stats.HasStrictFieldProtection);
+        Assert.True(moves.HasStrictFieldProtection);
+        Assert.False(stats.SupportsEntity(new PB7()));
+        Assert.False(stats.Supports(new SAV8LA()));
+        stats.ValidateParameters(new(SmogonFormat: "VGC"));
+        moves.ValidateParameters(new());
+        Assert.Throws<ArgumentException>(() => stats.ValidateParameters(new(SmogonFormat: "unknown")));
+        Assert.Throws<ArgumentException>(() => BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves)
+            .ValidateParameters(new(SmogonFormat: "OU")));
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var plan = moves.Prepare(snapshot, new(SmogonFormat: "OU"), CancellationToken.None, include: (_, _) => false);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(BatchOperationRegistry.CachedSmogonWithMoves, plan.OperationId);
+        Assert.Equal("OU", plan.OperationParameters?.SmogonFormat);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
     }
 }
