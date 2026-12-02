@@ -111,54 +111,13 @@ public partial class CustomTools
     internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(
         SaveFile sav, TrainerData trainerData, bool allowClosestIV, out int ivAdjustedCount)
     {
-        ivAdjustedCount = 0;
-        int successCount = 0;
-        int totalCount = 0;
-        int unchangedCount = 0;
-        int protectedCount = 0;
-
-        System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
-
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
-            {
-                var pk = sav.GetBoxSlotAtIndex(box, slot);
-                if (pk.Species == 0 || !pk.ChecksumValid)
-                    continue;
-
-                totalCount++;
-                if (sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
-                {
-                    protectedCount++;
-                    continue;
-                }
-
-                if (pk.OriginalTrainerName == trainerData.OT && pk.TID16 == trainerData.TID16 &&
-                    pk.SID16 == trainerData.SID16 && pk.OriginalTrainerGender == trainerData.Gender &&
-                    pk.Language == trainerData.Language)
-                {
-                    unchangedCount++;
-                    continue;
-                }
-
-                var replaced = TryReplaceOT(pk, trainerData, sav, allowClosestIV);
-                if (replaced != null && !sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
-                {
-                    sav.SetBoxSlotAtIndex(replaced, box, slot);
-                    successCount++;
-                    if (!HasSameIVs(pk, replaced))
-                        ivAdjustedCount++;
-                }
-            }
-        }
-
-        return (successCount, totalCount, unchangedCount, protectedCount);
+        var plan = PrepareOTBatch(sav.Clone(), trainerData, allowClosestIV, System.Threading.CancellationToken.None);
+        bool applied = TryCommitOTBatch(sav, plan);
+        ivAdjustedCount = applied ? plan.IVAdjustedCount : 0;
+        return (applied ? plan.Changes.Count : 0, plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount);
     }
 
-    internal static bool HasSameIVs(PKM a, PKM b) =>
-        a.IV_HP == b.IV_HP && a.IV_ATK == b.IV_ATK && a.IV_DEF == b.IV_DEF &&
-        a.IV_SPA == b.IV_SPA && a.IV_SPD == b.IV_SPD && a.IV_SPE == b.IV_SPE;
+    internal static bool HasSameIVs(PKM a, PKM b) => EntityEditCore.HasSameIVs(a, b);
 
     internal static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav, bool allowClosestIV = false)
     {

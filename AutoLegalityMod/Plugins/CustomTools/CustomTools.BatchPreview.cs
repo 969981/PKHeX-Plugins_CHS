@@ -8,7 +8,7 @@ public partial class CustomTools
 {
     private static bool ConfirmCandidateBatch(OTBatchPlan plan, string operation)
     {
-        if (plan.Changes.Count == 0)
+        if (plan.Changes.Count == 0 && plan.Diagnostics.Count == 0)
             return true;
         using var form = new Form
         {
@@ -32,7 +32,7 @@ public partial class CustomTools
         };
         grid.Columns.Add("slot", "盒子 / 槽位");
         grid.Columns.Add("entity", "宝可梦");
-        grid.Columns.Add("fields", "字段差异");
+        grid.Columns.Add("fields", "字段差异 / 跳过原因");
         grid.Columns[0].Width = 100;
         grid.Columns[1].Width = 155;
         grid.Columns[2].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -49,6 +49,25 @@ public partial class CustomTools
             int slot = change.Index % plan.Snapshot.BoxSlotCount + 1;
             int row = grid.Rows.Add($"{box} / {slot}", $"#{source.Species} {source.Nickname}", string.Join("；", diff));
             grid.Rows[row].Tag = string.Join(Environment.NewLine, diff);
+        }
+        foreach (var skipped in plan.Diagnostics)
+        {
+            int box = skipped.Index / plan.Snapshot.BoxSlotCount + 1;
+            int slot = skipped.Index % plan.Snapshot.BoxSlotCount + 1;
+            var reason = skipped.Reason switch
+            {
+                BatchSkipReason.OutsideScope => "范围或过滤条件不匹配",
+                BatchSkipReason.BadChecksum => "原始校验和错误",
+                BatchSkipReason.Protected => "受保护槽位",
+                BatchSkipReason.AlreadyMatches => "已匹配目标",
+                BatchSkipReason.NoCandidate => "未生成候选",
+                BatchSkipReason.WrongFormat => "候选格式不匹配",
+                BatchSkipReason.InvalidCandidateChecksum => "候选校验和错误",
+                BatchSkipReason.Identical => "候选无变化",
+                _ => skipped.Reason.ToString()
+            };
+            int row = grid.Rows.Add($"{box} / {slot}", $"#{skipped.Species}", "跳过：" + reason);
+            grid.Rows[row].Tag = reason;
         }
         grid.SelectionChanged += (_, _) => detail.Text = grid.CurrentRow?.Tag as string ?? string.Empty;
         if (grid.Rows.Count != 0)

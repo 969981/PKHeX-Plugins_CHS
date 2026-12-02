@@ -3,19 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using PKHeX.Core;
-using static AutoModPlugins.CustomTools;
 
 namespace AutoModPlugins;
 
-// No WinForms dependency. Keep the existing plan types temporarily for source compatibility.
+// Headless transaction engine; no dependency on CustomTools or WinForms.
 internal static class BoxBatchCore
 {
-    internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
+    internal static BatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
         IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
     {
         token.ThrowIfCancellationRequested();
-        var changes = new List<OTSlotChange>();
+        var changes = new List<BatchSlotChange>();
+        var diagnostics = new List<BatchSlotDiagnostic>();
         int total = 0, unchanged = 0, locked = 0, ivAdjusted = 0;
         int badChecksum = 0, noCandidate = 0, identical = 0;
         int capacity = snapshot.BoxCount * snapshot.BoxSlotCount;
@@ -27,22 +27,29 @@ internal static class BoxBatchCore
             var source = snapshot.GetBoxSlotAtIndex(i);
             if (source.Species == 0)
                 continue;
-            if (include is not null && !include(i, source))
-                continue;
+            // Cheap integrity/protection gates run before optional filters that may analyze legality.
             if (!source.ChecksumValid)
             {
                 badChecksum++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.BadChecksum));
+                continue;
+            }
+            if (include is not null && !include(i, source))
+            {
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.OutsideScope));
                 continue;
             }
             total++;
             if (snapshot.IsBoxSlotOverwriteProtected(i))
             {
                 locked++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.Protected));
                 continue;
             }
             if (alreadyMatches?.Invoke(source) == true)
             {
                 unchanged++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.AlreadyMatches));
                 continue;
             }
             var original = source.Data.ToArray();
@@ -51,33 +58,37 @@ internal static class BoxBatchCore
             if (candidate is null)
             {
                 noCandidate++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.NoCandidate));
                 continue;
             }
             if (candidate.GetType() != snapshot.PKMType || !candidate.ChecksumValid)
             {
                 noCandidate++;
+                diagnostics.Add(new(i, source.Species, candidate.GetType() != snapshot.PKMType
+                    ? BatchSkipReason.WrongFormat : BatchSkipReason.InvalidCandidateChecksum));
                 continue;
             }
             if (candidate.Data.SequenceEqual(original))
             {
                 identical++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.Identical));
                 continue;
             }
-            changes.Add(new OTSlotChange(i, original, candidate));
-            if (!HasSameIVs(source, candidate))
+            changes.Add(new BatchSlotChange(i, original, candidate));
+            if (!EntityEditCore.HasSameIVs(source, candidate))
                 ivAdjusted++;
         }
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
-        return new OTBatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted,
-            badChecksum, noCandidate, identical) { ImportSettings = importSettings };
+        return new BatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted,
+            badChecksum, noCandidate, identical) { ImportSettings = importSettings, Diagnostics = diagnostics };
     }
 
     // UI-thread-only commit. Preflight every planned slot before the first
     // write; a stale source or newly protected slot rejects the entire plan.
     // Restore a verified save snapshot on supported block formats, otherwise
     // restore attempted slots only. External editor state is not covered.
-    internal static BatchCommitStatus CommitCandidateBatch(SaveFile active, OTBatchPlan plan,
+    internal static BatchWriteStatus CommitCandidateBatch(SaveFile active, BatchPlan plan,
         out string? detail, Action<SaveFile, PKM, int>? writer = null)
     {
         detail = null;
@@ -86,7 +97,7 @@ internal static class BoxBatchCore
             active.ID32 != snapshot.ID32 || active.OT != snapshot.OT ||
             active.Language != snapshot.Language || active.Gender != snapshot.Gender ||
             active.BoxCount != snapshot.BoxCount || active.BoxSlotCount != snapshot.BoxSlotCount)
-            return BatchCommitStatus.Conflict;
+            return BatchWriteStatus.Conflict;
         var originals = new List<PKM>(plan.Changes.Count);
         var seen = new HashSet<int>();
         int capacity = active.BoxCount * active.BoxSlotCount;
@@ -95,16 +106,16 @@ internal static class BoxBatchCore
             if ((uint)change.Index >= (uint)capacity || !seen.Add(change.Index) ||
                 active.IsBoxSlotOverwriteProtected(change.Index) ||
                 change.Candidate.GetType() != active.PKMType || !change.Candidate.ChecksumValid)
-                return BatchCommitStatus.Conflict;
+                return BatchWriteStatus.Conflict;
             var current = active.GetBoxSlotAtIndex(change.Index);
             if (!current.Data.SequenceEqual(change.Original))
-                return BatchCommitStatus.Conflict;
+                return BatchWriteStatus.Conflict;
             originals.Add(current.Clone());
         }
         // Preserve the legacy import behavior and normalize expected bytes through
         // the same pinned Core writer on an isolated save before touching the editor.
         if (plan.Changes.Count == 0)
-            return BatchCommitStatus.Applied;
+            return BatchWriteStatus.Applied;
         var settings = plan.ImportSettings ?? default;
         SaveFile? rollbackSnapshot = null;
         bool originalEdited = active.State.Edited;
@@ -124,7 +135,7 @@ internal static class BoxBatchCore
         catch (Exception ex)
         {
             detail = ex.Message;
-            return BatchCommitStatus.PreflightFailed;
+            return BatchWriteStatus.PreflightFailed;
         }
         writer ??= (save, pk, index) => save.SetBoxSlotAtIndex(pk, index, settings);
         int attempted = 0;
@@ -141,7 +152,7 @@ internal static class BoxBatchCore
             for (int i = 0; i < plan.Changes.Count; i++)
                 if (!active.GetBoxSlotAtIndex(plan.Changes[i].Index).Data.SequenceEqual(expected[i]))
                     throw new InvalidOperationException($"Box slot {plan.Changes[i].Index} final read-back mismatch.");
-            return BatchCommitStatus.Applied;
+            return BatchWriteStatus.Applied;
         }
         catch (Exception ex)
         {
@@ -158,7 +169,7 @@ internal static class BoxBatchCore
                         plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)))
                     {
                         active.State.Edited = originalEdited;
-                        return BatchCommitStatus.SaveRollbackVerified;
+                        return BatchWriteStatus.SaveRollbackVerified;
                     }
                     detail += "\nSave snapshot verification mismatch.";
                 }
@@ -182,8 +193,20 @@ internal static class BoxBatchCore
                     detail += "\n" + rollback.Message;
                 }
             }
-            return restored ? BatchCommitStatus.SlotRollbackVerified : BatchCommitStatus.RollbackUnverified;
+            return restored ? BatchWriteStatus.SlotRollbackVerified : BatchWriteStatus.RollbackUnverified;
         }
     }
 
+    internal static BatchResult Execute(SaveFile active, BatchPlan plan)
+    {
+        var status = CommitCandidateBatch(active, plan, out var detail);
+        return new(status, detail, status == BatchWriteStatus.Applied ? plan.Changes.Count : 0);
+    }
+
+    internal static BatchResult Run(SaveFile active, Func<PKM, SaveFile, PKM?> compute,
+        EntityImportSettings? importSettings = null)
+    {
+        var plan = PrepareCandidateBatch(active.Clone(), compute, CancellationToken.None, importSettings: importSettings);
+        return Execute(active, plan);
+    }
 }

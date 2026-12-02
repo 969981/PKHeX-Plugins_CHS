@@ -127,4 +127,26 @@ public class CustomToolsBatchCoreTests
         source.Species = (ushort)Species.Eevee;
         Assert.False(scope.Includes(0, source));
     }
+
+    [Fact]
+    public void HeadlessCoreReportsFilteredAndMissingCandidates()
+    {
+        var save = MakeSave();
+        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (_, _) => null,
+            CancellationToken.None, include: (index, _) => index == 0);
+        Assert.Empty(plan.Changes);
+        Assert.Contains(plan.Diagnostics, z => z.Index == 0 && z.Reason == BatchSkipReason.NoCandidate);
+        Assert.Contains(plan.Diagnostics, z => z.Index == save.BoxSlotCount && z.Reason == BatchSkipReason.OutsideScope);
+        Assert.Equal(0, BoxBatchCore.Execute(save, plan).AppliedCount);
+    }
+
+    [Fact]
+    public void HeadlessCoreDoesNotReturnWrongFormatCandidate()
+    {
+        var save = MakeSave();
+        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (_, _) => new PK7(),
+            CancellationToken.None, include: (index, _) => index == 0);
+        Assert.Empty(plan.Changes);
+        Assert.Contains(plan.Diagnostics, z => z.Reason == BatchSkipReason.WrongFormat);
+    }
 }

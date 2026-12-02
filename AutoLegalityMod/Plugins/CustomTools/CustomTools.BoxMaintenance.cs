@@ -67,21 +67,8 @@ public partial class CustomTools
     }
 
     internal static int SetMinimumLegalLevelForBoxes(SaveFile sav)
-    {
-        var plan = PrepareCandidateBatch(sav.Clone(), (source, _) => GetMinimumLevelCandidate(source),
-            System.Threading.CancellationToken.None);
-        return TryCommitOTBatch(sav, plan) ? plan.Changes.Count : 0;
-    }
+        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetMinimumLevelCandidate(source)).AppliedCount;
 
     internal static PKM? GetMinimumLevelCandidate(PKM source)
-    {
-        var candidate = source.Clone();
-        var isLegal = new LegalityAnalysis(candidate).Valid;
-        if (!EncounterSuggestion.IterateMinimumCurrentLevel(candidate, isLegal) ||
-            !new LegalityAnalysis(candidate).Valid ||
-            candidate.CurrentLevel == source.CurrentLevel)
-            return null;
-        candidate.RefreshChecksum();
-        return candidate;
-    }
+        => EntityEditCore.GetMinimumLevelCandidate(source);
 }

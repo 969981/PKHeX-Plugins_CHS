@@ -135,26 +135,7 @@ public partial class CustomTools
 
     // Both ribbon menus use the same protected-slot and actual-change policy.
     internal static int ApplyRibbonProfileToBoxes(SaveFile sav, RibbonBatchOptions options)
-    {
-        int changed = 0;
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            var data = sav.GetBoxData(box);
-            for (int slot = 0; slot < data.Length; slot++)
-            {
-                int index = box * sav.BoxSlotCount + slot;
-                var source = data[slot];
-                if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-                var candidate = ApplyRibbonBatchProfile(source, sav, options);
-                if (ReferenceEquals(candidate, source) || sav.IsBoxSlotOverwriteProtected(index))
-                    continue;
-                sav.SetBoxSlotAtIndex(candidate, box, slot);
-                changed++;
-            }
-        }
-        return changed;
-    }
+        => BoxBatchCore.Run(sav, (source, context) => ApplyRibbonBatchProfile(source, context, options)).AppliedCount;
 
     internal static void ApplyMaxRibbonPrerequisites(PKM pk)
     {

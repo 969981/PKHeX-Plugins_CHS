@@ -15,7 +15,7 @@ public partial class CustomTools
         }
         using var form = new Form
         {
-            Text = operation + " — 操作范围", Width = 470, Height = 355,
+            Text = operation + " — 操作范围", Width = 470, Height = 390,
             StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false
         };
@@ -33,9 +33,12 @@ public partial class CustomTools
         var shiny = new ComboBox { Left = 200, Top = 156, Width = 125, DropDownStyle = ComboBoxStyle.DropDownList };
         shiny.Items.AddRange(["不限", "仅闪光", "仅非闪光"]);
         shiny.SelectedIndex = 0;
-        var skipEggs = new CheckBox { Left = 18, Top = 194, Width = 300, Text = "跳过已有的蛋" };
-        var ok = new Button { Left = 232, Top = 251, Width = 95, Text = "继续" };
-        var cancel = new Button { Left = 337, Top = 251, Width = 95, Text = "取消", DialogResult = DialogResult.Cancel };
+        var legal = new ComboBox { Left = 200, Top = 194, Width = 125, DropDownStyle = ComboBoxStyle.DropDownList };
+        legal.Items.AddRange(["不限", "仅合法", "仅不合法"]);
+        legal.SelectedIndex = 0;
+        var skipEggs = new CheckBox { Left = 18, Top = 230, Width = 300, Text = "跳过已有的蛋" };
+        var ok = new Button { Left = 232, Top = 287, Width = 95, Text = "继续" };
+        var cancel = new Button { Left = 337, Top = 287, Width = 95, Text = "取消", DialogResult = DialogResult.Cancel };
         BatchScope? chosen = null;
         ok.Click += (_, _) =>
         {
@@ -46,14 +49,15 @@ public partial class CustomTools
                 WinFormsUtil.Alert("起始盒子不能大于结束盒子。");
                 return;
             }
-            chosen = new BatchScope(start, end, sav.BoxSlotCount, (BatchShinyFilter)shiny.SelectedIndex, (int)species.Value, skipEggs.Checked);
+            chosen = new BatchScope(start, end, sav.BoxSlotCount, (BatchShinyFilter)shiny.SelectedIndex, (int)species.Value, skipEggs.Checked, (BatchLegalityFilter)legal.SelectedIndex);
             form.DialogResult = DialogResult.OK;
         };
         form.Controls.AddRange([all, current, range, first, last,
             new Label { Left = 212, Top = 78, Width = 30, Text = "至" },
             new Label { Left = 18, Top = 123, Width = 180, Text = "物种编号（0 = 不限）" }, species,
-            new Label { Left = 18, Top = 160, Width = 180, Text = "闪光状态" }, shiny, skipEggs,
-            new Label { Left = 18, Top = 222, Width = 420, Text = "始终跳过受保护槽位及校验和错误个体。" },
+            new Label { Left = 18, Top = 160, Width = 180, Text = "闪光状态" }, shiny,
+            new Label { Left = 18, Top = 198, Width = 180, Text = "合法性状态" }, legal, skipEggs,
+            new Label { Left = 18, Top = 258, Width = 420, Text = "始终跳过受保护槽位及校验和错误个体。" },
             ok, cancel]);
         form.AcceptButton = ok;
         form.CancelButton = cancel;

@@ -16,6 +16,7 @@ public partial class CustomTools
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
         public EntityImportSettings? ImportSettings { get; init; }
+        public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
         public int UnresolvedCount => NoCandidateCount + IdenticalCount;
     }
 
@@ -34,14 +35,26 @@ public partial class CustomTools
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
         IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null,
         Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
-        => BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include, importSettings);
+        => FromCorePlan(BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include, importSettings));
+
+    private static OTBatchPlan FromCorePlan(BatchPlan plan)
+        => new(plan.Snapshot, plan.Changes.Select(z => new OTSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
+            plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
+            plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
+        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics };
+
+    private static BatchPlan ToCorePlan(OTBatchPlan plan)
+        => new(plan.Snapshot, plan.Changes.Select(z => new BatchSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
+            plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
+            plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
+        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics };
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
 
     internal static BatchCommitStatus CommitCandidateBatch(SaveFile active, OTBatchPlan plan,
         out string? detail, Action<SaveFile, PKM, int>? writer = null)
-        => BoxBatchCore.CommitCandidateBatch(active, plan, out detail, writer);
+        => (BatchCommitStatus)BoxBatchCore.CommitCandidateBatch(active, ToCorePlan(plan), out detail, writer);
 
     private bool ConfirmAndCommitCandidateBatch(SaveFile active, OTBatchPlan plan, string operation)
     {

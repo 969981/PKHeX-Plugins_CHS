@@ -36,36 +36,8 @@ public partial class CustomTools
     }
 
     internal static int SetRecommendedMovesForBoxes(SaveFile sav)
-    {
-        int changed = 0;
-        for (int index = 0; index < sav.BoxCount * sav.BoxSlotCount; index++)
-        {
-            var source = sav.GetBoxSlotAtIndex(index);
-            if (source.Species == 0 || sav.IsBoxSlotOverwriteProtected(index))
-                continue;
-            var candidate = GetRecommendedMoveCandidate(source);
-            if (candidate is null || sav.IsBoxSlotOverwriteProtected(index))
-                continue;
-            sav.SetBoxSlotAtIndex(candidate, index);
-            changed++;
-        }
-
-        return changed;
-    }
+        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetRecommendedMoveCandidate(source)).AppliedCount;
 
     internal static PKM? GetRecommendedMoveCandidate(PKM source)
-    {
-        Span<ushort> moves = stackalloc ushort[4];
-        moves.Clear();
-        var candidate = source.Clone();
-        candidate.GetMoveSet(moves);
-        bool hasMove = false;
-        foreach (var move in moves)
-            hasMove |= move != 0;
-        if (!hasMove || moves.SequenceEqual(source.Moves))
-            return null;
-        candidate.SetMoves(moves);
-        candidate.RefreshChecksum();
-        return new LegalityAnalysis(candidate).Valid ? candidate : null;
-    }
+        => EntityEditCore.GetRecommendedMoveCandidate(source);
 }
