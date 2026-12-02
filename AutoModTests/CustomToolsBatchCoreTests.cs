@@ -1003,7 +1003,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     public void RegistryHasStableUniqueIdsAndExplicitPolicies()
     {
         var definitions = BatchOperationRegistry.All;
-        Assert.Equal(6, definitions.Count);
+        Assert.Equal(10, definitions.Count);
         Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
         Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
@@ -1084,5 +1084,65 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         expected.IV_HP = (expected.IV_HP + 1) % 32;
         expected.RefreshChecksum();
         Assert.False(BatchMutationGuard.Allows(source, expected, BatchMutationPolicy.TrainerTrashOnly));
+    }
+
+    [Fact]
+    public void AttributeRegistryRejectsMissingAndUnrelatedParameters()
+    {
+        var save = MakeSave();
+        var shiny = BatchOperationRegistry.Get(BatchOperationRegistry.Shiny);
+        var nature = BatchOperationRegistry.Get(BatchOperationRegistry.HistoricalNature);
+        var ability = BatchOperationRegistry.Get(BatchOperationRegistry.Ability);
+        var hyper = BatchOperationRegistry.Get(BatchOperationRegistry.HyperTraining);
+        Assert.Throws<ArgumentException>(() => shiny.Bind(save, new()));
+        Assert.Throws<ArgumentException>(() => shiny.Bind(save, new(Shiny: false, SearchMode: AttributeSearchMode.FullShinyDomain)));
+        Assert.Throws<ArgumentException>(() => shiny.Bind(save, new(Shiny: true, SearchMode: (AttributeSearchMode)99)));
+        Assert.Throws<ArgumentException>(() => shiny.Bind(save, new(Shiny: true, AbilityIndex: 1)));
+        Assert.Throws<ArgumentException>(() => nature.Bind(new SAV3E(), new(Nature: (Nature)25)));
+        Assert.Throws<ArgumentException>(() => ability.Bind(save, new(AbilityIndex: -1)));
+        Assert.Throws<ArgumentException>(() => ability.Bind(save, new(AbilityIndex: 3)));
+        Assert.Throws<ArgumentException>(() => hyper.Bind(save, new()));
+        Assert.Throws<ArgumentException>(() => BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).Bind(save, new(Shiny: true)));
+        Assert.NotNull(shiny.Bind(save, new(Shiny: true)));
+        Assert.NotNull(nature.Bind(new SAV3E(), new(Nature: Nature.Adamant)));
+        Assert.NotNull(ability.Bind(save, new(AbilityIndex: 2)));
+        Assert.NotNull(hyper.Bind(save, new(PreserveLowAttackSpeed: true)));
+    }
+
+    [Fact]
+    public void AttributeRegistryMatchesExplicitCoreFormatCapabilities()
+    {
+        var shiny = BatchOperationRegistry.Get(BatchOperationRegistry.Shiny);
+        var nature = BatchOperationRegistry.Get(BatchOperationRegistry.HistoricalNature);
+        var ability = BatchOperationRegistry.Get(BatchOperationRegistry.Ability);
+        var hyper = BatchOperationRegistry.Get(BatchOperationRegistry.HyperTraining);
+        Assert.False(shiny.SupportsEntity(new PK2()));
+        Assert.True(shiny.SupportsEntity(new PK3()));
+        Assert.True(shiny.SupportsEntity(new PK9()));
+        Assert.True(nature.SupportsEntity(new PK3()));
+        Assert.True(nature.SupportsEntity(new PK5()));
+        Assert.False(nature.SupportsEntity(new PK6()));
+        Assert.False(ability.SupportsEntity(new PK4()));
+        Assert.True(ability.SupportsEntity(new PK5()));
+        Assert.True(ability.SupportsEntity(new PB8()));
+        Assert.False(ability.Supports(new SAV8LA()));
+        Assert.False(shiny.Supports(new SAV9ZA()));
+        Assert.False(hyper.SupportsEntity(new PK6()));
+        Assert.True(hyper.SupportsEntity(new PK9()));
+    }
+
+    [Fact]
+    public void RegisteredAttributePlanIsIsolatedAndRetainsIdentity()
+    {
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var definition = BatchOperationRegistry.Get(BatchOperationRegistry.Shiny);
+        var parameters = new BatchOperationParameters(Shiny: true, SearchMode: AttributeSearchMode.Exact);
+        var plan = definition.Prepare(snapshot, parameters, CancellationToken.None, include: (_, _) => false);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(BatchOperationRegistry.Shiny, plan.OperationId);
+        Assert.Null(plan.ImportSettings);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+        Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
     }
 }
