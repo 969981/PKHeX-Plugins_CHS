@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using PKHeX.Core;
 using PKHeX.Core.AutoMod;
 
@@ -8,6 +9,31 @@ namespace AutoModPlugins;
 // Existing legality-checked stat and offline build algorithms.
 internal static class StatEditCore
 {
+    internal static bool IsSmogonFormatSupported(string format) =>
+        format is "OU" or "UU" or "RU" or "NU" or "PU" or "Ubers" or "VGC" or "Doubles OU" or "LC";
+
+    internal static PKM? GetOfflineSmogonCandidate(PKM source, string? preference, bool includeMoves)
+        => BindOfflineSmogon(preference, includeMoves)(source, null!);
+
+    internal static Func<PKM, SaveFile, PKM?> BindOfflineSmogon(string? preference, bool includeMoves)
+    {
+        // Cache lifetime is exactly one prepared operation; no global mutable cache.
+        var profiles = new Dictionary<(Type Format, ushort Species, byte Form), ShowdownSet[]>();
+        return (source, _) =>
+        {
+            if (!SupportsTraditionalEVs(source) || source.IsEgg)
+                return null;
+            var key = (source.GetType(), source.Species, source.Form);
+            if (!profiles.TryGetValue(key, out var sets))
+            {
+                var info = new SmogonSetGenerator(source, cacheOnly: true);
+                sets = info.SelectSets(preference).ToArray();
+                profiles.Add(key, sets);
+            }
+            return GetCachedSmogonBuildCandidate(source, sets, includeMoves);
+        };
+    }
+
     internal static PKM? GetCachedSmogonBuildCandidate(PKM source, IEnumerable<ShowdownSet> sets, bool includeMoves)
     {
         if (!SupportsTraditionalEVs(source) || source.IsEgg)
