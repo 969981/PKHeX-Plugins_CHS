@@ -4,7 +4,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly }
+internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly, HyperTrainingOnly }
 
 internal static class BatchMutationGuard
 {
@@ -52,6 +52,25 @@ internal static class BatchMutationGuard
                 if (original.Format < 6)
                     return false;
                 expected.SetRelearnMoves(candidate.RelearnMoves);
+                break;
+            case BatchMutationPolicy.HyperTrainingOnly:
+                if (expected is not IHyperTrain expectedHT || candidate is not IHyperTrain candidateHT ||
+                    original.MaxIV != 31)
+                    return false;
+                // This operation only adds training flags to imperfect IVs.
+                for (int stat = 0; stat < 6; stat++)
+                {
+                    bool before = expectedHT.IsHyperTrained(stat);
+                    bool after = candidateHT.IsHyperTrained(stat);
+                    if (before == after)
+                        continue;
+                    if (before || original.GetIV(stat) >= original.MaxIV)
+                        return false;
+                    expectedHT.HyperTrainInvert(stat);
+                }
+                expected.ResetPartyStats();
+                if (expected is ICombatPower cp)
+                    cp.ResetCP();
                 break;
             case BatchMutationPolicy.SmartStats:
             case BatchMutationPolicy.SmartStatsWithIVs:
