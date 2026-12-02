@@ -1,0 +1,7 @@
+# LEG-V2-017T4A — native classic Method 1 read-only evidence
+
+Pinned PKHeX Core bfe89c7: MethodFinder.Analyze uses EncryptionConstant accessor (native Gen3/4 PID), packed IVs and LCRNGReversal. GetLCRNGMethod1Match checks two PID outputs and consecutive two 15-bit IV outputs (ABCD). MethodFinder also recognizes Method2/3/4, Unown reversed halves, roamer, GameCube, gifts, Cute Charm and other patterns; these are not equivalent to Method1, and its first returned method is not an exhaustive classification.
+
+ClassicRngEvidence.Inspect restricts to native PK3/PK4 with valid same-context version, non-egg/non-hatched, nonempty. Detached copy, Core seed reversal bounded by MaxCountSeedsPID (3), replay all candidates via Next16/Next15 and compare exact PID and packed IVs. Return observed Core method separately from Method1 matches, encounter type, InputLegal. Mathematical seed compatibility is not historical origin proof or encounter-specific legality; no edits, no random reroll, no automatic repair. Cancellation and parent budget checks; individual Core calls are not preemptible.
+
+Tests independent constant vector from seed 12345678, both native formats; single IV perturbation compared with Core method predicate; pinned E/Pt legal controls (hatched fixtures explicitly excluded); modern rejection and pre-cancellation. Existing V2 WC9 tests pending (all queued at inspection). No Gen8/9 diagnostic or encounter-specific H/J/K seed proof yet. CI required.
