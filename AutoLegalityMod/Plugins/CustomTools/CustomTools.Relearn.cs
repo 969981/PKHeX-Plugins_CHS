@@ -30,8 +30,14 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? count = RunStagedCandidateBatch(sav, "重学技能", (source, _) => GetRelearnMoveCandidate(source),
-            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.RelearnOnly);
+        var operation = BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves);
+        if (!operation.Supports(sav))
+        {
+            WinFormsUtil.Alert("当前存档格式不支持重学技能。");
+            return;
+        }
+        int? count = RunStagedCandidateBatch(sav, operation.DisplayName, operation.Bind(sav, new()),
+            importSettings: operation.ImportSettings, mutationPolicy: operation.MutationPolicy);
         if (count is null)
             return;
 
