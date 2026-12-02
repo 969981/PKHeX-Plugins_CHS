@@ -227,6 +227,92 @@ public sealed class LegalizationCombinedLocalRepairTests
         System.Console.WriteLine($"GIFT_IDENTITY_EVIDENCE {fields} status={report.Status} templates={report.TemplatesExamined} fixed={report.FixedTemplatesExamined} variable={report.VariableTemplatesSkipped} candidates={report.Candidates.Length}");
     }
 
+    [Theory]
+    [InlineData(ShinyType8.AlwaysStar, 1u, GiftPidEvidence.TrainerDerivedStar)]
+    [InlineData(ShinyType8.AlwaysSquare, 0u, GiftPidEvidence.TrainerDerivedSquare)]
+    public void DerivedGiftPIDUsesActualStoredTrainer(ShinyType8 type, uint xor, GiftPidEvidence expectedEvidence)
+    {
+        var gift = new WC9 { PID = 0xABCD1234, PIDType = type, EncryptionConstant = 0x55667788 };
+        var source = new PK9 { PID = 0x11223344, EncryptionConstant = 0x88776655, TID16 = 12345, SID16 = 54321 };
+        Assert.False(GiftIdentityEvidence.TryGetDeterministicValues(gift, source, GiftIdentityField.PID, false, out _, out _, out _));
+        Assert.True(GiftIdentityEvidence.TryGetDeterministicValues(gift, source, GiftIdentityField.PID | GiftIdentityField.EC,
+            true, out uint pid, out uint ec, out var evidence));
+        Assert.Equal(expectedEvidence, evidence);
+        Assert.Equal(gift.PID & 0xFFFF, pid & 0xFFFF);
+        Assert.Equal(xor, (pid >> 16) ^ (pid & 0xFFFF) ^ source.TID16 ^ source.SID16);
+        Assert.Equal(gift.EncryptionConstant, ec);
+        gift.EncryptionConstant = 0;
+        Assert.False(GiftIdentityEvidence.TryGetDeterministicValues(gift, source, GiftIdentityField.PID | GiftIdentityField.EC, true, out _, out _, out _));
+        Assert.True(GiftIdentityEvidence.TryGetDeterministicValues(gift, source, GiftIdentityField.PID, true, out _, out ec, out _));
+        Assert.Equal(source.EncryptionConstant, ec);
+    }
+
+    [Fact]
+    public void RealGiftIdentityEvidenceFromBuiltinWC9Templates()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var cards = EncounterEvent.MGDB_G9.Where(g => g.IsEntity && !g.IsEgg).ToArray();
+        Assert.NotEmpty(cards);
+        int confirmed = 0;
+        foreach (var kind in new[] { "EC", "FixedPID", "StarPID", "SquarePID", "FixedPair" })
+        {
+            bool useEC = kind is "EC" or "FixedPair";
+            bool usePID = kind != "EC";
+            var fields = useEC && usePID ? GiftIdentityField.PID | GiftIdentityField.EC :
+                useEC ? GiftIdentityField.EC : GiftIdentityField.PID;
+            var eligible = cards.Where(g => (!useEC || g.EncryptionConstant != 0) &&
+                (!usePID || g.PIDType == (kind == "StarPID" ? ShinyType8.AlwaysStar :
+                    kind == "SquarePID" ? ShinyType8.AlwaysSquare : ShinyType8.FixedValue))).ToArray();
+            if (eligible.Length == 0)
+            {
+                System.Console.WriteLine($"GIFT_REAL_EVIDENCE {kind} templates=0 status=AbsentInPinnedDatabase");
+                continue;
+            }
+            PK9? original = null;
+            int attempted = 0;
+            // Select a legal control independently using Core's card converter,
+            // not the candidate diagnostic under test.
+            foreach (var gift in eligible.Take(96))
+            {
+                attempted++;
+                var pk = gift.ConvertToPKM(sav, EncounterCriteria.Unrestricted);
+                pk.RefreshChecksum();
+                var analysis = new LegalityAnalysis(pk);
+                if (!analysis.Valid || analysis.EncounterOriginal is not WC9 matched ||
+                    !gift.Data.SequenceEqual(matched.Data) || pk.IsEgg || pk.WasEgg || pk is IHomeTrack { HasTracker: true })
+                    continue;
+                if (useEC && pk.EncryptionConstant != gift.EncryptionConstant) continue;
+                var source = RepairEntityClone.CopyDecoded(pk);
+                // Flip both halves of PID identically, preserving shiny XOR.
+                if (usePID) source.PID ^= 0x00010001u;
+                if (useEC) source.EncryptionConstant ^= 1u;
+                source.RefreshChecksum();
+                if (new LegalityAnalysis(source).Valid) continue;
+                original = pk;
+                break;
+            }
+            Assert.NotNull(original);
+            var damaged = RepairEntityClone.CopyDecoded(original!);
+            if (usePID) damaged.PID ^= 0x00010001u;
+            if (useEC) damaged.EncryptionConstant ^= 1u;
+            damaged.RefreshChecksum();
+            var snapshot = RepairSnapshot.Capture(damaged);
+            var report = GiftIdentityEvidence.Inspect(damaged, fields, includeDerivedPid: true);
+            Assert.True(report.FixedDomainComplete);
+            Assert.Equal(report.TemplatesExamined, report.FixedTemplatesExamined + report.DerivedTemplatesExamined + report.VariableTemplatesSkipped);
+            Assert.Contains(report.Candidates, c => c.PID == original!.PID && c.EC == original.EncryptionConstant &&
+                (!usePID || c.PidEvidence == (kind == "StarPID" ? GiftPidEvidence.TrainerDerivedStar :
+                    kind == "SquarePID" ? GiftPidEvidence.TrainerDerivedSquare : GiftPidEvidence.FixedValue)));
+            Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(damaged)).Buffers);
+            confirmed++;
+            System.Console.WriteLine($"GIFT_REAL_EVIDENCE {kind} templates={eligible.Length} attempted={attempted} candidates={report.Candidates.Length} status=OriginalTupleFound");
+        }
+        Assert.True(confirmed > 0, "No real-card positive diagnostic fixture was verified.");
+    }
+
     [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {
