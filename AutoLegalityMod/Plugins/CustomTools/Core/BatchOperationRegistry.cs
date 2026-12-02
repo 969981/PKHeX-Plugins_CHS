@@ -24,6 +24,8 @@ internal sealed record BatchOperationDefinition(
     internal bool AcceptsTrainer { get; init; }
     internal bool RequiresExplicitPreset => AcceptsTrainer;
     internal Func<BatchOperationParameters, Func<PKM, SaveFile, PKM?>>? BindFactory { get; init; }
+    internal Func<SaveFile, BatchMutationPolicy>? FormatMutationPolicy { get; init; }
+    internal BatchMutationPolicy ResolveMutationPolicy(SaveFile save) => FormatMutationPolicy?.Invoke(save) ?? MutationPolicy;
     internal bool HasStrictFieldProtection => MutationPolicy != BatchMutationPolicy.Unrestricted;
 
     internal bool Supports(SaveFile save) => SupportsEntity(EntityBlank.GetBlank(save));
@@ -81,7 +83,7 @@ internal sealed record BatchOperationDefinition(
         CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
         => BoxBatchCore.PrepareCandidateBatch(snapshot, Bind(snapshot, parameters), token,
             progress, alreadyMatches: AcceptsTrainer ? source => TrainerEditCore.MatchesIdentity(source, parameters.Trainer!) : null,
-            include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy) with { OperationId = Id, OperationParameters = parameters };
+            include: include, importSettings: ImportSettings, mutationPolicy: ResolveMutationPolicy(snapshot)) with { OperationId = Id, OperationParameters = parameters };
 }
 
 // Stable IDs are independent of localization and UI menu layout.
@@ -124,16 +126,18 @@ internal static class BatchOperationRegistry
                 { FormatCapability = entity => entity is IHomeTrack },
             new(Shiny, "批量闪光状态", 3, false, BatchMutationPolicy.Unrestricted,
                 (source, _, p) => AttributeEditCore.GetShinyCandidate(source, p.Shiny!.Value, p.SearchMode ?? AttributeSearchMode.Exact))
-                { ImportSettings = null, AttributeParameters = AttributeParameterKind.Shiny,
+                { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.Shiny,
+                    FormatMutationPolicy = save => EntityBlank.GetBlank(save) is PK3 or PK4 ? BatchMutationPolicy.Unrestricted : BatchMutationPolicy.ModernShinyOnly,
                     FormatCapability = entity => entity is PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
             new(HistoricalNature, "历史性格", 3, false, BatchMutationPolicy.Unrestricted,
                 (source, _, p) => AttributeEditCore.GetHistoricalAttributeCandidate(source, source.IsShiny,
                     p.Nature!.Value, source.Gender, p.SearchMode ?? AttributeSearchMode.Exact))
-                { ImportSettings = null, AttributeParameters = AttributeParameterKind.HistoricalNature,
+                { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.HistoricalNature,
+                    FormatMutationPolicy = save => EntityBlank.GetBlank(save) is PK5 ? BatchMutationPolicy.Gen5HistoricalNatureOnly : BatchMutationPolicy.Unrestricted,
                     FormatCapability = entity => entity is PK3 or PK4 or PK5 },
-            new(Ability, "批量设置特性", 5, false, BatchMutationPolicy.Unrestricted,
+            new(Ability, "批量设置特性", 5, false, BatchMutationPolicy.AbilityOnly,
                 (source, _, p) => AttributeEditCore.GetAbilityCandidate(source, p.AbilityIndex!.Value))
-                { ImportSettings = null, AttributeParameters = AttributeParameterKind.Ability,
+                { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.Ability,
                     FormatCapability = entity => entity is PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
             new(HyperTraining, "一键合法极限训练", 7, false, BatchMutationPolicy.HyperTrainingOnly,
                 (source, _, p) => AttributeEditCore.GetHyperTrainingCandidate(source, p.PreserveLowAttackSpeed!.Value))
