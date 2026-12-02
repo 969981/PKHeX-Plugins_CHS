@@ -1003,7 +1003,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     public void RegistryHasStableUniqueIdsAndExplicitPolicies()
     {
         var definitions = BatchOperationRegistry.All;
-        Assert.Equal(10, definitions.Count);
+        Assert.Equal(13, definitions.Count);
         Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
         Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
@@ -1147,5 +1147,59 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Null(plan.ImportSettings);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
         Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void SmartStatRegistryPreservesDistinctMutationPolicies()
+    {
+        var ordinary = BatchOperationRegistry.Get(BatchOperationRegistry.SmartStats);
+        var withIVs = BatchOperationRegistry.Get(BatchOperationRegistry.SmartStatsWithIVs);
+        Assert.Equal(BatchMutationPolicy.SmartStats, ordinary.MutationPolicy);
+        Assert.Equal(BatchMutationPolicy.SmartStatsWithIVs, withIVs.MutationPolicy);
+        Assert.True(ordinary.SupportsEntity(new PK3()));
+        Assert.True(withIVs.SupportsEntity(new PK9()));
+        Assert.False(ordinary.SupportsEntity(new PK2()));
+        Assert.False(ordinary.Supports(new SAV8LA()));
+        Assert.False(ordinary.Supports(new SAV9ZA()));
+        Assert.False(ordinary.SupportsEntity(new PB7()));
+        Assert.Null(BatchOperationRegistry.Get(BatchOperationRegistry.Legalize).ImportSettings);
+    }
+
+    [Fact]
+    public void PresetJsonRoundTripAndStrictValidation()
+    {
+        var preset = new BatchPreset(1, "推荐构筑", BatchOperationRegistry.SmartStatsWithIVs,
+            new(), new(0, 1, BatchShinyFilter.Shiny, 25, true, BatchLegalityFilter.Valid));
+        string json = BatchPresetCore.Serialize(preset);
+        Assert.Equal(preset, BatchPresetCore.Deserialize(json));
+        Assert.Throws<NotSupportedException>(() => BatchPresetCore.Serialize(preset with { SchemaVersion = 2 }));
+        Assert.Throws<System.Collections.Generic.KeyNotFoundException>(() =>
+            BatchPresetCore.Serialize(preset with { OperationId = "unknown" }));
+        Assert.Throws<ArgumentException>(() => BatchPresetCore.Serialize(preset with { Parameters = new(Shiny: true) }));
+        Assert.Throws<ArgumentException>(() => BatchPresetCore.Serialize(preset with { Scope = new(2, 1) }));
+        Assert.Throws<ArgumentException>(() => BatchPresetCore.Serialize(preset with { Scope = new(0) }));
+        Assert.Throws<System.Text.Json.JsonException>(() => BatchPresetCore.Deserialize("{\"schemaVersion\":1,\"schemaVersion\":2}"));
+        Assert.Throws<System.Text.Json.JsonException>(() => BatchPresetCore.Deserialize(json.Insert(1, "\"unknown\": true,")));
+        Assert.Throws<ArgumentException>(() => BatchPresetCore.Deserialize(new string(' ', BatchPresetCore.MaxJsonLength + 1)));
+    }
+
+    [Fact]
+    public void PresetPrepareIsPreviewOnlyAndUsesTargetBoxGeometry()
+    {
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var preset = new BatchPreset(1, "date", BatchOperationRegistry.RandomMetDate,
+            new(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1)), new(Species: 1));
+        var scope = BatchPresetCore.ResolveScope(preset.Scope, snapshot);
+        Assert.Equal(snapshot.BoxCount - 1, scope.LastBox);
+        Assert.Equal(snapshot.BoxSlotCount, scope.SlotsPerBox);
+        var plan = BatchPresetCore.Prepare(preset, snapshot, CancellationToken.None);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(preset.OperationId, plan.OperationId);
+        Assert.Equal(preset.Parameters, plan.OperationParameters);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            BatchPresetCore.Prepare(preset with { Scope = new(0, snapshot.BoxCount) }, snapshot, CancellationToken.None));
+        Assert.Throws<OperationCanceledException>(() => BatchPresetCore.Prepare(preset, snapshot, new CancellationToken(true)));
     }
 }
