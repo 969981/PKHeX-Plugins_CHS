@@ -81,7 +81,8 @@ internal static class PKHeXCompatibilityCore
     // GBA stores both the serialized sectors and independent live buffers.
     // Restore both representations without serializing or mutating the source.
     internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
-        => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG;
+        => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG ||
+            save is SAV4 && save.State.Exportable;
 
     internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
     {
@@ -102,6 +103,16 @@ internal static class PKHeXCompatibilityCore
                 gba.Large.SequenceEqual(original.Large) &&
                 gba.Storage.SequenceEqual(original.Storage) &&
                 gba.Version == original.Version && gba.Language == original.Language;
+        }
+        if (active is SAV4 ds && snapshot is SAV4 originalDS && ds.State.Exportable && originalDS.State.Exportable)
+        {
+            if (ds.Data.Length != originalDS.Data.Length)
+                return false;
+            // Loaded Gen4 live and backup blocks are views into the raw partitions.
+            // Copy raw bytes directly; no finalization or checksum rewriting.
+            originalDS.Data.CopyTo(ds.Data);
+            return ds.Data.SequenceEqual(originalDS.Data) &&
+                ds.General.SequenceEqual(originalDS.General) && AllBoxSlotsMatch(ds, originalDS);
         }
         if (!SupportsBlockSnapshotRollback(active))
             return false;
@@ -154,6 +165,25 @@ internal static class PKHeXCompatibilityCore
             gba.Metadata.ShareExtraInfo(copy.Metadata);
             snapshot = copy;
         }
+        else if (active is SAV4 ds)
+        {
+            // SAV4.CloneInternal invokes SetData on the source object, marking
+            // it edited. Restore that flag even if construction throws.
+            bool edited = ds.State.Edited;
+            try
+            {
+                snapshot = ds.Clone();
+            }
+            finally
+            {
+                ds.State.Edited = edited;
+            }
+            if (ds.State.Exportable &&
+                (!ds.Data.SequenceEqual(snapshot.Data) ||
+                 !ds.General.SequenceEqual(((SAV4)snapshot).General) ||
+                 !AllBoxSlotsMatch(ds, snapshot)))
+                throw new InvalidOperationException("Gen4 snapshot does not preserve active partition data.");
+        }
         else
         {
             snapshot = active.Clone();
@@ -164,6 +194,16 @@ internal static class PKHeXCompatibilityCore
         CopyLiveTeamIndexes(active, snapshot);
         snapshot.State.Edited = active.State.Edited;
         return snapshot;
+    }
+
+    private static bool AllBoxSlotsMatch(SaveFile a, SaveFile b)
+    {
+        if (a.BoxCount != b.BoxCount || a.BoxSlotCount != b.BoxSlotCount)
+            return false;
+        for (int i = 0; i < a.BoxCount * a.BoxSlotCount; i++)
+            if (!a.GetBoxSlotAtIndex(i).Data.SequenceEqual(b.GetBoxSlotAtIndex(i).Data))
+                return false;
+        return true;
     }
 
     private static TeamIndexes8? GetTeamIndexes(SaveFile save) => save switch

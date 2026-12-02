@@ -402,4 +402,67 @@ public class CustomToolsBatchCoreTests
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
         Assert.True(save.Data.SequenceEqual(rawBefore));
     }
+
+    [Theory]
+    [InlineData(GameVersion.DP, false)]
+    [InlineData(GameVersion.Pt, true)]
+    [InlineData(GameVersion.HGSS, true)]
+    public void LoadedGen4RollbackRestoresBothPartitions(GameVersion version, bool secondary)
+    {
+        // Synthetic raw fixtures; give one partition the newer counters.
+        var raw = new byte[0x80000];
+        int generalSize = version switch
+        {
+            GameVersion.DP => 0xC100,
+            GameVersion.Pt => 0xCF2C,
+            _ => 0xF628
+        };
+        int storageStart = version == GameVersion.HGSS ? 0xF700 : generalSize;
+        int storageSize = version switch
+        {
+            GameVersion.DP => 0x121E0,
+            GameVersion.Pt => 0x121E4,
+            _ => 0x12310
+        };
+        int generalPartition = secondary ? 0x40000 : 0;
+        int storagePartition = secondary ? 0 : 0x40000;
+        raw[generalPartition + generalSize - 0x14] = 1;
+        raw[storagePartition + storageStart + storageSize - 0x14] = 1;
+        SAV4 save = version switch
+        {
+            GameVersion.DP => new SAV4DP(raw),
+            GameVersion.Pt => new SAV4Pt(raw),
+            _ => new SAV4HGSS(raw)
+        };
+        save.Version = version;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.State.Edited = false;
+        var before = save.Data.ToArray();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.False(save.State.Edited);
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.True(snapshot.Data.SequenceEqual(before));
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index == 0,
+            importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            ((SAV4)active).General[0] ^= 0x40;
+            active.Data[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected partition failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+    }
 }
