@@ -78,7 +78,7 @@ public partial class CustomTools
                 }
                 status.Text = $"{operation.DisplayName} / {operation.Id}\n" +
                     (supported ? "当前格式支持；具体个体仍须通过候选与合法性验证。" : "当前格式不支持，可导出后用于其他存档。") +
-                    (operation.HasStrictFieldProtection ? "  已启用严格字段保护。" : "  沿用原操作保护策略，请仔细核对预览。");
+                    (operation.ResolveMutationPolicy(active) != BatchMutationPolicy.Unrestricted ? "  已启用严格字段保护。" : "  沿用原操作保护策略，请仔细核对预览。");
                 return preset;
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or
