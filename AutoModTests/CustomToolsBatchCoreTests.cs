@@ -158,11 +158,11 @@ public class CustomToolsBatchCoreTests
             CancellationToken.None, include: (index, _) => index == 0,
             importSettings: EntityImportSettings.None);
         var preview = BatchAuditCore.Create("IV test", plan);
-        var proposed = Assert.Single(preview.Rows.Where(z => z.Status == "Planned"));
+        var proposed = Assert.Single(preview.Rows, z => z.Status == "Planned");
         Assert.Null(proposed.ActualHash);
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
         var audit = BatchAuditCore.Create("IV test", plan, save);
-        var actual = Assert.Single(audit.Rows.Where(z => z.Status == "Applied"));
+        var actual = Assert.Single(audit.Rows, z => z.Status == "Applied");
         Assert.NotNull(actual.ActualHash);
         Assert.Contains(actual.ActualDiff, z => z.StartsWith("IV:"));
         Assert.Contains("CommittedReadback", BatchAuditCore.ToJson(audit));
@@ -289,5 +289,50 @@ public class CustomToolsBatchCoreTests
             CancellationToken.None, importSettings: EntityImportSettings.None);
         Assert.Single(plan.Changes);
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+    }
+
+    [Theory]
+    [InlineData(GameVersion.FR)]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.R)]
+    public void BlankGbaFailureRestoresAllLiveBuffers(GameVersion version)
+    {
+        SAV3 save = version switch
+        {
+            GameVersion.FR => new SAV3FRLG(),
+            GameVersion.E => new SAV3E(),
+            _ => new SAV3RS()
+        };
+        save.Version = version;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.State.Edited = false;
+        var before = (SAV3)PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var plan = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save),
+            (source, _) => Change(source), CancellationToken.None,
+            include: (index, _) => index == 0, importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var status = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            var gba = (SAV3)active;
+            gba.Small[0] ^= 0x40;
+            gba.Large[0] ^= 0x40;
+            gba.Storage[^1] ^= 0x40;
+            gba.Language = 1;
+            throw new InvalidOperationException("Injected write failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, status);
+        Assert.True(save.Small.SequenceEqual(before.Small));
+        Assert.True(save.Large.SequenceEqual(before.Large));
+        Assert.True(save.Storage.SequenceEqual(before.Storage));
+        Assert.Equal(before.Language, save.Language);
+        Assert.False(save.State.Edited);
     }
 }

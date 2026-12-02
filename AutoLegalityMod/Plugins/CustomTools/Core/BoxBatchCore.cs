@@ -92,7 +92,7 @@ internal static class BoxBatchCore
 
     // UI-thread-only commit. Preflight every planned slot before the first
     // write; a stale source or newly protected slot rejects the entire plan.
-    // Restore a verified save snapshot on supported block formats, otherwise
+    // Restore a verified save snapshot on supported formats, otherwise
     // restore attempted slots only. External editor state is not covered.
     internal static BatchWriteStatus CommitCandidateBatch(SaveFile active, BatchPlan plan,
         out string? detail, Action<SaveFile, PKM, int>? writer = null)
@@ -133,8 +133,8 @@ internal static class BoxBatchCore
         var expected = new List<byte[]>(plan.Changes.Count);
         try
         {
-            // These pinned Core formats implement CopyChangesFrom for all save blocks.
-            if (PKHeXCompatibilityCore.SupportsBlockSnapshotRollback(active))
+            // Capture the full supported state before a single live write.
+            if (PKHeXCompatibilityCore.SupportsVerifiedSnapshotRollback(active))
                 rollbackSnapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(active);
             var shadow = PKHeXCompatibilityCore.CreateBatchSnapshot(active);
             foreach (var change in plan.Changes)
@@ -175,13 +175,7 @@ internal static class BoxBatchCore
             {
                 try
                 {
-                    active.CopyChangesFrom(rollbackSnapshot);
-                    PKHeXCompatibilityCore.CopyLiveTeamIndexes(rollbackSnapshot, active);
-                    // Serialize only clones: Write may update checksums or detached state.
-                    var actual = PKHeXCompatibilityCore.CreateBatchSnapshot(active).Write();
-                    var expectedSave = PKHeXCompatibilityCore.CreateBatchSnapshot(rollbackSnapshot).Write();
-                    if (actual.Span.SequenceEqual(expectedSave.Span) &&
-                        PKHeXCompatibilityCore.LiveTeamIndexesMatch(active, rollbackSnapshot) &&
+                    if (PKHeXCompatibilityCore.RestoreAndVerifySnapshot(active, rollbackSnapshot) &&
                         plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)))
                     {
                         active.State.Edited = originalEdited;
@@ -208,6 +202,17 @@ internal static class BoxBatchCore
                     restored = false;
                     detail += "\n" + rollback.Message;
                 }
+            }
+            // A failing writer may also disturb a later, not-yet-attempted
+            // planned slot. Do not report verified rollback when that happened.
+            try
+            {
+                restored &= plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original));
+            }
+            catch (Exception verify)
+            {
+                restored = false;
+                detail += "\nFinal rollback verification: " + verify.Message;
             }
             return restored ? BatchWriteStatus.SlotRollbackVerified : BatchWriteStatus.RollbackUnverified;
         }

@@ -78,6 +78,38 @@ internal static class PKHeXCompatibilityCore
     internal static bool SupportsBlockSnapshotRollback(SaveFile save)
         => save is SAV8SWSH or SAV8LA or SAV9SV or SAV9ZA;
 
+    // Blank GBA saves have no serialized sectors: validate all three live buffers.
+    // Loaded GBA files retain a separate serialized representation and are not
+    // yet covered by this rollback guarantee.
+    internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
+        => SupportsBlockSnapshotRollback(save) || save is SAV3 && !save.State.Exportable;
+
+    internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
+    {
+        if (active.GetType() != snapshot.GetType())
+            return false;
+        if (active is SAV3 gba && snapshot is SAV3 original && !gba.State.Exportable && !original.State.Exportable)
+        {
+            original.Small.CopyTo(gba.Small);
+            original.Large.CopyTo(gba.Large);
+            original.Storage.CopyTo(gba.Storage);
+            gba.Version = original.Version;
+            gba.Language = original.Language;
+            return gba.Small.SequenceEqual(original.Small) &&
+                gba.Large.SequenceEqual(original.Large) &&
+                gba.Storage.SequenceEqual(original.Storage) &&
+                gba.Version == original.Version && gba.Language == original.Language;
+        }
+        if (!SupportsBlockSnapshotRollback(active))
+            return false;
+        active.CopyChangesFrom(snapshot);
+        CopyLiveTeamIndexes(snapshot, active);
+        // Serialize detached copies only.
+        var actual = CreateBatchSnapshot(active).Write();
+        var expected = CreateBatchSnapshot(snapshot).Write();
+        return actual.Span.SequenceEqual(expected.Span) && LiveTeamIndexesMatch(active, snapshot);
+    }
+
     // Upstream blank GBA saves have separate live buffers but no serialized sectors.
     // Native Clone() calls GetFinalData() and therefore throws on these saves.
     internal static SaveFile CreateBatchSnapshot(SaveFile active)
