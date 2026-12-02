@@ -43,7 +43,8 @@ internal static class BatchWorkflowCore
             throw new InvalidOperationException("Workflow snapshot mismatch.");
         var summaries = new List<BatchWorkflowStepResult>();
         var touched = new HashSet<int>();
-        var diagnostics = new List<BatchSlotDiagnostic>();
+        var diagnostics = new Dictionary<int, BatchSlotDiagnostic>();
+        var eligible = new HashSet<int>();
         int capacity = snapshot.BoxCount * snapshot.BoxSlotCount;
         // Filters are evaluated against the state produced by the preceding step.
         foreach (var step in workflow.Steps)
@@ -59,8 +60,16 @@ internal static class BatchWorkflowCore
             if (result.Status != BatchWriteStatus.Applied)
                 throw new InvalidOperationException($"Workflow step {step.OperationId}: {result.Status}: {result.Detail}");
             foreach (var change in plan.Changes)
+            {
                 touched.Add(change.Index);
-            diagnostics.AddRange(plan.Diagnostics);
+                eligible.Add(change.Index);
+            }
+            foreach (var diagnostic in plan.Diagnostics)
+            {
+                diagnostics[diagnostic.Index] = diagnostic;
+                if (diagnostic.Reason is not (BatchSkipReason.OutsideScope or BatchSkipReason.BadChecksum))
+                    eligible.Add(diagnostic.Index);
+            }
             summaries.Add(new(step.OperationId, result.AppliedCount, plan.Diagnostics.Count));
             progress?.Report(capacity * summaries.Count / workflow.Steps.Count);
         }
@@ -90,12 +99,20 @@ internal static class BatchWorkflowCore
             throw new InvalidOperationException("Workflow contains side effects outside the net slot diff.");
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
-        return new BatchPlan(snapshot, changes, touched.Count, 0, 0, ivAdjusted, 0, 0, 0)
+        foreach (var change in changes)
+            diagnostics.Remove(change.Index);
+        foreach (int index in touched.Except(changes.Select(z => z.Index)))
+            diagnostics[index] = new(index, snapshot.GetBoxSlotAtIndex(index).Species, BatchSkipReason.Identical);
+        var finalDiagnostics = diagnostics.Values.OrderBy(z => z.Index).ToArray();
+        int Count(BatchSkipReason reason) => finalDiagnostics.Count(z => z.Reason == reason);
+        return new BatchPlan(snapshot, changes, eligible.Count, Count(BatchSkipReason.AlreadyMatches),
+            Count(BatchSkipReason.Protected), ivAdjusted, Count(BatchSkipReason.BadChecksum),
+            Count(BatchSkipReason.NoCandidate), Count(BatchSkipReason.Identical))
         {
             OperationId = OperationId,
             ImportSettings = EntityImportSettings.None,
             MutationPolicy = BatchMutationPolicy.Unrestricted,
-            Diagnostics = diagnostics.AsReadOnly(),
+            Diagnostics = Array.AsReadOnly(finalDiagnostics),
             WorkflowSteps = summaries.AsReadOnly(),
             ExpectedFinalSnapshot = reconstructed,
         };
