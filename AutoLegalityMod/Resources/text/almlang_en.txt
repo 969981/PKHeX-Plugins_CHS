@@ -202,6 +202,7 @@ ShowdownSetLoader_Fallback_Parse_2=Keep `.Moves=$suggest` and let ALM fill moves
 ShowdownSetLoader_Fallback_Parse_3=If a ball, mark, scale, or date is too strict, import the base Showdown set first and finish the extra fields with PKHeX batch editing.
 FileDialog_Filter=All Files|*.*|Supported Files (*.*)|main;*.bin;{0};*.bak|Save Files (*.sav)|main|Decrypted PKM File (*.pkm)|{0}|Binary File|*.bin|Backup File|*.bak
 Main.Menu_CustomToolsPresets=Batch Presets
+Main.Menu_CustomToolsWorkflow=Batch Workflow
 Main.Menu_CustomToolsHistory=Batch History
 Main.Menu_CustomToolsUndo=Undo Last Batch
 Main.Menu_CustomToolsRedo=Redo Last Batch
