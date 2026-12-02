@@ -818,4 +818,22 @@ public class CustomToolsBatchCoreTests
         Assert.Equal(HistoryStatus.Conflict, history.Undo(save).Status);
         Assert.True(save.IsBoxSlotOverwriteProtected(0));
     }
+
+    [Fact]
+    public void HistoryMetadataFollowsUndoRedoOrderAndClear()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "first").Recorded);
+        Assert.True(history.Execute(save, HistoryPlan(save), "second").Recorded);
+        Assert.Equal(new[] { "second", "first" }, history.GetEntries(false).Select(z => z.Operation));
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.Equal("second", Assert.Single(history.GetEntries(true)).Operation);
+        Assert.Equal("first", Assert.Single(history.GetEntries(false)).Operation);
+        var beforeClear = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        history.Clear();
+        Assert.Empty(history.GetEntries(false));
+        Assert.Empty(history.GetEntries(true));
+        Assert.True(SnapshotStateCore.Matches(save, beforeClear));
+    }
 }

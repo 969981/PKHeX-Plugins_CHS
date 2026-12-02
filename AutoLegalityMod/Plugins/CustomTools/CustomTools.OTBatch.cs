@@ -66,9 +66,13 @@ public partial class CustomTools
             WinFormsUtil.Alert("活动存档已变化，未提交本次结果。");
             return false;
         }
-        var status = CommitCandidateBatch(active, plan, out var detail);
+        var result = CommitWithHistory(active, plan, operation);
+        var status = (BatchCommitStatus)result.Batch.Status;
+        var detail = result.Batch.Detail;
         if (status == BatchCommitStatus.Applied)
         {
+            if (result.HistoryDetail is not null)
+                WinFormsUtil.Alert(result.HistoryDetail);
             if (exportAfter)
             {
                 try { ExportBatchAudit(BatchAuditCore.Create(operation, ToCorePlan(plan), active)); }

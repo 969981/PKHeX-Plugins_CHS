@@ -199,6 +199,8 @@ public partial class CustomTools : AutoModPlugin
         clearAllTrackerMenu.Name = "Menu_ClearAllTrackerBoxes";
         cleanupMenu.DropDownItems.Add(clearAllTrackerMenu);
 
+        AddBatchHistoryMenu(parentMenu);
+
         // Keep the report dialog as a direct Custom Tools action; it is not a batch mutation.
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
         boxReportMenu.Click += ShowBoxReportDialog;

@@ -40,6 +40,16 @@ internal sealed class UndoRedoCore
     internal HistoryEntryInfo? NextUndo => undo.Count == 0 ? null : undo[^1].Info;
     internal HistoryEntryInfo? NextRedo => redo.Count == 0 ? null : redo[^1].Info;
 
+    // Metadata only: never expose mutable save snapshots to UI callers.
+    internal IReadOnlyList<HistoryEntryInfo> GetEntries(bool redoEntries)
+    {
+        var source = redoEntries ? redo : undo;
+        var result = new HistoryEntryInfo[source.Count];
+        for (int i = 0; i < source.Count; i++)
+            result[i] = source[source.Count - 1 - i].Info;
+        return result;
+    }
+
     internal void Clear()
     {
         undo.Clear();
