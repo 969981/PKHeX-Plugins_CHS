@@ -38,11 +38,11 @@ public partial class CustomTools
             WinFormsUtil.Alert("没有打开的存档文件！");
             return;
         }
-        if (MessageBox.Show($"是否执行{operation}？\\n仅修改能保留来源及身份并通过完整合法性检查的个体；无解时跳过。",
+        if (MessageBox.Show($"是否执行{operation}？\n仅修改能保留来源及身份并通过完整合法性检查的个体；无解时跳过。",
             operation, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
-        int? count = RunRegisteredBatch(sav, id, parameters);
+        int? count = RunRegisteredBatch(sav, id, parameters, displayName: operation);
         if (count is null)
             return;
         if (count > 0)
