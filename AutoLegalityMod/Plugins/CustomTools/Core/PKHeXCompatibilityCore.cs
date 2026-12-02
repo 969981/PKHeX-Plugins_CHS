@@ -83,7 +83,7 @@ internal static class PKHeXCompatibilityCore
     internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
         => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG ||
             save is SAV4 && save.State.Exportable || save is SAV5BW or SAV5B2W2 ||
-            save is SAV6XY or SAV6AO or SAV7SM or SAV7USUM || SwitchContiguousSnapshotCore.Supports(save);
+            save is SAV6XY or SAV6AO or SAV7SM or SAV7USUM || SwitchContiguousSnapshotCore.Supports(save) || GameBoySnapshotCore.Supports(save);
 
     internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
     {
@@ -121,6 +121,8 @@ internal static class PKHeXCompatibilityCore
             return ThreeDSSnapshotCore.Restore(active, snapshot);
         if (SwitchContiguousSnapshotCore.Supports(active))
             return SwitchContiguousSnapshotCore.Restore(active, snapshot);
+        if (GameBoySnapshotCore.Supports(active))
+            return GameBoySnapshotCore.Restore(active, snapshot);
         if (!SupportsBlockSnapshotRollback(active))
             return false;
         active.CopyChangesFrom(snapshot);
@@ -137,7 +139,11 @@ internal static class PKHeXCompatibilityCore
     internal static SaveFile CreateBatchSnapshot(SaveFile active)
     {
         SaveFile snapshot;
-        if (active is SAV3 gba)
+        if (GameBoySnapshotCore.Supports(active))
+        {
+            snapshot = GameBoySnapshotCore.Create(active);
+        }
+        else if (active is SAV3 gba)
         {
             SAV3 copy;
             if (gba.State.Exportable)

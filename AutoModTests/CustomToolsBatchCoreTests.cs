@@ -688,4 +688,58 @@ public class CustomToolsBatchCoreTests
         Assert.False(save.State.Edited);
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
     }
+
+    [Theory]
+    [InlineData(GameVersion.RB, LanguageID.English, false)]
+    [InlineData(GameVersion.YW, LanguageID.Japanese, true)]
+    [InlineData(GameVersion.GS, LanguageID.English, true)]
+    [InlineData(GameVersion.C, LanguageID.Japanese, false)]
+    [InlineData(GameVersion.GS, LanguageID.Korean, false)]
+    [InlineData(GameVersion.GS, LanguageID.Korean, true)]
+    public void GameBoyRollbackPreservesRawAndUnpackedStorage(GameVersion version, LanguageID language, bool loaded)
+    {
+        bool gen1 = version is GameVersion.RB or GameVersion.YW;
+        SaveFile blank = gen1 ? new SAV1(language, version) : new SAV2(language, version);
+        // Serialize only a disposable fixture to make a loaded save.
+        SaveFile save = loaded
+            ? gen1 ? new SAV1(blank.Write(), language, version) : new SAV2(blank.Write(), language, version)
+            : blank;
+        save.Language = (int)language;
+        save.OT = "ASH";
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.IV_ATK = 5;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.State.Edited = false;
+        var raw = save.Data.ToArray();
+        var live = GameBoySnapshotCore.GetReserved(save).ToArray();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.True(GameBoySnapshotCore.Matches(save, snapshot));
+        Assert.True(save.Data.SequenceEqual(raw));
+        Assert.True(GameBoySnapshotCore.GetReserved(save).Span.SequenceEqual(live));
+        Assert.False(save.State.Edited);
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) =>
+        {
+            source.IV_ATK = (source.IV_ATK + 1) % 16;
+            source.RefreshChecksum();
+            return source;
+        }, CancellationToken.None, include: (index, _) => index == 0,
+            importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            GameBoySnapshotCore.GetReserved(active).Span[^1] ^= 0x40;
+            active.Data[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected Game Boy write failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(GameBoySnapshotCore.Matches(save, snapshot));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        Assert.Equal(6, save.GetBoxSlotAtIndex(0).IV_ATK);
+    }
 }
