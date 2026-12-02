@@ -104,6 +104,13 @@ internal static class BoxBatchCore
             active.Language != snapshot.Language || active.Gender != snapshot.Gender ||
             active.BoxCount != snapshot.BoxCount || active.BoxSlotCount != snapshot.BoxSlotCount)
             return BatchWriteStatus.Conflict;
+        if (plan.ExpectedFinalSnapshot is not null &&
+            (!PKHeXCompatibilityCore.SupportsVerifiedSnapshotRollback(active) ||
+             !SnapshotStateCore.Matches(active, snapshot)))
+        {
+            detail = "Workflow baseline changed or full rollback unsupported.";
+            return BatchWriteStatus.Conflict;
+        }
         var originals = new List<PKM>(plan.Changes.Count);
         var seen = new HashSet<int>();
         int capacity = active.BoxCount * active.BoxSlotCount;
@@ -126,7 +133,11 @@ internal static class BoxBatchCore
         // Preserve the legacy import behavior and normalize expected bytes through
         // the same pinned Core writer on an isolated save before touching the editor.
         if (plan.Changes.Count == 0)
+        {
+            if (plan.ExpectedFinalSnapshot is not null && !SnapshotStateCore.Matches(active, plan.ExpectedFinalSnapshot))
+                return BatchWriteStatus.PreflightFailed;
             return BatchWriteStatus.Applied;
+        }
         var settings = plan.ImportSettings ?? default;
         SaveFile? rollbackSnapshot = null;
         bool originalEdited = active.State.Edited;
@@ -145,6 +156,8 @@ internal static class BoxBatchCore
                     throw new InvalidOperationException($"Box slot {change.Index}: normalized write contains non-target changes.");
                 expected.Add(normalized.Data.ToArray());
             }
+            if (plan.ExpectedFinalSnapshot is not null && !SnapshotStateCore.Matches(shadow, plan.ExpectedFinalSnapshot))
+                throw new InvalidOperationException("Workflow final shadow state mismatch.");
         }
         catch (Exception ex)
         {
@@ -166,6 +179,8 @@ internal static class BoxBatchCore
             for (int i = 0; i < plan.Changes.Count; i++)
                 if (!active.GetBoxSlotAtIndex(plan.Changes[i].Index).Data.SequenceEqual(expected[i]))
                     throw new InvalidOperationException($"Box slot {plan.Changes[i].Index} final read-back mismatch.");
+            if (plan.ExpectedFinalSnapshot is not null && !SnapshotStateCore.Matches(active, plan.ExpectedFinalSnapshot))
+                throw new InvalidOperationException("Workflow final full-state read-back mismatch.");
             return BatchWriteStatus.Applied;
         }
         catch (Exception ex)
@@ -176,7 +191,8 @@ internal static class BoxBatchCore
                 try
                 {
                     if (PKHeXCompatibilityCore.RestoreAndVerifySnapshot(active, rollbackSnapshot) &&
-                        plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)))
+                        plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)) &&
+                        (plan.ExpectedFinalSnapshot is null || SnapshotStateCore.Matches(active, rollbackSnapshot)))
                     {
                         active.State.Edited = originalEdited;
                         return BatchWriteStatus.SaveRollbackVerified;
@@ -214,7 +230,7 @@ internal static class BoxBatchCore
                 restored = false;
                 detail += "\nFinal rollback verification: " + verify.Message;
             }
-            return restored ? BatchWriteStatus.SlotRollbackVerified : BatchWriteStatus.RollbackUnverified;
+            return restored && plan.ExpectedFinalSnapshot is null ? BatchWriteStatus.SlotRollbackVerified : BatchWriteStatus.RollbackUnverified;
         }
     }
 
