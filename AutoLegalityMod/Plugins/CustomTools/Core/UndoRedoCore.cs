@@ -66,6 +66,9 @@ internal sealed class UndoRedoCore
         if (plan.Changes.Count == 0)
             return new(BoxBatchCore.Execute(active, plan), false);
 
+        if (plan.ExpectedFinalSnapshot is not null)
+            return ExecuteRequiredHistory(active, plan, operation);
+
         // A known oversized entry cannot be retained. Let the transaction
         // engine keep its own rollback snapshot, without allocating two more
         // history snapshots just to discard them after the write.
@@ -135,6 +138,56 @@ internal sealed class UndoRedoCore
             Clear();
             return new(batch, false, "Operation committed; history capture failed: " + ex.Message);
         }
+    }
+
+    // Composite commits require an undo entry. Prepare all history allocations
+    // before any live write, then publish the entry only after full-state readback.
+    private HistoryCommitResult ExecuteRequiredHistory(SaveFile active, BatchPlan plan, string operation)
+    {
+        Entry entry;
+        bool preserveChain;
+        try
+        {
+            var before = PKHeXCompatibilityCore.CreateBatchSnapshot(active);
+            if (!SnapshotStateCore.Matches(active, before) || !SnapshotStateCore.Matches(before, plan.Snapshot))
+                return new(new(BatchWriteStatus.Conflict, "Workflow baseline changed.", 0), false);
+            var after = PKHeXCompatibilityCore.CreateBatchSnapshot(plan.ExpectedFinalSnapshot!);
+            if (!SnapshotStateCore.Matches(after, plan.ExpectedFinalSnapshot!))
+                throw new InvalidOperationException("Workflow after snapshot mismatch.");
+            long size = checked(SnapshotStateCore.EstimateBytes(before) + SnapshotStateCore.EstimateBytes(after));
+            if (size > maxBytes)
+                throw new InvalidOperationException("Workflow exceeds history budget; no changes committed.");
+            preserveChain = undo.Count == 0 || SnapshotStateCore.Matches(before, undo[^1].After);
+            entry = new(before, after, new(operation, plan.Changes.Count, DateTimeOffset.UtcNow,
+                size, plan.OperationId, plan.OperationParameters, plan.WorkflowSteps));
+            undo.EnsureCapacity(undo.Count + 1);
+        }
+        catch (Exception ex)
+        {
+            return new(new(BatchWriteStatus.PreflightFailed, ex.Message, 0), false);
+        }
+
+        var result = BoxBatchCore.Execute(active, plan);
+        if (result.Status != BatchWriteStatus.Applied)
+        {
+            if (result.Status is BatchWriteStatus.RollbackUnverified or BatchWriteStatus.SlotRollbackVerified)
+                Clear();
+            return new(result, false);
+        }
+
+        if (!preserveChain)
+            Clear();
+        foreach (var old in redo)
+            EstimatedBytes -= old.Info.EstimatedBytes;
+        redo.Clear();
+        while (undo.Count >= maxEntries || EstimatedBytes > maxBytes - entry.Info.EstimatedBytes)
+        {
+            EstimatedBytes -= undo[0].Info.EstimatedBytes;
+            undo.RemoveAt(0);
+        }
+        undo.Add(entry);
+        EstimatedBytes += entry.Info.EstimatedBytes;
+        return new(result, true);
     }
 
     internal HistoryResult Undo(SaveFile active) => Move(active, undo, redo, true);
