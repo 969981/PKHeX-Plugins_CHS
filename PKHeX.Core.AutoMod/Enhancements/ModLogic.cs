@@ -2739,9 +2739,18 @@ public static class ModLogic
     /// entities and a private save clone are used for worker computation. All
     /// live slot reads and writes occur on the captured owning context.
     /// </summary>
-    public static async Task<RepairBatchReport> LegalizeBoxesWithReportAsync(this SaveFile sav, int? box,
+    public static Task<RepairBatchReport> LegalizeBoxesWithReportAsync(this SaveFile sav, int? box,
         RepairRegenerationPolicy policy, CancellationToken cancellationToken,
-        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress = null)
+        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress = null) =>
+        APILegality.RunWithCapturedSettingsScopeAsync(async () =>
+        {
+            using var trainers = TrainerSettings.EnterReadSnapshot();
+            return await LegalizeBoxesWithReportAsyncCore(sav, box, policy, cancellationToken, isCurrentSave, progress);
+        });
+
+    private static async Task<RepairBatchReport> LegalizeBoxesWithReportAsyncCore(SaveFile sav, int? box,
+        RepairRegenerationPolicy policy, CancellationToken cancellationToken,
+        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress)
     {
         ArgumentNullException.ThrowIfNull(isCurrentSave);
         if (SynchronizationContext.Current is null)

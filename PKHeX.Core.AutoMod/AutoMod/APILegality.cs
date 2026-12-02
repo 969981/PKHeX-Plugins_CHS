@@ -85,6 +85,16 @@ public static class APILegality
         }, cancellationToken);
     }
 
+    // Keep the whole asynchronous invocation under one immutable-at-entry
+    // settings snapshot. Do not move the owner-thread orchestration to Task.Run.
+    internal static async Task<T> RunWithCapturedSettingsScopeAsync<T>(Func<Task<T>> action)
+    {
+        var previous = ActiveSettings.Value;
+        ActiveSettings.Value = CaptureSettings();
+        try { return await action(); }
+        finally { ActiveSettings.Value = previous; }
+    }
+
     internal sealed class LegalizationDeadlineException : Exception { }
 
     internal static void CheckSearchBudget()

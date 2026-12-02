@@ -567,6 +567,117 @@ public sealed class LegalizationRepairPathTests
     }
 
     [Fact]
+    public void ConcurrentInvocationSettingsAndCancellationStayIndependent()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        int initial = APILegality.Timeout;
+        using var cts = new System.Threading.CancellationTokenSource();
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            var gate = new System.Threading.Tasks.TaskCompletionSource<bool>(
+                System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = APILegality.RunWithCapturedSettingsScopeAsync(async () =>
+            {
+                APILegality.Timeout = 7;
+                using var budget = APILegality.EnterSearchBudget(60, cts.Token);
+                await gate.Task;
+                Assert.Equal(7, APILegality.Timeout);
+                Assert.Throws<System.OperationCanceledException>(() => APILegality.CheckSearchBudget());
+                return true;
+            });
+            var second = APILegality.RunWithCapturedSettingsScopeAsync(async () =>
+            {
+                APILegality.Timeout = 19;
+                using var budget = APILegality.EnterSearchBudget(60, System.Threading.CancellationToken.None);
+                cts.Cancel();
+                gate.SetResult(true);
+                await System.Threading.Tasks.Task.Yield();
+                APILegality.CheckSearchBudget();
+                Assert.Equal(19, APILegality.Timeout);
+                return true;
+            });
+            Assert.All(await System.Threading.Tasks.Task.WhenAll(first, second), z => Assert.True(z));
+            Assert.Equal(initial, APILegality.Timeout);
+        }).GetAwaiter().GetResult();
+        Assert.Equal(initial, APILegality.Timeout);
+    }
+
+    [Fact]
+    public void TrainerSnapshotRetainsDefaultsAndReturnsDetachedTrainer()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var original = TrainerSettings.DefaultFallback(GameVersion.SL);
+        using (TrainerSettings.EnterReadSnapshot())
+        {
+            TrainerSettings.DefaultOT = "OTHER";
+            TrainerSettings.DefaultTID16 ^= 1;
+            TrainerSettings.DefaultSID16 ^= 1;
+            var first = TrainerSettings.DefaultFallback(GameVersion.SL);
+            Assert.Equal(original.OT, first.OT);
+            Assert.Equal(original.ID32, first.ID32);
+            Assert.NotSame(first, TrainerSettings.DefaultFallback(GameVersion.SL));
+            using (TrainerSettings.EnterReadSnapshot())
+                Assert.Equal(original.ID32, TrainerSettings.DefaultFallback(GameVersion.SL).ID32);
+            Assert.Equal(original.OT, TrainerSettings.DefaultFallback(GameVersion.SL).OT);
+        }
+        Assert.Equal("OTHER", TrainerSettings.DefaultFallback(GameVersion.SL).OT);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AsyncBatchLargeScopeProgressAndDiagnosticsRemainConsistent(int passes)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        original.RefreshChecksum();
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Version = GameVersion.Any;
+        damaged.RefreshChecksum();
+        Assert.Equal(960, sav.BoxCount * sav.BoxSlotCount);
+        for (int box = 0; box < sav.BoxCount; box++)
+        {
+            sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(original), box, 0, EntityImportSettings.None);
+            sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(damaged), box, 1, EntityImportSettings.None);
+        }
+        var snapshot = RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 1));
+        int owner = System.Environment.CurrentManagedThreadId;
+        int totalProgress = 0;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        new RepairTestContext().Run(async () =>
+        {
+            for (int pass = 0; pass < passes; pass++)
+            {
+                int processed = 0;
+                var report = await sav.LegalizeBoxesWithReportAsync(null, RepairRegenerationPolicy.LocalOnly,
+                    System.Threading.CancellationToken.None, () => true, p =>
+                    {
+                        Assert.Equal(owner, System.Environment.CurrentManagedThreadId);
+                        Assert.Equal(++processed, p.ProcessedSlots);
+                        Assert.Equal(960, p.TotalSlots);
+                        totalProgress++;
+                    });
+                Assert.False(report.Cancelled);
+                Assert.Null(report.Interruption);
+                Assert.Equal(960, report.ProcessedSlots);
+                Assert.Equal(0, report.UnprocessedSlots);
+                Assert.Equal(sav.BoxCount, report.AlreadyLegal);
+                Assert.Equal(sav.BoxCount, report.Failed);
+                Assert.Equal(0, report.WriteCount);
+                Assert.Equal(960 - 2 * sav.BoxCount, report.Empty);
+                Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(sav.GetBoxSlotAtIndex(0, 1))).Buffers);
+            }
+        });
+        Assert.Equal(passes * 960, totalProgress);
+        System.Console.WriteLine($"REPAIR_BATCH_STRESS slots={totalProgress} occupied={passes * 2 * sav.BoxCount} elapsed_ms={timer.ElapsedMilliseconds}");
+    }
+
+    [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");

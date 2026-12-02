@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using static PKHeX.Core.EntityContext;
 namespace PKHeX.Core.AutoMod;
 
@@ -23,6 +24,50 @@ public static class TrainerSettings
     /// 内部训练家数据库，用于存储从磁盘加载或程序注册的训练家信息样本。
     /// </summary>
     private static readonly TrainerDatabase Database = new();
+    private static readonly object DatabaseLock = new();
+    private sealed record TrainerSnapshot(TrainerDatabase Database, string OT, ushort TID, ushort SID);
+    private static readonly AsyncLocal<TrainerSnapshot?> ActiveSnapshot = new();
+
+    // Capture only trainer information (not mutable live save references).
+    // The owning editor must exclude concurrent mutations of registered saves.
+    internal static IDisposable EnterReadSnapshot() => new SnapshotScope();
+
+    private sealed class SnapshotScope : IDisposable
+    {
+        private readonly TrainerSnapshot? previous = ActiveSnapshot.Value;
+        private bool disposed;
+
+        internal SnapshotScope()
+        {
+            if (previous is not null) return;
+            var copy = new TrainerDatabase();
+            lock (DatabaseLock)
+            {
+                foreach (var version in Enum.GetValues<GameVersion>().Distinct())
+                    foreach (var info in Database.GetTrainers(version))
+                        copy.RegisterCopy(info);
+                ActiveSnapshot.Value = new(copy, DefaultOT, DefaultTID16, DefaultSID16);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            ActiveSnapshot.Value = previous;
+        }
+    }
+
+    private static ITrainerInfo? Lookup(Func<TrainerDatabase, ITrainerInfo?> lookup)
+    {
+        if (ActiveSnapshot.Value is { } snapshot)
+        {
+            var info = lookup(snapshot.Database);
+            // Never hand the invocation's stored reference to mutable generator code.
+            return info is null ? null : new SimpleTrainerInfo(info);
+        }
+        lock (DatabaseLock) return lookup(Database);
+    }
 
     /// <summary>
     /// 默认查找训练家数据的子目录路径（基于可执行文件目录下的 `trainers` 文件夹）。
@@ -78,7 +123,9 @@ public static class TrainerSettings
     public static ITrainerInfo DefaultFallback(EntityContext gen = Gen8, LanguageID? lang = null)
     {
         var fallback = gen > Gen8 ? DefaultFallback9 : gen > Gen7 ? DefaultFallback8 : DefaultFallback7;
-        return lang == null ? fallback : (ITrainerInfo)new SimpleTrainerInfo(fallback.Version) { Language = (int)lang };
+        return lang == null
+            ? ActiveSnapshot.Value is null ? fallback : new SimpleTrainerInfo(fallback)
+            : new SimpleTrainerInfo(fallback.Version) { Language = (int)lang };
     }
 
     /// <summary>
@@ -94,7 +141,11 @@ public static class TrainerSettings
             ver = GameUtil.GameVersions.First(z => ver.Contains(z));
 
         var ctx = ver.Context;
-        var fallback = lang == null ? new SimpleTrainerInfo(ver) { Context = ctx, OT = DefaultOT, TID16 = DefaultTID16, SID16 = DefaultSID16 } : new SimpleTrainerInfo(ver) { Language = (int)lang, Context = ctx, OT = DefaultOT, TID16 = DefaultTID16, SID16 = DefaultSID16 };
+        var snapshot = ActiveSnapshot.Value;
+        string ot = snapshot?.OT ?? DefaultOT;
+        ushort tid = snapshot?.TID ?? DefaultTID16;
+        ushort sid = snapshot?.SID ?? DefaultSID16;
+        var fallback = lang == null ? new SimpleTrainerInfo(ver) { Context = ctx, OT = ot, TID16 = tid, SID16 = sid } : new SimpleTrainerInfo(ver) { Language = (int)lang, Context = ctx, OT = ot, TID16 = tid, SID16 = sid };
         return fallback;
     }
 
@@ -120,7 +171,7 @@ public static class TrainerSettings
         var files = Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories);
         var pk = BoxUtil.GetPKMsFromPaths(files, EntityContext.None);
         foreach (var f in pk)
-            Database.RegisterCopy(f);
+            lock (DatabaseLock) Database.RegisterCopy(f);
     }
 
     /// <summary>
@@ -146,7 +197,7 @@ public static class TrainerSettings
     public static ITrainerInfo GetSavedTrainerData(EntityContext ctx, GameVersion ver = GameVersion.Any, ITrainerInfo? fallback = null, LanguageID? lang = null)
     {
         bool isSpecialVersion = IsSpecialVersion(ver);
-        var trainer = Database.GetTrainerFromContext(ctx, lang);
+        var trainer = Lookup(db => db.GetTrainerFromContext(ctx, lang));
         if (trainer is not null)
             return trainer;
 
@@ -183,7 +234,7 @@ public static class TrainerSettings
     /// <returns>Parent trainer data that originates from the <see cref="PKM.Version"/>. If none found, will return the <see cref="DefaultFallback(GameVersion, LanguageID?)"/>.</returns>
     public static ITrainerInfo GetSavedTrainerData(GameVersion version, LanguageID? lang = null)
     {
-        var byVer = Database.GetTrainer(version, lang);
+        var byVer = Lookup(db => db.GetTrainer(version, lang));
         return byVer ?? DefaultFallback(version, lang);
     }
 
@@ -202,10 +253,10 @@ public static class TrainerSettings
     /// Registers the Trainer Data to the <see cref="Database"/>.
     /// </summary>
     /// <param name="tr">Trainer Data</param>
-    public static void Register(ITrainerInfo tr) => Database.Register(tr);
+    public static void Register(ITrainerInfo tr) { lock (DatabaseLock) Database.Register(tr); }
 
     /// <summary>
     /// Clears the Trainer Data in the <see cref="Database"/>.
     /// </summary>
-    public static void Clear() => Database.Clear();
+    public static void Clear() { lock (DatabaseLock) Database.Clear(); }
 }
