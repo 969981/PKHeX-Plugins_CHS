@@ -695,6 +695,11 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 Assert.Equal(source.IsEgg, result.IsEgg);
                 if (inputValid || !valid) Assert.Same(source, result);
                 if (policy == RepairRegenerationPolicy.LocalOnly) Assert.NotEqual(RepairPath.Regeneration, path);
+                // Fixed corpus gate: identity-oriented policies must not alter
+                // unrelated identity fields on a successful automatic repair.
+                if (!inputValid && valid && policy != RepairRegenerationPolicy.ExistingFallback)
+                    Assert.True(collateral.NonTargetIdentityFields.Length == 0,
+                        $"{game}/{fault.Name}/{policy}: non-target identity {string.Join(",", collateral.NonTargetIdentityFields)}");
                 if (awaiting || path is RepairPath.CandidateSearchIncomplete or RepairPath.RepairDeadlineExceeded)
                     Assert.Same(source, result);
                 rows.Add(new(game.ToString(), original.Species, fault.Name, policy.ToString(), path.ToString(),

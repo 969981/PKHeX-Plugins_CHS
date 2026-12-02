@@ -156,6 +156,11 @@ jobs:
           $summary | Format-Table -AutoSize
           $summary | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $env:CHS_REPAIR_BASELINE 'policy-summary.json')
           if ($files.Count -ne 13 -or @($summary).Count -ne 3) { throw "Policy comparison coverage incomplete." }
+      - name: Enforce pinned repair policy quality gate
+        if: always()
+        shell: pwsh
+        working-directory: ${{ matrix.core == 'source' && 'PKHeX/PKHeX-Plugins/PKHeX-Plugins_CHS' || 'fallback' }}
+        run: ./scripts/Test-RepairPolicyQuality.ps1 -ReportDirectory $env:CHS_REPAIR_BASELINE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
