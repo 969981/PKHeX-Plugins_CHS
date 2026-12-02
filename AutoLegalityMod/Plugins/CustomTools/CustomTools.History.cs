@@ -35,6 +35,8 @@ public partial class CustomTools
         var history = GetBatchHistory(active);
         if (history is not null)
             return history.Execute(active, ToCorePlan(plan), operation);
+        if (plan.ExpectedFinalSnapshot is not null)
+            return new(new(BatchWriteStatus.PreflightFailed, "组合工作流必须支持完整撤销历史。", 0), false);
         // Preserve the established staged transaction on unsupported formats.
         var batch = BoxBatchCore.Execute(active, ToCorePlan(plan));
         return new(batch, false, batch.Status == BatchWriteStatus.Applied && batch.AppliedCount > 0
