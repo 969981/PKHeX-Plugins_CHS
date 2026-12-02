@@ -59,7 +59,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? changed = RunStagedCandidateBatch(sav, "最低合法等级", (source, _) => GetMinimumLevelCandidate(source));
+        int? changed = RunRegisteredBatch(sav, BatchOperationRegistry.MinimumLevel, new());
         if (changed is null)
             return;
         SaveFileEditor.ReloadSlots();
