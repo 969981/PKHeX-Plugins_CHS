@@ -742,4 +742,80 @@ public class CustomToolsBatchCoreTests
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
         Assert.Equal(6, save.GetBoxSlotAtIndex(0).IV_ATK);
     }
+
+    private static BatchPlan HistoryPlan(SaveFile save) => BoxBatchCore.PrepareCandidateBatch(
+        PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
+        CancellationToken.None, include: (index, _) => index == 0, importSettings: EntityImportSettings.None);
+
+    [Fact]
+    public void HistoryUndoRedoRestoresExactSnapshot()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
+        var after = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(1, history.UndoCount);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        Assert.True(save.State.Edited);
+        Assert.Equal(1, history.RedoCount);
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, after));
+    }
+
+    [Fact]
+    public void HistoryRejectsExternalEditsAndAnotherSave()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
+        Assert.Equal(HistoryStatus.WrongSave, history.Undo(MakeSave()).Status);
+        save.SetBoxSlotAtIndex(Change(save.GetBoxSlotAtIndex(save.BoxSlotCount)),
+            save.BoxSlotCount, EntityImportSettings.None);
+        var external = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(HistoryStatus.Conflict, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, external));
+        Assert.Equal(1, history.UndoCount);
+    }
+
+    [Fact]
+    public void HistoryEvictsOldEntriesAndInvalidatesRedoOnBranch()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save, maxEntries: 2);
+        for (int i = 0; i < 3; i++)
+            Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
+        Assert.Equal(2, history.UndoCount);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.Equal(1, history.RedoCount);
+        Assert.True(history.Execute(save, HistoryPlan(save), "new branch").Recorded);
+        Assert.Equal(0, history.RedoCount);
+        Assert.Equal("new branch", history.NextUndo!.Operation);
+    }
+
+    [Fact]
+    public void HistoryBudgetReportsCommittedButNotRecorded()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save, maxBytes: 1);
+        var result = history.Execute(save, HistoryPlan(save), "IV");
+        Assert.Equal(BatchWriteStatus.Applied, result.Batch.Status);
+        Assert.False(result.Recorded);
+        Assert.NotNull(result.HistoryDetail);
+        Assert.Equal(0, history.UndoCount);
+        Assert.Equal(0, history.EstimatedBytes);
+    }
+
+    [Fact]
+    public void HistoryRejectsProtectedPointerConflict()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
+        save.TeamIndexes.TeamSlots[0] = 0;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        Assert.Equal(HistoryStatus.Conflict, history.Undo(save).Status);
+        Assert.True(save.IsBoxSlotOverwriteProtected(0));
+    }
 }
