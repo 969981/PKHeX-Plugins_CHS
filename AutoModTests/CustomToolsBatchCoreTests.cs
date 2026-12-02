@@ -1003,7 +1003,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     public void RegistryHasStableUniqueIdsAndExplicitPolicies()
     {
         var definitions = BatchOperationRegistry.All;
-        Assert.Equal(3, definitions.Count);
+        Assert.Equal(6, definitions.Count);
         Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
         Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
@@ -1036,8 +1036,53 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var parameters = new BatchOperationParameters(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 1));
         var plan = definition.Prepare(snapshot, parameters, CancellationToken.None, include: (_, _) => false);
         Assert.Empty(plan.Changes);
+        Assert.Equal(BatchOperationRegistry.RandomMetDate, plan.OperationId);
         Assert.Equal(BatchMutationPolicy.MetDatesOnly, plan.MutationPolicy);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
         Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void RegistryCapabilityAndMutationPoliciesAreExplicit()
+    {
+        var tracker = BatchOperationRegistry.Get(BatchOperationRegistry.NativeTracker);
+        Assert.False(tracker.Supports(new SAV3E()));
+        Assert.True(tracker.Supports(MakeSave()));
+        Assert.False(tracker.SupportsEntity(new PK7()));
+        Assert.True(tracker.SupportsEntity(new PK9()));
+        var trash = BatchOperationRegistry.Get(BatchOperationRegistry.TrainerTrash);
+        Assert.True(trash.HasStrictFieldProtection);
+        var minimum = BatchOperationRegistry.Get(BatchOperationRegistry.MinimumLevel);
+        Assert.False(minimum.HasStrictFieldProtection);
+        Assert.Null(minimum.ImportSettings);
+    }
+
+    [Fact]
+    public void RegisteredOperationIdSurvivesUndoRedo()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        var plan = HistoryPlan(save) with { OperationId = BatchOperationRegistry.MinimumLevel };
+        Assert.True(history.Execute(save, plan, "localized label").Recorded);
+        Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextUndo?.OperationId);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextRedo?.OperationId);
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextUndo?.OperationId);
+    }
+
+    [Fact]
+    public void TrainerTrashGuardRejectsUnrelatedChanges()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var expected = source.Clone();
+        TrainerEditCore.ClearOTTrash(expected, source.OriginalTrainerName);
+        if (expected is IHandlerUpdate)
+            TrainerEditCore.ClearHTTrash(expected, source.HandlingTrainerName);
+        expected.RefreshChecksum();
+        Assert.True(BatchMutationGuard.Allows(source, expected, BatchMutationPolicy.TrainerTrashOnly));
+        expected.IV_HP = (expected.IV_HP + 1) % 32;
+        expected.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, expected, BatchMutationPolicy.TrainerTrashOnly));
     }
 }
