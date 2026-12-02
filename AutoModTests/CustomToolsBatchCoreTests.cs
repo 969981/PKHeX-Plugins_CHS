@@ -4,11 +4,12 @@ using System.Threading;
 using AutoModPlugins;
 using PKHeX.Core;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace AutoModTests;
 
 [Collection(GlobalStateTestCollection.Name)]
-public class CustomToolsBatchCoreTests
+public class CustomToolsBatchCoreTests(ITestOutputHelper output)
 {
     static CustomToolsBatchCoreTests() => TestUtil.InitializePKHeXEnvironment();
 
@@ -835,5 +836,163 @@ public class CustomToolsBatchCoreTests
         Assert.Empty(history.GetEntries(false));
         Assert.Empty(history.GetEntries(true));
         Assert.True(SnapshotStateCore.Matches(save, beforeClear));
+    }
+
+    private static PKM ChangeAttack(PKM source)
+    {
+        source.IV_ATK = (source.IV_ATK + 1) % (source.MaxIV + 1);
+        source.RefreshChecksum();
+        return source;
+    }
+
+    private static SaveFile MakeHistorySave(GameVersion version)
+    {
+        SaveFile save = version switch
+        {
+            GameVersion.RB => new SAV1(LanguageID.English, GameVersion.RB),
+            GameVersion.C => new SAV2(LanguageID.English, GameVersion.C),
+            GameVersion.E => new SAV3E(),
+            GameVersion.Pt => new SAV4Pt(new byte[0x80000]),
+            GameVersion.B => new SAV5BW(),
+            GameVersion.X => new SAV6XY(),
+            GameVersion.SN => new SAV7SM(),
+            GameVersion.GP => new SAV7b(),
+            GameVersion.SW => new SAV8SWSH(),
+            GameVersion.BD => new SAV8BS(),
+            GameVersion.PLA => new SAV8LA(),
+            GameVersion.SL => new SAV9SV(),
+            GameVersion.ZA => new SAV9ZA(),
+            _ => throw new ArgumentOutOfRangeException(nameof(version))
+        };
+        save.Version = version;
+        save.Language = 2;
+        save.OT = "ALMUT";
+        return save;
+    }
+
+    private static void FillHistorySlots(SaveFile save, int count)
+    {
+        Assert.InRange(count, 1, save.BoxCount * save.BoxSlotCount);
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.IV_ATK = 5;
+        pk.RefreshChecksum();
+        for (int i = 0; i < count; i++)
+            save.SetBoxSlotAtIndex(pk.Clone(), i, EntityImportSettings.None);
+    }
+
+    private static BatchPlan AttackPlan(SaveFile save, int count) => BoxBatchCore.PrepareCandidateBatch(
+        PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => ChangeAttack(source),
+        CancellationToken.None, include: (index, _) => index < count,
+        importSettings: EntityImportSettings.None);
+
+    [Theory]
+    [InlineData(GameVersion.RB)]
+    [InlineData(GameVersion.C)]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.X)]
+    [InlineData(GameVersion.SN)]
+    [InlineData(GameVersion.GP)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.PLA)]
+    [InlineData(GameVersion.SL)]
+    [InlineData(GameVersion.ZA)]
+    public void HistoryTwoStepRoundTripAcrossGenerations(GameVersion version)
+    {
+        var save = MakeHistorySave(version);
+        FillHistorySlots(save, 2);
+        var history = new UndoRedoCore(save, maxBytes: 256L * 1024 * 1024);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var first = history.Execute(save, AttackPlan(save, 1), "first");
+        Assert.True(first.Recorded, first.HistoryDetail ?? first.Batch.Detail);
+        Assert.Equal(1, first.Batch.AppliedCount);
+        var middle = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var second = history.Execute(save, AttackPlan(save, 2), "second");
+        Assert.True(second.Recorded, second.HistoryDetail ?? second.Batch.Detail);
+        Assert.Equal(2, second.Batch.AppliedCount);
+        var after = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(2, history.UndoCount);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, middle));
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        Assert.Equal(HistoryStatus.Empty, history.Undo(save).Status);
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, middle));
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, after));
+        Assert.Equal(HistoryStatus.Empty, history.Redo(save).Status);
+        Assert.Equal(7, save.GetBoxSlotAtIndex(0).IV_ATK);
+        Assert.Equal(6, save.GetBoxSlotAtIndex(1).IV_ATK);
+        output.WriteLine($"CT-027I {version}: two commits, two undo, two redo, estimatedBytes={history.EstimatedBytes}");
+    }
+
+    [Theory]
+    [InlineData(GameVersion.SL, 960)]
+    [InlineData(GameVersion.BD, 1000)]
+    public void HistoryLargeBatchReportsTimingAndAllocation(GameVersion version, int count)
+    {
+        var save = MakeHistorySave(version);
+        FillHistorySlots(save, count);
+        var history = new UndoRedoCore(save);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var plan = AttackPlan(save, count);
+        long prepareMs = watch.ElapsedMilliseconds;
+        watch.Restart();
+        var result = history.Execute(save, plan, "large batch");
+        long commitMs = watch.ElapsedMilliseconds;
+        Assert.Equal(count, result.Batch.AppliedCount);
+        Assert.True(result.Recorded, result.HistoryDetail ?? result.Batch.Detail);
+        var after = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.InRange(history.EstimatedBytes, 1L, 64L * 1024 * 1024);
+        watch.Restart();
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        long undoMs = watch.ElapsedMilliseconds;
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        watch.Restart();
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        long redoMs = watch.ElapsedMilliseconds;
+        Assert.True(SnapshotStateCore.Matches(save, after));
+        for (int i = 0; i < count; i++)
+            Assert.Equal(6, save.GetBoxSlotAtIndex(i).IV_ATK);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        output.WriteLine($"CT-027L {version} count={count} prepareMs={prepareMs} commitMs={commitMs} undoMs={undoMs} redoMs={redoMs} retainedEstimateBytes={history.EstimatedBytes} threadAllocatedBytes={allocated}");
+    }
+
+    [Fact]
+    public void HistoryNoOpAndStaleCommitPreserveRedo()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "first").Recorded);
+        var stale = HistoryPlan(save);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        var empty = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save),
+            (source, _) => source, CancellationToken.None);
+        var noOp = history.Execute(save, empty, "no op");
+        Assert.Equal(BatchWriteStatus.Applied, noOp.Batch.Status);
+        Assert.False(noOp.Recorded);
+        Assert.Equal(1, history.RedoCount);
+        Assert.Equal(BatchWriteStatus.Conflict, history.Execute(save, stale, "stale").Batch.Status);
+        Assert.Equal(1, history.RedoCount);
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+    }
+
+    [Fact]
+    public void HistoryRejectsNonBoxSaveChanges()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, HistoryPlan(save), "IV").Recorded);
+        save.Money = 12345;
+        var external = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(HistoryStatus.Conflict, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, external));
+        Assert.Equal(12345u, save.Money);
     }
 }

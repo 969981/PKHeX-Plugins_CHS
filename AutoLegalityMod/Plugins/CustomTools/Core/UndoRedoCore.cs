@@ -66,6 +66,25 @@ internal sealed class UndoRedoCore
         if (plan.Changes.Count == 0)
             return new(BoxBatchCore.Execute(active, plan), false);
 
+        // A known oversized entry cannot be retained. Let the transaction
+        // engine keep its own rollback snapshot, without allocating two more
+        // history snapshots just to discard them after the write.
+        try
+        {
+            if (SnapshotStateCore.EstimateBytes(active) > maxBytes / 2)
+            {
+                var oversized = BoxBatchCore.Execute(active, plan);
+                if (oversized.Status is BatchWriteStatus.Applied or BatchWriteStatus.RollbackUnverified or BatchWriteStatus.SlotRollbackVerified)
+                    Clear();
+                return new(oversized, false, oversized.Status == BatchWriteStatus.Applied
+                    ? "Operation committed; snapshot exceeds history budget." : null);
+            }
+        }
+        catch (Exception ex)
+        {
+            return new(new(BatchWriteStatus.PreflightFailed, ex.Message, 0), false);
+        }
+
         SaveFile before;
         try
         {
