@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using AutoModPlugins;
 using PKHeX.Core;
+using PKHeX.Core.AutoMod;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -1399,5 +1400,91 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.False(result.Recorded);
         Assert.Equal(0, history.UndoCount);
         Assert.True(SnapshotStateCore.Matches(save, before));
+    }
+
+    // Generate a legal fixture once using the same proven encounter path as
+    // HistoricalIdentityXorAuditTests, then clone it for reproducible load.
+    [Theory]
+    [InlineData(GameVersion.SW, 8)]
+    [InlineData(GameVersion.BD, 1000)]
+    [InlineData(GameVersion.SL, 960)]
+    public void LegalWorkflowTwoNonEmptyStepsAndExactHistory(GameVersion version, int count)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(version, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet(
+            "Pikachu\nAbility: Static\nLevel: 100\nIVs: 20 HP / 0 Atk / 20 Def / 20 SpA / 20 SpD / 0 Spe"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var source = generated.Created;
+        Assert.IsAssignableFrom<IHyperTrain>(source).HyperTrainFlags = 0;
+        source.CurrentLevel = 100;
+        source.SetEVs([0, 0, 0, 0, 0, 0]);
+        source.ResetPartyStats();
+        source.RefreshChecksum();
+        var sourceAnalysis = new LegalityAnalysis(source);
+        Assert.True(sourceAnalysis.Valid, sourceAnalysis.Report());
+        Assert.InRange(count, 1, save.BoxCount * save.BoxSlotCount);
+        for (int i = 0; i < count; i++)
+            save.SetBoxSlotAtIndex(source.Clone(), i, EntityImportSettings.None);
+        var baseline = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var stored = baseline.GetBoxSlotAtIndex(0);
+        var storedAnalysis = new LegalityAnalysis(stored);
+        Assert.True(storedAnalysis.Valid, storedAnalysis.Report());
+        var scope = new BatchPresetScope(SkipEggs: true, Legality: BatchLegalityFilter.Valid);
+        var workflow = new BatchWorkflow("legal build", [
+            new(1, "stats", BatchOperationRegistry.SmartStats, new(), scope),
+            new(1, "hyper training", BatchOperationRegistry.HyperTraining, new(PreserveLowAttackSpeed: true), scope)
+        ]);
+
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var plan = BatchWorkflowCore.Prepare(workflow, baseline, CancellationToken.None);
+        long prepareMs = watch.ElapsedMilliseconds;
+        Assert.Equal(count, plan.Changes.Count);
+        Assert.Equal(2, plan.WorkflowSteps.Count);
+        Assert.All(plan.WorkflowSteps, step => Assert.Equal(count, step.ChangedSlots));
+        Assert.True(SnapshotStateCore.Matches(save, baseline));
+
+        var history = new UndoRedoCore(save);
+        watch.Restart();
+        var result = history.Execute(save, plan, workflow.Name);
+        long commitMs = watch.ElapsedMilliseconds;
+        Assert.Equal(BatchWriteStatus.Applied, result.Batch.Status);
+        Assert.True(result.Recorded, result.HistoryDetail ?? result.Batch.Detail);
+        Assert.Equal(count, result.Batch.AppliedCount);
+        Assert.Equal(1, history.UndoCount);
+        Assert.InRange(history.EstimatedBytes, 1L, 64L * 1024 * 1024);
+        Assert.True(SnapshotStateCore.Matches(save, plan.ExpectedFinalSnapshot!));
+        for (int i = 0; i < count; i++)
+        {
+            var actual = save.GetBoxSlotAtIndex(i);
+            var analysis = new LegalityAnalysis(actual);
+            Assert.True(analysis.Valid, analysis.Report());
+            Assert.Equal(storedAnalysis.EncounterOriginal, analysis.EncounterOriginal);
+            Assert.Equal(stored.PID, actual.PID);
+            Assert.Equal(stored.EncryptionConstant, actual.EncryptionConstant);
+            Assert.Equal(stored.ID32, actual.ID32);
+            Assert.Equal(508, actual.EV_HP + actual.EV_ATK + actual.EV_DEF + actual.EV_SPE + actual.EV_SPA + actual.EV_SPD);
+            Assert.Equal(0, actual.IV_ATK);
+            Assert.Equal(0, actual.IV_SPE);
+            var ht = Assert.IsAssignableFrom<IHyperTrain>(actual);
+            Assert.False(ht.IsHyperTrained(1));
+            Assert.False(ht.IsHyperTrained(3));
+            Assert.True(ht.IsHyperTrained(0));
+        }
+        watch.Restart();
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        long undoMs = watch.ElapsedMilliseconds;
+        Assert.True(SnapshotStateCore.Matches(save, baseline));
+        watch.Restart();
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        long redoMs = watch.ElapsedMilliseconds;
+        Assert.True(SnapshotStateCore.Matches(save, plan.ExpectedFinalSnapshot!));
+        output.WriteLine($"CT-035K/L {version} count={count} steps=2 prepareMs={prepareMs} commitMs={commitMs} undoMs={undoMs} redoMs={redoMs} retainedEstimateBytes={history.EstimatedBytes} threadAllocatedBytes={GC.GetAllocatedBytesForCurrentThread() - allocatedBefore}");
     }
 }
