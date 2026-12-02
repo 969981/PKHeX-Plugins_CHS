@@ -1574,8 +1574,10 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var shiny = BatchOperationRegistry.Get(BatchOperationRegistry.Shiny);
         var nature = BatchOperationRegistry.Get(BatchOperationRegistry.HistoricalNature);
         var ability = BatchOperationRegistry.Get(BatchOperationRegistry.Ability);
-        Assert.Equal(BatchMutationPolicy.Unrestricted, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.E)));
-        Assert.Equal(BatchMutationPolicy.Unrestricted, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.Pt)));
+        Assert.Equal(BatchMutationPolicy.HistoricalExactShiny, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.E)));
+        Assert.Equal(BatchMutationPolicy.Unrestricted, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.E), new(Shiny: true, SearchMode: AttributeSearchMode.FullShinyDomain)));
+        Assert.Equal(BatchMutationPolicy.HistoricalExactNature, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.Pt)));
+        Assert.Equal(BatchMutationPolicy.Unrestricted, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.Pt), new(Nature: Nature.Adamant, SearchMode: AttributeSearchMode.NearestSingleIV)));
         Assert.Equal(BatchMutationPolicy.Gen5HistoricalNatureOnly, nature.ResolveMutationPolicy(MakeHistorySave(GameVersion.B)));
         Assert.Equal(BatchMutationPolicy.ModernShinyOnly, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.B)));
         Assert.Equal(BatchMutationPolicy.ModernShinyOnly, shiny.ResolveMutationPolicy(MakeHistorySave(GameVersion.SL)));
