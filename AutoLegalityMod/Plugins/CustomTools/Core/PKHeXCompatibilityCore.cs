@@ -78,24 +78,27 @@ internal static class PKHeXCompatibilityCore
     internal static bool SupportsBlockSnapshotRollback(SaveFile save)
         => save is SAV8SWSH or SAV8LA or SAV9SV or SAV9ZA;
 
-    // Blank GBA saves have no serialized sectors: validate all three live buffers.
-    // Loaded GBA files retain a separate serialized representation and are not
-    // yet covered by this rollback guarantee.
+    // GBA stores both the serialized sectors and independent live buffers.
+    // Restore both representations without serializing or mutating the source.
     internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
-        => SupportsBlockSnapshotRollback(save) || save is SAV3 && !save.State.Exportable;
+        => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG;
 
     internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
     {
         if (active.GetType() != snapshot.GetType())
             return false;
-        if (active is SAV3 gba && snapshot is SAV3 original && !gba.State.Exportable && !original.State.Exportable)
+        if (active is SAV3 gba && snapshot is SAV3 original)
         {
+            if (gba.State.Exportable != original.State.Exportable || gba.Data.Length != original.Data.Length ||
+                gba.Japanese != original.Japanese)
+                return false;
+            original.Data.CopyTo(gba.Data);
             original.Small.CopyTo(gba.Small);
             original.Large.CopyTo(gba.Large);
             original.Storage.CopyTo(gba.Storage);
             gba.Version = original.Version;
             gba.Language = original.Language;
-            return gba.Small.SequenceEqual(original.Small) &&
+            return gba.Data.SequenceEqual(original.Data) && gba.Small.SequenceEqual(original.Small) &&
                 gba.Large.SequenceEqual(original.Large) &&
                 gba.Storage.SequenceEqual(original.Storage) &&
                 gba.Version == original.Version && gba.Language == original.Language;
@@ -110,25 +113,45 @@ internal static class PKHeXCompatibilityCore
         return actual.Span.SequenceEqual(expected.Span) && LiveTeamIndexesMatch(active, snapshot);
     }
 
-    // Upstream blank GBA saves have separate live buffers but no serialized sectors.
-    // Native Clone() calls GetFinalData() and therefore throws on these saves.
+    // GBA Clone() calls GetFinalData(), which writes live buffers into the
+    // source's serialized sectors and fails outright for blank saves.
+    // Construct from detached raw bytes, then restore the exact live buffers.
     internal static SaveFile CreateBatchSnapshot(SaveFile active)
     {
         SaveFile snapshot;
-        if (active is SAV3 gba && !active.State.Exportable)
+        if (active is SAV3 gba)
         {
-            SAV3 copy = gba switch
+            SAV3 copy;
+            if (gba.State.Exportable)
             {
-                SAV3RS => new SAV3RS(gba.Japanese),
-                SAV3E => new SAV3E(gba.Japanese),
-                SAV3FRLG => new SAV3FRLG(gba.Japanese),
-                _ => throw new NotSupportedException("Unsupported blank GBA save format.")
-            };
+                var raw = gba.Data.ToArray();
+                copy = gba switch
+                {
+                    SAV3RS => new SAV3RS(raw),
+                    SAV3E => new SAV3E(raw),
+                    SAV3FRLG => new SAV3FRLG(raw),
+                    _ => throw new NotSupportedException("Unsupported loaded GBA save format.")
+                };
+                if (copy.Japanese != gba.Japanese)
+                    throw new InvalidOperationException("GBA snapshot language-region mismatch.");
+                gba.Data.CopyTo(copy.Data);
+            }
+            else
+            {
+                copy = gba switch
+                {
+                    SAV3RS => new SAV3RS(gba.Japanese),
+                    SAV3E => new SAV3E(gba.Japanese),
+                    SAV3FRLG => new SAV3FRLG(gba.Japanese),
+                    _ => throw new NotSupportedException("Unsupported blank GBA save format.")
+                };
+            }
             gba.Small.CopyTo(copy.Small);
             gba.Large.CopyTo(copy.Large);
             gba.Storage.CopyTo(copy.Storage);
             copy.Version = gba.Version;
             copy.Language = gba.Language;
+            gba.Metadata.ShareExtraInfo(copy.Metadata);
             snapshot = copy;
         }
         else

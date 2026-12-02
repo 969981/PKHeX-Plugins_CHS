@@ -335,4 +335,71 @@ public class CustomToolsBatchCoreTests
         Assert.Equal(before.Language, save.Language);
         Assert.False(save.State.Edited);
     }
+
+    // Synthetic sector-formatted fixtures exercise the actual loaded-save
+    // constructors, without distributing a player's save or requiring ROM data.
+    [Theory]
+    [InlineData(GameVersion.FR, 0x10000)]
+    [InlineData(GameVersion.E, 0x20000)]
+    [InlineData(GameVersion.R, 0x20000)]
+    public void LoadedGbaSnapshotAndRollbackPreserveRawSectorsAndLiveBuffers(GameVersion version, int size)
+    {
+        var raw = new byte[size];
+        for (int slot = 0; slot < size / 0xE000 && slot < 2; slot++)
+        {
+            for (int sector = 0; sector < 14; sector++)
+            {
+                int offset = slot * 0xE000 + sector * 0x1000;
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset + 0xFF4), (short)sector);
+            }
+            raw[slot * 0xE000 + 6] = 0xFF; // International region.
+        }
+        SAV3 save = version switch
+        {
+            GameVersion.FR => new SAV3FRLG(raw),
+            GameVersion.E => new SAV3E(raw),
+            _ => new SAV3RS(raw)
+        };
+        Assert.True(save.State.Exportable);
+        save.Version = version;
+        save.Language = 2;
+        save.OT = "ALMUT";
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.State.Edited = false;
+        var rawBefore = save.Data.ToArray();
+        var smallBefore = save.Small.ToArray();
+        var largeBefore = save.Large.ToArray();
+        var storageBefore = save.Storage.ToArray();
+        var snapshot = (SAV3)PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.True(save.Data.SequenceEqual(rawBefore));
+        Assert.True(snapshot.Data.SequenceEqual(rawBefore));
+        Assert.True(snapshot.Small.SequenceEqual(smallBefore));
+        Assert.True(snapshot.Large.SequenceEqual(largeBefore));
+        Assert.True(snapshot.Storage.SequenceEqual(storageBefore));
+        Assert.Equal(version, snapshot.Version);
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
+            CancellationToken.None, importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            var gba = (SAV3)active;
+            gba.Data[^1] ^= 0x40;
+            gba.Small[0] ^= 0x40;
+            gba.Large[0] ^= 0x40;
+            gba.Storage[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected loaded-save write failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(save.Data.SequenceEqual(rawBefore));
+        Assert.True(save.Small.SequenceEqual(smallBefore));
+        Assert.True(save.Large.SequenceEqual(largeBefore));
+        Assert.True(save.Storage.SequenceEqual(storageBefore));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        Assert.True(save.Data.SequenceEqual(rawBefore));
+    }
 }
