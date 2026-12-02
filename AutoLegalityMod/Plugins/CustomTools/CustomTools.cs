@@ -203,6 +203,7 @@ public partial class CustomTools : AutoModPlugin
         AddBatchPresetMenu(parentMenu);
         AddBatchWorkflowMenu(parentMenu);
         AddBatchHistoryMenu(parentMenu);
+        AddCollectionMenu(parentMenu);
 
         // Keep the report dialog as a direct Custom Tools action; it is not a batch mutation.
         var boxReportMenu = new ToolStripMenuItem("Export Box Report") { Image = Resources.icon_box_report };
