@@ -9,6 +9,11 @@ internal sealed record TrainerIdentity(string OT, ushort TID16, ushort SID16, by
 // Preserve original legal-candidate strategy; no dependency on the plugin or UI.
 internal static class TrainerEditCore
 {
+    internal static bool MatchesIdentity(PKM source, TrainerIdentity target) =>
+        source.OriginalTrainerName == target.OT && source.TID16 == target.TID16 &&
+        source.SID16 == target.SID16 && source.OriginalTrainerGender == target.Gender &&
+        source.Language == target.Language;
+
     internal static PKM? TryReplaceOT(PKM pk, TrainerIdentity trainerData, SaveFile sav, bool allowClosestIV = false)
     {
         // A transferred entity must retain its original game, tracker, PID and EC.
