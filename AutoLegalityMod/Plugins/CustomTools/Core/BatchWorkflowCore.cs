@@ -79,7 +79,16 @@ internal static class BatchWorkflowCore
             token.ThrowIfCancellationRequested();
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var baseline = PKHeXCompatibilityCore.CreateBatchSnapshot(working);
-            var plan = BatchPresetCore.Prepare(step, baseline, token);
+            // A composite workflow edits existing box slots, not imports.
+            // Pinned Core defaults may adapt the handler, register Pokédex
+            // entries and increment records. Those are not represented by
+            // the final net slot diff, and can differ by the number of steps.
+            // Use the identical no-import policy at every staging write and
+            // at final commit. Keep the full-state comparison below intact.
+            var plan = BatchPresetCore.Prepare(step, baseline, token) with
+            {
+                ImportSettings = EntityImportSettings.None,
+            };
             if (plan.Diagnostics.Any(z => z.Reason is BatchSkipReason.WrongFormat or
                 BatchSkipReason.InvalidCandidateChecksum or BatchSkipReason.NonTargetChange))
                 throw new InvalidOperationException($"Unsafe candidate in workflow step {step.OperationId}.");
