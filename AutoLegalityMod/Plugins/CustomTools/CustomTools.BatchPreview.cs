@@ -19,10 +19,11 @@ public partial class CustomTools
         };
         var summary = new Label
         {
-            Dock = DockStyle.Top, Height = 70,
+            Dock = DockStyle.Top, Height = plan.WorkflowSteps.Count > 0 ? 110 : 70,
             Text = $"有效个体：{plan.TotalCount}   拟修改：{plan.Changes.Count}   IV 调整：{plan.IVAdjustedCount}   受保护：{plan.ProtectedCount}\n" +
                    $"已匹配：{plan.UnchangedCount}   校验和错误：{plan.BadChecksumCount}   无候选：{plan.NoCandidateCount}   无变化：{plan.IdenticalCount}\n" +
-                   "以下为候选差异；实际写入还会执行 PKHeX 格式验证。"
+                   "以下为候选差异；实际写入还会执行 PKHeX 格式验证。" +
+                   (plan.WorkflowSteps.Count == 0 ? string.Empty : "\n组合步骤：" + string.Join("；", System.Linq.Enumerable.Select(plan.WorkflowSteps, z => $"{z.OperationId}: {z.ChangedSlots} 修改 / {z.SkippedSlots} 跳过")))
         };
         var grid = new DataGridView
         {
