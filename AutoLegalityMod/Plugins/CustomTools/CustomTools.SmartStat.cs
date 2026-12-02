@@ -148,20 +148,8 @@ public partial class CustomTools
         if (choice == DialogResult.Cancel)
             return;
         bool moves = choice == DialogResult.Yes;
-        var profiles = new Dictionary<(Type Format, ushort Species, byte Form), ShowdownSet[]>();
-        RunAttributeBatch("本地 Smogon 推荐配置", source =>
-        {
-            if (!SupportsTraditionalEVs(source) || source.IsEgg)
-                return null;
-            var key = (source.GetType(), source.Species, source.Form);
-            if (!profiles.TryGetValue(key, out var sets))
-            {
-                var info = new SmogonSetGenerator(source, cacheOnly: true);
-                sets = info.SelectSets(preference).ToArray();
-                profiles.Add(key, sets);
-            }
-            return GetCachedSmogonBuildCandidate(source, sets, moves);
-        }, moves ? BatchMutationPolicy.CachedBuildWithMoves : BatchMutationPolicy.CachedBuild);
+        RunRegisteredAttributeBatch(moves ? BatchOperationRegistry.CachedSmogonWithMoves : BatchOperationRegistry.CachedSmogon,
+            new(SmogonFormat: preference), "本地 Smogon 推荐配置");
     }
 
     internal static PKM? GetCachedSmogonBuildCandidate(PKM source, IEnumerable<ShowdownSet> sets, bool includeMoves)
