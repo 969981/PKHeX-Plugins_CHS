@@ -389,6 +389,68 @@ public sealed class LegalizationCombinedLocalRepairTests
         Assert.Throws<System.OperationCanceledException>(() => ClassicRngEvidence.Inspect(new PK3(), cts.Token));
     }
 
+    [Theory]
+    [InlineData(GameVersion.E, PIDType.Method_1, 0x84EA0B71u, 0x598Au, 0x74E0u)]
+    [InlineData(GameVersion.E, PIDType.Method_2, 0x84EA0B71u, 0x74E0u, 0x2684u)]
+    [InlineData(GameVersion.E, PIDType.Method_3, 0xD98A0B71u, 0x74E0u, 0x2684u)]
+    [InlineData(GameVersion.E, PIDType.Method_4, 0x84EA0B71u, 0x598Au, 0x2684u)]
+    [InlineData(GameVersion.Pt, PIDType.Method_1, 0x84EA0B71u, 0x598Au, 0x74E0u)]
+    [InlineData(GameVersion.Pt, PIDType.Method_2, 0x84EA0B71u, 0x74E0u, 0x2684u)]
+    [InlineData(GameVersion.Pt, PIDType.Method_3, 0xD98A0B71u, 0x74E0u, 0x2684u)]
+    [InlineData(GameVersion.Pt, PIDType.Method_4, 0x84EA0B71u, 0x598Au, 0x2684u)]
+    public void ClassicMethodsMatchIndependentExhaustiveFirstStateOracle(GameVersion game, PIDType expected,
+        uint pid, uint first, uint second)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var pk = EntityBlank.GetBlank(sav);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.Version = game;
+        pk.PID = pid;
+        uint packed = first | (second << 15);
+        pk.SetIVs(Enumerable.Range(0, 6).Select(i => (int)((packed >> (5 * i)) & 31)).ToArray());
+        pk.RefreshChecksum();
+        Assert.Equal(packed, pk.GetIVs());
+        var snapshot = RepairSnapshot.Capture(pk);
+        var report = ClassicRngEvidence.Inspect(pk);
+        Assert.True(report.Eligible);
+        Assert.Equal(4, report.ClassicMethods.Length);
+        Assert.Contains(0x12345678u, report.ClassicMethods.Single(m => m.Method == expected).OriginSeeds);
+
+        // Independent oracle: exhaust every unobserved lower half of the
+        // first state. Do not reuse LCRNG or reversal helpers in this test.
+        static uint Next(uint s) => unchecked(s * 0x41C64E6Du + 0x6073u);
+        static uint Prev(uint s) => unchecked(s * 0xEEB9EB65u + 0x0A3561A1u);
+        foreach (var method in report.ClassicMethods)
+        {
+            var oracle = new System.Collections.Generic.List<uint>();
+            int pidCount = 0;
+            for (uint unknown = 0; unknown <= 0xFFFF; unknown++)
+            {
+                uint a = (pid << 16) | unknown;
+                uint b = Next(a);
+                uint c = Next(b);
+                uint d = Next(c);
+                uint e = Next(d);
+                uint high = method.Method == PIDType.Method_3 ? c : b;
+                if ((high >> 16) != (pid >> 16)) continue;
+                pidCount++;
+                uint ivA = method.Method is PIDType.Method_2 or PIDType.Method_3 ? d : c;
+                uint ivB = method.Method == PIDType.Method_1 ? d : e;
+                if (((ivA >> 16) & 0x7FFF) == first && ((ivB >> 16) & 0x7FFF) == second)
+                    oracle.Add(Prev(a));
+            }
+            Assert.Equal(pidCount, method.PidSeedCount);
+            Assert.Equal(oracle.OrderBy(z => z).ToArray(), method.OriginSeeds);
+        }
+        Assert.Equal(report.Method1OriginSeeds, report.ClassicMethods[0].OriginSeeds);
+        Assert.Equal(MethodFinder.GetLCRNGMethod1Match(pk, out _), report.Method1Compatible);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(pk)).Buffers);
+        System.Console.WriteLine($"CLASSIC_METHOD_VECTOR {game}/{expected} matches={string.Join(",", report.ClassicMethods.Where(m => m.Compatible).Select(m => m.Method))}");
+    }
+
     [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {

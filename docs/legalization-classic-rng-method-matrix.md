@@ -1,0 +1,7 @@
+# LEG-V2-017T4A2 — exhaustive classic Method 1–4 evidence
+
+Pinned Core MethodFinder ordinary PID generation order, excluding reversed Unown and all encounter-specific constraints: Method1 ABCD; Method2 AB_DE; Method3 A_CDE; Method4 ABC_E. A/B (or A/C for Method3) are low/high PID halves, IV outputs use 15 bits. Core GetLCRNGMatch returns first recognized pattern, which is not the complete mathematical match set.
+
+ClassicRngEvidence V2 preserves V1 report constructor/properties/status and adds ClassicMethods (one record per ordinary Method1–4, PID seed count, sorted unique matching origins), AnyClassicMethodCompatible and ClassicStatus. Consecutive PID seeds reused for Method1/2/4, skip reversal for Method3. Replay every possible seed returned by the pinned Core bounded reversal; compare packed IV and PID, no writes. Independent test oracle exhausts 65536 unobserved lower bits of first LCG state for each method, explicit forward and inverse constants without Core reversal helpers. Eight fixed synthetic vectors (four methods × PK3/PK4), compare exact full seed sets and counts; all input buffers preserved. This is mathematical evidence only, not encounter provenance, wild Method H/J/K or automatic repair. Previous three commits still queued when checked; current CI pending.
+
+Independent vector seed 0x12345678: A=0B71C18B B=84EA22A2 C=D98A7B6D D=F4E023DC E=2684AD1F. Method1 PID=84EA0B71, packed IV words=598A/74E0. IV order HP/ATK/DEF/SPE/SPA/SPD = 10/12/22/0/7/29. Methods2/3 words=74E0/2684; Method3 PID=D98A0B71; Method4 words=598A/2684.
