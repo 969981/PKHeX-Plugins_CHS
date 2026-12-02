@@ -200,6 +200,7 @@ ShowdownSetLoader_Fallback_Parse_1=先删除上面列出的那些行，然后重
 ShowdownSetLoader_Fallback_Parse_2=保留 `.Moves=$suggest`，让 ALM 自动补全招式。
 ShowdownSetLoader_Fallback_Parse_3=如果球种、标记、体型大小或日期限制过严，先导入基础的 Showdown 配置，再用 PKHeX 批量编辑补完附加字段。
 FileDialog_Filter=所有文件|*.*|支持的文件 (*.*)|main;*.bin;{0};*.bak|存档文件 (*.sav)|main|解密 PKM 文件 (*.pkm)|{0}|二进制文件|*.bin|备份文件|*.bak
+Main.Menu_CustomToolsPresets=批处理中心与预设
 Main.Menu_CustomToolsHistory=批处理历史
 Main.Menu_CustomToolsUndo=撤销上次批处理
 Main.Menu_CustomToolsRedo=重做上次批处理
