@@ -124,6 +124,38 @@ jobs:
             }
           }) | Format-Table -AutoSize -Wrap
           if ($files.Count -ne 13) { Write-Warning "Incomplete fixture coverage: $($files.Count)/13" }
+      - name: Summarize paired repair policies
+        if: always()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem (Join-Path $env:CHS_REPAIR_BASELINE 'policy-comparison') -Filter '*.json' -ErrorAction SilentlyContinue)
+          $rows = @($files | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } | Where-Object { $_ })
+          if ($files.Count -ne 13) { Write-Warning "Incomplete policy comparison fixture coverage: $($files.Count)/13" }
+          $invalid = @($rows | Where-Object { -not $_.InputValid })
+          $summary = @($invalid | Group-Object Policy | ForEach-Object {
+            $g = $_.Group
+            $repaired = @($g | Where-Object Repaired)
+            [PSCustomObject]@{
+              Policy = $_.Name
+              Invalid = $g.Count
+              Repaired = $repaired.Count
+              Local = @($repaired | Where-Object { -not $_.Regenerated }).Count
+              Regenerated = @($g | Where-Object Regenerated).Count
+              AwaitingChoice = @($g | Where-Object AwaitingChoice).Count
+              Incomplete = @($g | Where-Object SearchIncomplete).Count
+              Deadline = @($g | Where-Object DeadlineExceeded).Count
+              OtherUnresolved = @($g | Where-Object { -not ($_.Repaired -or $_.AwaitingChoice -or $_.SearchIncomplete -or $_.DeadlineExceeded) }).Count
+              Exact = @($repaired | Where-Object ExactOriginal).Count
+              NonTargetIdentity = @($repaired | Where-Object { $_.NonTargetIdentityFields.Count -gt 0 }).Count
+              PIDChanged = @($repaired | Where-Object PIDChanged).Count
+              ECChanged = @($repaired | Where-Object ECChanged).Count
+              OracleChoiceExact = @($g | Where-Object { $_.OracleChoiceExact -eq $true }).Count
+              ElapsedMs = ($g | Measure-Object ElapsedMs -Sum).Sum
+            }
+          })
+          $summary | Format-Table -AutoSize
+          $summary | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $env:CHS_REPAIR_BASELINE 'policy-summary.json')
+          if ($files.Count -ne 13 -or @($summary).Count -ne 3) { throw "Policy comparison coverage incomplete." }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

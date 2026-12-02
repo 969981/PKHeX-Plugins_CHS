@@ -586,6 +586,138 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
         Assert.Equal(original.EncryptionConstant, result.EncryptionConstant);
     }
 
+    private sealed record PolicyComparisonRow(string Game, ushort Species, string Fault, string Policy,
+        string Path, bool InputValid, bool OutputValid, bool Repaired, bool AwaitingChoice,
+        bool SearchIncomplete, bool DeadlineExceeded, bool Regenerated, bool SourceUnchanged,
+        bool ExactOriginal, string[] TargetFields, string[] NonTargetFields, string[] NonTargetIdentityFields,
+        bool PIDChanged, bool ECChanged, bool TrainerChanged, bool? OracleChoiceExact, long ElapsedMs);
+
+    [Theory]
+    [InlineData(GameVersion.RD)]
+    [InlineData(GameVersion.GD)]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.Pt)]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.X)]
+    [InlineData(GameVersion.US)]
+    [InlineData(GameVersion.GP)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.PLA)]
+    [InlineData(GameVersion.SL)]
+    [InlineData(GameVersion.ZA)]
+    public void CompareRepairPoliciesOnSamePinnedInputs(GameVersion game)
+    {
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        TrainerSettings.Register(sav);
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = true;
+        APILegality.AllowTrainerOverride = true;
+        APILegality.ForceSpecifiedBall = true;
+        APILegality.SetAllLegalRibbons = true;
+        APILegality.SetBattleVersion = true;
+        APILegality.MatchRequestedBuild = true;
+        APILegality.MatchRequestedEVs = true;
+        APILegality.RequestedNatureMatchPolicy = RequestedNatureMatchPolicy.AllowMintAdjusted;
+        APILegality.ConstrainedIVStrategy = CorrelationConstrainedIVStrategy.StrictRequestedIVs;
+        APILegality.GameVersionPriority = GameVersionPriorityType.NewestFirst;
+        APILegality.UseCompetitiveMarkings = true;
+        APILegality.ForceLevel100for50 = true;
+        APILegality.Timeout = 15;
+
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var reference = RepairSnapshot.Capture(original);
+        var faults = new List<(string Name, Action<PKM> Mutate, RepairDiagnosticField? Field)>
+        {
+            ("control", _ => { }, null),
+            ("move1-zero", p => p.Move1 = 0, null),
+            ("move-pp", p => p.Move1_PP = 255, null),
+            ("ev-total", p => { p.EV_HP = 255; p.EV_ATK = 255; p.EV_DEF = 255; p.EV_SPE = 255; p.EV_SPA = 255; p.EV_SPD = 255; }, null),
+        };
+        if (original.Format >= 3)
+        {
+            faults.Add(("met-location", p => p.MetLocation = ushort.MaxValue, RepairDiagnosticField.MetLocation));
+            faults.Add(("met-level", p => p.MetLevel = 0, null));
+            faults.Add(("ball", p => p.Ball = 0, RepairDiagnosticField.Ball));
+            faults.Add(("ability", p => p.Ability = 0, null));
+            faults.Add(("pid", p => p.PID ^= 0x00010000u, null));
+            faults.Add(("iv-hp", p => p.IV_HP = p.IV_HP == 0 ? 31 : 0, null));
+            faults.Add(("origin-version", p => p.Version = GameVersion.Any, RepairDiagnosticField.OriginVersion));
+        }
+        if (original.Format >= 6) faults.Add(("relearn-move", p => p.RelearnMove1 = 1, null));
+        if (original.Format >= 8)
+            faults.Add(("trash-terminator", p => { var trash = p.OriginalTrainerTrash; if (trash.Length >= 2) { trash[^2] = 0x12; trash[^1] = 0x34; } }, null));
+
+        var rows = new List<PolicyComparisonRow>();
+        foreach (var fault in faults)
+        {
+            var damaged = RepairEntityClone.CopyDecoded(original);
+            fault.Mutate(damaged);
+            damaged.RefreshChecksum();
+            var before = RepairSnapshot.Capture(damaged);
+            var injected = reference.Diff(before);
+            bool inputValid = new LegalityAnalysis(damaged).Valid;
+            foreach (var policy in Enum.GetValues<RepairRegenerationPolicy>())
+            {
+                var source = RepairEntityClone.CopyDecoded(damaged);
+                var timer = Stopwatch.StartNew();
+                var result = sav.LegalizeWithTrashAndTerminator(source, policy, out var path);
+                timer.Stop();
+                bool valid = new LegalityAnalysis(result).Valid;
+                bool unchanged = before.Diff(RepairSnapshot.Capture(source)).Buffers.Length == 0;
+                var actual = RepairSnapshot.Capture(result);
+                var collateral = RepairCollateral.Compare(injected, before.Diff(actual));
+                bool exact = reference.Diff(actual).Buffers.Length == 0;
+                bool awaiting = path == RepairPath.CandidateSelectionRequired;
+                bool? oracleExact = null;
+                // Measure a hypothetical explicit choice only when the actual
+                // PreferIdentity gate defers. Never count it as an automatic repair.
+                if (awaiting && fault.Field is { } field)
+                {
+                    int value = field switch
+                    {
+                        RepairDiagnosticField.Ball => original.Ball,
+                        RepairDiagnosticField.OriginVersion => (int)original.Version,
+                        _ => original.MetLocation,
+                    };
+                    var selected = RepairAmbiguityDiagnostic.TryCreateSelected(source, field, value);
+                    oracleExact = selected is not null && reference.Diff(RepairSnapshot.Capture(selected)).Buffers.Length == 0;
+                }
+                Assert.True(unchanged, $"{game}/{fault.Name}/{policy}: source mutation");
+                Assert.Equal(source.Species, result.Species);
+                Assert.Equal(source.Form, result.Form);
+                Assert.Equal(source.IsShiny, result.IsShiny);
+                Assert.Equal(source.IsEgg, result.IsEgg);
+                if (inputValid || !valid) Assert.Same(source, result);
+                if (policy == RepairRegenerationPolicy.LocalOnly) Assert.NotEqual(RepairPath.Regeneration, path);
+                if (awaiting || path is RepairPath.CandidateSearchIncomplete or RepairPath.RepairDeadlineExceeded)
+                    Assert.Same(source, result);
+                rows.Add(new(game.ToString(), original.Species, fault.Name, policy.ToString(), path.ToString(),
+                    inputValid, valid, !inputValid && valid, awaiting, path == RepairPath.CandidateSearchIncomplete,
+                    path == RepairPath.RepairDeadlineExceeded, path == RepairPath.Regeneration, unchanged, exact,
+                    collateral.TargetFields, collateral.NonTargetFields, collateral.NonTargetIdentityFields,
+                    result.PID != source.PID, result.EncryptionConstant != source.EncryptionConstant,
+                    result.ID32 != source.ID32 || result.OriginalTrainerName != source.OriginalTrainerName ||
+                    result.OriginalTrainerGender != source.OriginalTrainerGender, oracleExact, timer.ElapsedMilliseconds));
+            }
+        }
+        Assert.Equal(faults.Count * 3, rows.Count);
+        foreach (var group in rows.Where(x => !x.InputValid).GroupBy(x => x.Policy))
+            output.WriteLine($"REPAIR_POLICY {game} {group.Key} invalid={group.Count()} repaired={group.Count(x => x.Repaired)} local={group.Count(x => x.Repaired && !x.Regenerated)} regen={group.Count(x => x.Regenerated)} pending={group.Count(x => x.AwaitingChoice)} collateral_identity={group.Count(x => x.Repaired && x.NonTargetIdentityFields.Length > 0)} exact={group.Count(x => x.Repaired && x.ExactOriginal)}");
+        string? folder = Environment.GetEnvironmentVariable("CHS_REPAIR_BASELINE");
+        if (!string.IsNullOrWhiteSpace(folder))
+        {
+            string dir = Path.Combine(folder, "policy-comparison");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, $"{game}.json"), JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
+        }
+    }
+
     private static PKM? TryCreateCoreFixture(SaveFile sav, ushort species)
     {
         var template = EntityBlank.GetBlank(sav);
