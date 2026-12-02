@@ -9,7 +9,8 @@ internal enum AttributeParameterKind { None, Shiny, HistoricalNature, Ability, H
 
 internal sealed record BatchOperationParameters(DateOnly? StartDate = null, DateOnly? EndDate = null,
     bool? Shiny = null, Nature? Nature = null, int? AbilityIndex = null,
-    bool? PreserveLowAttackSpeed = null, AttributeSearchMode? SearchMode = null);
+    bool? PreserveLowAttackSpeed = null, AttributeSearchMode? SearchMode = null,
+    string? SmogonFormat = null);
 
 internal sealed record BatchOperationDefinition(
     string Id, string DisplayName, int MinimumFormat, bool RequiresDateRange,
@@ -18,6 +19,8 @@ internal sealed record BatchOperationDefinition(
     internal EntityImportSettings? ImportSettings { get; init; } = EntityImportSettings.None;
     internal Func<PKM, bool>? FormatCapability { get; init; }
     internal AttributeParameterKind AttributeParameters { get; init; }
+    internal bool AcceptsSmogonFormat { get; init; }
+    internal Func<BatchOperationParameters, Func<PKM, SaveFile, PKM?>>? BindFactory { get; init; }
     internal bool HasStrictFieldProtection => MutationPolicy != BatchMutationPolicy.Unrestricted;
 
     internal bool Supports(SaveFile save) => SupportsEntity(EntityBlank.GetBlank(save));
@@ -30,7 +33,9 @@ internal sealed record BatchOperationDefinition(
         if (!Supports(save))
             throw new NotSupportedException($"Operation {Id} is unsupported for this format.");
         ValidateParameters(parameters);
-        return (source, context) => !SupportsEntity(source) ? null : Compute(source, context, parameters);
+        var compute = BindFactory?.Invoke(parameters);
+        return (source, context) => !SupportsEntity(source) ? null :
+            compute is null ? Compute(source, context, parameters) : compute(source, context);
     }
 
     internal void ValidateParameters(BatchOperationParameters parameters)
@@ -44,6 +49,8 @@ internal sealed record BatchOperationDefinition(
         }
         else if (parameters.StartDate is not null || parameters.EndDate is not null)
             throw new ArgumentException("This operation does not accept date parameters.", nameof(parameters));
+        if (parameters.SmogonFormat is not null && (!AcceptsSmogonFormat || !StatEditCore.IsSmogonFormatSupported(parameters.SmogonFormat)))
+            throw new ArgumentException("Invalid or unrelated Smogon format.", nameof(parameters));
         var kind = AttributeParameters;
         bool valid =
             (kind == AttributeParameterKind.Shiny ? parameters.Shiny.HasValue : parameters.Shiny is null) &&
@@ -81,6 +88,8 @@ internal static class BatchOperationRegistry
     internal const string SmartStats = "stats.smart";
     internal const string SmartStatsWithIVs = "stats.smart-with-ivs";
     internal const string Legalize = "legality.repair";
+    internal const string CachedSmogon = "stats.smogon-offline";
+    internal const string CachedSmogonWithMoves = "stats.smogon-offline-with-moves";
 
     private static readonly IReadOnlyList<BatchOperationDefinition> definitions = Array.AsReadOnly(
         new BatchOperationDefinition[]
@@ -119,6 +128,14 @@ internal static class BatchOperationRegistry
             new(SmartStatsWithIVs, "智能努力值与推荐IV", 3, false, BatchMutationPolicy.SmartStatsWithIVs,
                 (source, _, _) => StatEditCore.GetSmartStatCandidate(source, true))
                 { FormatCapability = StatEditCore.SupportsTraditionalEVs },
+            new(CachedSmogon, "本地 Smogon 推荐配置", 3, false, BatchMutationPolicy.CachedBuild,
+                (source, _, p) => StatEditCore.GetOfflineSmogonCandidate(source, p.SmogonFormat, false))
+                { FormatCapability = StatEditCore.SupportsTraditionalEVs, AcceptsSmogonFormat = true,
+                    BindFactory = p => StatEditCore.BindOfflineSmogon(p.SmogonFormat, false) },
+            new(CachedSmogonWithMoves, "本地 Smogon 推荐配置与招式", 3, false, BatchMutationPolicy.CachedBuildWithMoves,
+                (source, _, p) => StatEditCore.GetOfflineSmogonCandidate(source, p.SmogonFormat, true))
+                { FormatCapability = StatEditCore.SupportsTraditionalEVs, AcceptsSmogonFormat = true,
+                    BindFactory = p => StatEditCore.BindOfflineSmogon(p.SmogonFormat, true) },
             new(Legalize, "一键合法", 1, false, BatchMutationPolicy.Unrestricted,
                 (source, context, _) => LegalityCore.GetLegalizationCandidate(source, context))
                 { ImportSettings = null },
