@@ -1,0 +1,7 @@
+# LEG-V2-017K — mixed dense workload and pending-choice accounting
+
+Prior daead2d baseline passed 185 tests in each Core mode. Actual 960 occupied PP workload: source 318 ms, fallback 115 ms, 240 local repairs, no PID/EC changes; single CI observations, not comparable hardware benchmarks.
+
+Add 960 occupied slots populated with eight repeating cases on the pinned Scarlet WC9 fixture: legal control, invalid PP, EV total, ability, ball, met location, met level, missing version. Each case 120 slots. PreferIdentity full run and deterministic cancellation after 480 completed slots. Expect six deterministic repair paths, one legal control and one explicit version-choice case per group; 720 local repairs and 120 pending choices in full run, 360/60 in half run. Assert no regeneration, no PID/EC/OT/ID changes, no collateral identity fields in candidate or readback, actual legality for repaired/control, unchanged pending and unprocessed bytes. Timing emitted separately. No randomized generator, no claimed full mixed-species/cross-generation coverage; uses one pinned gift with synthetic faults.
+
+Schema 7 preserves legacy Failed as unsuccessful automatic repair count, adds AwaitingSelection, UnresolvedWithoutSelection, CandidateSearchIncomplete. Existing PendingSelection retained. UI displays split counts; cancelled/unprocessed slots are not failures. New CI pending. Remaining Core global state outside repair gate and manual Windows interaction not covered.

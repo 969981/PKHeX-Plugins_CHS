@@ -2692,23 +2692,204 @@ public static class ModLogic
     /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
     /// <param name="box">Box to legalize. 要合法化的盒子索引。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeBox(this SaveFile sav, int box)
+    public static int LegalizeBox(this SaveFile sav, int box) =>
+        LegalizeBox(sav, box, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeBox(this SaveFile sav, int box, RepairRegenerationPolicy policy) =>
+        LegalizeBoxCore(sav, box, policy, null);
+
+    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy) =>
+        sav.LegalizeBoxWithReport(box, policy, CancellationToken.None);
+
+    /// <summary>Runs synchronously on the owning save thread. Completed writes are retained on cancellation.</summary>
+    public static RepairBatchReport LegalizeBoxWithReport(this SaveFile sav, int box, RepairRegenerationPolicy policy,
+        CancellationToken cancellationToken, Action<RepairBatchProgress>? progress = null)
+    {
+        var valid = sav.HasBox && (uint)box < sav.BoxCount;
+        var collector = new RepairBatchCollector(policy, valid ? sav.BoxSlotCount : 0);
+        if (!valid)
+            return collector.Finish(-1);
+        int count = sav.LegalizeBoxCore(box, policy, collector, cancellationToken, progress);
+        return collector.Finish(count, cancellationToken.IsCancellationRequested) with { SourceSave = sav };
+    }
+
+    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy) =>
+        sav.LegalizeBoxesWithReport(policy, CancellationToken.None);
+
+    /// <summary>Progress callbacks run inline after recorded slots; they must not edit the save or throw.</summary>
+    public static RepairBatchReport LegalizeBoxesWithReport(this SaveFile sav, RepairRegenerationPolicy policy,
+        CancellationToken cancellationToken, Action<RepairBatchProgress>? progress = null)
+    {
+        var collector = new RepairBatchCollector(policy, sav.HasBox ? sav.BoxCount * sav.BoxSlotCount : 0);
+        if (!sav.HasBox)
+            return collector.Finish(-1);
+        int count = 0;
+        for (int box = 0; box < sav.BoxCount && !cancellationToken.IsCancellationRequested; box++)
+        {
+            int repaired = sav.LegalizeBoxCore(box, policy, collector, cancellationToken, progress);
+            if (repaired < 0)
+                return collector.Finish(-1);
+            count += repaired;
+        }
+        return collector.Finish(count, cancellationToken.IsCancellationRequested) with { SourceSave = sav };
+    }
+
+    /// <summary>
+    /// Async batch repair for an owning UI synchronization context. Only detached
+    /// entities and a private save clone are used for worker computation. All
+    /// live slot reads and writes occur on the captured owning context.
+    /// </summary>
+    public static Task<RepairBatchReport> LegalizeBoxesWithReportAsync(this SaveFile sav, int? box,
+        RepairRegenerationPolicy policy, CancellationToken cancellationToken,
+        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress = null) =>
+        APILegality.RunWithCapturedSettingsScopeAsync(async () =>
+        {
+            using var trainers = TrainerSettings.EnterReadSnapshot();
+            return await LegalizeBoxesWithReportAsyncCore(sav, box, policy, cancellationToken, isCurrentSave, progress);
+        });
+
+    private static async Task<RepairBatchReport> LegalizeBoxesWithReportAsyncCore(SaveFile sav, int? box,
+        RepairRegenerationPolicy policy, CancellationToken cancellationToken,
+        Func<bool> isCurrentSave, Action<RepairBatchProgress>? progress)
+    {
+        ArgumentNullException.ThrowIfNull(isCurrentSave);
+        if (SynchronizationContext.Current is null)
+            throw new InvalidOperationException("An owning synchronization context is required.");
+        bool valid = sav.HasBox && (box is null || (uint)box.Value < sav.BoxCount);
+        int total = valid ? (box is null ? sav.BoxCount : 1) * sav.BoxSlotCount : 0;
+        var collector = new RepairBatchCollector(policy, total);
+        int written = 0;
+        string? interruption = null;
+        int? uncertainBox = null, uncertainSlot = null;
+        RepairBatchReport Finish(int count) => collector.Finish(count, cancellationToken.IsCancellationRequested) with
+        {
+            SourceSave = sav, Interruption = interruption,
+            UncertainWriteBox = uncertainBox, UncertainWriteSlot = uncertainSlot,
+        };
+        if (!valid) return Finish(-1);
+        if (cancellationToken.IsCancellationRequested) return Finish(0);
+        if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(0); }
+
+        // Clone on the owner thread. Worker never reads or writes the live SaveFile.
+        var context = sav.Clone();
+        int first = box ?? 0;
+        int last = box ?? (sav.BoxCount - 1);
+        for (int b = first; b <= last; b++)
+        {
+            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
+            {
+                if (cancellationToken.IsCancellationRequested) return Finish(written);
+                if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(written); }
+                int index = b * sav.BoxSlotCount + slot;
+                var source = RepairEntityClone.CopyDecoded(sav.GetBoxSlotAtIndex(b, slot));
+                if (sav.IsBoxSlotOverwriteProtected(index))
+                    collector.Add(b, slot, source, RepairBatchOutcome.Protected);
+                else if (source.Species == 0)
+                    collector.Add(b, slot, source, RepairBatchOutcome.Empty);
+                else
+                {
+                    PKM? candidate;
+                    RepairPath path;
+                    RepairBatchOutcome outcome;
+                    try
+                    {
+                        // Captures invocation settings on the caller before scheduling.
+                        var result = await APILegality.RunWithCapturedSettingsAsync(() =>
+                        {
+                            var repaired = TryLegalizeBoxEntry(context, source, policy, out var actualPath, out var actualOutcome, cancellationToken);
+                            cancellationToken.ThrowIfCancellationRequested();
+                            if (repaired is null)
+                                collector.Add(b, slot, source, actualOutcome, actualPath, cancellationToken: cancellationToken);
+                            return (repaired, actualPath, actualOutcome);
+                        }, CancellationToken.None);
+                        (candidate, path, outcome) = result;
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    { return Finish(written); }
+                    catch (Exception ex)
+                    { interruption = $"Repair failed at Box {b + 1}, Slot {slot + 1}: {ex.Message}"; return Finish(written); }
+
+                    if (candidate is not null)
+                    {
+                        if (cancellationToken.IsCancellationRequested) return Finish(written);
+                        if (!isCurrentSave()) { interruption = "Active save changed."; return Finish(written); }
+                        var current = sav.GetBoxSlotAtIndex(b, slot);
+                        if (!RepairBatchSelectionSession.SameBytes(source, current) || sav.IsBoxSlotOverwriteProtected(index))
+                        {
+                            interruption = $"Box {b + 1}, Slot {slot + 1} changed or is protected.";
+                            return Finish(written);
+                        }
+                        var delta = RepairChangeReport.Compare(source, candidate);
+                        if (cancellationToken.IsCancellationRequested) return Finish(written);
+                        try
+                        {
+                            // Preserve legacy automatic repair import settings.
+                            sav.SetBoxSlotAtIndex(candidate, b, slot);
+                        }
+                        catch (Exception ex)
+                        {
+                            uncertainBox = b; uncertainSlot = slot;
+                            interruption = $"Write failed at Box {b + 1}, Slot {slot + 1}; inspect slot: {ex.Message}";
+                            return Finish(written);
+                        }
+                        written++;
+                        collector.Add(b, slot, source, outcome, path, delta);
+                    }
+                }
+                progress?.Invoke(collector.GetProgress());
+                // Empty/protected slots do not schedule a worker; yield periodically.
+                if ((slot & 15) == 15) await Task.Yield();
+            }
+        }
+        return Finish(written);
+    }
+
+    private static int LegalizeBoxCore(this SaveFile sav, int box, RepairRegenerationPolicy policy, RepairBatchCollector? report,
+        CancellationToken cancellationToken = default, Action<RepairBatchProgress>? progress = null)
     {
         if ((uint)box >= sav.BoxCount)
             return -1;
 
-        var data = sav.GetBoxData(box);
         var ctr = 0;
-        for (int slot = 0; slot < data.Length; slot++)
+        for (int slot = 0; slot < sav.BoxSlotCount; slot++)
         {
-            var index = box * sav.BoxSlotCount + slot;
-            if (sav.IsBoxSlotOverwriteProtected(index))
-                continue;
-            var result = TryLegalizeBoxEntry(sav, data[slot]);
-            if (result is null || sav.IsBoxSlotOverwriteProtected(index))
-                continue;
-            sav.SetBoxSlotAtIndex(result, box, slot);
-            ctr++;
+            if (cancellationToken.IsCancellationRequested)
+                break;
+            try
+            {
+                var index = box * sav.BoxSlotCount + slot;
+                var source = sav.GetBoxSlotAtIndex(box, slot);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (sav.IsBoxSlotOverwriteProtected(index))
+                {
+                    report?.Add(box, slot, source, RepairBatchOutcome.Protected, cancellationToken: cancellationToken);
+                }
+                else
+                {
+                    var result = TryLegalizeBoxEntry(sav, source, policy, out var path, out var outcome, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (result is null)
+                        report?.Add(box, slot, source, outcome, path, cancellationToken: cancellationToken);
+                    else if (sav.IsBoxSlotOverwriteProtected(index))
+                        report?.Add(box, slot, source, RepairBatchOutcome.Protected, cancellationToken: cancellationToken);
+                    else
+                    {
+                        var delta = report is null ? null : RepairChangeReport.Compare(source, result);
+                        // Last cancellation checkpoint before the synchronous write.
+                        cancellationToken.ThrowIfCancellationRequested();
+                        sav.SetBoxSlotAtIndex(result, box, slot);
+                        ctr++;
+                        // Record every completed write even if cancellation arrived during it.
+                        report?.Add(box, slot, source, RepairBatchOutcome.Repaired, path, delta, cancellationToken);
+                    }
+                }
+                if (progress is not null && report is not null)
+                    progress(report.GetProgress());
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
         }
         return ctr;
     }
@@ -2719,7 +2900,10 @@ public static class ModLogic
     /// </summary>
     /// <param name="sav">Save File to legalize. 要合法化的存档文件。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeBoxes(this SaveFile sav)
+    public static int LegalizeBoxes(this SaveFile sav) =>
+        LegalizeBoxes(sav, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeBoxes(this SaveFile sav, RepairRegenerationPolicy policy)
     {
         if (!sav.HasBox)
             return -1;
@@ -2727,7 +2911,7 @@ public static class ModLogic
         var ctr = 0;
         for (int i = 0; i < sav.BoxCount; i++)
         {
-            var result = sav.LegalizeBox(i);
+            var result = sav.LegalizeBox(i, policy);
             if (result < 0)
                 return result;
 
@@ -2744,12 +2928,15 @@ public static class ModLogic
     /// <param name="sav">Save File context to legalize with. 用于合法化的存档文件上下文。</param>
     /// <param name="data">Data to legalize. 要合法化的数据。</param>
     /// <returns>Count of Pokémon that are now legal. 现在合法的宝可梦数量。</returns>
-    public static int LegalizeAll(this SaveFile sav, IList<PKM> data)
+    public static int LegalizeAll(this SaveFile sav, IList<PKM> data) =>
+        LegalizeAll(sav, data, RepairRegenerationPolicy.ExistingFallback);
+
+    public static int LegalizeAll(this SaveFile sav, IList<PKM> data, RepairRegenerationPolicy policy)
     {
         var ctr = 0;
         for (int i = 0; i < data.Count; i++)
         {
-            var result = TryLegalizeBoxEntry(sav, data[i]);
+            var result = TryLegalizeBoxEntry(sav, data[i], policy, out _, out _);
             if (result is null)
                 continue;
             data[i] = result;
@@ -2759,18 +2946,35 @@ public static class ModLogic
         return ctr;
     }
 
-    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source)
+    private static PKM? TryLegalizeBoxEntry(SaveFile sav, PKM source, RepairRegenerationPolicy policy,
+        out RepairPath path, out RepairBatchOutcome outcome, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        path = RepairPath.Unrepaired;
+        outcome = RepairBatchOutcome.Empty;
         if (source.Species == 0)
             return null;
         var analysis = new LegalityAnalysis(source);
         if (analysis.Valid)
+        {
+            path = RepairPath.AlreadyLegal;
+            outcome = RepairBatchOutcome.AlreadyLegal;
             return null;
-        var candidate = sav.LegalizeWithTrashAndTerminator(source, analysis);
+        }
+        outcome = RepairBatchOutcome.Unrepaired;
+        var candidate = sav.LegalizeWithTrashAndTerminator(source, policy, cancellationToken, out path, analysis);
+        cancellationToken.ThrowIfCancellationRequested();
         if (ReferenceEquals(candidate, source))
             return null;
         candidate.Heal();
-        return FinalLegalityValidator.IsAccepted(candidate) ? candidate : null;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!FinalLegalityValidator.IsAccepted(candidate))
+        {
+            outcome = RepairBatchOutcome.RejectedCandidate;
+            return null;
+        }
+        outcome = RepairBatchOutcome.Repaired;
+        return candidate;
     }
 
     /// <summary>
@@ -2784,9 +2988,51 @@ public static class ModLogic
     public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, LegalityAnalysis? la = null) =>
         LegalizeWithTrashAndTerminator(sav, pk, out _, la);
 
+    /// <summary>Repairs with an explicit per-invocation regeneration policy.</summary>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, RepairRegenerationPolicy policy,
+        LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out _, la, policy: policy);
+
+    /// <summary>Repairs and reports the actual terminal path, without inferring it from data changes.</summary>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, RepairRegenerationPolicy policy,
+        out RepairPath path, LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out path, la, policy: policy);
+
+    /// <summary>Cooperatively cancellable, detached single-entity repair. Cancellation throws; no save slot is written.</summary>
+    public static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, RepairRegenerationPolicy policy,
+        CancellationToken cancellationToken, out RepairPath path, LegalityAnalysis? la = null) =>
+        LegalizeWithTrashAndTerminator(sav, pk, out path, la, policy: policy, cancellationToken: cancellationToken);
+
     internal static PKM LegalizeWithTrashAndTerminator(this SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la = null,
-        Action<RepairTrainerTransition>? trainerAudit = null)
+        Action<RepairTrainerTransition>? trainerAudit = null, RepairRegenerationPolicy policy = RepairRegenerationPolicy.ExistingFallback,
+        CancellationToken cancellationToken = default)
     {
+        // A positive timeout covers the entire repair, including nested generation.
+        // Zero/negative preserves the legacy local-only timing behavior; the
+        // generator still observes its existing zero/negative search timeout.
+        using var budget = APILegality.EnterSearchBudget(APILegality.Timeout > 0 ? APILegality.Timeout : int.MaxValue, cancellationToken);
+        try
+        {
+            APILegality.CheckSearchBudget();
+            using var gate = RepairCoreGate.Enter(cancellationToken);
+            var result = LegalizeWithTrashAndTerminatorCore(sav, pk, out path, la, trainerAudit, policy, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            APILegality.CheckSearchBudget();
+            return result;
+        }
+        catch (APILegality.LegalizationDeadlineException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            path = RepairPath.RepairDeadlineExceeded;
+            return pk;
+        }
+    }
+
+    private static PKM LegalizeWithTrashAndTerminatorCore(SaveFile sav, PKM pk, out RepairPath path, LegalityAnalysis? la,
+        Action<RepairTrainerTransition>? trainerAudit, RepairRegenerationPolicy policy, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         path = RepairPath.Unrepaired;
         la ??= new LegalityAnalysis(pk);
         if (la.Valid)
@@ -2796,6 +3042,8 @@ public static class ModLogic
         }
 
         // Prefer a fully validated, minimal string-buffer repair before the legacy broad cleanup.
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var stringRepair = NativeStringMetadataRepair.TryRepair(pk, la);
         if (stringRepair is not null)
         {
@@ -2805,6 +3053,8 @@ public static class ModLogic
 
         // Preserve the exact already-decoded bytes even if malformed terminators
         // would make a Core clone constructor misclassify them as encrypted.
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var candidate = RepairEntityClone.CopyDecoded(pk);
         if (candidate.TryRepairTrashAndTerminatorInPlace(la))
         {
@@ -2817,6 +3067,8 @@ public static class ModLogic
         }
 
         // Independent EV/PP corrections must not regenerate the encounter identity.
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var independent = IndependentStatRepair.TryRepair(candidate);
         if (independent is not null)
         {
@@ -2824,6 +3076,8 @@ public static class ModLogic
             return independent;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftAbilityRepair = MatchedGiftAbilityRepair.TryRepair(candidate, la);
         if (giftAbilityRepair is not null)
         {
@@ -2831,6 +3085,8 @@ public static class ModLogic
             return giftAbilityRepair;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var correlatedAbility = NativeCorrelatedAbilityRepair.TryRepair(candidate, la);
         if (correlatedAbility is not null)
         {
@@ -2838,6 +3094,8 @@ public static class ModLogic
             return correlatedAbility;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var abilityRepair = AbilityMetadataRepair.TryRepair(candidate, la);
         if (abilityRepair is not null)
         {
@@ -2845,6 +3103,8 @@ public static class ModLogic
             return abilityRepair;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var combined = CombinedLocalRepair.TryRepair(candidate);
         if (combined is not null)
         {
@@ -2852,6 +3112,8 @@ public static class ModLogic
             return combined;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var zaGap = NativeZaMoveGapRepair.TryRepair(candidate, la);
         if (zaGap is not null)
         {
@@ -2859,6 +3121,8 @@ public static class ModLogic
             return zaGap;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var local = TryRepairMoveSlots(candidate, la);
         if (local is not null)
         {
@@ -2866,13 +3130,36 @@ public static class ModLogic
             return local;
         }
 
-        var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la);
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var fixedBall = NativeFixedBallRepair.TryRepair(candidate, la)
+            ?? NativeFixedBallRepair.TryRepairMissingGiftBall(pk, la);
         if (fixedBall is not null)
         {
             path = RepairPath.FixedBall;
             return fixedBall;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var giftLocationRepair = NativeGiftMetLocationRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (giftLocationRepair is not null)
+        {
+            path = RepairPath.GiftMetLocation;
+            return giftLocationRepair;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var giftLevelRepair = NativeGiftMetLevelRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (giftLevelRepair is not null)
+        {
+            path = RepairPath.GiftMetLevel;
+            return giftLevelRepair;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var hatchLevelRepair = HatchedMetLevelRepair.TryRepair(candidate, la);
         if (hatchLevelRepair is not null)
         {
@@ -2880,6 +3167,8 @@ public static class ModLogic
             return hatchLevelRepair;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var metRepair = EncounterMetadataRepair.TryRepair(sav, candidate, la);
         if (metRepair is not null)
         {
@@ -2887,7 +3176,80 @@ public static class ModLogic
             return metRepair;
         }
 
-        var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit);
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var originVersion = NativeOriginVersionRepair.TryRepair(pk, la);
+        if (originVersion is not null)
+        {
+            path = RepairPath.OriginVersion;
+            return originVersion;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var fixedGiftIvs = MatchedGiftFixedIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (fixedGiftIvs is not null)
+        {
+            path = RepairPath.MatchedGiftFixedIVs;
+            return fixedGiftIvs;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var giftIv = MatchedGiftIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (giftIv is not null)
+        {
+            path = RepairPath.MatchedGiftIV;
+            return giftIv;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var giftCombined = NativeGiftCombinedRepair.TryRepair(pk, new LegalityAnalysis(pk), out bool combinedReview);
+        if (giftCombined is not null)
+        {
+            path = RepairPath.GiftCombined;
+            return giftCombined;
+        }
+        if (combinedReview && policy == RepairRegenerationPolicy.PreferIdentity)
+        {
+            // The multi-field tuple search cannot authorize a single-field
+            // selection or establish historical origin. Preserve input.
+            path = RepairPath.CandidateSearchIncomplete;
+            return pk;
+        }
+
+        // PreferIdentity permits fallback only when supported searches found no candidates.
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        if (policy == RepairRegenerationPolicy.PreferIdentity)
+        {
+            bool incomplete = false;
+            foreach (var field in Enum.GetValues<RepairDiagnosticField>())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                APILegality.CheckSearchBudget();
+                var report = RepairAmbiguityDiagnostic.Inspect(pk, field, cancellationToken);
+                if (!report.Eligible) continue;
+                if (report.Complete && report.Candidates.Length != 0)
+                {
+                    path = RepairPath.CandidateSelectionRequired;
+                    return pk;
+                }
+                incomplete |= !report.Complete;
+            }
+            if (incomplete)
+            {
+                path = RepairPath.CandidateSearchIncomplete;
+                return pk;
+            }
+        }
+        else if (policy != RepairRegenerationPolicy.ExistingFallback)
+            return pk;
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var result = sav.TryRegenerateForRepair(candidate, la, trainerAudit, cancellationToken);
         if (result is null || result.Species != pk.Species || result.Form != pk.Form ||
             result.IsEgg != pk.IsEgg || result.IsShiny != pk.IsShiny)
             return pk;

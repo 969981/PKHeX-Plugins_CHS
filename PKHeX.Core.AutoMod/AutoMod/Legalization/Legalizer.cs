@@ -45,8 +45,9 @@ public static class Legalizer
     }
     // Batch repair must never accept an Easter egg or another best-effort failure.
     internal static PKM? TryRegenerateForRepair(this ITrainerInfo tr, PKM pk, LegalityAnalysis la,
-        Action<RepairTrainerTransition>? trainerAudit = null)
+        Action<RepairTrainerTransition>? trainerAudit = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var sourceTrainer = trainerAudit is null ? null : RepairTrainerState.Capture(pk);
         var set = new RegenTemplate(pk, pk.Format);
         // Repair is not a new competitive build: don't apply the global
@@ -61,7 +62,8 @@ public static class Legalizer
         if (trainerAudit is not null && sourceTrainer is not null)
             finalizationAudit = (generated, finalized, valid) =>
                 trainerAudit(RepairTrainerTransition.Compare(sourceTrainer, generated, finalized, valid));
-        var result = TryAPIConvertCore(tr, set, RepairEntityClone.CopyDecoded(pk), CancellationToken.None, la.EncounterOriginal, true, finalizationAudit);
+        var result = TryAPIConvertCore(tr, set, RepairEntityClone.CopyDecoded(pk), cancellationToken, la.EncounterOriginal, true, finalizationAudit);
+        cancellationToken.ThrowIfCancellationRequested();
         // Metadata repair does not authorize changing the source version.
         if (repairMet && result.Status == LegalizationResult.Regenerated && result.Created.Version != pk.Version)
             return null;

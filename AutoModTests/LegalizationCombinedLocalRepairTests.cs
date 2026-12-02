@@ -54,6 +54,120 @@ public sealed class LegalizationCombinedLocalRepairTests
         Assert.Equal(repaired.GetMovePP(repaired.Move1, repaired.Move1_PPUps), repaired.Move1_PP);
     }
 
+    [Theory]
+    [InlineData(GameVersion.X, 3)]
+    [InlineData(GameVersion.US, 3)]
+    [InlineData(GameVersion.GP, 3)]
+    [InlineData(GameVersion.SW, 3)]
+    [InlineData(GameVersion.SL, 3)]
+    [InlineData(GameVersion.SL, 12)]
+    [InlineData(GameVersion.SL, 15)]
+    public void NativeGiftCombinedMissingFieldsRestoreExactPinnedFixture(GameVersion game, int mask)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.Timeout = 15;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var source = RepairEntityClone.CopyDecoded(original);
+        if ((mask & 1) != 0) source.MetLocation = ushort.MaxValue;
+        if ((mask & 2) != 0) source.MetLevel = 0;
+        if ((mask & 4) != 0) source.Ball = 0;
+        if ((mask & 8) != 0) source.Ability = 0;
+        source.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(source).Valid);
+        var snapshot = RepairSnapshot.Capture(source);
+        var result = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, out var path);
+        Assert.Equal(RepairPath.GiftCombined, path);
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.True(RepairBatchSelectionSession.SameBytes(original, result));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
+    [Fact]
+    public void NativeGiftCombinedRejectsUnknownAbilitySlotWithoutRegeneration()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        source.Ball = 0;
+        source.Ability = 0;
+        source.AbilityNumber = 0;
+        source.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(source);
+        var result = NativeGiftCombinedRepair.TryRepair(source, new LegalityAnalysis(source), out bool review);
+        Assert.Null(result);
+        Assert.True(review);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void MatchedGiftFixedMultipleIVsRestoreOnlyTemplateValues(int count)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        original.RefreshChecksum();
+        var control = new LegalityAnalysis(original);
+        Assert.True(control.Valid);
+        var gift = Assert.IsType<WC9>(control.EncounterOriginal);
+        var expected = gift.IVs;
+        var values = new int[6];
+        original.GetIVs(values);
+        var fixedIndices = Enumerable.Range(0, 6).Where(i => (uint)expected[i] <= 31 && values[i] == expected[i]).ToArray();
+        Assert.True(fixedIndices.Length >= count, "Pinned fixture must have sufficient explicitly fixed IVs.");
+        foreach (int i in fixedIndices.Take(count))
+            values[i] = values[i] == 31 ? 0 : 31;
+        var source = RepairEntityClone.CopyDecoded(original);
+        source.SetIVs(values);
+        source.RefreshChecksum();
+        var before = new LegalityAnalysis(source);
+        Assert.False(before.Valid);
+        var snapshot = RepairSnapshot.Capture(source);
+        var result = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, out var path);
+        Assert.Equal(RepairPath.MatchedGiftFixedIVs, path);
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.True(RepairBatchSelectionSession.SameBytes(original, result));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(result)).IdentityFields);
+    }
+
+    [Fact]
+    public void MatchedGiftFixedMultipleIVsRefusesUnrelatedInvalidMetadata()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        var control = new LegalityAnalysis(source);
+        Assert.True(control.Valid);
+        var gift = Assert.IsType<WC9>(control.EncounterOriginal);
+        var expected = gift.IVs;
+        var values = new int[6];
+        source.GetIVs(values);
+        var fixedIndices = Enumerable.Range(0, 6).Where(i => (uint)expected[i] <= 31).Take(2).ToArray();
+        Assert.Equal(2, fixedIndices.Length);
+        foreach (int i in fixedIndices)
+            values[i] = expected[i] == 31 ? 0 : 31;
+        source.SetIVs(values);
+        source.Ball = 0;
+        source.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(source);
+        Assert.Null(MatchedGiftFixedIvRepair.TryRepair(source, new LegalityAnalysis(source)));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
     [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {

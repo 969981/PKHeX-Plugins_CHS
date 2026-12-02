@@ -1,0 +1,7 @@
+# LEG-V2-032F/034 — prefer identity over regeneration
+
+Prior CI run 46607791152: both builds 137 tests passed, 100 repaired, 5 unrepaired, 13 regeneration paths, 10 with non-target PID/EC changes. The ten are BD/PLA/ZA ball, E met-location, and E/Pt/B/BD/GP/SL origin-version. Five other unresolved fixtures (X/US version and Pt/B/BD hatch location) already have explicit selection.
+
+Add opt-in PreferIdentity = 2, preserving existing serialized enum values and ExistingFallback default. Deterministic local repair runs first. Before regeneration, inspect supported one-field candidates on the original entity. A complete nonempty compatible list defers with CandidateSelectionRequired; an incomplete eligible search defers with CandidateSearchIncomplete. No candidate is selected automatically. If all supported searches are ineligible or empty, legacy regeneration remains possible. This is not a guarantee against all identity changes and not a hard timeout.
+
+Active UI reuses explicit choice/revalidation. Batch reports record the deferred path and leave those slots untouched; batch diagnostics may repeat a read-only search. No implicit write or default change. Fifteen fixed-fixture regression cases exercise the ten previously regenerated and five previously unrepaired cases, using the oracle only as an explicit external choice. Exact bytes and source preservation are asserted. New CI pending. Windows interaction remains unverified.
