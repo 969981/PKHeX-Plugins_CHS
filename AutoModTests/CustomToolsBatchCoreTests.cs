@@ -559,6 +559,9 @@ public class CustomToolsBatchCoreTests
             GameVersion.SN => new SAV7SM(),
             _ => new SAV7USUM()
         };
+        if (blank is SAV7 gen7Blank)
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(
+                gen7Blank.Data[gen7Blank.AllBlocks[6].Offset..], 0x2F120F17);
         SaveFile save = loaded ? blank.Clone() : blank;
         save.Version = version;
         save.OT = "ALMUT";
@@ -609,6 +612,79 @@ public class CustomToolsBatchCoreTests
         Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
         Assert.True(save.Data.SequenceEqual(before));
         Assert.True(ThreeDSSnapshotCore.TeamSlotsMatch(save, snapshot));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+    }
+
+    [Theory]
+    [InlineData(GameVersion.GP, false)]
+    [InlineData(GameVersion.GE, true)]
+    [InlineData(GameVersion.BD, false)]
+    [InlineData(GameVersion.SP, true)]
+    public void SwitchContiguousRollbackPreservesLiveStoragePointers(GameVersion version, bool loaded)
+    {
+        SaveFile blank = version is GameVersion.GP or GameVersion.GE ? new SAV7b() : new SAV8BS();
+        if (blank is SAV7b lgpe)
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(lgpe.Data[0x2A00..], 0x2F120F17);
+        SaveFile save = loaded ? blank.Clone() : blank;
+        save.Version = version;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        if (save is SAV7b g)
+        {
+            // Set live pointers independently from serialized header.
+            var field = typeof(PokeListHeader).GetField("PokeListInfo",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var pointers = (int[])field.GetValue(g.Storage)!;
+            Array.Fill(pointers, 1001);
+            pointers[0] = 2;
+            g.Storage.PartyCount = 1;
+            g.Storage.StarterIndex = 2;
+        }
+        else if (save is SAV8BS bs)
+        {
+            bs.BoxLayout.ClearBattleTeams();
+            bs.BoxLayout.TeamSlots[0] = 2;
+            bs.BoxLayout.LockedTeam = 1;
+        }
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 2, EntityImportSettings.None);
+        save.State.Edited = false;
+        var before = save.Data.ToArray();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(loaded, snapshot.State.Exportable);
+        Assert.True(snapshot.Data.SequenceEqual(before));
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.True(SwitchContiguousSnapshotCore.PointersMatch(save, snapshot));
+        Assert.False(save.State.Edited);
+        Assert.True(snapshot.IsBoxSlotOverwriteProtected(2));
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index != 1,
+            importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            if (active is SAV7b g7)
+            {
+                g7.Storage.RemoveStarter();
+                g7.Storage.PartyCount = 0;
+            }
+            else if (active is SAV8BS b8)
+            {
+                b8.BoxLayout.ClearBattleTeams();
+            }
+            active.Data[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected Switch storage failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.True(SwitchContiguousSnapshotCore.PointersMatch(save, snapshot));
         Assert.False(save.State.Edited);
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
     }
