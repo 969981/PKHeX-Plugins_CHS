@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using PKHeX.Core;
+
+namespace AutoModPlugins;
+
+internal sealed record BatchOperationParameters(DateOnly? StartDate = null, DateOnly? EndDate = null);
+
+internal sealed record BatchOperationDefinition(
+    string Id, string DisplayName, int MinimumFormat, bool RequiresDateRange,
+    BatchMutationPolicy MutationPolicy, Func<PKM, SaveFile, BatchOperationParameters, PKM?> Compute)
+{
+    internal EntityImportSettings ImportSettings => EntityImportSettings.None;
+
+    internal bool Supports(SaveFile save) => EntityBlank.GetBlank(save).Format >= MinimumFormat;
+
+    internal Func<PKM, SaveFile, PKM?> Bind(SaveFile save, BatchOperationParameters parameters)
+    {
+        if (!Supports(save))
+            throw new NotSupportedException($"Operation {Id} is unsupported for this format.");
+        if (RequiresDateRange)
+        {
+            if (parameters.StartDate is not { } start || parameters.EndDate is not { } end ||
+                start > end || start.Year < 2000 || end.Year > 2099)
+                throw new ArgumentException("Expected an ordered date range within 2000–2099.", nameof(parameters));
+        }
+        else if (parameters.StartDate is not null || parameters.EndDate is not null)
+            throw new ArgumentException("This operation does not accept date parameters.", nameof(parameters));
+        return (source, context) => source.Format < MinimumFormat ? null : Compute(source, context, parameters);
+    }
+
+    internal BatchPlan Prepare(SaveFile snapshot, BatchOperationParameters parameters,
+        CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
+        => BoxBatchCore.PrepareCandidateBatch(snapshot, Bind(snapshot, parameters), token,
+            progress, include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy);
+}
+
+// Stable IDs are independent of localization and UI menu layout.
+// Only explicitly registered operations can be resolved.
+internal static class BatchOperationRegistry
+{
+    internal const string RecommendedMoves = "moves.recommended";
+    internal const string RelearnMoves = "moves.relearn";
+    internal const string RandomMetDate = "met-date.random";
+
+    private static readonly IReadOnlyList<BatchOperationDefinition> definitions = Array.AsReadOnly(
+        new BatchOperationDefinition[]
+        {
+            new(RecommendedMoves, "推荐招式", 1, false, BatchMutationPolicy.MovesOnly,
+                (source, _, _) => EntityEditCore.GetRecommendedMoveCandidate(source)),
+            new(RelearnMoves, "重学技能", 6, false, BatchMutationPolicy.RelearnOnly,
+                (source, _, _) => EntityEditCore.GetRelearnMoveCandidate(source)),
+            new(RandomMetDate, "随机遭遇日期", 4, true, BatchMutationPolicy.MetDatesOnly,
+                (source, _, parameters) =>
+                {
+                    var start = parameters.StartDate!.Value;
+                    var end = parameters.EndDate!.Value;
+                    var date = start.AddDays(Random.Shared.Next(end.DayNumber - start.DayNumber + 1));
+                    return GetMetDateCandidate(source, date);
+                }),
+        });
+
+    private static readonly Dictionary<string, BatchOperationDefinition> byId = BuildIndex();
+
+    private static Dictionary<string, BatchOperationDefinition> BuildIndex()
+    {
+        var index = new Dictionary<string, BatchOperationDefinition>(StringComparer.Ordinal);
+        foreach (var operation in definitions)
+            index.Add(operation.Id, operation);
+        return index;
+    }
+
+    internal static IReadOnlyList<BatchOperationDefinition> All => definitions;
+
+    internal static BatchOperationDefinition Get(string id) =>
+        byId.TryGetValue(id, out var operation) ? operation :
+            throw new KeyNotFoundException($"Unknown batch operation: {id}");
+
+    internal static PKM? GetMetDateCandidate(PKM source, DateOnly date)
+    {
+        if (source.Format < 4 || source.MetDate == date)
+            return null;
+        var candidate = source.Clone();
+        candidate.MetDate = date;
+        if (candidate.EggLocation != 0 && candidate.EggMetDate > candidate.MetDate)
+            candidate.EggMetDate = candidate.MetDate;
+        candidate.RefreshChecksum();
+        var before = new LegalityAnalysis(source);
+        var after = new LegalityAnalysis(candidate);
+        return before.Valid && after.Valid && Equals(before.EncounterOriginal, after.EncounterOriginal)
+            ? candidate : null;
+    }
+}
