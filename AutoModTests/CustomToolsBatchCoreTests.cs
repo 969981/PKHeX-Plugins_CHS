@@ -149,4 +149,34 @@ public class CustomToolsBatchCoreTests
         Assert.Empty(plan.Changes);
         Assert.Contains(plan.Diagnostics, z => z.Reason == BatchSkipReason.WrongFormat);
     }
+
+    [Fact]
+    public void AuditSeparatesPreviewAndCommittedReadback()
+    {
+        var save = MakeSave();
+        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index == 0,
+            importSettings: EntityImportSettings.None);
+        var preview = BatchAuditCore.Create("IV test", plan);
+        var proposed = Assert.Single(preview.Rows.Where(z => z.Status == "Planned"));
+        Assert.Null(proposed.ActualHash);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        var audit = BatchAuditCore.Create("IV test", plan, save);
+        var actual = Assert.Single(audit.Rows.Where(z => z.Status == "Applied"));
+        Assert.NotNull(actual.ActualHash);
+        Assert.Contains(actual.ActualDiff, z => z.StartsWith("IV:"));
+        Assert.Contains("CommittedReadback", BatchAuditCore.ToJson(audit));
+        Assert.Contains("actual_sha256", BatchAuditCore.ToCsv(audit));
+    }
+
+    [Fact]
+    public void CsvEscapesFormulaPrefixAndQuotes()
+    {
+        var report = new BatchAuditReport("=1+1", "Preview", "SL", DateTimeOffset.UtcNow,
+            [new BatchAuditRow(0, 1, 1, 25, "Planned", null, null, null, null,
+                ["name: A, B"], [], [])]);
+        var csv = BatchAuditCore.ToCsv(report);
+        Assert.Contains("'=1+1", csv);
+        Assert.Contains("\"name: A, B\"", csv);
+    }
 }

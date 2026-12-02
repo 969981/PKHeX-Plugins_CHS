@@ -58,7 +58,7 @@ public partial class CustomTools
 
     private bool ConfirmAndCommitCandidateBatch(SaveFile active, OTBatchPlan plan, string operation)
     {
-        if (!ConfirmCandidateBatch(plan, operation))
+        if (!ConfirmCandidateBatch(plan, operation, out var exportAfter))
             return false;
         if (!ReferenceEquals(SaveFileEditor.SAV, active))
         {
@@ -67,7 +67,14 @@ public partial class CustomTools
         }
         var status = CommitCandidateBatch(active, plan, out var detail);
         if (status == BatchCommitStatus.Applied)
+        {
+            if (exportAfter)
+            {
+                try { ExportBatchAudit(BatchAuditCore.Create(operation, ToCorePlan(plan), active)); }
+                catch (Exception ex) { WinFormsUtil.Alert("修改已提交，但实际写入报告生成失败：" + ex.Message); }
+            }
             return true;
+        }
         if (status == BatchCommitStatus.Conflict)
         {
             WinFormsUtil.Alert("存档或待修改槽位已变化，未提交本次结果，请重新执行。");

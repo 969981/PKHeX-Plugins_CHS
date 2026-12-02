@@ -6,8 +6,9 @@ namespace AutoModPlugins;
 
 public partial class CustomTools
 {
-    private static bool ConfirmCandidateBatch(OTBatchPlan plan, string operation)
+    private static bool ConfirmCandidateBatch(OTBatchPlan plan, string operation, out bool exportAfter)
     {
+        exportAfter = false;
         if (plan.Changes.Count == 0 && plan.Diagnostics.Count == 0)
             return true;
         using var form = new Form
@@ -75,8 +76,17 @@ public partial class CustomTools
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft };
         var cancel = new Button { Text = "取消", Width = 100, DialogResult = DialogResult.Cancel };
         var commit = new Button { Text = "确认提交", Width = 110, DialogResult = DialogResult.OK };
+        var export = new Button { Text = "导出预览", Width = 110 };
+        export.Click += (_, _) =>
+        {
+            try { ExportBatchAudit(BatchAuditCore.Create(operation, ToCorePlan(plan))); }
+            catch (Exception ex) { WinFormsUtil.Alert("预览报告生成失败：" + ex.Message); }
+        };
+        var auditAfter = new CheckBox { Text = "成功提交后导出实际报告", Width = 210, Height = 30 };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(commit);
+        buttons.Controls.Add(export);
+        buttons.Controls.Add(auditAfter);
         form.Controls.Add(grid);
         form.Controls.Add(detail);
         form.Controls.Add(buttons);
@@ -84,6 +94,23 @@ public partial class CustomTools
         form.AcceptButton = cancel;
         form.CancelButton = cancel;
         var owner = Form.ActiveForm;
-        return (owner is null ? form.ShowDialog() : form.ShowDialog(owner)) == DialogResult.OK;
+        bool confirmed = (owner is null ? form.ShowDialog() : form.ShowDialog(owner)) == DialogResult.OK;
+        exportAfter = confirmed && auditAfter.Checked;
+        return confirmed;
+    }
+
+    private static void ExportBatchAudit(BatchAuditReport report)
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "导出批处理报告（包含训练家等修改字段）",
+            Filter = "JSON 报告 (*.json)|*.json|CSV 报告 (*.csv)|*.csv",
+            FileName = "CustomTools-" + report.Stage + "-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"),
+            AddExtension = true, DefaultExt = "json", OverwritePrompt = true
+        };
+        if (dialog.ShowDialog() != DialogResult.OK)
+            return;
+        try { BatchAuditCore.Write(dialog.FileName, report); }
+        catch (Exception ex) { WinFormsUtil.Alert("报告导出失败：" + ex.Message); }
     }
 }

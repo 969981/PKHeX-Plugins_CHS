@@ -96,15 +96,7 @@ public partial class CustomTools
     /// 判断一个宝可梦的HOME追踪码是否可以安全清除。
     /// </summary>
     internal static bool CanClearHomeTracker(PKM pk, SaveFile sav)
-    {
-        if (!IsSameVersionPair(pk, sav))
-            return false;
-
-        if (IsHomeSpecialDistribution(pk))
-            return false;
-
-        return true;
-    }
+        => TrainerEditCore.CanClearHomeTracker(pk, sav);
 
     /// <summary>
     /// Gets tracker processing strategy for OT replacement.
@@ -115,38 +107,14 @@ public partial class CustomTools
     /// false = 保留追踪码，true = 合法性判定前先清除追踪码。
     /// </remarks>
     internal static bool[] GetTrackerProcessingModes(PKM pk, SaveFile sav)
-    {
-        if (pk is not IHomeTrack ht || !ht.HasTracker)
-            return [false];
-
-        return CanClearHomeTracker(pk, sav)
-            ? [false, true]
-            : [false];
-    }
+        => TrainerEditCore.GetTrackerProcessingModes(pk, sav);
 
     /// <summary>
     /// Checks if a Pokémon is a HOME-exclusive special distribution.
     /// 检查宝可梦是否为HOME独占特殊配信。
     /// </summary>
     internal static bool IsHomeSpecialDistribution(PKM pk)
-    {
-        if (pk is not IHomeTrack ht || !ht.HasTracker)
-            return false;
-
-        if (pk.Species == (int)Species.Magearna && pk.MetLocation == 30018)
-        {
-            if (pk.Version is GameVersion.SW or GameVersion.SH)
-                return false;
-            return true;
-        }
-
-        if ((pk.Species == (int)Species.Meloetta && pk.IsShiny) || pk.MetLocation == 40078) return true;
-        if ((pk.Species == (int)Species.Keldeo && pk.IsShiny) || pk.MetLocation == 40086) return true;
-        if ((pk.Species == (int)Species.Manaphy && pk.IsShiny) || pk.MetLocation == 40086) return true;
-        if ((pk.Species == (int)Species.Enamorus && pk.IsShiny) || pk.MetLocation == 40086) return true;
-
-        return false;
-    }
+        => TrainerEditCore.IsHomeSpecialDistribution(pk);
 
     // ===================================================================
     // Trainer Matching Helpers (训练家匹配辅助)
@@ -173,14 +141,8 @@ public partial class CustomTools
     /// 将训练家数据应用到宝可梦。
     /// </summary>
     internal static void ApplyTrainerInfo(PKM pk, TrainerData trainerData)
-    {
-        pk.OriginalTrainerName = trainerData.OT;
-        pk.TID16 = trainerData.TID16;
-        pk.SID16 = trainerData.SID16;
-        pk.OriginalTrainerGender = (byte)trainerData.Gender;
-
-        ClearOTTrash(pk, trainerData.OT);
-    }
+        => TrainerEditCore.ApplyTrainerInfo(pk, new TrainerIdentity(trainerData.OT, trainerData.TID16,
+            trainerData.SID16, (byte)trainerData.Gender, trainerData.Language));
 
     /// <summary>
     /// Clears handler (HT) name and gender via reflection.
@@ -263,39 +225,14 @@ public partial class CustomTools
     /// 清除OT垃圾数据并写入指定名称。
     /// </summary>
     internal static void ClearOTTrash(PKM pk, string otName)
-    {
-        Span<byte> trash = pk.OriginalTrainerTrash;
-
-        if (pk is PK3 pk3)
-        {
-            // GBA OT data uses the one-byte Gen3 character table, not UTF-16.
-            // Japanese PK3 data has a zero-filled final byte after the FF-prefill region.
-            trash.Clear();
-            var prefillLength = pk3.Japanese ? Math.Min(6, trash.Length) : trash.Length;
-            trash[..prefillLength].Fill(StringConverter3.TerminatorByte);
-            pk3.OriginalTrainerName = otName;
-            return;
-        }
-
-        // The format-specific setter handles GB, Gen4/5 glyph tables and
-        // terminators; a hand-written UTF-16 loop cannot encode these formats.
-        trash.Clear();
-        pk.OriginalTrainerName = otName;
-    }
+        => TrainerEditCore.ClearOTTrash(pk, otName);
 
     /// <summary>
     /// Clears HT trash bytes and writes the given name.
     /// 清除HT垃圾数据并写入指定名称。
     /// </summary>
     internal static void ClearHTTrash(PKM pk, string htName)
-    {
-        var trash = pk.HandlingTrainerTrash;
-        if (trash.IsEmpty)
-            return;
-        trash.Clear();
-        // Delegate encoding and terminators to the concrete PKM format.
-        pk.HandlingTrainerName = htName;
-    }
+        => TrainerEditCore.ClearHTTrash(pk, htName);
 
     // ===================================================================
     // Data Classes (数据类)
