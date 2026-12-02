@@ -41,19 +41,5 @@ public partial class CustomTools
     }
 
     internal static PKM? GetMetDateCandidate(PKM source, DateOnly date)
-    {
-        if (source.Format < 4 || source.MetDate == date)
-            return null;
-        var candidate = source.Clone();
-        candidate.MetDate = date;
-        if (candidate.EggLocation != 0 && candidate.EggMetDate > candidate.MetDate)
-            candidate.EggMetDate = candidate.MetDate;
-        candidate.RefreshChecksum();
-        var before = new LegalityAnalysis(source);
-        var after = new LegalityAnalysis(candidate);
-        // Do not introduce new illegality or change the matched encounter.
-        if (!before.Valid || !after.Valid || !Equals(before.EncounterOriginal, after.EncounterOriginal))
-            return null;
-        return candidate;
-    }
+        => BatchOperationRegistry.GetMetDateCandidate(source, date);
 }
