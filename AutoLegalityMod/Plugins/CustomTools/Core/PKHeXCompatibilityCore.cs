@@ -1,3 +1,4 @@
+using System;
 using PKHeX.Core;
 
 namespace AutoModPlugins;
@@ -76,4 +77,70 @@ internal static class PKHeXCompatibilityCore
 
     internal static bool SupportsBlockSnapshotRollback(SaveFile save)
         => save is SAV8SWSH or SAV8LA or SAV9SV or SAV9ZA;
+
+    // Upstream blank GBA saves have separate live buffers but no serialized sectors.
+    // Native Clone() calls GetFinalData() and therefore throws on these saves.
+    internal static SaveFile CreateBatchSnapshot(SaveFile active)
+    {
+        SaveFile snapshot;
+        if (active is SAV3 gba && !active.State.Exportable)
+        {
+            SAV3 copy = gba switch
+            {
+                SAV3RS => new SAV3RS(gba.Japanese),
+                SAV3E => new SAV3E(gba.Japanese),
+                SAV3FRLG => new SAV3FRLG(gba.Japanese),
+                _ => throw new NotSupportedException("Unsupported blank GBA save format.")
+            };
+            gba.Small.CopyTo(copy.Small);
+            gba.Large.CopyTo(copy.Large);
+            gba.Storage.CopyTo(copy.Storage);
+            copy.Version = gba.Version;
+            copy.Language = gba.Language;
+            snapshot = copy;
+        }
+        else
+        {
+            snapshot = active.Clone();
+        }
+
+        // Battle team pointers are cached in RAM. Clone constructors reload the
+        // serialized block, which can be stale or zero-filled in a blank save.
+        CopyLiveTeamIndexes(active, snapshot);
+        snapshot.State.Edited = active.State.Edited;
+        return snapshot;
+    }
+
+    private static TeamIndexes8? GetTeamIndexes(SaveFile save) => save switch
+    {
+        SAV8SWSH swsh => swsh.TeamIndexes,
+        SAV9SV sv => sv.TeamIndexes,
+        SAV9ZA za => za.TeamIndexes,
+        _ => null
+    };
+
+    internal static void CopyLiveTeamIndexes(SaveFile source, SaveFile destination)
+    {
+        var src = GetTeamIndexes(source);
+        var dst = GetTeamIndexes(destination);
+        if (src is null || dst is null)
+            return;
+        src.TeamSlots.AsSpan().CopyTo(dst.TeamSlots);
+        for (int team = 0; team < 6; team++)
+            dst.SetIsTeamLocked(team, src.GetIsTeamLocked(team));
+    }
+
+    internal static bool LiveTeamIndexesMatch(SaveFile left, SaveFile right)
+    {
+        var a = GetTeamIndexes(left);
+        var b = GetTeamIndexes(right);
+        if (a is null || b is null)
+            return a is null && b is null;
+        if (!a.TeamSlots.AsSpan().SequenceEqual(b.TeamSlots))
+            return false;
+        for (int team = 0; team < 6; team++)
+            if (a.GetIsTeamLocked(team) != b.GetIsTeamLocked(team))
+                return false;
+        return true;
+    }
 }

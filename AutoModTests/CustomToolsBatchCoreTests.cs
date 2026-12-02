@@ -35,7 +35,7 @@ public class CustomToolsBatchCoreTests
     {
         var save = MakeSave();
         var original = save.GetBoxSlotAtIndex(0).Data.ToArray();
-        var snapshot = save.Clone();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
         var plan = CustomTools.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Single(plan.Changes);
@@ -48,7 +48,7 @@ public class CustomToolsBatchCoreTests
     {
         var save = MakeSave();
         var original = save.GetBoxSlotAtIndex(0).Data.ToArray();
-        var plan = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+        var plan = CustomTools.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Single(plan.Changes);
         var status = CustomTools.CommitCandidateBatch(save, plan, out _, (_, _, _) => { });
@@ -60,7 +60,7 @@ public class CustomToolsBatchCoreTests
     public void NormalWriterPassesReadback()
     {
         var save = MakeSave();
-        var plan = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+        var plan = CustomTools.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Single(plan.Changes);
         Assert.Equal(CustomTools.BatchCommitStatus.Applied, CustomTools.CommitCandidateBatch(save, plan, out _));
@@ -73,7 +73,7 @@ public class CustomToolsBatchCoreTests
         var save = MakeSave();
         save.State.Edited = false;
         var original = save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.ToArray();
-        var plan = CustomTools.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+        var plan = CustomTools.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Single(plan.Changes);
         var status = CustomTools.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
@@ -105,7 +105,7 @@ public class CustomToolsBatchCoreTests
         var save = MakeSave();
         var scope = new BatchScope(0, 0, save.BoxSlotCount, Species: (int)Species.Pikachu);
         var other = save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.ToArray();
-        var plan = CustomTools.PrepareCandidateBatch(save.Clone(),
+        var plan = CustomTools.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save),
             (_, context) => CustomTools.GetClearSlotCandidate(context), CancellationToken.None,
             include: scope.Includes, importSettings: EntityImportSettings.None);
         Assert.Single(plan.Changes);
@@ -132,7 +132,7 @@ public class CustomToolsBatchCoreTests
     public void HeadlessCoreReportsFilteredAndMissingCandidates()
     {
         var save = MakeSave();
-        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (_, _) => null,
+        var plan = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (_, _) => null,
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Empty(plan.Changes);
         Assert.Contains(plan.Diagnostics, z => z.Index == 0 && z.Reason == BatchSkipReason.NoCandidate);
@@ -144,7 +144,7 @@ public class CustomToolsBatchCoreTests
     public void HeadlessCoreDoesNotReturnWrongFormatCandidate()
     {
         var save = MakeSave();
-        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (_, _) => new PK7(),
+        var plan = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (_, _) => new PK7(),
             CancellationToken.None, include: (index, _) => index == 0);
         Assert.Empty(plan.Changes);
         Assert.Contains(plan.Diagnostics, z => z.Reason == BatchSkipReason.WrongFormat);
@@ -154,7 +154,7 @@ public class CustomToolsBatchCoreTests
     public void AuditSeparatesPreviewAndCommittedReadback()
     {
         var save = MakeSave();
-        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+        var plan = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0,
             importSettings: EntityImportSettings.None);
         var preview = BatchAuditCore.Create("IV test", plan);
@@ -196,7 +196,7 @@ public class CustomToolsBatchCoreTests
     public void StrictMutationPolicyRejectsWrongFieldBeforeCommit()
     {
         var save = MakeSave();
-        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+        var plan = BoxBatchCore.PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(save), (source, _) => Change(source),
             CancellationToken.None, include: (index, _) => index == 0,
             mutationPolicy: BatchMutationPolicy.MetDatesOnly);
         Assert.Empty(plan.Changes);
@@ -242,5 +242,52 @@ public class CustomToolsBatchCoreTests
         Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.SmartStats));
         Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.SmartStatsWithIVs));
         Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.CachedBuild));
+    }
+
+    [Fact]
+    public void SnapshotPreservesLiveBattleTeamProtection()
+    {
+        var save = MakeSave();
+        Assert.False(save.IsBoxSlotOverwriteProtected(0));
+        save.TeamIndexes.TeamSlots[0] = save.BoxSlotCount;
+        save.TeamIndexes.SetIsTeamLocked(0, true);
+        var copy = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.False(copy.IsBoxSlotOverwriteProtected(0));
+        Assert.True(copy.IsBoxSlotOverwriteProtected(save.BoxSlotCount));
+        Assert.True(PKHeXCompatibilityCore.LiveTeamIndexesMatch(save, copy));
+        var plan = BoxBatchCore.PrepareCandidateBatch(copy, (source, _) => Change(source), CancellationToken.None);
+        Assert.Single(plan.Changes);
+        Assert.Contains(plan.Diagnostics, z => z.Index == save.BoxSlotCount && z.Reason == BatchSkipReason.Protected);
+    }
+
+    [Theory]
+    [InlineData(GameVersion.FR)]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.R)]
+    public void BlankGbaSnapshotDoesNotRequireSerializedSectors(GameVersion version)
+    {
+        SAV3 save = version switch
+        {
+            GameVersion.FR => new SAV3FRLG(),
+            GameVersion.E => new SAV3E(),
+            _ => new SAV3RS()
+        };
+        save.Version = version;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        var copy = Assert.IsAssignableFrom<SAV3>(PKHeXCompatibilityCore.CreateBatchSnapshot(save));
+        Assert.Equal(save.Version, copy.Version);
+        Assert.Equal(save.OT, copy.OT);
+        Assert.True(save.Small.SequenceEqual(copy.Small));
+        Assert.True(save.Large.SequenceEqual(copy.Large));
+        Assert.True(save.Storage.SequenceEqual(copy.Storage));
+        var plan = BoxBatchCore.PrepareCandidateBatch(copy, (source, _) => Change(source),
+            CancellationToken.None, importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
     }
 }

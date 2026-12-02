@@ -132,7 +132,7 @@ public partial class CustomTools
         Func<SaveFile, CancellationToken, IProgress<int>, OTBatchPlan> prepare)
     {
         SaveFile snapshot;
-        try { snapshot = active.Clone(); }
+        try { snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(active); }
         catch (Exception ex)
         {
             WinFormsUtil.Alert("无法创建独立存档快照，未执行操作：" + ex.Message);

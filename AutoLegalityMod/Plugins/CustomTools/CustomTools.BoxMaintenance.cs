@@ -39,7 +39,7 @@ public partial class CustomTools
     // Retain the non-UI helper for existing callers and tests.
     internal static int ClearAllBoxPokemon(SaveFile sav)
     {
-        var plan = PrepareCandidateBatch(sav.Clone(), (_, context) => GetClearSlotCandidate(context),
+        var plan = PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(sav), (_, context) => GetClearSlotCandidate(context),
             System.Threading.CancellationToken.None, importSettings: EntityImportSettings.None);
         return TryCommitOTBatch(sav, plan) ? plan.Changes.Count : 0;
     }

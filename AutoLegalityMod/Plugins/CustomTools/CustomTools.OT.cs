@@ -111,7 +111,7 @@ public partial class CustomTools
     internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(
         SaveFile sav, TrainerData trainerData, bool allowClosestIV, out int ivAdjustedCount)
     {
-        var plan = PrepareOTBatch(sav.Clone(), trainerData, allowClosestIV, System.Threading.CancellationToken.None);
+        var plan = PrepareOTBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(sav), trainerData, allowClosestIV, System.Threading.CancellationToken.None);
         bool applied = TryCommitOTBatch(sav, plan);
         ivAdjustedCount = applied ? plan.IVAdjustedCount : 0;
         return (applied ? plan.Changes.Count : 0, plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount);

@@ -135,8 +135,8 @@ internal static class BoxBatchCore
         {
             // These pinned Core formats implement CopyChangesFrom for all save blocks.
             if (PKHeXCompatibilityCore.SupportsBlockSnapshotRollback(active))
-                rollbackSnapshot = active.Clone();
-            var shadow = active.Clone();
+                rollbackSnapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(active);
+            var shadow = PKHeXCompatibilityCore.CreateBatchSnapshot(active);
             foreach (var change in plan.Changes)
             {
                 shadow.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index, settings);
@@ -176,10 +176,12 @@ internal static class BoxBatchCore
                 try
                 {
                     active.CopyChangesFrom(rollbackSnapshot);
+                    PKHeXCompatibilityCore.CopyLiveTeamIndexes(rollbackSnapshot, active);
                     // Serialize only clones: Write may update checksums or detached state.
-                    var actual = active.Clone().Write();
-                    var expectedSave = rollbackSnapshot.Clone().Write();
+                    var actual = PKHeXCompatibilityCore.CreateBatchSnapshot(active).Write();
+                    var expectedSave = PKHeXCompatibilityCore.CreateBatchSnapshot(rollbackSnapshot).Write();
                     if (actual.Span.SequenceEqual(expectedSave.Span) &&
+                        PKHeXCompatibilityCore.LiveTeamIndexesMatch(active, rollbackSnapshot) &&
                         plan.Changes.All(z => active.GetBoxSlotAtIndex(z.Index).Data.SequenceEqual(z.Original)))
                     {
                         active.State.Edited = originalEdited;
@@ -220,7 +222,7 @@ internal static class BoxBatchCore
     internal static BatchResult Run(SaveFile active, Func<PKM, SaveFile, PKM?> compute,
         EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
     {
-        var plan = PrepareCandidateBatch(active.Clone(), compute, CancellationToken.None, importSettings: importSettings, mutationPolicy: mutationPolicy);
+        var plan = PrepareCandidateBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(active), compute, CancellationToken.None, importSettings: importSettings, mutationPolicy: mutationPolicy);
         return Execute(active, plan);
     }
 }
