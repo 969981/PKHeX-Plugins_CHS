@@ -3187,6 +3187,15 @@ public static class ModLogic
 
         cancellationToken.ThrowIfCancellationRequested();
         APILegality.CheckSearchBudget();
+        var fixedGiftIvs = MatchedGiftFixedIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
+        if (fixedGiftIvs is not null)
+        {
+            path = RepairPath.MatchedGiftFixedIVs;
+            return fixedGiftIvs;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
         var giftIv = MatchedGiftIvRepair.TryRepair(pk, new LegalityAnalysis(pk));
         if (giftIv is not null)
         {
