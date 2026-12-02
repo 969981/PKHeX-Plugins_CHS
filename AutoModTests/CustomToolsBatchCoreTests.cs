@@ -98,4 +98,33 @@ public class CustomToolsBatchCoreTests
         Assert.Contains(fields, z => z.StartsWith("IV:"));
         Assert.Contains(fields, z => z.StartsWith("原始数据差异："));
     }
+
+    [Fact]
+    public void ScopedClearOnlyRemovesSelectedSlotAndPreservesOtherBox()
+    {
+        var save = MakeSave();
+        var scope = new BatchScope(0, 0, save.BoxSlotCount, Species: (int)Species.Pikachu);
+        var other = save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.ToArray();
+        var plan = CustomTools.PrepareCandidateBatch(save.Clone(),
+            (_, context) => CustomTools.GetClearSlotCandidate(context), CancellationToken.None,
+            include: scope.Includes, importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        Assert.Equal(CustomTools.BatchCommitStatus.Applied, CustomTools.CommitCandidateBatch(save, plan, out _));
+        Assert.Equal(0, (int)save.GetBoxSlotAtIndex(0).Species);
+        Assert.True(save.GetBoxSlotAtIndex(save.BoxSlotCount).Data.SequenceEqual(other));
+    }
+
+    [Fact]
+    public void ScopeFiltersSpeciesShinyAndEggState()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var scope = new BatchScope(0, 0, 30, Species: (int)Species.Pikachu, SkipEggs: true);
+        Assert.True(scope.Includes(0, source));
+        Assert.False(scope.Includes(30, source));
+        source.IsEgg = true;
+        Assert.False(scope.Includes(0, source));
+        source.IsEgg = false;
+        source.Species = (ushort)Species.Eevee;
+        Assert.False(scope.Includes(0, source));
+    }
 }

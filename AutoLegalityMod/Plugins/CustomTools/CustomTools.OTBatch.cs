@@ -24,11 +24,11 @@ public partial class CustomTools
     // The caller owns an isolated SaveFile clone. Never touch the active editor
     // save from this method; cancellation leaves only a discarded local plan.
     internal static OTBatchPlan PrepareOTBatch(SaveFile snapshot, TrainerData target, bool allowClosestIV,
-        CancellationToken token, IProgress<int>? progress = null)
+        CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
         => PrepareCandidateBatch(snapshot, (source, context) => TryReplaceOT(source, target, context, allowClosestIV),
             token, progress, source => source.OriginalTrainerName == target.OT && source.TID16 == target.TID16 &&
                 source.SID16 == target.SID16 && source.OriginalTrainerGender == target.Gender &&
-                source.Language == target.Language);
+                source.Language == target.Language, include: include);
 
     internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
@@ -77,12 +77,27 @@ public partial class CustomTools
         return false;
     }
 
-    private static OTBatchPlan? ShowOTBatchProgress(SaveFile active, TrainerData target, bool allowClosestIV)
-        => ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
-            PrepareOTBatch(snapshot, target, allowClosestIV, token, progress));
+    private OTBatchPlan? ShowOTBatchProgress(SaveFile active, TrainerData target, bool allowClosestIV)
+    {
+        var scope = SelectBatchScope(active, "自ID");
+        if (scope is null || !ReferenceEquals(SaveFileEditor.SAV, active))
+            return null;
+        return ShowCandidateBatchProgress(active, "自ID", (snapshot, token, progress) =>
+            PrepareOTBatch(snapshot, target, allowClosestIV, token, progress, scope.Includes));
+    }
 
     private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
     {
+        // Date editing already provides its own range selector.
+        if (include is null)
+        {
+            var scope = SelectBatchScope(active, operation);
+            if (scope is null)
+                return null;
+            include = scope.Includes;
+        }
+        if (!ReferenceEquals(SaveFileEditor.SAV, active))
+            return null;
         var plan = ShowCandidateBatchProgress(active, operation, (snapshot, token, progress) =>
             PrepareCandidateBatch(snapshot, compute, token, progress, include: include, importSettings: importSettings));
         if (plan is null)

@@ -10,6 +10,8 @@ internal static class BatchFieldDiff
     internal static IReadOnlyList<string> Describe(PKM before, PKM after)
     {
         var result = new List<string>();
+        if (after.Species == 0 && before.Species != 0)
+            return [$"清空槽位：#{before.Species} {before.Nickname} → 空位"];
         void Add<T>(string field, T a, T b)
         {
             if (!EqualityComparer<T>.Default.Equals(a, b))

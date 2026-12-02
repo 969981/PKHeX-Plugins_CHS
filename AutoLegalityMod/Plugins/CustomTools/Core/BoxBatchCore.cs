@@ -112,7 +112,7 @@ internal static class BoxBatchCore
         try
         {
             // These pinned Core formats implement CopyChangesFrom for all save blocks.
-            if (active is SAV8SWSH or SAV8LA or SAV9SV or SAV9ZA)
+            if (PKHeXCompatibilityCore.SupportsBlockSnapshotRollback(active))
                 rollbackSnapshot = active.Clone();
             var shadow = active.Clone();
             foreach (var change in plan.Changes)

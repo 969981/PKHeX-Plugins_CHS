@@ -17,16 +17,32 @@ public partial class CustomTools
 
         var confirmResult = WinFormsUtil.Prompt(
             MessageBoxButtons.YesNo,
-            "是否清空所有盒子中的宝可梦？\n\n此操作不可撤销，请确认已备份存档。\n受保护的槽位不会被清空。\n\n注意：这不是只清空当前盒子，而是清空所有盒子。");
+            "是否清空所有盒子中的宝可梦？\n\n提交后无法直接撤销，请确认已备份存档。\n受保护的槽位不会被清空。\n\n随后可选择具体范围，校验和异常个体也会保留。");
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int cleared = ClearAllBoxPokemon(sav);
+        int? cleared = RunStagedCandidateBatch(sav, "清空盒子", (_, context) => GetClearSlotCandidate(context),
+            importSettings: EntityImportSettings.None);
+        if (cleared is null)
+            return;
         SaveFileEditor.ReloadSlots();
         WinFormsUtil.Alert($"盒子清空完成！\n已清空 {cleared} 只宝可梦。\n受保护的槽位未修改。");
     }
 
-    internal static int ClearAllBoxPokemon(SaveFile sav) => sav.ClearBoxes();
+    internal static PKM GetClearSlotCandidate(SaveFile sav)
+    {
+        var blank = EntityBlank.GetBlank(sav);
+        blank.RefreshChecksum();
+        return blank;
+    }
+
+    // Retain the non-UI helper for existing callers and tests.
+    internal static int ClearAllBoxPokemon(SaveFile sav)
+    {
+        var plan = PrepareCandidateBatch(sav.Clone(), (_, context) => GetClearSlotCandidate(context),
+            System.Threading.CancellationToken.None, importSettings: EntityImportSettings.None);
+        return TryCommitOTBatch(sav, plan) ? plan.Changes.Count : 0;
+    }
 
     private void SetMinimumLegalLevelBoxes(object? sender, EventArgs e)
     {
