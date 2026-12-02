@@ -11,7 +11,7 @@ internal static class BoxBatchCore
 {
     internal static BatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
-        IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
+        IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
     {
         token.ThrowIfCancellationRequested();
         var changes = new List<BatchSlotChange>();
@@ -68,6 +68,12 @@ internal static class BoxBatchCore
                     ? BatchSkipReason.WrongFormat : BatchSkipReason.InvalidCandidateChecksum));
                 continue;
             }
+            if (!BatchMutationGuard.Allows(source, candidate, mutationPolicy))
+            {
+                noCandidate++;
+                diagnostics.Add(new(i, source.Species, BatchSkipReason.NonTargetChange));
+                continue;
+            }
             if (candidate.Data.SequenceEqual(original))
             {
                 identical++;
@@ -81,7 +87,7 @@ internal static class BoxBatchCore
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
         return new BatchPlan(snapshot, changes, total, unchanged, locked, ivAdjusted,
-            badChecksum, noCandidate, identical) { ImportSettings = importSettings, Diagnostics = diagnostics };
+            badChecksum, noCandidate, identical) { ImportSettings = importSettings, Diagnostics = diagnostics, MutationPolicy = mutationPolicy };
     }
 
     // UI-thread-only commit. Preflight every planned slot before the first
@@ -110,6 +116,11 @@ internal static class BoxBatchCore
             var current = active.GetBoxSlotAtIndex(change.Index);
             if (!current.Data.SequenceEqual(change.Original))
                 return BatchWriteStatus.Conflict;
+            if (!BatchMutationGuard.Allows(current, change.Candidate, plan.MutationPolicy))
+            {
+                detail = $"Box slot {change.Index}: candidate contains non-target changes.";
+                return BatchWriteStatus.PreflightFailed;
+            }
             originals.Add(current.Clone());
         }
         // Preserve the legacy import behavior and normalize expected bytes through
@@ -129,7 +140,10 @@ internal static class BoxBatchCore
             foreach (var change in plan.Changes)
             {
                 shadow.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index, settings);
-                expected.Add(shadow.GetBoxSlotAtIndex(change.Index).Data.ToArray());
+                var normalized = shadow.GetBoxSlotAtIndex(change.Index);
+                if (!BatchMutationGuard.Allows(originals[expected.Count], normalized, plan.MutationPolicy))
+                    throw new InvalidOperationException($"Box slot {change.Index}: normalized write contains non-target changes.");
+                expected.Add(normalized.Data.ToArray());
             }
         }
         catch (Exception ex)

@@ -65,6 +65,7 @@ public partial class CustomTools
                 BatchSkipReason.WrongFormat => "候选格式不匹配",
                 BatchSkipReason.InvalidCandidateChecksum => "候选校验和错误",
                 BatchSkipReason.Identical => "候选无变化",
+                BatchSkipReason.NonTargetChange => "候选含非目标字段变化",
                 _ => skipped.Reason.ToString()
             };
             int row = grid.Rows.Add($"{box} / {slot}", $"#{skipped.Species}", "跳过：" + reason);

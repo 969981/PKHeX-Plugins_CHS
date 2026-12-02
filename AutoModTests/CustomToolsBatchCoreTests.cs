@@ -179,4 +179,27 @@ public class CustomToolsBatchCoreTests
         Assert.Contains("'=1+1", csv);
         Assert.Contains("\"name: A, B\"", csv);
     }
+
+    [Fact]
+    public void DateMutationGuardRejectsNonTargetIVChange()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var candidate = source.Clone();
+        candidate.MetDate = new DateOnly(2025, 1, 1);
+        candidate.RefreshChecksum();
+        Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.MetDatesOnly));
+        Change(candidate);
+        Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.MetDatesOnly));
+    }
+
+    [Fact]
+    public void StrictMutationPolicyRejectsWrongFieldBeforeCommit()
+    {
+        var save = MakeSave();
+        var plan = BoxBatchCore.PrepareCandidateBatch(save.Clone(), (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index == 0,
+            mutationPolicy: BatchMutationPolicy.MetDatesOnly);
+        Assert.Empty(plan.Changes);
+        Assert.Contains(plan.Diagnostics, z => z.Reason == BatchSkipReason.NonTargetChange);
+    }
 }

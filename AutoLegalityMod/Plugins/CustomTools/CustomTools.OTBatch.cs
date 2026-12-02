@@ -16,6 +16,7 @@ public partial class CustomTools
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
         public EntityImportSettings? ImportSettings { get; init; }
+        public BatchMutationPolicy MutationPolicy { get; init; }
         public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
         public int UnresolvedCount => NoCandidateCount + IdenticalCount;
     }
@@ -34,20 +35,20 @@ public partial class CustomTools
     internal static OTBatchPlan PrepareCandidateBatch(SaveFile snapshot,
         Func<PKM, SaveFile, PKM?> compute, CancellationToken token,
         IProgress<int>? progress = null, Func<PKM, bool>? alreadyMatches = null,
-        Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
-        => FromCorePlan(BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include, importSettings));
+        Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
+        => FromCorePlan(BoxBatchCore.PrepareCandidateBatch(snapshot, compute, token, progress, alreadyMatches, include, importSettings, mutationPolicy));
 
     private static OTBatchPlan FromCorePlan(BatchPlan plan)
         => new(plan.Snapshot, plan.Changes.Select(z => new OTSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics };
+        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     private static BatchPlan ToCorePlan(OTBatchPlan plan)
         => new(plan.Snapshot, plan.Changes.Select(z => new BatchSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics };
+        { ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
@@ -106,7 +107,7 @@ public partial class CustomTools
             PrepareOTBatch(snapshot, target, allowClosestIV, token, progress, scope.Includes));
     }
 
-    private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null)
+    private int? RunStagedCandidateBatch(SaveFile active, string operation, Func<PKM, SaveFile, PKM?> compute, Func<int, PKM, bool>? include = null, EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
     {
         // Date editing already provides its own range selector.
         if (include is null)
@@ -119,7 +120,7 @@ public partial class CustomTools
         if (!ReferenceEquals(SaveFileEditor.SAV, active))
             return null;
         var plan = ShowCandidateBatchProgress(active, operation, (snapshot, token, progress) =>
-            PrepareCandidateBatch(snapshot, compute, token, progress, include: include, importSettings: importSettings));
+            PrepareCandidateBatch(snapshot, compute, token, progress, include: include, importSettings: importSettings, mutationPolicy: mutationPolicy));
         if (plan is null)
             return null;
         if (!ConfirmAndCommitCandidateBatch(active, plan, operation))

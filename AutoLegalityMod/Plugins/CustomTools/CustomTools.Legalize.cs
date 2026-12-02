@@ -32,7 +32,7 @@ public partial class CustomTools
             return;
 
         int? count = RunStagedCandidateBatch(sav, "一键合法", (source, context) =>
-            context.LegalizeWithTrashAndTerminator(source));
+            LegalityCore.GetLegalizationCandidate(source, context));
         if (count is null)
             return;
 

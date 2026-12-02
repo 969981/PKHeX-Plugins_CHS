@@ -8,7 +8,7 @@ internal sealed record BatchSlotChange(int Index, byte[] Original, PKM Candidate
 internal enum BatchSkipReason
 {
     OutsideScope, BadChecksum, Protected, AlreadyMatches, NoCandidate,
-    WrongFormat, InvalidCandidateChecksum, Identical
+    WrongFormat, InvalidCandidateChecksum, Identical, NonTargetChange
 }
 
 internal sealed record BatchSlotDiagnostic(int Index, ushort Species, BatchSkipReason Reason);
@@ -18,6 +18,7 @@ internal sealed record BatchPlan(SaveFile Snapshot, List<BatchSlotChange> Change
     int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
 {
     public EntityImportSettings? ImportSettings { get; init; }
+    public BatchMutationPolicy MutationPolicy { get; init; }
     public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
     public int UnresolvedCount => NoCandidateCount + IdenticalCount;
 }

@@ -38,7 +38,7 @@ public partial class CustomTools
 
         int? cleared = RunStagedCandidateBatch(sav, "清除原生追踪码",
             (source, context) => GetTrackerCandidate(source, context, true),
-            importSettings: EntityImportSettings.None);
+            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.TrackerOnly);
         if (cleared is null)
             return;
         SaveFileEditor.ReloadSlots();
@@ -76,7 +76,7 @@ public partial class CustomTools
 
         int? cleared = RunStagedCandidateBatch(sav, "清除所有追踪码",
             (source, context) => GetTrackerCandidate(source, context, false),
-            importSettings: EntityImportSettings.None);
+            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.TrackerOnly);
         if (cleared is null)
             return;
         SaveFileEditor.ReloadSlots();
