@@ -46,6 +46,9 @@ internal static class BatchFieldDiff
         Add("IV", IV(before), IV(after));
         Add("EV", EV(before), EV(after));
         Add("技能", Moves(before), Moves(after));
+        Add("重学技能", string.Join("/", before.RelearnMoves), string.Join("/", after.RelearnMoves));
+        Add("技能PP", $"{before.Move1_PP}/{before.Move2_PP}/{before.Move3_PP}/{before.Move4_PP}", $"{after.Move1_PP}/{after.Move2_PP}/{after.Move3_PP}/{after.Move4_PP}");
+        Add("PP提升", $"{before.Move1_PPUps}/{before.Move2_PPUps}/{before.Move3_PPUps}/{before.Move4_PPUps}", $"{after.Move1_PPUps}/{after.Move2_PPUps}/{after.Move3_PPUps}/{after.Move4_PPUps}");
         if (before is IHomeTrack a && after is IHomeTrack b)
             Add("HOME Tracker", a.Tracker.ToString("X16"), b.Tracker.ToString("X16"));
         var x = before.Data;

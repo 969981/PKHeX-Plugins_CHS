@@ -1,9 +1,10 @@
 using System;
 using PKHeX.Core;
+using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly }
+internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves }
 
 internal static class BatchMutationGuard
 {
@@ -35,6 +36,36 @@ internal static class BatchMutationGuard
                 if (expected is not IHomeTrack tracker || candidate is not IHomeTrack target || target.Tracker != 0)
                     return false;
                 tracker.Tracker = 0;
+                break;
+            case BatchMutationPolicy.MovesOnly:
+                expected.SetMoves(candidate.Moves);
+                break;
+            case BatchMutationPolicy.RelearnOnly:
+                if (original.Format < 6)
+                    return false;
+                expected.SetRelearnMoves(candidate.RelearnMoves);
+                break;
+            case BatchMutationPolicy.SmartStats:
+            case BatchMutationPolicy.SmartStatsWithIVs:
+            case BatchMutationPolicy.CachedBuild:
+            case BatchMutationPolicy.CachedBuildWithMoves:
+                if (original is not (PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9))
+                    return false;
+                expected.SetEVs([candidate.EV_HP, candidate.EV_ATK, candidate.EV_DEF,
+                    candidate.EV_SPE, candidate.EV_SPA, candidate.EV_SPD]);
+                if (policy == BatchMutationPolicy.SmartStatsWithIVs)
+                    expected.SetIVs([candidate.IV_HP, candidate.IV_ATK, candidate.IV_DEF,
+                        candidate.IV_SPE, candidate.IV_SPA, candidate.IV_SPD]);
+                else if (policy == BatchMutationPolicy.SmartStats && candidate.IV_SPE == 0)
+                    expected.IV_SPE = 0;
+                if (original.Format >= 8)
+                    expected.StatAlignment = candidate.StatAlignment;
+                else if (original.Format >= 5)
+                    expected.Nature = candidate.Nature;
+                if (policy == BatchMutationPolicy.CachedBuildWithMoves &&
+                    !expected.Moves.AsSpan().SequenceEqual(candidate.Moves))
+                    expected.SetMoves(candidate.Moves, false);
+                expected.ResetPartyStats();
                 break;
             default:
                 return false;

@@ -7,7 +7,8 @@ namespace AutoModPlugins;
 
 public partial class CustomTools
 {
-    private void RunAttributeBatch(string operation, Func<PKM, PKM?> compute)
+    private void RunAttributeBatch(string operation, Func<PKM, PKM?> compute,
+        BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
     {
         var sav = SaveFileEditor.SAV;
         if (sav == null)
@@ -19,7 +20,9 @@ public partial class CustomTools
             operation, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
-        int? count = RunStagedCandidateBatch(sav, operation, (source, _) => compute(source));
+        int? count = RunStagedCandidateBatch(sav, operation, (source, _) => compute(source),
+            importSettings: mutationPolicy == BatchMutationPolicy.Unrestricted ? null : EntityImportSettings.None,
+            mutationPolicy: mutationPolicy);
         if (count is null)
             return;
         if (count > 0)

@@ -218,9 +218,9 @@ internal static class BoxBatchCore
     }
 
     internal static BatchResult Run(SaveFile active, Func<PKM, SaveFile, PKM?> compute,
-        EntityImportSettings? importSettings = null)
+        EntityImportSettings? importSettings = null, BatchMutationPolicy mutationPolicy = BatchMutationPolicy.Unrestricted)
     {
-        var plan = PrepareCandidateBatch(active.Clone(), compute, CancellationToken.None, importSettings: importSettings);
+        var plan = PrepareCandidateBatch(active.Clone(), compute, CancellationToken.None, importSettings: importSettings, mutationPolicy: mutationPolicy);
         return Execute(active, plan);
     }
 }

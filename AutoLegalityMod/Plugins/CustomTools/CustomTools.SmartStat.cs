@@ -37,7 +37,9 @@ public partial class CustomTools
         if (ivMode == DialogResult.Cancel)
             return;
         bool recommendIVs = ivMode == DialogResult.Yes;
-        int? count = RunStagedCandidateBatch(sav, "智能努力值与性格", (source, _) => GetSmartStatCandidate(source, recommendIVs));
+        int? count = RunStagedCandidateBatch(sav, "智能努力值与性格", (source, _) => GetSmartStatCandidate(source, recommendIVs),
+            importSettings: EntityImportSettings.None,
+            mutationPolicy: recommendIVs ? BatchMutationPolicy.SmartStatsWithIVs : BatchMutationPolicy.SmartStats);
         if (count is null)
             return;
 
@@ -161,7 +163,7 @@ public partial class CustomTools
                 profiles.Add(key, sets);
             }
             return GetCachedSmogonBuildCandidate(source, sets, moves);
-        });
+        }, moves ? BatchMutationPolicy.CachedBuildWithMoves : BatchMutationPolicy.CachedBuild);
     }
 
     internal static PKM? GetCachedSmogonBuildCandidate(PKM source, IEnumerable<ShowdownSet> sets, bool includeMoves)

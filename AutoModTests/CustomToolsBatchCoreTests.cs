@@ -202,4 +202,45 @@ public class CustomToolsBatchCoreTests
         Assert.Empty(plan.Changes);
         Assert.Contains(plan.Diagnostics, z => z.Reason == BatchSkipReason.NonTargetChange);
     }
+
+    [Fact]
+    public void MovesPolicyRejectsUnrelatedIVChange()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var candidate = source.Clone();
+        candidate.SetMoves([(ushort)Move.Tackle, 0, 0, 0]);
+        candidate.RefreshChecksum();
+        Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.MovesOnly));
+        Assert.False(BatchMutationGuard.Allows(source, Change(candidate), BatchMutationPolicy.MovesOnly));
+    }
+
+    [Fact]
+    public void RelearnPolicyRejectsCurrentMoveChange()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var candidate = source.Clone();
+        candidate.SetRelearnMoves([(ushort)Move.Tackle, 0, 0, 0]);
+        candidate.RefreshChecksum();
+        Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.RelearnOnly));
+        candidate.SetMoves([(ushort)Move.Tackle, 0, 0, 0]);
+        candidate.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.RelearnOnly));
+    }
+
+    [Fact]
+    public void SmartStatsPolicyRequiresExplicitIVOptIn()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        var candidate = source.Clone();
+        candidate.EV_HP = 252;
+        candidate.ResetPartyStats();
+        candidate.RefreshChecksum();
+        Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.SmartStats));
+        Change(candidate);
+        candidate.ResetPartyStats();
+        candidate.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.SmartStats));
+        Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.SmartStatsWithIVs));
+        Assert.False(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.CachedBuild));
+    }
 }

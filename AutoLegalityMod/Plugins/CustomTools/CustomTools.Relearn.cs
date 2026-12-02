@@ -30,7 +30,8 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? count = RunStagedCandidateBatch(sav, "重学技能", (source, _) => GetRelearnMoveCandidate(source));
+        int? count = RunStagedCandidateBatch(sav, "重学技能", (source, _) => GetRelearnMoveCandidate(source),
+            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.RelearnOnly);
         if (count is null)
             return;
 
@@ -45,7 +46,8 @@ public partial class CustomTools
         }
     }
     internal static int SetAllRelearnMovesForBoxes(SaveFile sav)
-        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetRelearnMoveCandidate(source)).AppliedCount;
+        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetRelearnMoveCandidate(source),
+            EntityImportSettings.None, BatchMutationPolicy.RelearnOnly).AppliedCount;
 
     internal static PKM? GetRelearnMoveCandidate(PKM source)
         => EntityEditCore.GetRelearnMoveCandidate(source);

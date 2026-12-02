@@ -21,7 +21,8 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? changed = RunStagedCandidateBatch(sav, "推荐技能", (source, _) => GetRecommendedMoveCandidate(source));
+        int? changed = RunStagedCandidateBatch(sav, "推荐技能", (source, _) => GetRecommendedMoveCandidate(source),
+            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.MovesOnly);
         if (changed is null)
             return;
         if (changed > 0)
@@ -36,7 +37,8 @@ public partial class CustomTools
     }
 
     internal static int SetRecommendedMovesForBoxes(SaveFile sav)
-        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetRecommendedMoveCandidate(source)).AppliedCount;
+        => BoxBatchCore.Run(sav, (source, _) => EntityEditCore.GetRecommendedMoveCandidate(source),
+            EntityImportSettings.None, BatchMutationPolicy.MovesOnly).AppliedCount;
 
     internal static PKM? GetRecommendedMoveCandidate(PKM source)
         => EntityEditCore.GetRecommendedMoveCandidate(source);
