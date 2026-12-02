@@ -4,7 +4,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly, HyperTrainingOnly, AbilityOnly, ModernShinyOnly, Gen5HistoricalNatureOnly }
+internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly, HyperTrainingOnly, AbilityOnly, ModernShinyOnly, Gen5HistoricalNatureOnly, HistoricalExactShiny, HistoricalExactNature }
 
 internal static class BatchMutationGuard
 {
@@ -95,6 +95,28 @@ internal static class BatchMutationGuard
                 expected.PID = candidate.PID;
                 expected.Gender = original.Gender;
                 expected.Nature = candidate.Nature;
+                expected.ResetPartyStats();
+                break;
+            case BatchMutationPolicy.HistoricalExactShiny:
+            case BatchMutationPolicy.HistoricalExactNature:
+                if (original is not (PK3 or PK4) || original.Generation != original.Format ||
+                    original.IsEgg || original.FatefulEncounter ||
+                    original.Gender != candidate.Gender || original.Ability != candidate.Ability ||
+                    original.AbilityNumber != candidate.AbilityNumber ||
+                    !EntityEditCore.HasSameIVs(original, candidate))
+                    return false;
+                if (policy == BatchMutationPolicy.HistoricalExactShiny
+                    ? original.Nature != candidate.Nature || original.IsShiny == candidate.IsShiny
+                    : original.IsShiny != candidate.IsShiny || original.Nature == candidate.Nature)
+                    return false;
+                // Nature and gender are PID-derived in PK3; PK4 stores gender
+                // separately. No unrelated identity, encounter, or IV setters.
+                expected.PID = candidate.PID;
+                if (expected is PK4)
+                    expected.Gender = original.Gender;
+                expected.RefreshChecksum();
+                if (expected.Data.SequenceEqual(candidate.Data))
+                    return true;
                 expected.ResetPartyStats();
                 break;
             case BatchMutationPolicy.HyperTrainingOnly:
