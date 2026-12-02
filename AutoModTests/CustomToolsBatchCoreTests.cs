@@ -1245,4 +1245,95 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal("OU", plan.OperationParameters?.SmogonFormat);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
     }
+
+    private static BatchWorkflow EmptyWorkflow() => new("workflow test",
+        new BatchPreset[]
+        {
+            new(1, "moves", BatchOperationRegistry.RecommendedMoves, new(), new(Species: 1)),
+            new(1, "stats", BatchOperationRegistry.SmartStats, new(), new(Species: 1)),
+        });
+
+    [Fact]
+    public void WorkflowPreviewIsIsolatedAndValidatesAllSteps()
+    {
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var workflow = EmptyWorkflow();
+        var plan = BatchWorkflowCore.Prepare(workflow, snapshot, CancellationToken.None);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(2, plan.WorkflowSteps.Count);
+        Assert.Equal(BatchWorkflowCore.OperationId, plan.OperationId);
+        Assert.NotNull(plan.ExpectedFinalSnapshot);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        Assert.Throws<OperationCanceledException>(() =>
+            BatchWorkflowCore.Prepare(workflow, snapshot, new CancellationToken(true)));
+        Assert.Throws<ArgumentException>(() =>
+            BatchWorkflowCore.Prepare(workflow with { Steps = [] }, snapshot, CancellationToken.None));
+        Assert.Throws<NotSupportedException>(() => BatchWorkflowCore.Prepare(workflow with
+        {
+            Steps = [workflow.Steps[0], new(1, "nature", BatchOperationRegistry.HistoricalNature,
+                new(Nature: Nature.Adamant), new())]
+        }, snapshot, CancellationToken.None));
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+    }
+
+    private static BatchPlan FullStateTestPlan(SaveFile save)
+    {
+        // Test transaction machinery independently of encounter availability.
+        var plan = HistoryPlan(save);
+        var expected = PKHeXCompatibilityCore.CreateBatchSnapshot(plan.Snapshot);
+        foreach (var change in plan.Changes)
+            expected.SetBoxSlotAtIndex(change.Candidate.Clone(), change.Index, EntityImportSettings.None);
+        return plan with
+        {
+            OperationId = BatchWorkflowCore.OperationId,
+            ExpectedFinalSnapshot = expected,
+            WorkflowSteps = [new("test.step1", 1, 0), new("test.step2", 1, 0)],
+        };
+    }
+
+    [Fact]
+    public void WorkflowTransactionRejectsUnrelatedSaveChangesBeforeCommit()
+    {
+        var save = MakeSave();
+        var plan = FullStateTestPlan(save);
+        save.OT = "ALMUT";
+        var external = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(BatchWriteStatus.Conflict, BoxBatchCore.Execute(save, plan).Status);
+        Assert.True(SnapshotStateCore.Matches(save, external));
+    }
+
+    [Fact]
+    public void WorkflowTransactionDetectsSilentNonBoxSideEffectsAndRollsBack()
+    {
+        var save = MakeSave();
+        var plan = FullStateTestPlan(save);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var status = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.OT = "ALMUT";
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, status);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+    }
+
+    [Fact]
+    public void WorkflowTransactionCreatesOneUndoRedoEntry()
+    {
+        var save = MakeSave();
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var plan = FullStateTestPlan(save);
+        var history = new UndoRedoCore(save);
+        Assert.True(history.Execute(save, plan, "workflow").Recorded);
+        Assert.Equal(1, history.UndoCount);
+        Assert.Equal(BatchWorkflowCore.OperationId, history.NextUndo?.OperationId);
+        Assert.Equal(2, history.NextUndo?.WorkflowSteps?.Count);
+        var after = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
+        Assert.True(SnapshotStateCore.Matches(save, after));
+    }
 }
