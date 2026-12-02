@@ -24,8 +24,9 @@ internal sealed record BatchOperationDefinition(
     internal bool AcceptsTrainer { get; init; }
     internal bool RequiresExplicitPreset => AcceptsTrainer;
     internal Func<BatchOperationParameters, Func<PKM, SaveFile, PKM?>>? BindFactory { get; init; }
-    internal Func<SaveFile, BatchMutationPolicy>? FormatMutationPolicy { get; init; }
-    internal BatchMutationPolicy ResolveMutationPolicy(SaveFile save) => FormatMutationPolicy?.Invoke(save) ?? MutationPolicy;
+    internal Func<SaveFile, BatchOperationParameters?, BatchMutationPolicy>? FormatMutationPolicy { get; init; }
+    internal BatchMutationPolicy ResolveMutationPolicy(SaveFile save, BatchOperationParameters? parameters = null) =>
+        FormatMutationPolicy?.Invoke(save, parameters) ?? MutationPolicy;
     internal bool HasStrictFieldProtection => MutationPolicy != BatchMutationPolicy.Unrestricted;
 
     internal bool Supports(SaveFile save) => SupportsEntity(EntityBlank.GetBlank(save));
@@ -83,7 +84,7 @@ internal sealed record BatchOperationDefinition(
         CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
         => BoxBatchCore.PrepareCandidateBatch(snapshot, Bind(snapshot, parameters), token,
             progress, alreadyMatches: AcceptsTrainer ? source => TrainerEditCore.MatchesIdentity(source, parameters.Trainer!) : null,
-            include: include, importSettings: ImportSettings, mutationPolicy: ResolveMutationPolicy(snapshot)) with { OperationId = Id, OperationParameters = parameters };
+            include: include, importSettings: ImportSettings, mutationPolicy: ResolveMutationPolicy(snapshot, parameters)) with { OperationId = Id, OperationParameters = parameters };
 }
 
 // Stable IDs are independent of localization and UI menu layout.
@@ -127,13 +128,19 @@ internal static class BatchOperationRegistry
             new(Shiny, "批量闪光状态", 3, false, BatchMutationPolicy.Unrestricted,
                 (source, _, p) => AttributeEditCore.GetShinyCandidate(source, p.Shiny!.Value, p.SearchMode ?? AttributeSearchMode.Exact))
                 { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.Shiny,
-                    FormatMutationPolicy = save => EntityBlank.GetBlank(save) is PK3 or PK4 ? BatchMutationPolicy.Unrestricted : BatchMutationPolicy.ModernShinyOnly,
+                    FormatMutationPolicy = (save, p) => EntityBlank.GetBlank(save) is PK3 or PK4
+                        ? (p?.SearchMode ?? AttributeSearchMode.Exact) == AttributeSearchMode.Exact
+                            ? BatchMutationPolicy.HistoricalExactShiny : BatchMutationPolicy.Unrestricted
+                        : BatchMutationPolicy.ModernShinyOnly,
                     FormatCapability = entity => entity is PK3 or PK4 or PK5 or PK6 or PK7 or PK8 or PB8 or PK9 },
             new(HistoricalNature, "历史性格", 3, false, BatchMutationPolicy.Unrestricted,
                 (source, _, p) => AttributeEditCore.GetHistoricalAttributeCandidate(source, source.IsShiny,
                     p.Nature!.Value, source.Gender, p.SearchMode ?? AttributeSearchMode.Exact))
                 { ImportSettings = EntityImportSettings.None, AttributeParameters = AttributeParameterKind.HistoricalNature,
-                    FormatMutationPolicy = save => EntityBlank.GetBlank(save) is PK5 ? BatchMutationPolicy.Gen5HistoricalNatureOnly : BatchMutationPolicy.Unrestricted,
+                    FormatMutationPolicy = (save, p) => EntityBlank.GetBlank(save) is PK5
+                        ? BatchMutationPolicy.Gen5HistoricalNatureOnly
+                        : (p?.SearchMode ?? AttributeSearchMode.Exact) == AttributeSearchMode.Exact
+                            ? BatchMutationPolicy.HistoricalExactNature : BatchMutationPolicy.Unrestricted,
                     FormatCapability = entity => entity is PK3 or PK4 or PK5 },
             new(Ability, "批量设置特性", 5, false, BatchMutationPolicy.AbilityOnly,
                 (source, _, p) => AttributeEditCore.GetAbilityCandidate(source, p.AbilityIndex!.Value))
