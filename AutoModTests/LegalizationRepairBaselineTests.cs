@@ -589,7 +589,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
     private sealed record PolicyComparisonRow(string Game, ushort Species, string Fault, string Policy,
         string Path, bool InputValid, bool OutputValid, bool Repaired, bool AwaitingChoice,
         bool SearchIncomplete, bool DeadlineExceeded, bool Regenerated, bool SourceUnchanged,
-        bool ExactOriginal, string[] TargetFields, string[] NonTargetFields, string[] NonTargetIdentityFields,
+        bool ExactOriginal, bool ExactInput, string[] TargetFields, string[] NonTargetFields, string[] NonTargetIdentityFields,
         bool PIDChanged, bool ECChanged, bool TrainerChanged, bool? OracleChoiceExact, long ElapsedMs);
 
     [Theory]
@@ -673,6 +673,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 var actual = RepairSnapshot.Capture(result);
                 var collateral = RepairCollateral.Compare(injected, before.Diff(actual));
                 bool exact = reference.Diff(actual).Buffers.Length == 0;
+                bool exactInput = before.Diff(actual).Buffers.Length == 0;
                 bool awaiting = path == RepairPath.CandidateSelectionRequired;
                 bool? oracleExact = null;
                 // Measure a hypothetical explicit choice only when the actual
@@ -693,7 +694,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                 Assert.Equal(source.Form, result.Form);
                 Assert.Equal(source.IsShiny, result.IsShiny);
                 Assert.Equal(source.IsEgg, result.IsEgg);
-                if (inputValid || !valid) Assert.Same(source, result);
+                if (inputValid || !valid) { Assert.Same(source, result); Assert.True(exactInput); }
                 if (policy == RepairRegenerationPolicy.LocalOnly) Assert.NotEqual(RepairPath.Regeneration, path);
                 // Fixed corpus gate: identity-oriented policies must not alter
                 // unrelated identity fields on a successful automatic repair.
@@ -704,7 +705,7 @@ public sealed class LegalizationRepairBaselineTests(ITestOutputHelper output)
                     Assert.Same(source, result);
                 rows.Add(new(game.ToString(), original.Species, fault.Name, policy.ToString(), path.ToString(),
                     inputValid, valid, !inputValid && valid, awaiting, path == RepairPath.CandidateSearchIncomplete,
-                    path == RepairPath.RepairDeadlineExceeded, path == RepairPath.Regeneration, unchanged, exact,
+                    path == RepairPath.RepairDeadlineExceeded, path == RepairPath.Regeneration, unchanged, exact, exactInput,
                     collateral.TargetFields, collateral.NonTargetFields, collateral.NonTargetIdentityFields,
                     result.PID != source.PID, result.EncryptionConstant != source.EncryptionConstant,
                     result.ID32 != source.ID32 || result.OriginalTrainerName != source.OriginalTrainerName ||

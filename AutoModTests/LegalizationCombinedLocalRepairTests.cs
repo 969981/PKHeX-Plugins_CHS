@@ -54,6 +54,59 @@ public sealed class LegalizationCombinedLocalRepairTests
         Assert.Equal(repaired.GetMovePP(repaired.Move1, repaired.Move1_PPUps), repaired.Move1_PP);
     }
 
+    [Theory]
+    [InlineData(GameVersion.X, 3)]
+    [InlineData(GameVersion.US, 3)]
+    [InlineData(GameVersion.GP, 3)]
+    [InlineData(GameVersion.SW, 3)]
+    [InlineData(GameVersion.SL, 3)]
+    [InlineData(GameVersion.SL, 12)]
+    [InlineData(GameVersion.SL, 15)]
+    public void NativeGiftCombinedMissingFieldsRestoreExactPinnedFixture(GameVersion game, int mask)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.Timeout = 15;
+        var sav = BlankSaveFile.Get(game, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(game));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var source = RepairEntityClone.CopyDecoded(original);
+        if ((mask & 1) != 0) source.MetLocation = ushort.MaxValue;
+        if ((mask & 2) != 0) source.MetLevel = 0;
+        if ((mask & 4) != 0) source.Ball = 0;
+        if ((mask & 8) != 0) source.Ability = 0;
+        source.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(source).Valid);
+        var snapshot = RepairSnapshot.Capture(source);
+        var result = sav.LegalizeWithTrashAndTerminator(source, RepairRegenerationPolicy.PreferIdentity, out var path);
+        Assert.Equal(RepairPath.GiftCombined, path);
+        Assert.True(new LegalityAnalysis(result).Valid);
+        Assert.True(RepairBatchSelectionSession.SameBytes(original, result));
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
+    [Fact]
+    public void NativeGiftCombinedRejectsUnknownAbilitySlotWithoutRegeneration()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var source = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        source.Ball = 0;
+        source.Ability = 0;
+        source.AbilityNumber = 0;
+        source.RefreshChecksum();
+        var snapshot = RepairSnapshot.Capture(source);
+        var result = NativeGiftCombinedRepair.TryRepair(source, new LegalityAnalysis(source), out bool review);
+        Assert.Null(result);
+        Assert.True(review);
+        Assert.Empty(snapshot.Diff(RepairSnapshot.Capture(source)).Buffers);
+    }
+
     [Fact]
     public void RejectsIncompleteTransactionWithoutMutatingInput()
     {

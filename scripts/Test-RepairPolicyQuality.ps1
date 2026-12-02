@@ -36,7 +36,8 @@ foreach ($policy in $policies) {
     if ($invalid.Count -ne 105) { $errors.Add("$policy invalid coverage $($invalid.Count)/105") }
     foreach ($row in $all) {
         if (-not $row.SourceUnchanged -or ($row.Repaired -ne (-not $row.InputValid -and $row.OutputValid)) -or
-            ($row.InputValid -and (-not $row.OutputValid -or -not $row.ExactOriginal)) -or
+            ($row.InputValid -and (-not $row.OutputValid -or $row.ExactInput -ne $true)) -or
+            (-not $row.OutputValid -and $row.ExactInput -ne $true) -or
             ($row.AwaitingChoice -and ($row.Repaired -or $row.Regenerated -or $row.OutputValid))) {
             $errors.Add("Inconsistent or unsafe row: $policy/$($row.Game)/$($row.Fault)")
         }
@@ -55,7 +56,7 @@ foreach ($policy in $policies) {
         Exact=$exact.Count; AwaitingChoice=$pending.Count; OracleChoiceExact=$oracle.Count;
         NonTargetIdentity=$collateral.Count; UnresolvedWithoutChoice=$other.Count }
 }
-$result = [pscustomobject]@{ SchemaVersion=1; BaselineCommit='79d084ffc782de39a674244744b99c11a1d24b4a';
+$result = [pscustomobject]@{ SchemaVersion=2; BaselineCommit='79d084ffc782de39a674244744b99c11a1d24b4a';
     Passed=($errors.Count -eq 0); FixtureFiles=$files.Count; Rows=$rows.Count; Policies=$summary; Violations=@($errors.ToArray()) }
 $result | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $ReportDirectory 'policy-quality-gate.json')
 $summary | Format-Table -AutoSize

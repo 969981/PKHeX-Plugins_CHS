@@ -3194,6 +3194,22 @@ public static class ModLogic
             return giftIv;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        APILegality.CheckSearchBudget();
+        var giftCombined = NativeGiftCombinedRepair.TryRepair(pk, new LegalityAnalysis(pk), out bool combinedReview);
+        if (giftCombined is not null)
+        {
+            path = RepairPath.GiftCombined;
+            return giftCombined;
+        }
+        if (combinedReview && policy == RepairRegenerationPolicy.PreferIdentity)
+        {
+            // The multi-field tuple search cannot authorize a single-field
+            // selection or establish historical origin. Preserve input.
+            path = RepairPath.CandidateSearchIncomplete;
+            return pk;
+        }
+
         // PreferIdentity permits fallback only when supported searches found no candidates.
         cancellationToken.ThrowIfCancellationRequested();
         APILegality.CheckSearchBudget();
