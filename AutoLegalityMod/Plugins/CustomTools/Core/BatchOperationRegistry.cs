@@ -55,7 +55,7 @@ internal sealed record BatchOperationDefinition(
     internal BatchPlan Prepare(SaveFile snapshot, BatchOperationParameters parameters,
         CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
         => BoxBatchCore.PrepareCandidateBatch(snapshot, Bind(snapshot, parameters), token,
-            progress, include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy) with { OperationId = Id };
+            progress, include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy) with { OperationId = Id, OperationParameters = parameters };
 }
 
 // Stable IDs are independent of localization and UI menu layout.
