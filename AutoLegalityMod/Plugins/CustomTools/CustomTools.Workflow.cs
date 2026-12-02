@@ -29,6 +29,7 @@ public partial class CustomTools
             BatchPresetCore.CreateDefault(z, DateOnly.FromDateTime(DateTime.Today))))
             .Where(z => BatchPresetCore.Validate(z).Supports(active)).ToArray();
         BatchWorkflow? selected = null;
+        string workflowName = "组合工作流";
         using var form = new Form
         {
             Text = "批处理组合工作流", Width = 800, Height = 510,
@@ -54,7 +55,9 @@ public partial class CustomTools
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft };
         var close = new Button { Text = "取消", Width = 90, DialogResult = DialogResult.Cancel };
         var preview = new Button { Text = "计算组合预览", Width = 130 };
-        bottom.Controls.AddRange([close, preview]);
+        var loadWorkflow = new Button { Text = "导入工作流", Width = 110 };
+        var saveWorkflow = new Button { Text = "导出工作流", Width = 110 };
+        bottom.Controls.AddRange([close, preview, saveWorkflow, loadWorkflow]);
         form.Controls.Add(list);
         form.Controls.Add(tools);
         form.Controls.Add(bottom);
@@ -120,13 +123,48 @@ public partial class CustomTools
         }
         up.Click += (_, _) => Move(-1);
         down.Click += (_, _) => Move(1);
+        loadWorkflow.Click += (_, _) =>
+        {
+            using var dialog = new OpenFileDialog { Filter = "工作流 JSON (*.json)|*.json", CheckFileExists = true };
+            if (dialog.ShowDialog(form) != DialogResult.OK)
+                return;
+            try
+            {
+                using var reader = new StreamReader(dialog.FileName);
+                var buffer = new char[BatchWorkflowCodec.MaxJsonLength + 1];
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                var workflow = BatchWorkflowCodec.Deserialize(new string(buffer, 0, count));
+                BatchWorkflowCore.Validate(workflow, active);
+                // Replace the list only after all validation succeeds.
+                steps.Clear();
+                steps.AddRange(workflow.Steps);
+                workflowName = workflow.Name;
+                RefreshSteps(0);
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("工作流导入失败：" + ex.Message); }
+        };
+        saveWorkflow.Click += (_, _) =>
+        {
+            try
+            {
+                string json = BatchWorkflowCodec.Serialize(new(workflowName, Array.AsReadOnly(steps.ToArray())));
+                using var dialog = new SaveFileDialog
+                {
+                    Filter = "工作流 JSON (*.json)|*.json", FileName = "CustomTools-Workflow.json",
+                    DefaultExt = "json", AddExtension = true, OverwritePrompt = true
+                };
+                if (dialog.ShowDialog(form) == DialogResult.OK)
+                    File.WriteAllText(dialog.FileName, json);
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("工作流导出失败：" + ex.Message); }
+        };
         preview.Click += (_, _) =>
         {
             try
             {
                 if (!ReferenceEquals(SaveFileEditor.SAV, active))
                     throw new InvalidOperationException("活动存档已变化。");
-                var workflow = new BatchWorkflow("组合工作流", Array.AsReadOnly(steps.ToArray()));
+                var workflow = new BatchWorkflow(workflowName, Array.AsReadOnly(steps.ToArray()));
                 BatchWorkflowCore.Validate(workflow, active);
                 selected = workflow;
                 form.DialogResult = DialogResult.OK;
