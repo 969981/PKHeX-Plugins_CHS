@@ -40,6 +40,7 @@ public static class RepairAmbiguityDiagnostic
 
     public static RepairAmbiguityReport Inspect(PKM source, RepairDiagnosticField field, CancellationToken cancellationToken)
     {
+        using var gate = RepairCoreGate.Enter(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (source.Species == 0 || source.Format < 3 || source.IsEgg ||
             source is IHomeTrack { HasTracker: true } || new LegalityAnalysis(source).Valid)
@@ -96,6 +97,7 @@ public static class RepairAmbiguityDiagnostic
     // incomplete preview must never authorize a write. Caller owns the result.
     public static PKM? TryCreateSelected(PKM source, RepairDiagnosticField field, int selectedValue)
     {
+        using var gate = RepairCoreGate.Enter();
         var report = Inspect(source, field);
         if (!report.Eligible || !report.Complete ||
             !Array.Exists(report.Candidates, z => z.Value == selectedValue))

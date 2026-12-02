@@ -678,6 +678,88 @@ public sealed class LegalizationRepairPathTests
     }
 
     [Fact]
+    public void RepairGateAllowsNestedDiagnosticAndRejectsCancelledWaiter()
+    {
+        using var cts = new System.Threading.CancellationTokenSource();
+        using var started = new System.Threading.ManualResetEventSlim();
+        using var gate = RepairCoreGate.Enter();
+        // Monitor is reentrant on the same synchronous worker.
+        using (RepairCoreGate.Enter()) { }
+        var task = System.Threading.Tasks.Task.Run(() =>
+        {
+            started.Set();
+            Assert.Throws<System.OperationCanceledException>(() =>
+            {
+                using var contender = RepairCoreGate.Enter(cts.Token);
+            });
+        });
+        Assert.True(started.Wait(System.TimeSpan.FromSeconds(10)));
+        cts.Cancel();
+        Assert.True(task.Wait(System.TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void RepairGateRejectsExpiredParentWithoutLeakingLock()
+    {
+        using (APILegality.EnterSearchBudget(0, System.Threading.CancellationToken.None))
+            Assert.Throws<APILegality.LegalizationDeadlineException>(() =>
+            {
+                using var gate = RepairCoreGate.Enter();
+            });
+        using var recovered = RepairCoreGate.Enter();
+    }
+
+    [Fact]
+    public void AsyncBatchDense960LocalRepairPreservesIdentity()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var damaged = RepairEntityClone.CopyDecoded(original);
+        damaged.Move1_PP = 255;
+        damaged.RefreshChecksum();
+        Assert.False(new LegalityAnalysis(damaged).Valid);
+        int total = sav.BoxCount * sav.BoxSlotCount;
+        Assert.Equal(960, total);
+        for (int i = 0; i < total; i++)
+            sav.SetBoxSlotAtIndex(RepairEntityClone.CopyDecoded(i % 4 == 0 ? damaged : original),
+                i / sav.BoxSlotCount, i % sav.BoxSlotCount, EntityImportSettings.None);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        int events = 0;
+        new RepairTestContext().Run(async () =>
+        {
+            var report = await sav.LegalizeBoxesWithReportAsync(null, RepairRegenerationPolicy.LocalOnly,
+                System.Threading.CancellationToken.None, () => true, p => Assert.Equal(++events, p.ProcessedSlots));
+            Assert.False(report.Cancelled);
+            Assert.Null(report.Interruption);
+            Assert.Equal(total, report.ProcessedSlots);
+            Assert.Equal(0, report.UnprocessedSlots);
+            Assert.Equal(0, report.Empty);
+            Assert.Equal(0, report.Failed);
+            Assert.Equal(total / 4, report.Repaired);
+            Assert.Equal(total / 4, report.WriteCount);
+            Assert.Equal(total * 3 / 4, report.AlreadyLegal);
+            Assert.Equal(0, report.Regenerated);
+            Assert.Equal(0, report.PIDChanged);
+            Assert.Equal(0, report.ECChanged);
+        });
+        long elapsed = timer.ElapsedMilliseconds;
+        for (int i = 0; i < total; i++)
+        {
+            var actual = sav.GetBoxSlotAtIndex(i / sav.BoxSlotCount, i % sav.BoxSlotCount);
+            Assert.True(new LegalityAnalysis(actual).Valid);
+            Assert.Equal(original.PID, actual.PID);
+            Assert.Equal(original.EncryptionConstant, actual.EncryptionConstant);
+        }
+        Assert.Equal(total, events);
+        System.Console.WriteLine($"REPAIR_BATCH_DENSE slots={total} repaired={total / 4} elapsed_ms={elapsed}");
+    }
+
+    [Fact]
     public void TrainerAuditSeparatesGeneratorChangesFromFinalization()
     {
         var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");

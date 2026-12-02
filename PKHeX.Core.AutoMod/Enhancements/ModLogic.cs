@@ -3014,6 +3014,7 @@ public static class ModLogic
         try
         {
             APILegality.CheckSearchBudget();
+            using var gate = RepairCoreGate.Enter(cancellationToken);
             var result = LegalizeWithTrashAndTerminatorCore(sav, pk, out path, la, trainerAudit, policy, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             APILegality.CheckSearchBudget();
