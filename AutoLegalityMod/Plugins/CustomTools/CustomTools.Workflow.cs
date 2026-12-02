@@ -51,7 +51,8 @@ public partial class CustomTools
         var remove = new Button { Text = "移除", Width = 80 };
         var up = new Button { Text = "上移", Width = 80 };
         var down = new Button { Text = "下移", Width = 80 };
-        tools.Controls.AddRange([add, import, remove, up, down]);
+        var recommended = new Button { Text = "推荐构筑流程", Width = 120 };
+        tools.Controls.AddRange([add, import, remove, up, down, recommended]);
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft };
         var close = new Button { Text = "取消", Width = 90, DialogResult = DialogResult.Cancel };
         var preview = new Button { Text = "计算组合预览", Width = 130 };
@@ -104,6 +105,21 @@ public partial class CustomTools
                 AddStep(BatchPresetCore.Deserialize(new string(buffer, 0, count)));
             }
             catch (Exception ex) { WinFormsUtil.Alert("导入失败：" + ex.Message); }
+        };
+        recommended.Click += (_, _) =>
+        {
+            try
+            {
+                var workflow = BatchWorkflowCore.CreateRecommendedBuild(active);
+                if (steps.Count > 0 && MessageBox.Show(form, "使用推荐流程替换当前步骤？", "推荐构筑",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+                steps.Clear();
+                steps.AddRange(workflow.Steps);
+                workflowName = workflow.Name;
+                RefreshSteps(0);
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("无法创建推荐流程：" + ex.Message); }
         };
         remove.Click += (_, _) =>
         {
