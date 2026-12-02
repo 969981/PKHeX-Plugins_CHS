@@ -27,7 +27,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? successCount = RunStagedCandidateBatch(sav, "垃圾字节清理", (source, _) => GetTrainerTrashCandidate(source), importSettings: EntityImportSettings.None);
+        int? successCount = RunRegisteredBatch(sav, BatchOperationRegistry.TrainerTrash, new());
         if (successCount is null)
             return;
 
@@ -42,14 +42,5 @@ public partial class CustomTools
     /// 清除所有盒子中宝可梦的训练家垃圾字节。
     /// </summary>
     internal static PKM? GetTrainerTrashCandidate(PKM source)
-    {
-        var clone = source.Clone();
-        ClearOTTrash(clone, clone.OriginalTrainerName);
-        if (clone is IHandlerUpdate)
-            ClearHTTrash(clone, clone.HandlingTrainerName);
-        clone.RefreshChecksum();
-        if (new LegalityAnalysis(source).Valid && !new LegalityAnalysis(clone).Valid)
-            return null;
-        return clone;
-    }
+        => TrainerEditCore.GetTrainerTrashCandidate(source);
 }
