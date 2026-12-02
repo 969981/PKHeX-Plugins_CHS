@@ -1003,7 +1003,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     public void RegistryHasStableUniqueIdsAndExplicitPolicies()
     {
         var definitions = BatchOperationRegistry.All;
-        Assert.Equal(15, definitions.Count);
+        Assert.Equal(16, definitions.Count);
         Assert.Equal(definitions.Count, definitions.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(BatchMutationPolicy.MovesOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves).MutationPolicy);
         Assert.Equal(BatchMutationPolicy.RelearnOnly, BatchOperationRegistry.Get(BatchOperationRegistry.RelearnMoves).MutationPolicy);
@@ -1208,6 +1208,11 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     {
         foreach (var operation in BatchOperationRegistry.All)
         {
+            if (operation.RequiresExplicitPreset)
+            {
+                Assert.Throws<ArgumentException>(() => BatchPresetCore.CreateDefault(operation, new DateOnly(2026, 12, 2)));
+                continue;
+            }
             var preset = BatchPresetCore.CreateDefault(operation, new DateOnly(2026, 12, 2));
             Assert.Equal(operation.Id, BatchPresetCore.Validate(preset).Id);
             Assert.Equal(preset, BatchPresetCore.Deserialize(BatchPresetCore.Serialize(preset)));
@@ -1335,5 +1340,64 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.True(SnapshotStateCore.Matches(save, before));
         Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
         Assert.True(SnapshotStateCore.Matches(save, after));
+    }
+
+    [Fact]
+    public void TrainerRegistryRequiresExplicitIdentityAndRetainsStrictDefault()
+    {
+        var operation = BatchOperationRegistry.Get(BatchOperationRegistry.TrainerReplace);
+        Assert.True(operation.RequiresExplicitPreset);
+        Assert.Throws<ArgumentException>(() => operation.ValidateParameters(new()));
+        Assert.Throws<ArgumentException>(() => operation.ValidateParameters(new(Trainer: new(" ", 1, 2, 0, 2))));
+        Assert.Throws<ArgumentException>(() => operation.ValidateParameters(new(Trainer: new("Test", 1, 2, 2, 2))));
+        Assert.Throws<ArgumentException>(() => operation.ValidateParameters(new(Trainer: new("Test", 1, 2, 0, 6))));
+        var parameters = new BatchOperationParameters(Trainer: new("Test", 123, 456, 0, 2));
+        operation.ValidateParameters(parameters);
+        Assert.Null(parameters.AllowClosestIV);
+        Assert.Throws<ArgumentException>(() => BatchOperationRegistry.Get(BatchOperationRegistry.RecommendedMoves)
+            .ValidateParameters(parameters));
+        var preset = new BatchPreset(1, "OT", operation.Id, parameters, new());
+        Assert.Equal(preset, BatchPresetCore.Deserialize(BatchPresetCore.Serialize(preset)));
+        var save = MakeSave();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var plan = operation.Prepare(snapshot, parameters, CancellationToken.None, include: (_, _) => false);
+        Assert.Empty(plan.Changes);
+        Assert.Equal(parameters, plan.OperationParameters);
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+    }
+
+    [Fact]
+    public void WorkflowJsonPreservesStepOrderAndRejectsInvalidDocuments()
+    {
+        var workflow = EmptyWorkflow();
+        string json = BatchWorkflowCodec.Serialize(workflow);
+        var restored = BatchWorkflowCodec.Deserialize(json);
+        Assert.Equal(workflow.Name, restored.Name);
+        Assert.Equal(workflow.SchemaVersion, restored.SchemaVersion);
+        Assert.Equal(workflow.Steps.ToArray(), restored.Steps.ToArray());
+        Assert.Throws<NotSupportedException>(() => BatchWorkflowCodec.Serialize(workflow with { SchemaVersion = 2 }));
+        Assert.Throws<ArgumentException>(() => BatchWorkflowCodec.Serialize(workflow with { Steps = [] }));
+        Assert.Throws<ArgumentException>(() => BatchWorkflowCodec.Serialize(workflow with
+        {
+            Steps = Enumerable.Repeat(workflow.Steps[0], BatchWorkflowCore.MaxSteps + 1).ToArray()
+        }));
+        Assert.Throws<System.Text.Json.JsonException>(() => BatchWorkflowCodec.Deserialize("{\"name\":\"x\",\"steps\":[]}"));
+        Assert.Throws<System.Text.Json.JsonException>(() => BatchWorkflowCodec.Deserialize(json.Insert(1, "\"schemaVersion\":1,")));
+        Assert.Throws<System.Text.Json.JsonException>(() => BatchWorkflowCodec.Deserialize(json.Insert(1, "\"unknown\":true,")));
+        Assert.Throws<ArgumentException>(() => BatchWorkflowCodec.Deserialize(new string(' ', BatchWorkflowCodec.MaxJsonLength + 1)));
+    }
+
+    [Fact]
+    public void WorkflowHistoryBudgetRejectsCommitWithoutClearingExistingHistory()
+    {
+        var save = MakeSave();
+        var history = new UndoRedoCore(save, maxBytes: 1);
+        var plan = FullStateTestPlan(save);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var result = history.Execute(save, plan, "workflow");
+        Assert.Equal(BatchWriteStatus.PreflightFailed, result.Batch.Status);
+        Assert.False(result.Recorded);
+        Assert.Equal(0, history.UndoCount);
+        Assert.True(SnapshotStateCore.Matches(save, before));
     }
 }
