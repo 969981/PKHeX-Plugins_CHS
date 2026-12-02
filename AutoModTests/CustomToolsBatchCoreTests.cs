@@ -1388,7 +1388,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void WorkflowHistoryBudgetRejectsCommitWithoutClearingExistingHistory()
+    public void WorkflowHistoryBudgetRejectsCommitWithoutChangingSave()
     {
         var save = MakeSave();
         var history = new UndoRedoCore(save, maxBytes: 1);
