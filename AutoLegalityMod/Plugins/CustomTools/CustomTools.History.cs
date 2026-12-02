@@ -133,6 +133,7 @@ public partial class CustomTools
         };
         grid.Columns.Add("state", "状态");
         grid.Columns.Add("operation", "操作");
+        grid.Columns.Add("id", "操作 ID");
         grid.Columns.Add("count", "槽位数");
         grid.Columns.Add("time", "时间");
         grid.Columns.Add("size", "快照 MiB（估算）");
@@ -156,10 +157,10 @@ public partial class CustomTools
             }
             grid.Rows.Clear();
             foreach (var item in history.GetEntries(false))
-                grid.Rows.Add("可撤销", item.Operation, item.ChangedSlots, item.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                grid.Rows.Add("可撤销", item.Operation, item.OperationId ?? "—", item.ChangedSlots, item.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     (item.EstimatedBytes / (1024d * 1024)).ToString("F2"));
             foreach (var item in history.GetEntries(true))
-                grid.Rows.Add("可重做", item.Operation, item.ChangedSlots, item.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
+                grid.Rows.Add("可重做", item.Operation, item.OperationId ?? "—", item.ChangedSlots, item.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
                     (item.EstimatedBytes / (1024d * 1024)).ToString("F2"));
             summary.Text = $"可撤销：{history.UndoCount}    可重做：{history.RedoCount}    快照估算：{history.EstimatedBytes / (1024d * 1024):F2} MiB\n" +
                 "仅当前会话有效；其他存档修改可能使历史失效。";
