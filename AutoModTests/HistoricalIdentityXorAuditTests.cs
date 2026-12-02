@@ -264,6 +264,10 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
             Assert.Contains(candidate.PID, expected);
             Assert.Equal(source.IV32, ((PK3)candidate).IV32);
             Assert.Equal(source.ID32, candidate.ID32);
+            if (target.Gender == source.Gender && target.Nature == source.Nature && target.Shiny != source.IsShiny)
+                Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.HistoricalExactShiny));
+            if (target.Gender == source.Gender && target.Shiny == source.IsShiny && target.Nature != source.Nature)
+                Assert.True(BatchMutationGuard.Allows(source, candidate, BatchMutationPolicy.HistoricalExactNature));
             Assert.Equal(target.Shiny, candidate.IsShiny);
             Assert.Equal(target.Nature, candidate.Nature);
             Assert.Equal(target.Gender, (int)candidate.Gender);
@@ -458,6 +462,10 @@ public sealed class HistoricalIdentityXorAuditTests(ITestOutputHelper output)
                 Assert.Contains(result.PID, expected);
                 Assert.Equal(source.IV32, ((PK4)result).IV32);
                 Assert.Equal(source.ID32, result.ID32);
+                if (target.Gender == source.Gender && target.Nature == source.Nature && target.Shiny != source.IsShiny)
+                    Assert.True(BatchMutationGuard.Allows(source, result, BatchMutationPolicy.HistoricalExactShiny));
+                if (target.Gender == source.Gender && target.Shiny == source.IsShiny && target.Nature != source.Nature)
+                    Assert.True(BatchMutationGuard.Allows(source, result, BatchMutationPolicy.HistoricalExactNature));
                 Assert.Equal(source.MetLevel, result.MetLevel);
                 Assert.Equal(source.CurrentLevel, result.CurrentLevel);
                 var final = new LegalityAnalysis(result);
