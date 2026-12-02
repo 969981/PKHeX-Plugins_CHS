@@ -28,6 +28,35 @@ internal static class BatchPresetCore
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
+    // Explicit defaults: no relaxed historical RNG mode or identity edits.
+    internal static BatchPreset CreateDefault(BatchOperationDefinition operation, DateOnly today)
+    {
+        var parameters = operation.AttributeParameters switch
+        {
+            AttributeParameterKind.Shiny => new BatchOperationParameters(Shiny: true, SearchMode: AttributeSearchMode.Exact),
+            AttributeParameterKind.HistoricalNature => new BatchOperationParameters(Nature: Nature.Adamant, SearchMode: AttributeSearchMode.Exact),
+            AttributeParameterKind.Ability => new BatchOperationParameters(AbilityIndex: 0),
+            AttributeParameterKind.HyperTraining => new BatchOperationParameters(PreserveLowAttackSpeed: true),
+            _ => operation.RequiresDateRange ? new BatchOperationParameters(today, today) : new BatchOperationParameters(),
+        };
+        return new(CurrentVersion, operation.DisplayName, operation.Id, parameters, new());
+    }
+
+    internal static System.Collections.Generic.IReadOnlyList<BatchPreset> BuiltIn { get; } =
+        Array.AsReadOnly(new BatchPreset[]
+        {
+            new(CurrentVersion, "合法非蛋：推荐招式", BatchOperationRegistry.RecommendedMoves,
+                new(), new(SkipEggs: true, Legality: BatchLegalityFilter.Valid)),
+            new(CurrentVersion, "合法非蛋：智能努力值", BatchOperationRegistry.SmartStats,
+                new(), new(SkipEggs: true, Legality: BatchLegalityFilter.Valid)),
+            new(CurrentVersion, "闪光图鉴：推荐IV与努力值", BatchOperationRegistry.SmartStatsWithIVs,
+                new(), new(Shiny: BatchShinyFilter.Shiny, SkipEggs: true, Legality: BatchLegalityFilter.Valid)),
+            new(CurrentVersion, "合法非蛋：极限训练（保留低攻低速）", BatchOperationRegistry.HyperTraining,
+                new(PreserveLowAttackSpeed: true), new(SkipEggs: true, Legality: BatchLegalityFilter.Valid)),
+            new(CurrentVersion, "仅修复非法个体", BatchOperationRegistry.Legalize,
+                new(), new(Legality: BatchLegalityFilter.Invalid)),
+        });
+
     internal static BatchOperationDefinition Validate(BatchPreset preset)
     {
         ArgumentNullException.ThrowIfNull(preset);
