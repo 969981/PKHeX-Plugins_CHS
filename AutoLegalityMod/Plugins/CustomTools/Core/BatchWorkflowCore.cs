@@ -6,7 +6,7 @@ using PKHeX.Core;
 
 namespace AutoModPlugins;
 
-internal sealed record BatchWorkflow(string Name, IReadOnlyList<BatchPreset> Steps);
+internal sealed record BatchWorkflow(string Name, IReadOnlyList<BatchPreset> Steps, int SchemaVersion = 1);
 internal sealed record BatchWorkflowStepResult(string OperationId, int ChangedSlots, int SkippedSlots);
 
 // Compose registered operations on a detached save. The returned plan is the
@@ -16,12 +16,21 @@ internal static class BatchWorkflowCore
     internal const string OperationId = "workflow.composite";
     internal const int MaxSteps = 16;
 
-    internal static void Validate(BatchWorkflow workflow, SaveFile save)
+    internal static void ValidateConfiguration(BatchWorkflow workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
+        if (workflow.SchemaVersion != 1)
+            throw new NotSupportedException($"Unsupported workflow schema: {workflow.SchemaVersion}");
         if (string.IsNullOrWhiteSpace(workflow.Name) || workflow.Name.Length > 128 ||
             workflow.Steps is null || workflow.Steps.Count is < 1 or > MaxSteps)
             throw new ArgumentException("Invalid workflow metadata.", nameof(workflow));
+        foreach (var step in workflow.Steps)
+            BatchPresetCore.Validate(step);
+    }
+
+    internal static void Validate(BatchWorkflow workflow, SaveFile save)
+    {
+        ValidateConfiguration(workflow);
         if (!PKHeXCompatibilityCore.SupportsVerifiedSnapshotRollback(save))
             throw new NotSupportedException("Workflow requires verified full-save rollback.");
         foreach (var step in workflow.Steps)
