@@ -75,8 +75,8 @@ public partial class CustomTools
                     repeated.Contains(row.Index) ? "是" : "");
             }
             var x = current.Index;
-            summary.Text = $"占用 {x.Occupied}/{x.Capacity} | 物种 {x.UniqueSpecies} | 形态 {x.UniqueForms} | 闪光区分 {x.UniqueVariants} | 蛋 {x.Eggs} | 保护 {x.Protected}\\n" +
-                $"合法 {x.Valid} | 非法 {x.Invalid} | 未检查 {x.Entries.Count(z => z.Legality == CollectionLegality.NotChecked)} | 坏校验和 {x.BadChecksum} | 相同数据组 {current.ExactDuplicates.Count} | 重复收藏组 {current.RepeatedVariants.Count}\\n" +
+            summary.Text = $"占用 {x.Occupied}/{x.Capacity} | 物种 {x.UniqueSpecies} | 形态 {x.UniqueForms} | 闪光区分 {x.UniqueVariants} | 蛋 {x.Eggs} | 保护 {x.Protected}\n" +
+                $"合法 {x.Valid} | 非法 {x.Invalid} | 未检查 {x.Entries.Count(z => z.Legality == CollectionLegality.NotChecked)} | 坏校验和 {x.BadChecksum} | 相同数据组 {current.ExactDuplicates.Count} | 重复收藏组 {current.RepeatedVariants.Count}\n" +
                 "重复收藏不等于克隆，不会删除或修改任何数据。报告是扫描时点快照。";
         }
         void Refresh()
