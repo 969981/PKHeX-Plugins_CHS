@@ -1487,4 +1487,26 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.True(SnapshotStateCore.Matches(save, plan.ExpectedFinalSnapshot!));
         output.WriteLine($"CT-035K/L {version} count={count} steps=2 prepareMs={prepareMs} commitMs={commitMs} undoMs={undoMs} redoMs={redoMs} retainedEstimateBytes={history.EstimatedBytes} threadAllocatedBytes={GC.GetAllocatedBytesForCurrentThread() - allocatedBefore}");
     }
+
+    [Fact]
+    public void WorkflowAuditIncludesOrderedStepSummariesAndOperationId()
+    {
+        var save = MakeSave();
+        var plan = FullStateTestPlan(save) with
+        {
+            WorkflowSteps = [new("test.first", 1, 0, 12), new("test.second", 1, 0, 34)]
+        };
+        var preview = BatchAuditCore.Create("workflow", plan);
+        Assert.Equal(BatchWorkflowCore.OperationId, preview.OperationId);
+        Assert.Equal(2, preview.WorkflowSteps?.Count);
+        Assert.Equal("test.first", preview.WorkflowSteps![0].OperationId);
+        Assert.Equal(34L, preview.WorkflowSteps[1].ElapsedMilliseconds);
+        Assert.Contains("workflow_steps_json", BatchAuditCore.ToCsv(preview));
+        Assert.Contains("test.second", BatchAuditCore.ToCsv(preview));
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        var actual = BatchAuditCore.Create("workflow", plan, save);
+        Assert.Equal("CommittedReadback", actual.Stage);
+        Assert.True(Assert.Single(actual.Rows, z => z.Status == "Applied").CandidateMatchesActual);
+        Assert.Contains("test.first", BatchAuditCore.ToJson(actual));
+    }
 }
