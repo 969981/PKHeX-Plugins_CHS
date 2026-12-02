@@ -201,6 +201,7 @@ public partial class CustomTools : AutoModPlugin
         cleanupMenu.DropDownItems.Add(clearAllTrackerMenu);
 
         AddBatchPresetMenu(parentMenu);
+        AddBatchWorkflowMenu(parentMenu);
         AddBatchHistoryMenu(parentMenu);
 
         // Keep the report dialog as a direct Custom Tools action; it is not a batch mutation.
