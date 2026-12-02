@@ -18,6 +18,7 @@ internal sealed record BatchPlan(SaveFile Snapshot, List<BatchSlotChange> Change
     int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
 {
     public string? OperationId { get; init; }
+    public BatchOperationParameters? OperationParameters { get; init; }
     public EntityImportSettings? ImportSettings { get; init; }
     public BatchMutationPolicy MutationPolicy { get; init; }
     public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
