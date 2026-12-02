@@ -1062,11 +1062,13 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     {
         var save = MakeSave();
         var history = new UndoRedoCore(save);
-        var plan = HistoryPlan(save) with { OperationId = BatchOperationRegistry.MinimumLevel };
+        var parameters = new BatchOperationParameters();
+        var plan = HistoryPlan(save) with { OperationId = BatchOperationRegistry.MinimumLevel, OperationParameters = parameters };
         Assert.True(history.Execute(save, plan, "localized label").Recorded);
         Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextUndo?.OperationId);
         Assert.Equal(HistoryStatus.Applied, history.Undo(save).Status);
         Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextRedo?.OperationId);
+        Assert.Equal(parameters, history.NextRedo?.OperationParameters);
         Assert.Equal(HistoryStatus.Applied, history.Redo(save).Status);
         Assert.Equal(BatchOperationRegistry.MinimumLevel, history.NextUndo?.OperationId);
     }
@@ -1141,6 +1143,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var plan = definition.Prepare(snapshot, parameters, CancellationToken.None, include: (_, _) => false);
         Assert.Empty(plan.Changes);
         Assert.Equal(BatchOperationRegistry.Shiny, plan.OperationId);
+        Assert.Equal(parameters, plan.OperationParameters);
         Assert.Null(plan.ImportSettings);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
         Assert.Throws<OperationCanceledException>(() => definition.Prepare(snapshot, parameters, new CancellationToken(true)));
