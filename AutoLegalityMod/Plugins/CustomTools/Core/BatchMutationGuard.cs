@@ -4,7 +4,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly, HyperTrainingOnly }
+internal enum BatchMutationPolicy { Unrestricted, MetDatesOnly, TrackerOnly, MovesOnly, RelearnOnly, SmartStats, SmartStatsWithIVs, CachedBuild, CachedBuildWithMoves, TrainerTrashOnly, HyperTrainingOnly, AbilityOnly, ModernShinyOnly, Gen5HistoricalNatureOnly }
 
 internal static class BatchMutationGuard
 {
@@ -52,6 +52,50 @@ internal static class BatchMutationGuard
                 if (original.Format < 6)
                     return false;
                 expected.SetRelearnMoves(candidate.RelearnMoves);
+                break;
+            case BatchMutationPolicy.AbilityOnly:
+                if (original is not (PK5 or PK6 or PK7 or PK8 or PB8 or PK9) ||
+                    candidate.AbilityNumber is not (1 or 2 or 4))
+                    return false;
+                int abilityIndex = candidate.AbilityNumber == 4 ? 2 : candidate.AbilityNumber - 1;
+                if (abilityIndex >= original.PersonalInfo.AbilityCount ||
+                    candidate.Ability != original.PersonalInfo.GetAbilityAtIndex(abilityIndex))
+                    return false;
+                if (original is PK5)
+                {
+                    if (original.Generation != 5 || abilityIndex > 1 ||
+                        candidate.IsShiny != original.IsShiny || candidate.Gender != original.Gender)
+                        return false;
+                    expected.PID = candidate.PID;
+                    expected.Gender = original.Gender;
+                    expected.Nature = original.Nature;
+                }
+                expected.RefreshAbility(abilityIndex);
+                if (original is PK5)
+                    expected.ResetPartyStats();
+                break;
+            case BatchMutationPolicy.ModernShinyOnly:
+                if (original is not (PK5 or PK6 or PK7 or PK8 or PB8 or PK9) ||
+                    original.Generation != original.Format || original.IsShiny == candidate.IsShiny)
+                    return false;
+                expected.PID = candidate.PID;
+                if (original is PK5)
+                {
+                    expected.Gender = original.Gender;
+                    expected.Nature = original.Nature;
+                    expected.ResetPartyStats();
+                }
+                else if ((original.PID & 0xFFFF) != (candidate.PID & 0xFFFF))
+                    return false;
+                break;
+            case BatchMutationPolicy.Gen5HistoricalNatureOnly:
+                if (original is not PK5 || original.Generation != 5 ||
+                    candidate.IsShiny != original.IsShiny || candidate.Gender != original.Gender)
+                    return false;
+                expected.PID = candidate.PID;
+                expected.Gender = original.Gender;
+                expected.Nature = candidate.Nature;
+                expected.ResetPartyStats();
                 break;
             case BatchMutationPolicy.HyperTrainingOnly:
                 if (expected is not IHyperTrain expectedHT || candidate is not IHyperTrain candidateHT ||
