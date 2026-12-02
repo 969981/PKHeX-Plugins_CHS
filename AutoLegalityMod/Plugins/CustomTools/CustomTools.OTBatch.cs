@@ -16,6 +16,7 @@ public partial class CustomTools
         int BadChecksumCount, int NoCandidateCount, int IdenticalCount)
     {
         public string? OperationId { get; init; }
+        public BatchOperationParameters? OperationParameters { get; init; }
         public EntityImportSettings? ImportSettings { get; init; }
         public BatchMutationPolicy MutationPolicy { get; init; }
         public IReadOnlyList<BatchSlotDiagnostic> Diagnostics { get; init; } = [];
@@ -43,13 +44,13 @@ public partial class CustomTools
         => new(plan.Snapshot, plan.Changes.Select(z => new OTSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { OperationId = plan.OperationId, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     private static BatchPlan ToCorePlan(OTBatchPlan plan)
         => new(plan.Snapshot, plan.Changes.Select(z => new BatchSlotChange(z.Index, z.Original, z.Candidate)).ToList(),
             plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount, plan.IVAdjustedCount,
             plan.BadChecksumCount, plan.NoCandidateCount, plan.IdenticalCount)
-        { OperationId = plan.OperationId, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
+        { OperationId = plan.OperationId, OperationParameters = plan.OperationParameters, ImportSettings = plan.ImportSettings, Diagnostics = plan.Diagnostics, MutationPolicy = plan.MutationPolicy };
 
     internal static bool TryCommitOTBatch(SaveFile active, OTBatchPlan plan)
         => CommitCandidateBatch(active, plan, out _) == BatchCommitStatus.Applied;
@@ -113,9 +114,10 @@ public partial class CustomTools
     }
 
     private int? RunRegisteredBatch(SaveFile active, string operationId, BatchOperationParameters parameters,
-        Func<int, PKM, bool>? include = null)
+        Func<int, PKM, bool>? include = null, string? displayName = null)
     {
         var definition = BatchOperationRegistry.Get(operationId);
+        string label = displayName ?? definition.DisplayName;
         try { _ = definition.Bind(active, parameters); }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
@@ -124,16 +126,16 @@ public partial class CustomTools
         }
         if (include is null)
         {
-            var scope = SelectBatchScope(active, definition.DisplayName);
+            var scope = SelectBatchScope(active, label);
             if (scope is null)
                 return null;
             include = scope.Includes;
         }
         if (!ReferenceEquals(SaveFileEditor.SAV, active))
             return null;
-        var plan = ShowCandidateBatchProgress(active, definition.DisplayName, (snapshot, token, progress) =>
+        var plan = ShowCandidateBatchProgress(active, label, (snapshot, token, progress) =>
             FromCorePlan(definition.Prepare(snapshot, parameters, token, progress, include)));
-        if (plan is null || !ConfirmAndCommitCandidateBatch(active, plan, definition.DisplayName))
+        if (plan is null || !ConfirmAndCommitCandidateBatch(active, plan, label))
             return null;
         return plan.Changes.Count;
     }
