@@ -1509,4 +1509,27 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.True(Assert.Single(actual.Rows, z => z.Status == "Applied").CandidateMatchesActual);
         Assert.Contains("test.first", BatchAuditCore.ToJson(actual));
     }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.BD)]
+    [InlineData(GameVersion.SL)]
+    public void RecommendedWorkflowUsesOnlySupportedOperations(GameVersion version)
+    {
+        var save = MakeHistorySave(version);
+        var workflow = BatchWorkflowCore.CreateRecommendedBuild(save);
+        Assert.NotEmpty(workflow.Steps);
+        Assert.All(workflow.Steps, step =>
+        {
+            Assert.True(BatchOperationRegistry.Get(step.OperationId).Supports(save));
+            Assert.True(step.Scope.SkipEggs);
+            Assert.Equal(BatchLegalityFilter.Valid, step.Scope.Legality);
+            Assert.Null(step.Parameters.Trainer);
+        });
+        Assert.DoesNotContain(workflow.Steps, z => z.OperationId == BatchOperationRegistry.SmartStatsWithIVs);
+        Assert.DoesNotContain(workflow.Steps, z => z.OperationId == BatchOperationRegistry.NativeTracker);
+        var roundtrip = BatchWorkflowCodec.Deserialize(BatchWorkflowCodec.Serialize(workflow));
+        Assert.Equal(workflow.Steps.ToArray(), roundtrip.Steps.ToArray());
+    }
 }
