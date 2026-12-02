@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using PKHeX.Core;
 
@@ -10,7 +11,7 @@ internal enum AttributeParameterKind { None, Shiny, HistoricalNature, Ability, H
 internal sealed record BatchOperationParameters(DateOnly? StartDate = null, DateOnly? EndDate = null,
     bool? Shiny = null, Nature? Nature = null, int? AbilityIndex = null,
     bool? PreserveLowAttackSpeed = null, AttributeSearchMode? SearchMode = null,
-    string? SmogonFormat = null);
+    string? SmogonFormat = null, TrainerIdentity? Trainer = null, bool? AllowClosestIV = null);
 
 internal sealed record BatchOperationDefinition(
     string Id, string DisplayName, int MinimumFormat, bool RequiresDateRange,
@@ -20,6 +21,8 @@ internal sealed record BatchOperationDefinition(
     internal Func<PKM, bool>? FormatCapability { get; init; }
     internal AttributeParameterKind AttributeParameters { get; init; }
     internal bool AcceptsSmogonFormat { get; init; }
+    internal bool AcceptsTrainer { get; init; }
+    internal bool RequiresExplicitPreset => AcceptsTrainer;
     internal Func<BatchOperationParameters, Func<PKM, SaveFile, PKM?>>? BindFactory { get; init; }
     internal bool HasStrictFieldProtection => MutationPolicy != BatchMutationPolicy.Unrestricted;
 
@@ -51,6 +54,15 @@ internal sealed record BatchOperationDefinition(
             throw new ArgumentException("This operation does not accept date parameters.", nameof(parameters));
         if (parameters.SmogonFormat is not null && (!AcceptsSmogonFormat || !StatEditCore.IsSmogonFormatSupported(parameters.SmogonFormat)))
             throw new ArgumentException("Invalid or unrelated Smogon format.", nameof(parameters));
+        if (AcceptsTrainer)
+        {
+            if (parameters.Trainer is not { } trainer || string.IsNullOrWhiteSpace(trainer.OT) ||
+                trainer.OT.Length > 24 || trainer.OT.Any(char.IsControl) || trainer.Gender > 1 ||
+                trainer.Language is not (1 or 2 or 3 or 4 or 5 or 7 or 8 or 9 or 10))
+                throw new ArgumentException("Invalid or missing explicit trainer identity.", nameof(parameters));
+        }
+        else if (parameters.Trainer is not null || parameters.AllowClosestIV is not null)
+            throw new ArgumentException("Unrelated trainer parameters.", nameof(parameters));
         var kind = AttributeParameters;
         bool valid =
             (kind == AttributeParameterKind.Shiny ? parameters.Shiny.HasValue : parameters.Shiny is null) &&
@@ -68,7 +80,8 @@ internal sealed record BatchOperationDefinition(
     internal BatchPlan Prepare(SaveFile snapshot, BatchOperationParameters parameters,
         CancellationToken token, IProgress<int>? progress = null, Func<int, PKM, bool>? include = null)
         => BoxBatchCore.PrepareCandidateBatch(snapshot, Bind(snapshot, parameters), token,
-            progress, include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy) with { OperationId = Id, OperationParameters = parameters };
+            progress, alreadyMatches: AcceptsTrainer ? source => TrainerEditCore.MatchesIdentity(source, parameters.Trainer!) : null,
+            include: include, importSettings: ImportSettings, mutationPolicy: MutationPolicy) with { OperationId = Id, OperationParameters = parameters };
 }
 
 // Stable IDs are independent of localization and UI menu layout.
@@ -81,6 +94,7 @@ internal static class BatchOperationRegistry
     internal const string MinimumLevel = "level.minimum-legal";
     internal const string TrainerTrash = "trainer.trash-clean";
     internal const string NativeTracker = "tracker.clear-native";
+    internal const string TrainerReplace = "trainer.replace-identity";
     internal const string Shiny = "attribute.shiny";
     internal const string HistoricalNature = "attribute.nature-historical";
     internal const string Ability = "attribute.ability";
@@ -100,6 +114,9 @@ internal static class BatchOperationRegistry
                 (source, _, _) => EntityEditCore.GetRelearnMoveCandidate(source)),
             new(MinimumLevel, "最低合法等级", 1, false, BatchMutationPolicy.Unrestricted,
                 (source, _, _) => EntityEditCore.GetMinimumLevelCandidate(source)) { ImportSettings = null },
+            new(TrainerReplace, "自ID替换", 3, false, BatchMutationPolicy.Unrestricted,
+                (source, context, p) => TrainerEditCore.TryReplaceOT(source, p.Trainer!, context, p.AllowClosestIV == true))
+                { ImportSettings = null, AcceptsTrainer = true },
             new(TrainerTrash, "垃圾字节清理", 1, false, BatchMutationPolicy.TrainerTrashOnly,
                 (source, _, _) => TrainerEditCore.GetTrainerTrashCandidate(source)),
             new(NativeTracker, "清除原生追踪码", 8, false, BatchMutationPolicy.TrackerOnly,
