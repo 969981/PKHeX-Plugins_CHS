@@ -7,7 +7,7 @@ using PKHeX.Core;
 namespace AutoModPlugins;
 
 internal sealed record BatchWorkflow(string Name, IReadOnlyList<BatchPreset> Steps, int SchemaVersion = 1);
-internal sealed record BatchWorkflowStepResult(string OperationId, int ChangedSlots, int SkippedSlots);
+internal sealed record BatchWorkflowStepResult(string OperationId, int ChangedSlots, int SkippedSlots, long ElapsedMilliseconds = 0);
 
 // Compose registered operations on a detached save. The returned plan is the
 // net slot diff, not a list of writes to execute again on the active editor.
@@ -59,6 +59,7 @@ internal static class BatchWorkflowCore
         foreach (var step in workflow.Steps)
         {
             token.ThrowIfCancellationRequested();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var baseline = PKHeXCompatibilityCore.CreateBatchSnapshot(working);
             var plan = BatchPresetCore.Prepare(step, baseline, token);
             if (plan.Diagnostics.Any(z => z.Reason is BatchSkipReason.WrongFormat or
@@ -79,7 +80,7 @@ internal static class BatchWorkflowCore
                 if (diagnostic.Reason is not (BatchSkipReason.OutsideScope or BatchSkipReason.BadChecksum))
                     eligible.Add(diagnostic.Index);
             }
-            summaries.Add(new(step.OperationId, result.AppliedCount, plan.Diagnostics.Count));
+            summaries.Add(new(step.OperationId, result.AppliedCount, plan.Diagnostics.Count, watch.ElapsedMilliseconds));
             progress?.Report(capacity * summaries.Count / workflow.Steps.Count);
         }
 
