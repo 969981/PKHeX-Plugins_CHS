@@ -1446,6 +1446,9 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var plan = BatchWorkflowCore.Prepare(workflow, baseline, CancellationToken.None);
         long prepareMs = watch.ElapsedMilliseconds;
         Assert.Equal(count, plan.Changes.Count);
+        Assert.Equal(EntityImportSettings.None, plan.ImportSettings);
+        Assert.Equal(baseline.GetCaught(stored.Species), plan.ExpectedFinalSnapshot!.GetCaught(stored.Species));
+        Assert.Equal(baseline.GetSeen(stored.Species), plan.ExpectedFinalSnapshot!.GetSeen(stored.Species));
         Assert.Equal(2, plan.WorkflowSteps.Count);
         Assert.All(plan.WorkflowSteps, step => Assert.Equal(count, step.ChangedSlots));
         Assert.True(SnapshotStateCore.Matches(save, baseline));
@@ -1531,5 +1534,36 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.DoesNotContain(workflow.Steps, z => z.OperationId == BatchOperationRegistry.NativeTracker);
         var roundtrip = BatchWorkflowCodec.Deserialize(BatchWorkflowCodec.Serialize(workflow));
         Assert.Equal(workflow.Steps.ToArray(), roundtrip.Steps.ToArray());
+    }
+
+    [Fact]
+    public void HyperTrainingPolicyRejectsUnrelatedBytesAndFlagRemoval()
+    {
+        var source = MakeSave().GetBoxSlotAtIndex(0);
+        source.IV_HP = 20;
+        source.IV_ATK = 31;
+        Assert.IsAssignableFrom<IHyperTrain>(source).HyperTrainFlags = 0;
+        source.ResetPartyStats();
+        source.RefreshChecksum();
+        var candidate = source.Clone();
+        Assert.IsAssignableFrom<IHyperTrain>(candidate).HyperTrainInvert(0);
+        candidate.ResetPartyStats();
+        candidate.RefreshChecksum();
+        var policy = BatchMutationPolicy.HyperTrainingOnly;
+        Assert.True(BatchMutationGuard.Allows(source, candidate, policy));
+        Assert.False(BatchMutationGuard.Allows(candidate, source, policy));
+        var unrelated = candidate.Clone();
+        unrelated.IV_DEF = (unrelated.IV_DEF + 1) % 32;
+        unrelated.ResetPartyStats();
+        unrelated.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, unrelated, policy));
+        var perfect = candidate.Clone();
+        Assert.IsAssignableFrom<IHyperTrain>(perfect).HyperTrainInvert(1);
+        perfect.ResetPartyStats();
+        perfect.RefreshChecksum();
+        Assert.False(BatchMutationGuard.Allows(source, perfect, policy));
+        var definition = BatchOperationRegistry.Get(BatchOperationRegistry.HyperTraining);
+        Assert.Equal(policy, definition.MutationPolicy);
+        Assert.Equal(EntityImportSettings.None, definition.ImportSettings);
     }
 }
