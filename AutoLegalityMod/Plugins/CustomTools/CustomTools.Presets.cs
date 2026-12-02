@@ -24,7 +24,7 @@ public partial class CustomTools
             return;
         }
 
-        var templates = BatchPresetCore.BuiltIn.Concat(BatchOperationRegistry.All.Select(z =>
+        var templates = BatchPresetCore.BuiltIn.Concat(BatchOperationRegistry.All.Where(z => !z.RequiresExplicitPreset).Select(z =>
             BatchPresetCore.CreateDefault(z, DateOnly.FromDateTime(DateTime.Today)))).ToArray();
         BatchPreset? selected = null;
         using var form = new Form
