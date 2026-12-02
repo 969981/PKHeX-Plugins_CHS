@@ -21,8 +21,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? changed = RunStagedCandidateBatch(sav, "推荐技能", (source, _) => GetRecommendedMoveCandidate(source),
-            importSettings: EntityImportSettings.None, mutationPolicy: BatchMutationPolicy.MovesOnly);
+        int? changed = RunRegisteredBatch(sav, BatchOperationRegistry.RecommendedMoves, new());
         if (changed is null)
             return;
         if (changed > 0)
