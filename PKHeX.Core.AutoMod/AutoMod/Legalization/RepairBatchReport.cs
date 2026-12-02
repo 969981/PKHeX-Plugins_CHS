@@ -30,7 +30,7 @@ public sealed record RepairBatchEntry(int Box, int Slot, ushort Species, RepairB
 public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int WriteCount, RepairBatchEntry[] Entries)
 {
     internal SaveFile? SourceSave { get; init; }
-    public int SchemaVersion => 6;
+    public int SchemaVersion => 7;
     public string? Interruption { get; init; }
     public int? UncertainWriteBox { get; init; }
     public int? UncertainWriteSlot { get; init; }
@@ -44,6 +44,11 @@ public sealed record RepairBatchReport(RepairRegenerationPolicy Policy, int Writ
     public int VerifiedSelectionWrites => SelectionResult?.Written ?? 0;
     public int TotalVerifiedWrites => Math.Max(WriteCount, 0) + VerifiedSelectionWrites;
     public int PendingSelection => Entries.Count(z => z.CanSelect);
+    // Failed is the legacy count of all unsuccessful automatic repairs.
+    // Split it without changing the meaning of existing consumers' fields.
+    public int AwaitingSelection => PendingSelection;
+    public int UnresolvedWithoutSelection => Failed - AwaitingSelection;
+    public int CandidateSearchIncomplete => Entries.Count(z => z.Path == RepairPath.CandidateSearchIncomplete);
     public bool ValidScope => WriteCount >= 0;
     public int Repaired => Entries.Count(z => z.Outcome == RepairBatchOutcome.Repaired);
     public int Empty => Entries.Count(z => z.Outcome == RepairBatchOutcome.Empty);

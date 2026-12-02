@@ -108,7 +108,7 @@ public sealed class LegalizationRepairPathTests
         Assert.Equal("Verified", result.Entries[0].Status);
         Assert.Equal(0, result.Entries[0].Slot);
         var finalReport = report with { SelectionResult = result };
-        Assert.Equal(6, finalReport.SchemaVersion);
+        Assert.Equal(7, finalReport.SchemaVersion);
         Assert.Equal(1, finalReport.TotalVerifiedWrites);
         Assert.Contains("\"Verified\"", finalReport.ToJson());
         Assert.DoesNotContain("PendingSource", finalReport.ToJson());
@@ -757,6 +757,117 @@ public sealed class LegalizationRepairPathTests
         }
         Assert.Equal(total, events);
         System.Console.WriteLine($"REPAIR_BATCH_DENSE slots={total} repaired={total / 4} elapsed_ms={elapsed}");
+    }
+
+    [Theory]
+    [InlineData(480)]
+    [InlineData(960)]
+    public void AsyncBatchMixed960PreservesIdentityAndSeparatesChoices(int stopAfter)
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var sav = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(sav);
+        var original = FixedRepairCorpus.Load(sav, FixedRepairCorpus.Get(GameVersion.SL));
+        original.RefreshChecksum();
+        Assert.True(new LegalityAnalysis(original).Valid);
+        var faults = new (string Name, System.Action<PKM> Mutate, RepairPath Path, string? Target)[]
+        {
+            ("control", _ => { }, RepairPath.AlreadyLegal, null),
+            ("pp", p => p.Move1_PP = 255, RepairPath.IndependentStats, "PP"),
+            ("ev", p => { p.EV_HP = 255; p.EV_ATK = 255; p.EV_DEF = 255; p.EV_SPE = 255; p.EV_SPA = 255; p.EV_SPD = 255; }, RepairPath.IndependentStats, "EVs"),
+            ("ability", p => p.Ability = 0, RepairPath.MatchedGiftAbility, "Ability"),
+            ("ball", p => p.Ball = 0, RepairPath.FixedBall, "Ball"),
+            ("met-location", p => p.MetLocation = ushort.MaxValue, RepairPath.GiftMetLocation, "MetLocation"),
+            ("met-level", p => p.MetLevel = 0, RepairPath.GiftMetLevel, "MetLevel"),
+            ("version", p => p.Version = GameVersion.Any, RepairPath.CandidateSelectionRequired, "Version"),
+        };
+        int total = sav.BoxCount * sav.BoxSlotCount;
+        Assert.Equal(960, total);
+        var originals = new PKM[total];
+        for (int i = 0; i < total; i++)
+        {
+            var source = RepairEntityClone.CopyDecoded(original);
+            faults[i % faults.Length].Mutate(source);
+            source.RefreshChecksum();
+            sav.SetBoxSlotAtIndex(source, i / sav.BoxSlotCount, i % sav.BoxSlotCount, EntityImportSettings.None);
+            originals[i] = RepairEntityClone.CopyDecoded(sav.GetBoxSlotAtIndex(i / sav.BoxSlotCount, i % sav.BoxSlotCount));
+        }
+        for (int i = 0; i < faults.Length; i++)
+            Assert.Equal(i == 0, new LegalityAnalysis(originals[i]).Valid);
+
+        using var cts = new System.Threading.CancellationTokenSource();
+        int events = 0;
+        RepairBatchReport? result = null;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        new RepairTestContext().Run(async () =>
+        {
+            result = await sav.LegalizeBoxesWithReportAsync(null, RepairRegenerationPolicy.PreferIdentity,
+                cts.Token, () => true, p =>
+                {
+                    Assert.Equal(++events, p.ProcessedSlots);
+                    if (stopAfter < total && events == stopAfter) cts.Cancel();
+                });
+        });
+        long elapsed = timer.ElapsedMilliseconds;
+        var report = result!;
+        int groups = stopAfter / faults.Length;
+        Assert.Equal(stopAfter < total, report.Cancelled);
+        Assert.Null(report.Interruption);
+        Assert.Equal(stopAfter, report.ProcessedSlots);
+        Assert.Equal(total - stopAfter, report.UnprocessedSlots);
+        Assert.Equal(stopAfter, events);
+        Assert.Equal(groups, report.AlreadyLegal);
+        Assert.Equal(groups * 6, report.LocalRepaired);
+        Assert.Equal(groups * 6, report.WriteCount);
+        Assert.Equal(groups, report.AwaitingSelection);
+        Assert.Equal(groups, report.Failed);
+        Assert.Equal(0, report.UnresolvedWithoutSelection);
+        Assert.Equal(0, report.Regenerated);
+        Assert.Equal(0, report.DeadlineExceeded);
+        Assert.Equal(0, report.PIDChanged);
+        Assert.Equal(0, report.ECChanged);
+
+        for (int i = 0; i < total; i++)
+        {
+            var fault = faults[i % faults.Length];
+            var actual = sav.GetBoxSlotAtIndex(i / sav.BoxSlotCount, i % sav.BoxSlotCount);
+            Assert.Equal(originals[i].PID, actual.PID);
+            Assert.Equal(originals[i].EncryptionConstant, actual.EncryptionConstant);
+            Assert.Equal(originals[i].ID32, actual.ID32);
+            Assert.Equal(originals[i].OriginalTrainerName, actual.OriginalTrainerName);
+            if (i >= stopAfter)
+            {
+                Assert.True(RepairBatchSelectionSession.SameBytes(originals[i], actual), $"Unprocessed {i} changed");
+                continue;
+            }
+            var entry = report.Entries[i];
+            Assert.Equal(fault.Path, entry.Path);
+            if (fault.Path == RepairPath.CandidateSelectionRequired)
+            {
+                Assert.True(entry.CanSelect);
+                Assert.True(RepairBatchSelectionSession.SameBytes(originals[i], actual));
+                Assert.Contains(entry.Diagnostics, d => d.Field == RepairDiagnosticField.OriginVersion &&
+                    d.Complete && System.Array.Exists(d.Candidates, c => c.Value == (int)original.Version));
+                Assert.False(new LegalityAnalysis(actual).Valid);
+            }
+            else
+            {
+                Assert.True(new LegalityAnalysis(actual).Valid);
+                if (fault.Path == RepairPath.AlreadyLegal)
+                    Assert.True(RepairBatchSelectionSession.SameBytes(originals[i], actual));
+                else
+                {
+                    Assert.NotNull(entry.Changes);
+                    Assert.Contains(entry.Changes!.Fields, c => c.Field == fault.Target);
+                    Assert.DoesNotContain(entry.Changes.Fields, c => c.Identity && c.Field != fault.Target);
+                    // Audit actual save readback, not just the pre-write candidate.
+                    var delta = RepairChangeReport.Compare(original, actual);
+                    Assert.DoesNotContain(delta.Fields, c => c.Identity);
+                }
+            }
+        }
+        System.Console.WriteLine($"REPAIR_BATCH_MIXED slots={total} processed={stopAfter} local={report.LocalRepaired} pending={report.AwaitingSelection} unresolved={report.UnresolvedWithoutSelection} pid={report.PIDChanged} ec={report.ECChanged} elapsed_ms={elapsed}");
     }
 
     [Fact]
