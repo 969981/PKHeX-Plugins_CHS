@@ -82,7 +82,8 @@ internal static class PKHeXCompatibilityCore
     // Restore both representations without serializing or mutating the source.
     internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
         => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG ||
-            save is SAV4 && save.State.Exportable || save is SAV5BW or SAV5B2W2;
+            save is SAV4 && save.State.Exportable || save is SAV5BW or SAV5B2W2 ||
+            save is SAV6XY or SAV6AO or SAV7SM or SAV7USUM;
 
     internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
     {
@@ -116,6 +117,8 @@ internal static class PKHeXCompatibilityCore
         }
         if (active is SAV5 gen5 && snapshot is SAV5 original5)
             return Gen5SnapshotCore.Restore(gen5, original5);
+        if (ThreeDSSnapshotCore.Supports(active))
+            return ThreeDSSnapshotCore.Restore(active, snapshot);
         if (!SupportsBlockSnapshotRollback(active))
             return false;
         active.CopyChangesFrom(snapshot);
@@ -189,6 +192,10 @@ internal static class PKHeXCompatibilityCore
         else if (active is SAV5 gen5)
         {
             snapshot = Gen5SnapshotCore.Create(gen5);
+        }
+        else if (ThreeDSSnapshotCore.Supports(active))
+        {
+            snapshot = ThreeDSSnapshotCore.Create(active);
         }
         else
         {

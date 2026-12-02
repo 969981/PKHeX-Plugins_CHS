@@ -540,4 +540,76 @@ public class CustomToolsBatchCoreTests
         Assert.True(save.EntreeForest.Unlock9thArea);
         Assert.True(save.Mystery.GetMysteryGiftReceivedFlag(7));
     }
+
+    [Theory]
+    [InlineData(GameVersion.X, false)]
+    [InlineData(GameVersion.X, true)]
+    [InlineData(GameVersion.OR, false)]
+    [InlineData(GameVersion.OR, true)]
+    [InlineData(GameVersion.SN, false)]
+    [InlineData(GameVersion.SN, true)]
+    [InlineData(GameVersion.US, false)]
+    [InlineData(GameVersion.US, true)]
+    public void ThreeDSSnapshotRollbackPreservesRawAndLiveTeams(GameVersion version, bool loaded)
+    {
+        SaveFile blank = version switch
+        {
+            GameVersion.X => new SAV6XY(),
+            GameVersion.OR => new SAV6AO(),
+            GameVersion.SN => new SAV7SM(),
+            _ => new SAV7USUM()
+        };
+        SaveFile save = loaded ? blank.Clone() : blank;
+        save.Version = version;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        if (save is SAV7 gen7)
+        {
+            gen7.BoxLayout.ClearBattleTeams();
+            gen7.BoxLayout.TeamSlots[0] = 2;
+            gen7.BoxLayout.SetIsTeamLocked(0, true);
+            gen7.Data[gen7.AllBlocks[36].Offset + 0x100] = 0xA5;
+        }
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 2, EntityImportSettings.None);
+        save.State.Edited = false;
+        var before = save.Data.ToArray();
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(loaded, snapshot.State.Exportable);
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.True(snapshot.Data.SequenceEqual(before));
+        Assert.True(ThreeDSSnapshotCore.TeamSlotsMatch(save, snapshot));
+        Assert.False(save.State.Edited);
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index != 1,
+            importSettings: EntityImportSettings.None);
+        if (save is SAV7)
+        {
+            Assert.Single(plan.Changes);
+            Assert.Contains(plan.Diagnostics, z => z.Index == 2 && z.Reason == BatchSkipReason.Protected);
+        }
+        else
+            Assert.Equal(2, plan.Changes.Count);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            if (active is SAV7 s7)
+            {
+                s7.BoxLayout.TeamSlots[0] = 0;
+                s7.BoxLayout.SetIsTeamLocked(0, false);
+            }
+            active.Data[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected 3DS failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(save.Data.SequenceEqual(before));
+        Assert.True(ThreeDSSnapshotCore.TeamSlotsMatch(save, snapshot));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+    }
 }
