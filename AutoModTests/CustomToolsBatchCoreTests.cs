@@ -465,4 +465,79 @@ public class CustomToolsBatchCoreTests
         Assert.False(save.State.Edited);
         Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
     }
+
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, false, true, true)]
+    public void Gen5SnapshotRollbackPreservesEncryptionState(bool sequel, bool loaded, bool entreeOpen, bool mysteryOpen)
+    {
+        SAV5 save = sequel
+            ? (loaded ? new SAV5B2W2(new byte[0x80000]) : new SAV5B2W2())
+            : (loaded ? new SAV5BW(new byte[0x80000]) : new SAV5BW());
+        save.Version = sequel ? GameVersion.B2 : GameVersion.B;
+        save.OT = "ALMUT";
+        save.Language = 2;
+        save.EntreeForest.StartAccess();
+        save.EntreeForest.Unlock9thArea = true;
+        save.Mystery.SetMysteryGiftReceivedFlag(7, true);
+        if (!entreeOpen)
+            save.EntreeForest.EndAccess();
+        if (!mysteryOpen)
+            save.Mystery.EndAccess();
+        var pk = EntityBlank.GetBlank(save);
+        pk.Species = (ushort)Species.Pikachu;
+        pk.RefreshChecksum();
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        save.SetBoxSlotAtIndex(pk.Clone(), 1, EntityImportSettings.None);
+        save.State.Edited = false;
+        var raw = save.Data.ToArray();
+        var state = new Gen5SnapshotCore.AccessState(entreeOpen, mysteryOpen);
+        Assert.Equal(state, Gen5SnapshotCore.ReadState(save));
+        var snapshot = (SAV5)PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        Assert.Equal(loaded, snapshot.State.Exportable);
+        Assert.Equal(state, Gen5SnapshotCore.ReadState(snapshot));
+        Assert.True(snapshot.Data.SequenceEqual(raw));
+        Assert.True(save.Data.SequenceEqual(raw));
+        Assert.False(save.State.Edited);
+        // Prove cloned decrypted values are interpreted correctly.
+        var probe = Gen5SnapshotCore.Create(snapshot);
+        probe.EntreeForest.StartAccess();
+        Assert.True(probe.EntreeForest.Unlock9thArea);
+        Assert.True(probe.Mystery.GetMysteryGiftReceivedFlag(7));
+
+        var plan = BoxBatchCore.PrepareCandidateBatch(snapshot, (source, _) => Change(source),
+            CancellationToken.None, include: (index, _) => index == 0,
+            importSettings: EntityImportSettings.None);
+        Assert.Single(plan.Changes);
+        var result = BoxBatchCore.CommitCandidateBatch(save, plan, out _, (active, candidate, index) =>
+        {
+            var gen5 = (SAV5)active;
+            active.SetBoxSlotAtIndex(candidate, index, EntityImportSettings.None);
+            active.SetBoxSlotAtIndex(candidate.Clone(), 1, EntityImportSettings.None);
+            gen5.EntreeForest.StartAccess();
+            gen5.EntreeForest.Unlock9thArea = false;
+            if (entreeOpen)
+                gen5.EntreeForest.EndAccess();
+            gen5.Mystery.SetMysteryGiftReceivedFlag(7, false);
+            if (mysteryOpen)
+                gen5.Mystery.EndAccess();
+            active.Data[^1] ^= 0x40;
+            throw new InvalidOperationException("Injected Gen5 encryption-state failure");
+        });
+        Assert.Equal(BatchWriteStatus.SaveRollbackVerified, result);
+        Assert.True(save.Data.SequenceEqual(raw));
+        Assert.Equal(state, Gen5SnapshotCore.ReadState(save));
+        Assert.False(save.State.Edited);
+        Assert.Equal(BatchWriteStatus.Applied, BoxBatchCore.Execute(save, plan).Status);
+        Assert.Equal(state, Gen5SnapshotCore.ReadState(save));
+        save.EntreeForest.StartAccess();
+        Assert.True(save.EntreeForest.Unlock9thArea);
+        Assert.True(save.Mystery.GetMysteryGiftReceivedFlag(7));
+    }
 }

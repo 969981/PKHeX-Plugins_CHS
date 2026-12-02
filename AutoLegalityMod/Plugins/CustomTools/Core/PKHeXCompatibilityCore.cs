@@ -82,7 +82,7 @@ internal static class PKHeXCompatibilityCore
     // Restore both representations without serializing or mutating the source.
     internal static bool SupportsVerifiedSnapshotRollback(SaveFile save)
         => SupportsBlockSnapshotRollback(save) || save is SAV3RS or SAV3E or SAV3FRLG ||
-            save is SAV4 && save.State.Exportable;
+            save is SAV4 && save.State.Exportable || save is SAV5BW or SAV5B2W2;
 
     internal static bool RestoreAndVerifySnapshot(SaveFile active, SaveFile snapshot)
     {
@@ -114,6 +114,8 @@ internal static class PKHeXCompatibilityCore
             return ds.Data.SequenceEqual(originalDS.Data) &&
                 ds.General.SequenceEqual(originalDS.General) && AllBoxSlotsMatch(ds, originalDS);
         }
+        if (active is SAV5 gen5 && snapshot is SAV5 original5)
+            return Gen5SnapshotCore.Restore(gen5, original5);
         if (!SupportsBlockSnapshotRollback(active))
             return false;
         active.CopyChangesFrom(snapshot);
@@ -183,6 +185,10 @@ internal static class PKHeXCompatibilityCore
                  !ds.General.SequenceEqual(((SAV4)snapshot).General) ||
                  !AllBoxSlotsMatch(ds, snapshot)))
                 throw new InvalidOperationException("Gen4 snapshot does not preserve active partition data.");
+        }
+        else if (active is SAV5 gen5)
+        {
+            snapshot = Gen5SnapshotCore.Create(gen5);
         }
         else
         {
