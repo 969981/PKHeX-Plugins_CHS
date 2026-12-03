@@ -1707,7 +1707,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(target.Name, restored.Name);
         Assert.Equal(target.Source, restored.Source);
         Assert.Equal(new[] { normal, shiny }, restored.Entries.ToArray());
-        Assert.Throws<NotSupportedException>(() => CollectionTargetCore.Serialize(target with { SchemaVersion = 2 }));
+        Assert.Throws<NotSupportedException>(() => CollectionTargetCore.Serialize(target with { SchemaVersion = 3 }));
         Assert.Throws<ArgumentException>(() => CollectionTargetCore.Serialize(target with { Entries = [] }));
         Assert.Throws<ArgumentException>(() => CollectionTargetCore.Serialize(target with { Entries = [new(0, 0, false)] }));
         Assert.Throws<System.Text.Json.JsonException>(() => CollectionTargetCore.Deserialize(json.Insert(1, "\"schemaVersion\":1,")));
@@ -1818,15 +1818,50 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(normal.StructuralTargets.Count, normal.ProjectedTarget.Entries.Count + normal.DecorationVariantsCollapsed);
         foreach (var row in normal.StructuralTargets.Where(z => z.ShinyPolicyLocked))
         {
-            Assert.DoesNotContain(new CollectionKey(row.Species, row.Form, true), shiny.ProjectedTarget.Entries);
-            Assert.Contains(new CollectionKey(row.Species, row.Form, false), mixed.ProjectedTarget.Entries);
+            Assert.DoesNotContain(new CollectionKey(row.Species, row.Form, true, row.Species == (ushort)Species.Alcremie ? row.FormArgument : null), shiny.ProjectedTarget.Entries);
+            Assert.Contains(new CollectionKey(row.Species, row.Form, false, row.Species == (ushort)Species.Alcremie ? row.FormArgument : null), mixed.ProjectedTarget.Entries);
         }
         if (version == GameVersion.SW)
         {
             Assert.True(normal.StructuralTargets.Count(z => z.Species == (ushort)Species.Alcremie && z.Form == 0) > 1);
-            Assert.True(normal.DecorationVariantsCollapsed > 0);
+            Assert.Equal(0, normal.DecorationVariantsCollapsed);
+            Assert.Equal(normal.StructuralTargets.Count, normal.ProjectedTarget.Entries.Count);
         }
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
         Assert.Throws<OperationCanceledException>(() => CollectionCatalogCore.Build(save, CollectionCatalogMode.NonShiny, new CancellationToken(true)));
+    }
+
+    [Fact]
+    public void PreciseCollectionKeysDistinguishDecorationsAndAlphaWithoutBreakingLegacyTargets()
+    {
+        ushort species = (ushort)Species.Alcremie;
+        var ordinary = new CollectionKey(species, 0, false);
+        var strawberry = ordinary with { FormArgument = 0, Alpha = false };
+        var ribbon = strawberry with { FormArgument = (uint)AlcremieDecoration.Ribbon };
+        var alpha = strawberry with { Alpha = true };
+        var trainer = new CollectionTrainer("ALM", 1, 2, 0, 2);
+        var index = new CollectionIndex("Test", 30, [
+            new(0, 1, 1, strawberry, trainer, GameVersion.SW, false, false, CollectionLegality.Valid, "A"),
+            new(1, 1, 2, ribbon, trainer, GameVersion.SW, false, false, CollectionLegality.Valid, "B"),
+            new(2, 1, 3, alpha, trainer, GameVersion.SW, false, false, CollectionLegality.Valid, "C")
+        ]);
+        Assert.Equal(3, index.UniqueVariants);
+        Assert.Empty(CollectionCore.RepeatedVariants(index));
+        Assert.Equal(1, CollectionCore.Coverage(index, [ordinary]).PresentCount);
+        Assert.Equal(3, CollectionCore.Coverage(index, [strawberry, ribbon, alpha]).PresentCount);
+        var absent = ribbon with { Alpha = true };
+        Assert.Equal(absent, Assert.Single(CollectionCore.Coverage(index, [absent]).Missing));
+        var unknown = index with { Entries = [index.Entries[0] with { Key = ordinary }] };
+        Assert.Equal(0, CollectionCore.Coverage(unknown, [alpha]).PresentCount);
+        var target = new CollectionTarget(2, "Precise", "Test", [strawberry, ribbon, alpha]);
+        Assert.Equal(3, CollectionTargetCore.Deserialize(CollectionTargetCore.Serialize(target)).Entries.Count);
+        Assert.Throws<ArgumentException>(() => CollectionTargetCore.Normalize(target with { SchemaVersion = 1 }));
+        Assert.Equal(ordinary, Assert.Single(CollectionTargetCore.Normalize(
+            new(1, "Legacy", "Test", [ordinary])).Entries));
+        var pk = new PK8 { Species = species };
+        ((IFormArgument)pk).FormArgument = (uint)AlcremieDecoration.Ribbon;
+        Assert.Equal((uint)AlcremieDecoration.Ribbon, CollectionCore.GetKey(pk).FormArgument);
+        var pa = new PA8 { Species = (ushort)Species.Pikachu, IsAlpha = true };
+        Assert.True(CollectionCore.GetKey(pa).Alpha);
     }
 }
