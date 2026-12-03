@@ -50,13 +50,15 @@ public partial class CustomTools
         var targetImport = new Button { Text = "导入目标清单", Width = 120 };
         var missing = new Button { Text = "缺失清单", Width = 100, Enabled = false };
         var builtin = new Button { Text = "结构目标", Width = 90 };
-        buttons.Controls.AddRange([scan, legal, filter, targetImport, builtin, missing, export, close]);
+        var audit = new Button { Text = "遭遇证据", Width = 90, Enabled = false };
+        buttons.Controls.AddRange([scan, legal, filter, targetImport, builtin, missing, audit, export, close]);
         form.Controls.Add(grid);
         form.Controls.Add(buttons);
         form.Controls.Add(summary);
         form.CancelButton = close;
         CollectionReport? report = null;
         CollectionTarget? target = null;
+        CollectionCatalog? policy = null;
         void Render()
         {
             if (report is not { } current)
@@ -86,6 +88,7 @@ public partial class CustomTools
                 $"合法 {x.Valid} | 非法 {x.Invalid} | 未检查 {x.Entries.Count(z => z.Legality == CollectionLegality.NotChecked)} | 坏校验和 {x.BadChecksum} | 相同数据组 {current.ExactDuplicates.Count} | 重复收藏组 {current.RepeatedVariants.Count}\n" +
                 "重复收藏不等于克隆，不会删除或修改任何数据。报告是扫描时点快照。";
             missing.Enabled = current.Target is not null;
+            audit.Enabled = current.EvidenceAudit is not null;
             if (current.Target is { } t && current.LegalCoverage is { } lc && current.InventoryCoverage is { } ic)
                 summary.Text += $"\n目标：{t.Name} | 实际收藏 {ic.PresentCount}/{ic.ExpectedCount} | 已验证合法 {lc.PresentCount}/{lc.ExpectedCount}（未检查不计为合法）";
         }
@@ -101,7 +104,7 @@ public partial class CustomTools
                 // Read on the UI thread to avoid concurrent editor/save access.
                 report = CollectionReportCore.Create(CollectionCore.Scan(active, legal.Checked, CancellationToken.None));
                 if (target is not null)
-                    report = CollectionReportCore.WithTarget(report, target);
+                    report = CollectionReportCore.WithTarget(report, target, policy);
                 Render();
                 export.Enabled = true;
             }
@@ -112,6 +115,7 @@ public partial class CustomTools
                 summary.Text = "扫描失败：" + ex.Message;
                 export.Enabled = false;
                 missing.Enabled = false;
+                audit.Enabled = false;
             }
         }
         scan.Click += (_, _) => Refresh();
@@ -123,7 +127,7 @@ public partial class CustomTools
             using var choice = new Form { Text = "生成结构目标（非遭遇验收）", Width = 590, Height = 250,
                 StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false };
             var mode = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
-            mode.Items.AddRange(["非闪光形态", "闪光政策允许的形态", "闪光优先，锁闪采用非闪光"]);
+            mode.Items.AddRange(["非闪光形态", "闪光政策允许的形态", "闪光优先，锁闪采用非闪光", "全部闪光结构（仅证据审计）"]);
             mode.SelectedIndex = 0;
             var note = new Label { Dock = DockStyle.Fill, Text = "依据当前游戏个人数据及 Living Dex 生成规则。\n不证明每个形态有合法遭遇；奶油仙子装饰已区分；头目状态不限。\n闪光锁仅代表生成器现行政策，不是全球配信可获得性结论。" };
             var ok = new Button { Text = "生成结构目标", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK };
@@ -136,7 +140,8 @@ public partial class CustomTools
             try
             {
                 var catalog = CollectionCatalogCore.Build(active, (CollectionCatalogMode)mode.SelectedIndex, CancellationToken.None);
-                report = CollectionReportCore.WithTarget(current, catalog.ProjectedTarget);
+                report = CollectionReportCore.WithTarget(current, catalog.ProjectedTarget, catalog);
+                policy = catalog;
                 target = catalog.ProjectedTarget;
                 Render();
                 WinFormsUtil.Alert($"结构条目：{catalog.StructuralTargets.Count}；政策锁闪：{catalog.ShinyPolicyLockedCount}；合并装饰参数：{catalog.DecorationVariantsCollapsed}。\n不代表已验证可获得的完整图鉴。");
@@ -158,9 +163,15 @@ public partial class CustomTools
                 var candidate = CollectionTargetCore.Deserialize(new string(buffer, 0, count));
                 report = CollectionReportCore.WithTarget(current, candidate);
                 target = candidate;
+                policy = null;
                 Render();
             }
             catch (Exception ex) { WinFormsUtil.Alert("目标清单导入失败：" + ex.Message); }
+        };
+        audit.Click += (_, _) =>
+        {
+            if (report?.EvidenceAudit is { } evidence)
+                ShowCollectionEvidenceAudit(form, evidence);
         };
         missing.Click += (_, _) =>
         {
@@ -196,5 +207,31 @@ public partial class CustomTools
         var owner = Form.ActiveForm;
         if (owner is null) form.ShowDialog();
         else form.ShowDialog(owner);
+    }
+
+    private static void ShowCollectionEvidenceAudit(Form owner, CollectionEvidenceAudit audit)
+    {
+        using var form = new Form { Text = "收藏遭遇证据（样本级）", Width = 1050, Height = 600,
+            StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false };
+        var summary = new Label { Dock = DockStyle.Top, Height = 76,
+            Text = $"有合法样本 {audit.Verified}/{audit.Rows.Count} | 未验证 {audit.Unverified} | 政策锁闪 {audit.PolicyLocked} | 锁闪但有样本 {audit.PolicyLockedWithSample}（政策：{audit.PolicyGame ?? "未指定"}）\n" +
+                "未验证不等于不可获得；证据仅适用于记录的样本及存储游戏，不代表官方来源或 HOME 传输保证。" };
+        var grid = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
+            AllowUserToDeleteRows = false, RowHeadersVisible = false,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
+        foreach (var header in new[] { "物种", "形态", "装饰", "闪光", "头目", "样本数量", "政策锁闪", "样本游戏", "来源 ID", "盒/槽", "原始遭遇", "固定训练家", "遭遇头目", "头目标记" })
+            grid.Columns.Add("c" + grid.Columns.Count, header);
+        foreach (var row in audit.Rows)
+        {
+            var witness = row.Witness;
+            var key = row.Target;
+            grid.Rows.Add(key.Species, key.Form, key.FormArgument?.ToString() ?? "不限", key.Shiny, key.Alpha?.ToString() ?? "不限",
+                row.VerifiedSamples, row.ShinyPolicyLocked?.ToString() ?? "—", witness?.Game,
+                witness?.Location.SourceId, witness is null ? "—" : $"{witness.Location.Box}/{witness.Location.Slot}",
+                witness?.Encounter.EncounterType, witness?.Encounter.FixedTrainer, witness?.Encounter.EncounterAlpha, witness?.Encounter.AlphaMark);
+        }
+        form.Controls.Add(grid);
+        form.Controls.Add(summary);
+        form.ShowDialog(owner);
     }
 }
