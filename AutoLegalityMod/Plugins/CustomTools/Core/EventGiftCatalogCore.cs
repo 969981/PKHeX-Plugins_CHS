@@ -33,10 +33,11 @@ internal static class EventGiftCatalogCore
         if (gift.IsEgg)
             return (null, null); // hatching/trading can change trainer identity
         int[] languages = [1, 2, 3, 4, 5, 7, 8, 9, 10];
-        bool? Names(Func<int, bool> hasOT)
+        bool? Names(Func<int, bool> hasOT, bool spanishLatin = false)
         {
-            int count = languages.Count(hasOT);
-            return count == 0 ? false : count == languages.Length ? true : null;
+            var slots = spanishLatin ? languages.Append((int)LanguageID.SpanishL).ToArray() : languages;
+            int count = slots.Count(hasOT);
+            return count == 0 ? false : count == slots.Length ? true : null;
         }
         return gift switch
         {
@@ -47,7 +48,7 @@ internal static class EventGiftCatalogCore
             WA8 z => (Names(z.GetHasOT), z.OTGender < 2),
             WB8 z => (Names(z.GetHasOT), z.OTGender < 2),
             WC9 z => (Names(z.GetHasOT), z.OTGender < 2),
-            WA9 z => (Names(z.GetHasOT), z.OTGender < 2),
+            WA9 z => (Names(z.GetHasOT, true), z.OTGender < 2),
             _ => (null, null), // legacy card rules require separate audit
         };
     }
