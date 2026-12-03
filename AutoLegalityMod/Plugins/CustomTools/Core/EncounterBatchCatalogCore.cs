@@ -24,16 +24,17 @@ internal static class EncounterBatchCatalogCore
     internal const int MaxGames = 64;
     internal const int MaxQueries = 32768;
     internal const int MaxTotalCandidates = 250000;
+    internal const int MaxExportTotalCandidates = 1000000;
 
     internal static EncounterBatchCatalog Build(IReadOnlyList<SaveFile> games,
         CollectionTarget? target, CancellationToken token, int candidateBudget = MaxTotalCandidates,
-        IProgress<int>? progress = null)
+        IProgress<int>? progress = null, bool offlineExport = false)
     {
         ArgumentNullException.ThrowIfNull(games);
         token.ThrowIfCancellationRequested();
         if (games.Count is < 1 or > MaxGames)
             throw new ArgumentException("Invalid number of game contexts.", nameof(games));
-        if (candidateBudget is < 1 or > MaxTotalCandidates)
+        if (candidateBudget < 1 || candidateBudget > (offlineExport ? MaxExportTotalCandidates : MaxTotalCandidates))
             throw new ArgumentOutOfRangeException(nameof(candidateBudget));
         var keys = target is null ? null : CollectionTargetCore.Normalize(target).Entries
             .Select(z => (z.Species, z.Form)).Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
@@ -68,7 +69,7 @@ internal static class EncounterBatchCatalogCore
             token.ThrowIfCancellationRequested();
             if (remaining == 0)
                 break;
-            var result = EncounterCatalogCore.Query(save, key, token, Math.Min(remaining, EncounterCatalogCore.MaxCandidates));
+            var result = EncounterCatalogCore.Query(save, key, token, Math.Min(remaining, offlineExport ? EncounterCatalogCore.MaxExportCandidates : EncounterCatalogCore.MaxCandidates));
             results.Add(result);
             remaining -= result.Count;
             progress?.Report(results.Count);
