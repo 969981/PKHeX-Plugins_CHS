@@ -2023,4 +2023,58 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.True(SnapshotStateCore.Matches(scarlet, beforeSL));
         output.WriteLine($"CT-038N6/N7 requested={result.RequestedQueries} unsupported={result.UnsupportedQueries} candidates={result.CandidateCount}");
     }
+
+    [Fact]
+    public void EventGiftTrainerPolicyUsesCardRulesRatherThanInterfaceOnly()
+    {
+        var gift = new WC6(new byte[WC6.Size]);
+        gift.IsEgg = false;
+        gift.OriginalTrainerName = "ALM";
+        gift.OTGender = 0;
+        Assert.Equal((true, true), EventGiftCatalogCore.GetTrainerPolicy(gift));
+        Assert.True(EventGiftCatalogCore.GetFixedTrainer(gift));
+        gift.OTGender = 3;
+        Assert.Equal((true, false), EventGiftCatalogCore.GetTrainerPolicy(gift));
+        Assert.False(EventGiftCatalogCore.GetFixedTrainer(gift));
+        gift.IsEgg = true;
+        Assert.Null(EventGiftCatalogCore.GetFixedTrainer(gift));
+    }
+
+    [Fact]
+    public void ExportCollectionDatabaseArtifacts()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_COLLECTION_CATALOG_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        System.IO.Directory.CreateDirectory(directory);
+        var gifts = EventGiftCatalogCore.Build(false, CancellationToken.None);
+        Assert.NotEmpty(gifts.Rows);
+        Assert.True(gifts.FixedTrainerCount > 0);
+        Write("event-gifts.json", gifts);
+        var summaries = new List<object>();
+        foreach (var version in new[] { GameVersion.E, GameVersion.Pt, GameVersion.B, GameVersion.SW,
+            GameVersion.BD, GameVersion.PLA, GameVersion.SL, GameVersion.ZA })
+        {
+            var save = BlankSaveFile.Get(version, "ALM");
+            var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None);
+            Assert.True(catalog.RequestedQueries > 0);
+            Assert.True(catalog.CandidateCount > 0);
+            Assert.Equal(catalog.RequestedQueries, catalog.UnsupportedQueries + catalog.UnprocessedQueries + catalog.Results.Count);
+            Write($"encounters-{version}.json", catalog);
+            summaries.Add(new { game = version.ToString(), catalog.RequestedQueries, catalog.UnsupportedQueries,
+                catalog.UnprocessedQueries, catalog.TruncatedQueries, catalog.CandidateCount, catalog.Complete });
+            output.WriteLine($"CT-038N12 {version} queries={catalog.RequestedQueries} candidates={catalog.CandidateCount} unprocessed={catalog.UnprocessedQueries} truncated={catalog.TruncatedQueries}");
+        }
+        Write("summary.json", new { schemaVersion = 1, coreAssembly = typeof(PKM).Assembly.FullName,
+            sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+            coreMode = Environment.GetEnvironmentVariable("CHS_CORE_MODE"),
+            scope = "Eight representative native game contexts; weak-match templates; bounded per game; no HOME or availability guarantee.",
+            eventGifts = gifts.Count, fixedTrainer = gifts.FixedTrainerCount, games = summaries });
+
+        void Write<T>(string name, T value)
+        {
+            using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, name));
+            System.Text.Json.JsonSerializer.Serialize(stream, value, BatchPresetCore.Options);
+        }
+    }
 }
