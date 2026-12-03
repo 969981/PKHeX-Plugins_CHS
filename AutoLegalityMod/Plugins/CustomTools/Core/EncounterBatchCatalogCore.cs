@@ -28,7 +28,7 @@ internal static class EncounterBatchCatalogCore
 
     internal static EncounterBatchCatalog Build(IReadOnlyList<SaveFile> games,
         CollectionTarget? target, CancellationToken token, int candidateBudget = MaxTotalCandidates,
-        IProgress<int>? progress = null, bool offlineExport = false)
+        IProgress<int>? progress = null, bool offlineExport = false, GameVersion? queryVersion = null)
     {
         ArgumentNullException.ThrowIfNull(games);
         token.ThrowIfCancellationRequested();
@@ -36,17 +36,22 @@ internal static class EncounterBatchCatalogCore
             throw new ArgumentException("Invalid number of game contexts.", nameof(games));
         if (candidateBudget < 1 || candidateBudget > (offlineExport ? MaxExportTotalCandidates : MaxTotalCandidates))
             throw new ArgumentOutOfRangeException(nameof(candidateBudget));
+        if (queryVersion is not null && games.Count != 1)
+            throw new ArgumentException("An explicit query version requires exactly one save context.", nameof(queryVersion));
         var keys = target is null ? null : CollectionTargetCore.Normalize(target).Entries
             .Select(z => (z.Species, z.Form)).Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
         var versions = new HashSet<GameVersion>();
-        var work = new List<(SaveFile Save, CollectionKey Key)>();
+        var orderedVersions = new List<GameVersion>();
+        var work = new List<(SaveFile Save, CollectionKey Key, GameVersion Version)>();
         int requested = 0, unsupported = 0;
         foreach (var save in games)
         {
             token.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(save);
-            if (!save.Version.IsValidSavedVersion() || !versions.Add(save.Version))
+            var version = queryVersion is null ? save.Version : EncounterCatalogCore.ResolveQueryVersion(save, queryVersion);
+            if (!version.IsValidSavedVersion() || !versions.Add(version))
                 throw new ArgumentException("Game contexts must have distinct concrete versions.", nameof(games));
+            orderedVersions.Add(version);
             var pairs = keys ?? ModLogic.GetLivingDexStructuralTargets(save, token)
                 .Select(z => (z.Species, z.Form)).Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ToArray();
             foreach (var pair in pairs)
@@ -59,23 +64,23 @@ internal static class EncounterBatchCatalogCore
                     unsupported++;
                     continue;
                 }
-                work.Add((save, new(pair.Species, pair.Form, false)));
+                work.Add((save, new(pair.Species, pair.Form, false), version));
             }
         }
         var results = new List<EncounterCatalogResult>();
         int remaining = candidateBudget;
-        foreach (var (save, key) in work)
+        foreach (var (save, key, version) in work)
         {
             token.ThrowIfCancellationRequested();
             if (remaining == 0)
                 break;
-            var result = EncounterCatalogCore.Query(save, key, token, Math.Min(remaining, offlineExport ? EncounterCatalogCore.MaxExportCandidates : EncounterCatalogCore.MaxCandidates));
+            var result = EncounterCatalogCore.Query(save, key, token, Math.Min(remaining, offlineExport ? EncounterCatalogCore.MaxExportCandidates : EncounterCatalogCore.MaxCandidates), version);
             results.Add(result);
             remaining -= result.Count;
             progress?.Report(results.Count);
         }
         token.ThrowIfCancellationRequested();
-        return new(1, Array.AsReadOnly(games.Select(z => z.Version).ToArray()),
+        return new(1, orderedVersions.AsReadOnly(),
             requested, unsupported, work.Count - results.Count, results.AsReadOnly());
     }
 }
