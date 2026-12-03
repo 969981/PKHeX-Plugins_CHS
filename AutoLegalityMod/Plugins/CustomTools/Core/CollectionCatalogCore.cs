@@ -7,7 +7,7 @@ using PKHeX.Core.AutoMod;
 
 namespace AutoModPlugins;
 
-internal enum CollectionCatalogMode { NonShiny, ShinyPolicyEligible, ShinyWithLockedNonShinyFallback }
+internal enum CollectionCatalogMode { NonShiny, ShinyPolicyEligible, ShinyWithLockedNonShinyFallback, AllShinyStructuralAudit }
 internal sealed record CollectionCatalog(string Game,
     IReadOnlyList<ModLogic.LivingDexStructuralTarget> StructuralTargets,
     CollectionTarget ProjectedTarget, int DecorationVariantsCollapsed, int ShinyPolicyLockedCount);
@@ -28,7 +28,8 @@ internal static class CollectionCatalogCore
             token.ThrowIfCancellationRequested();
             if (mode == CollectionCatalogMode.ShinyPolicyEligible && row.ShinyPolicyLocked)
                 continue;
-            bool shiny = mode != CollectionCatalogMode.NonShiny && !row.ShinyPolicyLocked;
+            bool shiny = mode == CollectionCatalogMode.AllShinyStructuralAudit ||
+                (mode != CollectionCatalogMode.NonShiny && !row.ShinyPolicyLocked);
             keys.Add(new(row.Species, row.Form, shiny,
                 row.Species == (ushort)Species.Alcremie ? row.FormArgument : null));
         }
