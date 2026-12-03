@@ -20,6 +20,9 @@ public partial class CustomTools
         var encounters = new ToolStripMenuItem("原版遭遇候选查询") { Name = "Menu_CustomToolsEncounterCatalog" };
         encounters.Click += (_, _) => ShowEncounterCatalog();
         parent.DropDownItems.Add(encounters);
+        var gifts = new ToolStripMenuItem("配信模板目录") { Name = "Menu_CustomToolsEventGiftCatalog" };
+        gifts.Click += (_, _) => ShowEventGiftCatalog();
+        parent.DropDownItems.Add(gifts);
     }
 
     private void ShowCollectionAnalysis()
