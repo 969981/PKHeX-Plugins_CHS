@@ -2081,12 +2081,21 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.True(gifts.FixedTrainerCount > 0);
         Write("event-gifts.json", gifts);
         var summaries = new List<object>();
-        foreach (var version in new[] { GameVersion.E, GameVersion.Pt, GameVersion.B, GameVersion.SW,
-            GameVersion.BD, GameVersion.PLA, GameVersion.SL, GameVersion.ZA })
+        var versions = new[] {
+            GameVersion.E, GameVersion.Pt, GameVersion.B,
+            GameVersion.X, GameVersion.Y, GameVersion.OR, GameVersion.AS,
+            GameVersion.SN, GameVersion.MN, GameVersion.US, GameVersion.UM,
+            GameVersion.GP, GameVersion.GE,
+            GameVersion.SW, GameVersion.BD, GameVersion.PLA, GameVersion.SL, GameVersion.ZA,
+        };
+        Assert.Equal(18, versions.Distinct().Count());
+        foreach (var version in versions)
         {
             var save = BlankSaveFile.Get(version, "ALM");
+            Assert.Equal(version, save.Version);
             var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None,
                 EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true);
+            Assert.Equal(new[] { version }, catalog.Games.ToArray());
             Assert.True(catalog.RequestedQueries > 0);
             Assert.True(catalog.CandidateCount > 0);
             Assert.True(catalog.Complete, $"Incomplete export {version}: unprocessed={catalog.UnprocessedQueries}, truncated={catalog.TruncatedQueries}");
@@ -2099,7 +2108,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("summary.json", new { schemaVersion = 1, coreAssembly = typeof(PKM).Assembly.FullName,
             sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             coreMode = Environment.GetEnvironmentVariable("CHS_CORE_MODE"),
-            scope = "Eight representative native game contexts; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
+            scope = "Eighteen concrete game contexts including all Gen6/Gen7 and LGPE versions; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
             eventGifts = gifts.Count, fixedTrainer = gifts.FixedTrainerCount, games = summaries });
 
         void Write<T>(string name, T value)
