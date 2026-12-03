@@ -28,7 +28,9 @@ public partial class CustomTools
         var diagnostics = new Button { Text = "导入记录", Width = 100, Enabled = false };
         var export = new Button { Text = "导出报告", Width = 100, Enabled = false };
         var close = new Button { Text = "关闭", Width = 90, DialogResult = DialogResult.Cancel };
-        tools.Controls.AddRange([open, legal, filter, targetButton, diagnostics, export, close]);
+        var evidence = new Button { Text = "遭遇证据", Width = 100, Enabled = false };
+        var observed = new Button { Text = "样本目标", Width = 100, Enabled = false };
+        tools.Controls.AddRange([open, legal, filter, targetButton, evidence, observed, diagnostics, export, close]);
         form.Controls.Add(grid);
         form.Controls.Add(tools);
         form.Controls.Add(summary);
@@ -67,6 +69,8 @@ public partial class CustomTools
             if (r.InventoryCoverage is { } ic && r.LegalCoverage is { } lc)
                 summary.Text += $"\n目标 {r.Target!.Name}：收藏 {ic.PresentCount}/{ic.ExpectedCount}，已验证合法 {lc.PresentCount}/{lc.ExpectedCount}";
             targetButton.Enabled = diagnostics.Enabled = export.Enabled = true;
+            evidence.Enabled = r.EvidenceAudit is not null;
+            observed.Enabled = library.Entries.Any(z => z.Entry.EncounterEvidence is not null);
         }
         open.Click += (_, _) =>
         {
@@ -102,6 +106,23 @@ public partial class CustomTools
                 Render();
             }
             catch (Exception ex) { WinFormsUtil.Alert("目标导入失败：" + ex.Message); }
+        };
+        evidence.Click += (_, _) =>
+        {
+            if (report?.EvidenceAudit is { } audit)
+                ShowCollectionEvidenceAudit(form, audit);
+        };
+        observed.Click += (_, _) =>
+        {
+            if (imported is null) return;
+            try
+            {
+                var candidate = CollectionEvidenceCore.CreateObservedTarget(imported.Library, "已验证样本目标");
+                report = CollectionLibraryReportCore.Create(imported, candidate);
+                target = candidate;
+                Render();
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("样本目标生成失败：" + ex.Message); }
         };
         diagnostics.Click += (_, _) =>
         {
