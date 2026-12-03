@@ -15,7 +15,7 @@ internal sealed record CollectionEntry(int Index, int Box, int Slot, CollectionK
     string DataHash);
 internal sealed record CollectionDuplicateGroup(string Key, IReadOnlyList<int> Indices, int ProtectedCount);
 internal sealed record CollectionCoverage(int ExpectedCount, int PresentCount, IReadOnlyList<CollectionKey> Missing);
-internal sealed record CollectionIndex(string Game, int Capacity, IReadOnlyList<CollectionEntry> Entries)
+internal sealed record CollectionIndex(string Game, int Capacity, IReadOnlyList<CollectionEntry> Entries, string? StorageFormat = null)
 {
     public int Occupied => Entries.Count;
     public int Eggs => Entries.Count(z => z.IsEgg);
@@ -64,7 +64,7 @@ internal static class CollectionCore
         }
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
-        return new(snapshot.Version.ToString(), capacity, entries.AsReadOnly());
+        return new(snapshot.Version.ToString(), capacity, entries.AsReadOnly(), snapshot.PKMType.Name);
     }
 
     internal static IReadOnlyList<CollectionDuplicateGroup> ExactDuplicates(CollectionIndex index) =>
