@@ -2070,6 +2070,29 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DiamondPearlSharedSaveRetainsExplicitQueryVersion()
+    {
+        var save = BlankSaveFile.Get(GameVersion.D, "ALM");
+        Assert.Equal(GameVersion.DP, save.Version);
+        var target = new CollectionTarget(2, "DP", "Version audit", [
+            new((ushort)Species.Stunky, 0, false),
+            new((ushort)Species.Glameow, 0, false),
+        ]);
+        var diamond = EncounterBatchCatalogCore.Build([save], target, CancellationToken.None, queryVersion: GameVersion.D);
+        var pearl = EncounterBatchCatalogCore.Build([save], target, CancellationToken.None, queryVersion: GameVersion.P);
+        Assert.Equal(new[] { GameVersion.D }, diamond.Games.ToArray());
+        Assert.Equal(new[] { GameVersion.P }, pearl.Games.ToArray());
+        Assert.All(diamond.Results, z => Assert.Equal(GameVersion.D, z.QueryVersion));
+        Assert.All(pearl.Results, z => Assert.Equal(GameVersion.P, z.QueryVersion));
+        Assert.Contains(diamond.Results.SelectMany(z => z.Candidates), z => z.Group == EncounterTypeGroup.Slot && z.Species == (ushort)Species.Stunky);
+        Assert.Contains(pearl.Results.SelectMany(z => z.Candidates), z => z.Group == EncounterTypeGroup.Slot && z.Species == (ushort)Species.Glameow);
+        Assert.DoesNotContain(diamond.Results.SelectMany(z => z.Candidates), z => z.Group == EncounterTypeGroup.Slot && z.Species == (ushort)Species.Glameow);
+        Assert.DoesNotContain(pearl.Results.SelectMany(z => z.Candidates), z => z.Group == EncounterTypeGroup.Slot && z.Species == (ushort)Species.Stunky);
+        Assert.Throws<ArgumentException>(() => EncounterCatalogCore.ResolveQueryVersion(save, GameVersion.E));
+        Assert.Equal(GameVersion.DP, save.Version);
+    }
+
+    [Fact]
     public void ExportCollectionDatabaseArtifacts()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_COLLECTION_CATALOG_EXPORT");
@@ -2096,9 +2119,9 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         foreach (var version in versions)
         {
             var save = BlankSaveFile.Get(version, "ALM");
-            Assert.Equal(version, save.Version);
+            Assert.Equal(version, EncounterCatalogCore.ResolveQueryVersion(save, version));
             var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None,
-                EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true);
+                EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true, queryVersion: version);
             Assert.Equal(new[] { version }, catalog.Games.ToArray());
             Assert.True(catalog.RequestedQueries > 0);
             Assert.True(catalog.CandidateCount > 0);
