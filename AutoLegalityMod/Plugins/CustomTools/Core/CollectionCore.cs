@@ -14,9 +14,11 @@ internal sealed record CollectionKey(ushort Species, byte Form, bool Shiny, uint
     internal string GroupKey => $"{Species}:{Form}:{(Shiny ? 1 : 0)}:{FormArgument?.ToString() ?? "-"}:{(Alpha is null ? "-" : Alpha.Value ? "1" : "0")}";
 }
 internal sealed record CollectionTrainer(string OT, ushort TID16, ushort SID16, byte Gender, int Language);
+internal sealed record CollectionEncounterEvidence(string EncounterType, ushort Species, byte Form,
+    GameVersion Version, bool? FixedTrainer, bool? EncounterAlpha, bool? AlphaMark);
 internal sealed record CollectionEntry(int Index, int Box, int Slot, CollectionKey Key,
     CollectionTrainer Trainer, GameVersion Origin, bool IsEgg, bool Protected, CollectionLegality Legality,
-    string DataHash);
+    string DataHash, CollectionEncounterEvidence? EncounterEvidence = null);
 internal sealed record CollectionDuplicateGroup(string Key, IReadOnlyList<int> Indices, int ProtectedCount);
 internal sealed record CollectionCoverage(int ExpectedCount, int PresentCount, IReadOnlyList<CollectionKey> Missing);
 internal sealed record CollectionIndex(string Game, int Capacity, IReadOnlyList<CollectionEntry> Entries, string? StorageFormat = null)
@@ -67,14 +69,25 @@ internal static class CollectionCore
             if (pk.Species == 0)
                 continue;
             bool checksum = pk.ChecksumValid;
+            var analysis = checksum && checkLegality ? new LegalityAnalysis(pk) : null;
             var legality = !checksum ? CollectionLegality.BadChecksum :
-                !checkLegality ? CollectionLegality.NotChecked :
-                new LegalityAnalysis(pk).Valid ? CollectionLegality.Valid : CollectionLegality.Invalid;
+                analysis is null ? CollectionLegality.NotChecked :
+                analysis.Valid ? CollectionLegality.Valid : CollectionLegality.Invalid;
+            CollectionEncounterEvidence? evidence = null;
+            if (analysis is { Valid: true } && !pk.IsEgg)
+            {
+                var encounter = analysis.EncounterOriginal;
+                evidence = new(encounter.GetType().Name, encounter.Species, encounter.Form,
+                    encounter.Version,
+                    encounter is IFixedTrainer fixedTrainer ? fixedTrainer.IsFixedTrainer : null,
+                    encounter is IAlphaReadOnly alpha ? alpha.IsAlpha : null,
+                    pk is IRibbonSetMark9 mark ? mark.RibbonMarkAlpha : null);
+            }
             entries.Add(new(i, i / snapshot.BoxSlotCount + 1, i % snapshot.BoxSlotCount + 1,
                 GetKey(pk),
                 new(pk.OriginalTrainerName, pk.TID16, pk.SID16, pk.OriginalTrainerGender, pk.Language),
                 pk.Version, pk.IsEgg, snapshot.IsBoxSlotOverwriteProtected(i), legality,
-                Convert.ToHexString(SHA256.HashData(pk.Data))));
+                Convert.ToHexString(SHA256.HashData(pk.Data)), evidence));
         }
         token.ThrowIfCancellationRequested();
         progress?.Report(capacity);
