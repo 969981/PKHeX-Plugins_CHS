@@ -1968,4 +1968,59 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             EncounterMovesetGenerator.PriorityList = previous;
         }
     }
+
+    [Fact]
+    public void EventGiftCatalogIndexesEmbeddedPayloadsWithoutChangingTemplates()
+    {
+        var first = EventGiftCatalogCore.Build(false, CancellationToken.None);
+        var second = EventGiftCatalogCore.Build(false, CancellationToken.None);
+        Assert.NotEmpty(first.Rows);
+        Assert.Equal(first.Rows.ToArray(), second.Rows.ToArray());
+        Assert.Equal(first.Count, first.Rows.Select(z => z.TemplateId).Distinct().Count());
+        Assert.All(first.Rows, row =>
+        {
+            Assert.True(row.Embedded);
+            Assert.False(row.External);
+            Assert.NotEqual(0, row.Species);
+            Assert.Equal(64, row.PayloadSha256.Length);
+            Assert.Equal(row.TemplateType + ":" + row.PayloadSha256, row.TemplateId);
+        });
+        Assert.True(first.FixedTrainerCount > 0);
+        var included = EventGiftCatalogCore.Build(true, CancellationToken.None);
+        var ids = included.Rows.Select(z => z.TemplateId).ToHashSet();
+        Assert.All(first.Rows, row => Assert.Contains(row.TemplateId, ids));
+        Assert.Throws<OperationCanceledException>(() => EventGiftCatalogCore.Build(false, new CancellationToken(true)));
+        output.WriteLine($"CT-038N4/N5/N9 embedded={first.Count} fixedTrainer={first.FixedTrainerCount} generations={string.Join(",", first.Rows.GroupBy(z => z.Generation).Select(g => $"{g.Key}:{g.Count()}"))}");
+    }
+
+    [Fact]
+    public void EncounterBatchCatalogSeparatesVersionsAndAccountsForBudgets()
+    {
+        var emerald = MakeHistorySave(GameVersion.E);
+        var scarlet = MakeHistorySave(GameVersion.SL);
+        var beforeE = PKHeXCompatibilityCore.CreateBatchSnapshot(emerald);
+        var beforeSL = PKHeXCompatibilityCore.CreateBatchSnapshot(scarlet);
+        var target = new CollectionTarget(2, "Batch", "Test", [
+            new((ushort)Species.Pikachu, 0, false),
+            new((ushort)Species.Pikachu, 0, true),
+            new((ushort)Species.Sprigatito, 0, false),
+        ]);
+        var result = EncounterBatchCatalogCore.Build([emerald, scarlet], target, CancellationToken.None);
+        Assert.Equal(4, result.RequestedQueries);
+        Assert.Equal(1, result.UnsupportedQueries);
+        Assert.Equal(0, result.UnprocessedQueries);
+        Assert.Equal(3, result.Results.Count);
+        Assert.Contains(result.Results, z => z.QueryVersion == GameVersion.E);
+        Assert.Equal(2, result.Results.Count(z => z.QueryVersion == GameVersion.SL));
+        Assert.All(result.Results, z => Assert.NotEmpty(z.Candidates));
+        var limited = EncounterBatchCatalogCore.Build([emerald, scarlet], target, CancellationToken.None, 1);
+        Assert.Equal(1, limited.CandidateCount);
+        Assert.Equal(2, limited.UnprocessedQueries);
+        Assert.False(limited.Complete);
+        Assert.Throws<ArgumentException>(() => EncounterBatchCatalogCore.Build([emerald, emerald], target, CancellationToken.None));
+        Assert.Throws<OperationCanceledException>(() => EncounterBatchCatalogCore.Build([scarlet], target, new CancellationToken(true)));
+        Assert.True(SnapshotStateCore.Matches(emerald, beforeE));
+        Assert.True(SnapshotStateCore.Matches(scarlet, beforeSL));
+        output.WriteLine($"CT-038N6/N7 requested={result.RequestedQueries} unsupported={result.UnsupportedQueries} candidates={result.CandidateCount}");
+    }
 }
