@@ -1664,4 +1664,55 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(edited, save.State.Edited);
         Assert.True(SnapshotStateCore.Matches(save, snapshot));
     }
+
+    [Fact]
+    public void CollectionLibraryPreservesSourceSlotIdentityAndStorageFormat()
+    {
+        var a = MakeSave();
+        var b = MakeSave();
+        var first = CollectionCore.Scan(a, false, CancellationToken.None);
+        var second = CollectionCore.Scan(b, false, CancellationToken.None);
+        Assert.Equal("PK9", first.StorageFormat);
+        var library = CollectionLibraryCore.Build([
+            new("a", "Save A", first),
+            new("b", "Save B", second),
+            new("c", "Different format", second with { StorageFormat = "PK8" }),
+        ], CancellationToken.None);
+        Assert.Equal(6, library.Occupied);
+        Assert.Equal(3L * first.Capacity, library.Capacity);
+        Assert.Equal(1, library.UniqueVariants);
+        Assert.Equal(6, library.NotChecked);
+        Assert.Equal(2, CollectionLibraryCore.ExactDuplicates(library).Count);
+        Assert.Equal(6, Assert.Single(CollectionLibraryCore.RepeatedVariants(library)).Locations.Count);
+        Assert.Equal(6, library.Entries.Select(z => (z.Location.SourceId, z.Location.Index)).Distinct().Count());
+        Assert.Throws<ArgumentException>(() => CollectionLibraryCore.Build([
+            new("a", "One", first), new("a", "Two", second)
+        ], CancellationToken.None));
+        var malformed = first with { Entries = [first.Entries[0], first.Entries[0]] };
+        Assert.Throws<ArgumentException>(() => CollectionLibraryCore.Build([new("a", "One", malformed)], CancellationToken.None));
+        Assert.Throws<OperationCanceledException>(() => CollectionLibraryCore.Build([], new CancellationToken(true)));
+        var target = new[] { first.Entries[0].Key };
+        Assert.Equal(0, CollectionLibraryCore.Coverage(library, target).PresentCount);
+        Assert.Equal(1, CollectionLibraryCore.Coverage(library, target, false).PresentCount);
+    }
+
+    [Fact]
+    public void CollectionTargetRequiresExplicitKeysAndNormalizesDuplicates()
+    {
+        var normal = new CollectionKey(25, 0, false);
+        var shiny = normal with { Shiny = true };
+        var target = new CollectionTarget(1, "Living Dex", "User-defined test catalog", [shiny, normal, normal]);
+        string json = CollectionTargetCore.Serialize(target);
+        var restored = CollectionTargetCore.Deserialize(json);
+        Assert.Equal(target.Name, restored.Name);
+        Assert.Equal(target.Source, restored.Source);
+        Assert.Equal(new[] { normal, shiny }, restored.Entries.ToArray());
+        Assert.Throws<NotSupportedException>(() => CollectionTargetCore.Serialize(target with { SchemaVersion = 2 }));
+        Assert.Throws<ArgumentException>(() => CollectionTargetCore.Serialize(target with { Entries = [] }));
+        Assert.Throws<ArgumentException>(() => CollectionTargetCore.Serialize(target with { Entries = [new(0, 0, false)] }));
+        Assert.Throws<System.Text.Json.JsonException>(() => CollectionTargetCore.Deserialize(json.Insert(1, "\"schemaVersion\":1,")));
+        Assert.Throws<System.Text.Json.JsonException>(() => CollectionTargetCore.Deserialize(json.Insert(1, "\"unknown\":true,")));
+        Assert.Throws<System.Text.Json.JsonException>(() => CollectionTargetCore.Deserialize(
+            "{\"schemaVersion\":1,\"name\":\"test\",\"source\":\"user\",\"entries\":[{\"species\":25,\"form\":0}]}"));
+    }
 }
