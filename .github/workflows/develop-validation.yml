@@ -164,7 +164,7 @@ jobs:
           $archive = Join-Path $out 'collection-input.zip'
           $db = Join-Path $out 'CollectionResource.db'
           Compress-Archive -Path (Join-Path $root '*.json') -DestinationPath $archive
-          python scripts/build_collection_db.py $archive $db
+          python scripts/build_collection_db.py $archive $db --require-complete
           if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
           Get-FileHash -Algorithm SHA256 -Path $db, $archive |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
