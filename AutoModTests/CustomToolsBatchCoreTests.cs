@@ -2082,13 +2082,17 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("event-gifts.json", gifts);
         var summaries = new List<object>();
         var versions = new[] {
-            GameVersion.E, GameVersion.Pt, GameVersion.B,
+            GameVersion.R, GameVersion.S, GameVersion.E, GameVersion.FR, GameVersion.LG,
+            GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS,
+            GameVersion.B, GameVersion.W, GameVersion.B2, GameVersion.W2,
             GameVersion.X, GameVersion.Y, GameVersion.OR, GameVersion.AS,
             GameVersion.SN, GameVersion.MN, GameVersion.US, GameVersion.UM,
             GameVersion.GP, GameVersion.GE,
-            GameVersion.SW, GameVersion.BD, GameVersion.PLA, GameVersion.SL, GameVersion.ZA,
+            GameVersion.SW, GameVersion.SH, GameVersion.BD, GameVersion.SP, GameVersion.PLA,
+            GameVersion.SL, GameVersion.VL, GameVersion.ZA,
         };
-        Assert.Equal(18, versions.Distinct().Count());
+        Assert.Equal(32, versions.Length);
+        Assert.Equal(versions.Length, versions.Distinct().Count());
         foreach (var version in versions)
         {
             var save = BlankSaveFile.Get(version, "ALM");
@@ -2108,7 +2112,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("summary.json", new { schemaVersion = 1, coreAssembly = typeof(PKM).Assembly.FullName,
             sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             coreMode = Environment.GetEnvironmentVariable("CHS_CORE_MODE"),
-            scope = "Eighteen concrete game contexts including all Gen6/Gen7 and LGPE versions; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
+            scope = "Thirty-two concrete Gen3-Gen9 mainline and Legends game contexts, excluding GB/GBC, GameCube and transfer-only origins; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
             eventGifts = gifts.Count, fixedTrainer = gifts.FixedTrainerCount, games = summaries });
 
         void Write<T>(string name, T value)
