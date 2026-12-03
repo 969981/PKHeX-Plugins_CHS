@@ -79,7 +79,7 @@ internal static class CollectionCore
                 var encounter = analysis.EncounterOriginal;
                 evidence = new(encounter.GetType().Name, encounter.Species, encounter.Form,
                     encounter.Version,
-                    encounter is IFixedTrainer fixedTrainer ? fixedTrainer.IsFixedTrainer : null,
+                    EventGiftCatalogCore.GetFixedTrainer(encounter),
                     encounter is IAlphaReadOnly alpha ? alpha.IsAlpha : null,
                     pk is IRibbonSetMark9 mark ? mark.RibbonMarkAlpha : null);
             }
