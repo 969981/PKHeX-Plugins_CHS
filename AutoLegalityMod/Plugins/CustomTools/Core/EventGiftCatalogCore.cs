@@ -41,6 +41,11 @@ internal static class EventGiftCatalogCore
         }
         return gift switch
         {
+            // PCD delegates conversion to PGT; non-egg gifts retain the card's OT and IDs.
+            // PGF.ConvertToPKM assigns card OT/TID/SID for non-eggs even if OTGender is 3.
+            PCD z when z.IsEntity && !z.Gift.PK.IsEgg => (true, true),
+            PGT z when z.IsEntity && !z.PK.IsEgg => (true, true),
+            PGF z when z.IsEntity => (true, true),
             WC6 z => (z.IsOriginalTrainerNameSet, z.OTGender != 3),
             WC7 z => (z.IsOriginalTrainerNameSet, z.OTGender != 3),
             WB7 z => (Names(z.GetHasOT), z.OTGender != 3),
