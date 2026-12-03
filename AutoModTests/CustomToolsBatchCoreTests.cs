@@ -1933,4 +1933,39 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(key, Assert.Single(CollectionEvidenceCore.CreateObservedTarget(library, "Observed").Entries));
         Assert.Throws<OperationCanceledException>(() => CollectionEvidenceCore.Audit(library, target, token: new CancellationToken(true)));
     }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.SL)]
+    public void EncounterCatalogEnumeratesNativeCandidatesAndRestoresPriority(GameVersion version)
+    {
+        var save = MakeHistorySave(version);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var previous = EncounterMovesetGenerator.PriorityList;
+        try
+        {
+            var restricted = new[] { EncounterTypeGroup.Trade };
+            EncounterMovesetGenerator.PriorityList = restricted;
+            var target = new CollectionKey((ushort)Species.Pikachu, 0, false);
+            var result = EncounterCatalogCore.Query(save, target, CancellationToken.None);
+            Assert.NotEmpty(result.Candidates);
+            Assert.Contains(result.Candidates, z => z.Group == EncounterTypeGroup.Slot);
+            Assert.All(result.Candidates, z => Assert.Equal(result.QueryVersion, z.QueryVersion));
+            Assert.Same(restricted, EncounterMovesetGenerator.PriorityList);
+            var bounded = EncounterCatalogCore.Query(save, target, CancellationToken.None, 1);
+            Assert.Single(bounded.Candidates);
+            Assert.Equal(result.Count > 1 || result.Truncated, bounded.Truncated);
+            Assert.Same(restricted, EncounterMovesetGenerator.PriorityList);
+            Assert.Throws<OperationCanceledException>(() => EncounterCatalogCore.Query(save, target, new CancellationToken(true)));
+            Assert.Throws<ArgumentException>(() => EncounterCatalogCore.Query(save, new(0, 0, false), CancellationToken.None));
+            Assert.Same(restricted, EncounterMovesetGenerator.PriorityList);
+            Assert.True(SnapshotStateCore.Matches(save, before));
+            output.WriteLine($"CT-038N3 {version} candidates={result.Count} groups={string.Join(",", result.Candidates.GroupBy(z => z.Group).Select(g => $"{g.Key}:{g.Count()}"))}");
+        }
+        finally
+        {
+            EncounterMovesetGenerator.PriorityList = previous;
+        }
+    }
 }
