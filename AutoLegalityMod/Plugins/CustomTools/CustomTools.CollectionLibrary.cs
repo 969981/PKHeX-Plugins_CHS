@@ -16,7 +16,7 @@ public partial class CustomTools
         var grid = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
             AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect };
-        foreach (var header in new[] { "来源文件", "格式", "盒", "槽", "物种", "形态", "闪光", "合法性", "保护", "相同数据", "重复收藏" })
+        foreach (var header in new[] { "来源文件", "格式", "盒", "槽", "物种", "形态", "装饰", "头目", "闪光", "合法性", "保护", "相同数据", "重复收藏" })
             grid.Columns.Add("c" + grid.Columns.Count, header);
         var tools = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48 };
         var open = new Button { Text = "选择存档", Width = 100 };
@@ -59,7 +59,7 @@ public partial class CustomTools
                 if (show)
                     grid.Rows.Add(names[item.Location.SourceId] + " [" + item.Location.SourceId[..8] + "]",
                         item.StorageFormat, item.Location.Box, item.Location.Slot, entry.Key.Species,
-                        entry.Key.Form, entry.Key.Shiny ? "是" : "否", entry.Legality,
+                        entry.Key.Form, entry.Key.FormArgument?.ToString() ?? "—", entry.Key.Alpha?.ToString() ?? "—", entry.Key.Shiny ? "是" : "否", entry.Legality,
                         entry.Protected ? "是" : "否", e ? "是" : "", v ? "是" : "");
             }
             summary.Text = $"导入 {library.Sources.Count}/{r.Files.Count} | 占用 {library.Occupied}/{library.Capacity} | 收藏类型 {library.UniqueVariants} | 合法 {library.Valid} | 未检查 {library.NotChecked}\n" +
