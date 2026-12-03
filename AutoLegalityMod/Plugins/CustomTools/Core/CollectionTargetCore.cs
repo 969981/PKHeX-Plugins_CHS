@@ -18,7 +18,7 @@ internal static class CollectionTargetCore
     internal static CollectionTarget Normalize(CollectionTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.SchemaVersion != 1)
+        if (target.SchemaVersion is not (1 or 2))
             throw new NotSupportedException("Unsupported collection target schema.");
         if (string.IsNullOrWhiteSpace(target.Name) || target.Name.Length > 128 ||
             string.IsNullOrWhiteSpace(target.Source) || target.Source.Length > 256 ||
@@ -26,8 +26,13 @@ internal static class CollectionTargetCore
             throw new ArgumentException("Invalid collection target metadata.", nameof(target));
         if (target.Entries.Any(z => z is null || z.Species == 0))
             throw new ArgumentException("Invalid target key.", nameof(target));
+        if (target.SchemaVersion == 1 && target.Entries.Any(z => z.FormArgument is not null || z.Alpha is not null))
+            throw new ArgumentException("Precise target dimensions require schema 2.", nameof(target));
+        if (target.Entries.Any(z => z.FormArgument is not null &&
+            (z.Species != (ushort)PKHeX.Core.Species.Alcremie || z.FormArgument > (uint)PKHeX.Core.AlcremieDecoration.Ribbon)))
+            throw new ArgumentException("Unsupported collectible form argument.", nameof(target));
         var keys = target.Entries.Distinct().OrderBy(z => z.Species)
-            .ThenBy(z => z.Form).ThenBy(z => z.Shiny).ToArray();
+            .ThenBy(z => z.Form).ThenBy(z => z.Shiny).ThenBy(z => z.FormArgument).ThenBy(z => z.Alpha).ToArray();
         return target with { Entries = Array.AsReadOnly(keys) };
     }
 
