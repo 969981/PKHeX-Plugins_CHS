@@ -60,7 +60,7 @@ internal static class EncounterCatalogCore
                     rows.Add(new(group, version, enc.GetType().Name, enc.Name, enc.Species,
                         enc.Form, enc.Version, enc.LevelMin, enc.LevelMax, enc.Location,
                         enc.EggLocation, enc.IsEgg, enc.Shiny, enc.IsShiny, enc.FixedBall,
-                        enc is IFixedTrainer fixedTrainer ? fixedTrainer.IsFixedTrainer : null,
+                        EventGiftCatalogCore.GetFixedTrainer(enc),
                         enc is IAlphaReadOnly alpha ? alpha.IsAlpha : null,
                         enc is DataMysteryGift gift ? EventGiftCatalogCore.GetTemplateId(gift) : null));
                 }
