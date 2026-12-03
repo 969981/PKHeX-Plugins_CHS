@@ -67,7 +67,7 @@ internal static class CollectionLibraryCore
 
     internal static IReadOnlyList<LibraryDuplicateGroup> RepeatedVariants(CollectionLibrary library) =>
         Group(library.Entries.Where(z => CollectionCore.IsUsable(z.Entry)),
-            z => $"{z.Entry.Key.Species}:{z.Entry.Key.Form}:{(z.Entry.Key.Shiny ? 1 : 0)}");
+            z => z.Entry.Key.GroupKey);
 
     private static IReadOnlyList<LibraryDuplicateGroup> Group(IEnumerable<LibraryEntry> entries,
         Func<LibraryEntry, string> key) =>
