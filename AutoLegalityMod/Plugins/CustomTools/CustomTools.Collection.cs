@@ -49,7 +49,8 @@ public partial class CustomTools
         filter.SelectedIndex = 0;
         var targetImport = new Button { Text = "导入目标清单", Width = 120 };
         var missing = new Button { Text = "缺失清单", Width = 100, Enabled = false };
-        buttons.Controls.AddRange([scan, legal, filter, targetImport, missing, export, close]);
+        var builtin = new Button { Text = "结构目标", Width = 90 };
+        buttons.Controls.AddRange([scan, legal, filter, targetImport, builtin, missing, export, close]);
         form.Controls.Add(grid);
         form.Controls.Add(buttons);
         form.Controls.Add(summary);
@@ -115,6 +116,33 @@ public partial class CustomTools
         }
         scan.Click += (_, _) => Refresh();
         filter.SelectedIndexChanged += (_, _) => Render();
+        builtin.Click += (_, _) =>
+        {
+            if (report is not { } current || !ReferenceEquals(SaveFileEditor.SAV, active))
+                return;
+            using var choice = new Form { Text = "生成结构目标（非遭遇验收）", Width = 590, Height = 250,
+                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false };
+            var mode = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
+            mode.Items.AddRange(["非闪光形态", "闪光政策允许的形态", "闪光优先，锁闪采用非闪光"]);
+            mode.SelectedIndex = 0;
+            var note = new Label { Dock = DockStyle.Fill, Text = "依据当前游戏个人数据及 Living Dex 生成规则。\n不证明每个形态有合法遭遇；装饰等形态参数在当前覆盖率键中合并。\n闪光锁仅代表生成器现行政策，不是全球配信可获得性结论。" };
+            var ok = new Button { Text = "生成结构目标", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK };
+            choice.Controls.Add(note);
+            choice.Controls.Add(mode);
+            choice.Controls.Add(ok);
+            choice.AcceptButton = ok;
+            if (choice.ShowDialog(form) != DialogResult.OK)
+                return;
+            try
+            {
+                var catalog = CollectionCatalogCore.Build(active, (CollectionCatalogMode)mode.SelectedIndex, CancellationToken.None);
+                report = CollectionReportCore.WithTarget(current, catalog.ProjectedTarget);
+                target = catalog.ProjectedTarget;
+                Render();
+                WinFormsUtil.Alert($"结构条目：{catalog.StructuralTargets.Count}；政策锁闪：{catalog.ShinyPolicyLockedCount}；合并装饰参数：{catalog.DecorationVariantsCollapsed}。\n不代表已验证可获得的完整图鉴。");
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("目标生成失败：" + ex.Message); }
+        };
         targetImport.Click += (_, _) =>
         {
             if (report is not { } current)
