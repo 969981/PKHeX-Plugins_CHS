@@ -2042,6 +2042,34 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void LegacyGiftTrainerPolicyMatchesPinnedNonEggConversionRules()
+    {
+        var gen4 = EncounterEvent.MGDB_G4.OfType<PCD>()
+            .Where(z => z.IsEntity && !z.IsEgg && !z.Gift.PK.IsEgg).ToArray();
+        var gen5 = EncounterEvent.MGDB_G5.OfType<PGF>()
+            .Where(z => z.IsEntity && !z.IsEgg).ToArray();
+        Assert.NotEmpty(gen4);
+        Assert.NotEmpty(gen5);
+        Assert.All(gen4, z =>
+        {
+            Assert.Equal((true, true), EventGiftCatalogCore.GetTrainerPolicy(z));
+            Assert.True(EventGiftCatalogCore.GetFixedTrainer(z));
+        });
+        Assert.All(gen5, z =>
+        {
+            Assert.Equal((true, true), EventGiftCatalogCore.GetTrainerPolicy(z));
+            Assert.True(EventGiftCatalogCore.GetFixedTrainer(z));
+        });
+        var variableGender = gen5[0].Clone();
+        variableGender.OTGender = 3;
+        Assert.Equal((true, true), EventGiftCatalogCore.GetTrainerPolicy(variableGender));
+        variableGender.IsEgg = true;
+        Assert.Equal((null, null), EventGiftCatalogCore.GetTrainerPolicy(variableGender));
+        Assert.Null(EventGiftCatalogCore.GetFixedTrainer(variableGender));
+        output.WriteLine($"CT-038N19/N20 non-egg PCD={gen4.Length} PGF={gen5.Length}");
+    }
+
+    [Fact]
     public void ExportCollectionDatabaseArtifacts()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_COLLECTION_CATALOG_EXPORT");
