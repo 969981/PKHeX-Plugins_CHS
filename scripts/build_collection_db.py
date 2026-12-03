@@ -1,6 +1,7 @@
 """Build a lossless catalog snapshot from the CI ZIP using Python stdlib."""
 import argparse, hashlib, json, sqlite3, zipfile
 from pathlib import Path
+from contextlib import closing
 
 
 def canon(value):
@@ -19,7 +20,8 @@ def build(source, output):
     if tmp.exists():
         raise FileExistsError(tmp)
     try:
-        with zipfile.ZipFile(source) as z, sqlite3.connect(tmp) as db:
+        # Commit/rollback before closing the handle; Windows requires closure before rename.
+        with zipfile.ZipFile(source) as z, closing(sqlite3.connect(tmp)) as db, db:
             db.execute('PRAGMA foreign_keys=ON')
             db.executescript('''
             CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
