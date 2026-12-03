@@ -2057,9 +2057,11 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             GameVersion.BD, GameVersion.PLA, GameVersion.SL, GameVersion.ZA })
         {
             var save = BlankSaveFile.Get(version, "ALM");
-            var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None);
+            var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None,
+                EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true);
             Assert.True(catalog.RequestedQueries > 0);
             Assert.True(catalog.CandidateCount > 0);
+            Assert.True(catalog.Complete, $"Incomplete export {version}: unprocessed={catalog.UnprocessedQueries}, truncated={catalog.TruncatedQueries}");
             Assert.Equal(catalog.RequestedQueries, catalog.UnsupportedQueries + catalog.UnprocessedQueries + catalog.Results.Count);
             Write($"encounters-{version}.json", catalog);
             summaries.Add(new { game = version.ToString(), catalog.RequestedQueries, catalog.UnsupportedQueries,
@@ -2069,7 +2071,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("summary.json", new { schemaVersion = 1, coreAssembly = typeof(PKM).Assembly.FullName,
             sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             coreMode = Environment.GetEnvironmentVariable("CHS_CORE_MODE"),
-            scope = "Eight representative native game contexts; weak-match templates; bounded per game; no HOME or availability guarantee.",
+            scope = "Eight representative native game contexts; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
             eventGifts = gifts.Count, fixedTrainer = gifts.FixedTrainerCount, games = summaries });
 
         void Write<T>(string name, T value)
