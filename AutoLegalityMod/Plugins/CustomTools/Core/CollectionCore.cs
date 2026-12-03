@@ -8,7 +8,11 @@ using PKHeX.Core;
 namespace AutoModPlugins;
 
 internal enum CollectionLegality { NotChecked, Valid, Invalid, BadChecksum }
-internal sealed record CollectionKey(ushort Species, byte Form, bool Shiny);
+// Null optional dimensions are wildcards in targets, unknown/not applicable in inventory.
+internal sealed record CollectionKey(ushort Species, byte Form, bool Shiny, uint? FormArgument = null, bool? Alpha = null)
+{
+    internal string GroupKey => $"{Species}:{Form}:{(Shiny ? 1 : 0)}:{FormArgument?.ToString() ?? "-"}:{(Alpha is null ? "-" : Alpha.Value ? "1" : "0")}";
+}
 internal sealed record CollectionTrainer(string OT, ushort TID16, ushort SID16, byte Gender, int Language);
 internal sealed record CollectionEntry(int Index, int Box, int Slot, CollectionKey Key,
     CollectionTrainer Trainer, GameVersion Origin, bool IsEgg, bool Protected, CollectionLegality Legality,
@@ -37,6 +41,16 @@ internal static class CollectionCore
     internal static bool IsUsable(CollectionEntry entry) =>
         !entry.IsEgg && entry.Legality != CollectionLegality.BadChecksum;
 
+    internal static CollectionKey GetKey(PKM pk)
+    {
+        // Most form arguments are evolution counters or timers, not collectible
+        // identity. Only audited Alcremie decoration is included here.
+        uint? argument = pk.Species == (ushort)Species.Alcremie && pk is IFormArgument fa
+            ? fa.FormArgument : null;
+        bool? alpha = pk is IAlphaReadOnly a ? a.IsAlpha : null;
+        return new(pk.Species, pk.Form, pk.IsShiny, argument, alpha);
+    }
+
     internal static CollectionIndex Scan(SaveFile snapshot, bool checkLegality,
         CancellationToken token, IProgress<int>? progress = null)
     {
@@ -57,7 +71,7 @@ internal static class CollectionCore
                 !checkLegality ? CollectionLegality.NotChecked :
                 new LegalityAnalysis(pk).Valid ? CollectionLegality.Valid : CollectionLegality.Invalid;
             entries.Add(new(i, i / snapshot.BoxSlotCount + 1, i % snapshot.BoxSlotCount + 1,
-                new(pk.Species, pk.Form, pk.IsShiny),
+                GetKey(pk),
                 new(pk.OriginalTrainerName, pk.TID16, pk.SID16, pk.OriginalTrainerGender, pk.Language),
                 pk.Version, pk.IsEgg, snapshot.IsBoxSlotOverwriteProtected(i), legality,
                 Convert.ToHexString(SHA256.HashData(pk.Data))));
@@ -71,7 +85,7 @@ internal static class CollectionCore
         GroupDuplicates(index.Entries.Where(z => z.Legality != CollectionLegality.BadChecksum), z => z.DataHash);
 
     internal static IReadOnlyList<CollectionDuplicateGroup> RepeatedVariants(CollectionIndex index) =>
-        GroupDuplicates(index.Entries.Where(IsUsable), z => $"{z.Key.Species}:{z.Key.Form}:{(z.Key.Shiny ? 1 : 0)}");
+        GroupDuplicates(index.Entries.Where(IsUsable), z => z.Key.GroupKey);
 
     private static IReadOnlyList<CollectionDuplicateGroup> GroupDuplicates(
         IEnumerable<CollectionEntry> entries, Func<CollectionEntry, string> key) =>
@@ -87,11 +101,18 @@ internal static class CollectionCore
         IEnumerable<CollectionKey> expected, bool legalOnly = true)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        var target = expected.Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ThenBy(z => z.Shiny).ToArray();
+        var target = expected.Distinct().OrderBy(z => z.Species).ThenBy(z => z.Form).ThenBy(z => z.Shiny).ThenBy(z => z.FormArgument).ThenBy(z => z.Alpha).ToArray();
         if (target.Any(z => z.Species == 0))
             throw new ArgumentException("Species zero is not a collection target.", nameof(expected));
-        var present = index.Entries.Where(z => IsUsable(z) && (!legalOnly || z.Legality == CollectionLegality.Valid))
-            .Select(z => z.Key).ToHashSet();
+        var present = new HashSet<CollectionKey>();
+        foreach (var entry in index.Entries.Where(z => IsUsable(z) && (!legalOnly || z.Legality == CollectionLegality.Valid)))
+        {
+            var key = entry.Key;
+            present.Add(key);
+            present.Add(key with { Alpha = null });
+            present.Add(key with { FormArgument = null });
+            present.Add(key with { Alpha = null, FormArgument = null });
+        }
         var missing = target.Where(z => !present.Contains(z)).ToArray();
         return new(target.Length, target.Length - missing.Length, Array.AsReadOnly(missing));
     }
