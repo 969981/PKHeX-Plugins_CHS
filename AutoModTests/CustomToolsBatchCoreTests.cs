@@ -1796,4 +1796,37 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             System.IO.Directory.Delete(folder, true);
         }
     }
+
+    [Theory]
+    [InlineData(GameVersion.E)]
+    [InlineData(GameVersion.B)]
+    [InlineData(GameVersion.SW)]
+    [InlineData(GameVersion.SL)]
+    public void StructuralCollectionCatalogUsesGeneratorPolicyWithoutMutatingSave(GameVersion version)
+    {
+        var save = MakeHistorySave(version);
+        var snapshot = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var normal = CollectionCatalogCore.Build(save, CollectionCatalogMode.NonShiny, CancellationToken.None);
+        var shiny = CollectionCatalogCore.Build(save, CollectionCatalogMode.ShinyPolicyEligible, CancellationToken.None);
+        var mixed = CollectionCatalogCore.Build(save, CollectionCatalogMode.ShinyWithLockedNonShinyFallback, CancellationToken.None);
+        Assert.NotEmpty(normal.StructuralTargets);
+        Assert.Equal(normal.StructuralTargets.ToArray(), shiny.StructuralTargets.ToArray());
+        Assert.Equal(normal.StructuralTargets.ToArray(), mixed.StructuralTargets.ToArray());
+        Assert.All(normal.ProjectedTarget.Entries, z => Assert.False(z.Shiny));
+        Assert.All(shiny.ProjectedTarget.Entries, z => Assert.True(z.Shiny));
+        Assert.Equal(normal.ProjectedTarget.Entries.Count, mixed.ProjectedTarget.Entries.Count);
+        Assert.Equal(normal.StructuralTargets.Count, normal.ProjectedTarget.Entries.Count + normal.DecorationVariantsCollapsed);
+        foreach (var row in normal.StructuralTargets.Where(z => z.ShinyPolicyLocked))
+        {
+            Assert.DoesNotContain(new CollectionKey(row.Species, row.Form, true), shiny.ProjectedTarget.Entries);
+            Assert.Contains(new CollectionKey(row.Species, row.Form, false), mixed.ProjectedTarget.Entries);
+        }
+        if (version == GameVersion.SW)
+        {
+            Assert.True(normal.StructuralTargets.Count(z => z.Species == (ushort)Species.Alcremie && z.Form == 0) > 1);
+            Assert.True(normal.DecorationVariantsCollapsed > 0);
+        }
+        Assert.True(SnapshotStateCore.Matches(save, snapshot));
+        Assert.Throws<OperationCanceledException>(() => CollectionCatalogCore.Build(save, CollectionCatalogMode.NonShiny, new CancellationToken(true)));
+    }
 }
