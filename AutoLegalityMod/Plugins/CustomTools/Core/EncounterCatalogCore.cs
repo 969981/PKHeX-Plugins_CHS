@@ -24,8 +24,20 @@ internal static class EncounterCatalogCore
     internal const int MaxCandidates = 2048;
     // Explicit offline export limit; interactive queries retain the default.
     internal const int MaxExportCandidates = 32768;
+    internal static GameVersion ResolveQueryVersion(SaveFile save, GameVersion? requested = null)
+    {
+        ArgumentNullException.ThrowIfNull(save);
+        if (requested is null)
+            return save.Version.IsValidSavedVersion() ? save.Version : save.Version.GetSingleVersion();
+        var version = requested.Value;
+        if (!version.IsValidSavedVersion() ||
+            (save.Version != version && !(save is SAV4DP && save.Version == GameVersion.DP && version is GameVersion.D or GameVersion.P)))
+            throw new ArgumentException("Requested query version is incompatible with the save context.", nameof(requested));
+        return version;
+    }
+
     internal static EncounterCatalogResult Query(SaveFile save, CollectionKey target,
-        CancellationToken token, int limit = MaxCandidates)
+        CancellationToken token, int limit = MaxCandidates, GameVersion? queryVersion = null)
     {
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(target);
@@ -35,7 +47,7 @@ internal static class EncounterCatalogCore
         if (target.Species == 0 || target.Species > save.Personal.MaxSpeciesID ||
             !save.Personal.IsPresentInGame(target.Species, target.Form))
             throw new ArgumentException("Target is not present in the current game.", nameof(target));
-        var version = save.Version.IsValidSavedVersion() ? save.Version : save.Version.GetSingleVersion();
+        var version = ResolveQueryVersion(save, queryVersion);
         var rows = new List<EncounterCatalogCandidate>();
         // PriorityList is global in pinned Core. Query synchronously alongside
         // existing editor operations, restoring the previous selection even
