@@ -26,7 +26,7 @@ public partial class CustomTools
             Text = "收藏分析（只读）", Width = 1100, Height = 700,
             StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false
         };
-        var summary = new Label { Dock = DockStyle.Top, Height = 72 };
+        var summary = new Label { Dock = DockStyle.Top, Height = 100 };
         var grid = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
@@ -44,12 +44,15 @@ public partial class CustomTools
         var filter = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
         filter.Items.AddRange(["全部个体", "相同数据", "重复物种形态闪光", "非法/坏校验和", "受保护槽位"]);
         filter.SelectedIndex = 0;
-        buttons.Controls.AddRange([scan, legal, filter, export, close]);
+        var targetImport = new Button { Text = "导入目标清单", Width = 120 };
+        var missing = new Button { Text = "缺失清单", Width = 100, Enabled = false };
+        buttons.Controls.AddRange([scan, legal, filter, targetImport, missing, export, close]);
         form.Controls.Add(grid);
         form.Controls.Add(buttons);
         form.Controls.Add(summary);
         form.CancelButton = close;
         CollectionReport? report = null;
+        CollectionTarget? target = null;
         void Render()
         {
             if (report is not { } current)
@@ -78,6 +81,9 @@ public partial class CustomTools
             summary.Text = $"占用 {x.Occupied}/{x.Capacity} | 物种 {x.UniqueSpecies} | 形态 {x.UniqueForms} | 闪光区分 {x.UniqueVariants} | 蛋 {x.Eggs} | 保护 {x.Protected}\n" +
                 $"合法 {x.Valid} | 非法 {x.Invalid} | 未检查 {x.Entries.Count(z => z.Legality == CollectionLegality.NotChecked)} | 坏校验和 {x.BadChecksum} | 相同数据组 {current.ExactDuplicates.Count} | 重复收藏组 {current.RepeatedVariants.Count}\n" +
                 "重复收藏不等于克隆，不会删除或修改任何数据。报告是扫描时点快照。";
+            missing.Enabled = current.Target is not null;
+            if (current.Target is { } t && current.LegalCoverage is { } lc && current.InventoryCoverage is { } ic)
+                summary.Text += $"\n目标：{t.Name} | 实际收藏 {ic.PresentCount}/{ic.ExpectedCount} | 已验证合法 {lc.PresentCount}/{lc.ExpectedCount}（未检查不计为合法）";
         }
         void Refresh()
         {
@@ -90,6 +96,8 @@ public partial class CustomTools
             {
                 // Read on the UI thread to avoid concurrent editor/save access.
                 report = CollectionReportCore.Create(CollectionCore.Scan(active, legal.Checked, CancellationToken.None));
+                if (target is not null)
+                    report = CollectionReportCore.WithTarget(report, target);
                 Render();
                 export.Enabled = true;
             }
@@ -99,10 +107,46 @@ public partial class CustomTools
                 grid.Rows.Clear();
                 summary.Text = "扫描失败：" + ex.Message;
                 export.Enabled = false;
+                missing.Enabled = false;
             }
         }
         scan.Click += (_, _) => Refresh();
         filter.SelectedIndexChanged += (_, _) => Render();
+        targetImport.Click += (_, _) =>
+        {
+            if (report is not { } current)
+                return;
+            using var dialog = new OpenFileDialog { Filter = "目标清单 JSON (*.json)|*.json", CheckFileExists = true };
+            if (dialog.ShowDialog(form) != DialogResult.OK)
+                return;
+            try
+            {
+                using var reader = new StreamReader(dialog.FileName);
+                var buffer = new char[CollectionTargetCore.MaxJsonLength + 1];
+                int count = reader.ReadBlock(buffer, 0, buffer.Length);
+                var candidate = CollectionTargetCore.Deserialize(new string(buffer, 0, count));
+                report = CollectionReportCore.WithTarget(current, candidate);
+                target = candidate;
+                Render();
+            }
+            catch (Exception ex) { WinFormsUtil.Alert("目标清单导入失败：" + ex.Message); }
+        };
+        missing.Click += (_, _) =>
+        {
+            if (report?.Target is not { } t || report.InventoryCoverage is not { } ic || report.LegalCoverage is not { } lc)
+                return;
+            using var details = new Form { Text = "缺失收藏 — " + t.Name, Width = 700, Height = 540,
+                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false };
+            var list = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
+            foreach (var header in new[] { "物种 ID", "形态", "闪光", "状态" })
+                list.Columns.Add("c" + list.Columns.Count, header);
+            var absent = ic.Missing.ToHashSet();
+            foreach (var key in lc.Missing)
+                list.Rows.Add(key.Species, key.Form, key.Shiny ? "是" : "否", absent.Contains(key) ? "未收藏" : "尚无已验证合法个体");
+            details.Controls.Add(list);
+            details.ShowDialog(form);
+        };
         export.Click += (_, _) =>
         {
             if (report is null)
