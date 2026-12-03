@@ -1715,4 +1715,22 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Throws<System.Text.Json.JsonException>(() => CollectionTargetCore.Deserialize(
             "{\"schemaVersion\":1,\"name\":\"test\",\"source\":\"user\",\"entries\":[{\"species\":25,\"form\":0}]}"));
     }
+
+    [Fact]
+    public void CollectionReportDistinguishesMissingFromUnverifiedLegal()
+    {
+        var index = CollectionCore.Scan(MakeSave(), false, CancellationToken.None);
+        var present = index.Entries[0].Key;
+        var missing = new CollectionKey(1, 0, false);
+        var target = new CollectionTarget(1, "Audit", "Explicit test keys", [present, missing]);
+        var report = CollectionReportCore.WithTarget(CollectionReportCore.Create(index), target);
+        Assert.Equal(1, report.InventoryCoverage!.PresentCount);
+        Assert.Equal(missing, Assert.Single(report.InventoryCoverage.Missing));
+        Assert.Equal(0, report.LegalCoverage!.PresentCount);
+        Assert.Equal(2, report.LegalCoverage.Missing.Count);
+        using var json = System.Text.Json.JsonDocument.Parse(CollectionReportCore.ToJson(report));
+        Assert.Equal("Audit", json.RootElement.GetProperty("target").GetProperty("name").GetString());
+        Assert.Equal(1, json.RootElement.GetProperty("inventoryCoverage").GetProperty("presentCount").GetInt32());
+        Assert.Equal(0, json.RootElement.GetProperty("legalCoverage").GetProperty("presentCount").GetInt32());
+    }
 }
