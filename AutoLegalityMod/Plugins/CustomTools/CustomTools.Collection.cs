@@ -14,6 +14,9 @@ public partial class CustomTools
         var item = new ToolStripMenuItem("Collection Analysis") { Name = "Menu_CustomToolsCollection" };
         item.Click += (_, _) => ShowCollectionAnalysis();
         parent.DropDownItems.Add(item);
+        var library = new ToolStripMenuItem("跨存档收藏分析") { Name = "Menu_CustomToolsCollectionLibrary" };
+        library.Click += (_, _) => ShowCollectionLibrary();
+        parent.DropDownItems.Add(library);
     }
 
     private void ShowCollectionAnalysis()
