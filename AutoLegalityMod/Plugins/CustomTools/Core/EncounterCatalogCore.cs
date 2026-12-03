@@ -22,13 +22,15 @@ internal sealed record EncounterCatalogResult(CollectionKey Target, GameVersion 
 internal static class EncounterCatalogCore
 {
     internal const int MaxCandidates = 2048;
+    // Explicit offline export limit; interactive queries retain the default.
+    internal const int MaxExportCandidates = 32768;
     internal static EncounterCatalogResult Query(SaveFile save, CollectionKey target,
         CancellationToken token, int limit = MaxCandidates)
     {
         ArgumentNullException.ThrowIfNull(save);
         ArgumentNullException.ThrowIfNull(target);
         token.ThrowIfCancellationRequested();
-        if (limit < 1 || limit > MaxCandidates)
+        if (limit < 1 || limit > MaxExportCandidates)
             throw new ArgumentOutOfRangeException(nameof(limit));
         if (target.Species == 0 || target.Species > save.Personal.MaxSpeciesID ||
             !save.Personal.IsPresentInGame(target.Species, target.Form))
