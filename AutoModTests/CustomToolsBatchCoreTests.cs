@@ -1597,7 +1597,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var source = save.GetBoxSlotAtIndex(0);
         var variant = Change(source.Clone());
         save.SetBoxSlotAtIndex(variant, 1, EntityImportSettings.None);
-        save.SetBoxSlotAtIndex(source.Clone(), 2, EntityImportSettings.None);
+        // MakeSave already has an exact duplicate in box 2, slot 1.
         var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
         var index = CollectionCore.Scan(save, false, CancellationToken.None);
         Assert.Equal(3, index.Occupied);
@@ -1606,8 +1606,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(1, index.UniqueSpecies);
         Assert.Equal(1, index.UniqueForms);
         Assert.All(index.Entries, z => Assert.Equal(CollectionLegality.NotChecked, z.Legality));
-        Assert.Equal(new[] { 0, 2 }, Assert.Single(CollectionCore.ExactDuplicates(index)).Indices.ToArray());
-        Assert.Equal(new[] { 0, 1, 2 }, Assert.Single(CollectionCore.RepeatedVariants(index)).Indices.ToArray());
+        Assert.Equal(new[] { 0, save.BoxSlotCount }, Assert.Single(CollectionCore.ExactDuplicates(index)).Indices.ToArray());
+        Assert.Equal(new[] { 0, 1, save.BoxSlotCount }, Assert.Single(CollectionCore.RepeatedVariants(index)).Indices.ToArray());
         Assert.Equal(1, index.Entries[0].Box);
         Assert.Equal(1, index.Entries[0].Slot);
         Assert.True(SnapshotStateCore.Matches(save, before));
