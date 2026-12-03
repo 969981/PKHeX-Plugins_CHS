@@ -1733,4 +1733,53 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(1, json.RootElement.GetProperty("inventoryCoverage").GetProperty("presentCount").GetInt32());
         Assert.Equal(0, json.RootElement.GetProperty("legalCoverage").GetProperty("presentCount").GetInt32());
     }
+
+    [Fact]
+    public void CollectionFileImportReadsNativeSaveWithoutWritingAndSkipsIdenticalCopies()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CHS-Collection-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(folder);
+        try
+        {
+            string a = System.IO.Path.Combine(folder, "first.sav");
+            string b = System.IO.Path.Combine(folder, "copy.sav");
+            string invalid = System.IO.Path.Combine(folder, "invalid.sav");
+            string missing = System.IO.Path.Combine(folder, "missing.sav");
+            var save = BlankSaveFile.Get(GameVersion.E, "ALM");
+            var pk = EntityBlank.GetBlank(save);
+            pk.Species = (ushort)Species.Pikachu;
+            pk.RefreshChecksum();
+            save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+            byte[] bytes = save.Write().ToArray();
+            System.IO.File.WriteAllBytes(a, bytes);
+            System.IO.File.WriteAllBytes(b, bytes);
+            System.IO.File.WriteAllBytes(invalid, [1, 2, 3]);
+            var result = CollectionFileCore.Import([a, b, invalid, missing], false, CancellationToken.None);
+            Assert.Equal(4, result.Files.Count);
+            Assert.Equal(CollectionFileStatus.Imported, result.Files[0].Status);
+            Assert.Equal(CollectionFileStatus.DuplicateFile, result.Files[1].Status);
+            Assert.Equal(result.Files[0].SourceId, result.Files[1].SourceId);
+            Assert.Equal(CollectionFileStatus.InvalidSave, result.Files[2].Status);
+            Assert.Equal(CollectionFileStatus.ReadFailed, result.Files[3].Status);
+            Assert.Single(result.Library.Sources);
+            Assert.Equal(1, result.Library.Occupied);
+            Assert.Equal("PK3", result.Library.Entries[0].StorageFormat);
+            Assert.Equal(bytes, System.IO.File.ReadAllBytes(a));
+            Assert.Equal(bytes, System.IO.File.ReadAllBytes(b));
+            Assert.Throws<OperationCanceledException>(() => CollectionFileCore.Import([a], false, new CancellationToken(true)));
+            Assert.Throws<ArgumentException>(() => CollectionFileCore.Import(
+                Enumerable.Repeat(a, CollectionFileCore.MaxFiles + 1).ToArray(), false, CancellationToken.None));
+            var target = new CollectionTarget(1, "Test", "Explicit keys", [result.Library.Entries[0].Entry.Key]);
+            var report = CollectionLibraryReportCore.Create(result, target);
+            Assert.Equal(1, report.InventoryCoverage!.PresentCount);
+            Assert.Equal(0, report.LegalCoverage!.PresentCount);
+            string json = CollectionLibraryReportCore.ToJson(report);
+            Assert.Contains("DuplicateFile", json);
+            Assert.DoesNotContain(folder, json);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(folder, true);
+        }
+    }
 }
