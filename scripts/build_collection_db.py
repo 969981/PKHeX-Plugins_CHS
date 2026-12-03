@@ -12,7 +12,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(source, output):
+def build(source, output, require_complete=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -45,6 +45,12 @@ def build(source, output):
                 docs[name]=json.loads(data)
                 db.execute('INSERT INTO resource_manifest VALUES(?,?,?)',(name,len(data),sha(data)))
             summary=docs['summary.json']; gifts=docs['event-gifts.json']
+            games = [g['game'] for g in summary['games']]
+            assert games and len(games)==len(set(games)), 'Duplicate or missing game contexts'
+            expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
+            assert set(names)==expected, 'Missing or unexpected resource files'
+            if require_complete:
+                assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
             assert gifts['schemaVersion']==summary['schemaVersion']==1
             db.executemany('INSERT INTO metadata VALUES(?,?)',[(k,canon(v)) for k,v in summary.items()]+[('archiveSha256',canon(sha(source.read_bytes()))),('databaseSchemaVersion','1')])
             rows=gifts['rows']
@@ -79,5 +85,7 @@ def build(source, output):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('archive'); p.add_argument('database'); a=p.parse_args()
-    build(a.archive,a.database)
+    p.add_argument('archive'); p.add_argument('database')
+    p.add_argument('--require-complete', action='store_true', help='Reject partial encounter exports in CI')
+    a=p.parse_args()
+    build(a.archive,a.database,a.require_complete)
