@@ -17,6 +17,9 @@ public partial class CustomTools
         var library = new ToolStripMenuItem("跨存档收藏分析") { Name = "Menu_CustomToolsCollectionLibrary" };
         library.Click += (_, _) => ShowCollectionLibrary();
         parent.DropDownItems.Add(library);
+        var encounters = new ToolStripMenuItem("原版遭遇候选查询") { Name = "Menu_CustomToolsEncounterCatalog" };
+        encounters.Click += (_, _) => ShowEncounterCatalog();
+        parent.DropDownItems.Add(encounters);
     }
 
     private void ShowCollectionAnalysis()
