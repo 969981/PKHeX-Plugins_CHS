@@ -1745,12 +1745,26 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             string b = System.IO.Path.Combine(folder, "copy.sav");
             string invalid = System.IO.Path.Combine(folder, "invalid.sav");
             string missing = System.IO.Path.Combine(folder, "missing.sav");
-            var save = BlankSaveFile.Get(GameVersion.E, "ALM");
+            // SAV3 blank constructors have no serialized sector backing.
+            // Initialize both main sector groups before constructing the fixture.
+            var raw = new byte[0x20000];
+            for (int group = 0; group < 2; group++)
+            for (int sector = 0; sector < 14; sector++)
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(
+                    raw.AsSpan((group * 14 + sector) * 0x1000 + 0xFF4), (ushort)sector);
+            var save = new SAV3E(raw);
+            save.OT = "ALM";
+            save.Language = 2;
+            // Emerald detection requires a nonzero encryption key and data past RS small block.
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(save.Small[0xAC..], 0x12345678);
+            save.Small[0x890] = 1;
             var pk = EntityBlank.GetBlank(save);
             pk.Species = (ushort)Species.Pikachu;
             pk.RefreshChecksum();
             save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+            save.WriteBothSaveSlots(save.Data);
             byte[] bytes = save.Write().ToArray();
+            Assert.IsType<SAV3E>(SaveUtil.GetSaveFile(bytes.ToArray().AsMemory()));
             System.IO.File.WriteAllBytes(a, bytes);
             System.IO.File.WriteAllBytes(b, bytes);
             System.IO.File.WriteAllBytes(invalid, [1, 2, 3]);
