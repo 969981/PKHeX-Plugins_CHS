@@ -151,6 +151,31 @@ jobs:
           path: collection-catalog/
           if-no-files-found: warn
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and verify SQLite collection resource
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'collection-catalog'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'collection-db'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $archive = Join-Path $out 'collection-input.zip'
+          $db = Join-Path $out 'CollectionResource.db'
+          Compress-Archive -Path (Join-Path $root '*.json') -DestinationPath $archive
+          python scripts/build_collection_db.py $archive $db
+          if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
+          Get-FileHash -Algorithm SHA256 -Path $db, $archive |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
+      - name: Upload verified SQLite collection resource
+        uses: actions/upload-artifact@v4
+        with:
+          name: collection-sqlite-source
+          path: collection-db/
+          if-no-files-found: error
+
       - name: Test pinned Core
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~LegalizationHardeningTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies" --logger "console;verbosity=normal"
       - name: Historical identity XOR audit
