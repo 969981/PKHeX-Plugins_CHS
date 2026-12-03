@@ -37,7 +37,7 @@ public partial class CustomTools
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
             SelectionMode = DataGridViewSelectionMode.FullRowSelect
         };
-        foreach (var header in new[] { "盒", "槽", "物种 ID", "形态", "闪光", "蛋", "保护", "合法性", "来源", "OT", "重复数据", "重复收藏" })
+        foreach (var header in new[] { "盒", "槽", "物种 ID", "形态", "装饰", "头目", "闪光", "蛋", "保护", "合法性", "来源", "OT", "重复数据", "重复收藏" })
             grid.Columns.Add("c" + grid.Columns.Count, header);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48 };
         var scan = new Button { Text = "重新扫描", Width = 100 };
@@ -76,7 +76,7 @@ public partial class CustomTools
                 };
                 if (!show)
                     continue;
-                grid.Rows.Add(row.Box, row.Slot, row.Key.Species, row.Key.Form,
+                grid.Rows.Add(row.Box, row.Slot, row.Key.Species, row.Key.Form, row.Key.FormArgument?.ToString() ?? "—", row.Key.Alpha?.ToString() ?? "—",
                     row.Key.Shiny ? "是" : "否", row.IsEgg ? "是" : "否", row.Protected ? "是" : "否",
                     row.Legality, row.Origin, row.Trainer.OT, exact.Contains(row.Index) ? "是" : "",
                     repeated.Contains(row.Index) ? "是" : "");
@@ -125,7 +125,7 @@ public partial class CustomTools
             var mode = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
             mode.Items.AddRange(["非闪光形态", "闪光政策允许的形态", "闪光优先，锁闪采用非闪光"]);
             mode.SelectedIndex = 0;
-            var note = new Label { Dock = DockStyle.Fill, Text = "依据当前游戏个人数据及 Living Dex 生成规则。\n不证明每个形态有合法遭遇；装饰等形态参数在当前覆盖率键中合并。\n闪光锁仅代表生成器现行政策，不是全球配信可获得性结论。" };
+            var note = new Label { Dock = DockStyle.Fill, Text = "依据当前游戏个人数据及 Living Dex 生成规则。\n不证明每个形态有合法遭遇；奶油仙子装饰已区分；头目状态不限。\n闪光锁仅代表生成器现行政策，不是全球配信可获得性结论。" };
             var ok = new Button { Text = "生成结构目标", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK };
             choice.Controls.Add(note);
             choice.Controls.Add(mode);
@@ -170,11 +170,11 @@ public partial class CustomTools
                 StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, ShowInTaskbar = false };
             var list = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
-            foreach (var header in new[] { "物种 ID", "形态", "闪光", "状态" })
+            foreach (var header in new[] { "物种 ID", "形态", "装饰", "头目", "闪光", "状态" })
                 list.Columns.Add("c" + list.Columns.Count, header);
             var absent = ic.Missing.ToHashSet();
             foreach (var key in lc.Missing)
-                list.Rows.Add(key.Species, key.Form, key.Shiny ? "是" : "否", absent.Contains(key) ? "未收藏" : "尚无已验证合法个体");
+                list.Rows.Add(key.Species, key.Form, key.FormArgument?.ToString() ?? "不限", key.Alpha?.ToString() ?? "不限", key.Shiny ? "是" : "否", absent.Contains(key) ? "未收藏" : "尚无已验证合法个体");
             details.Controls.Add(list);
             details.ShowDialog(form);
         };
