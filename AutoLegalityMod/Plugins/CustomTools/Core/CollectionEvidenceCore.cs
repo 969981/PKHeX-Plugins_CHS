@@ -14,7 +14,7 @@ internal sealed record CollectionEvidenceAudit(string? PolicyGame, IReadOnlyList
     public int Verified => Rows.Count(z => z.VerifiedSamples > 0);
     public int Unverified => Rows.Count - Verified;
     public int PolicyLocked => Rows.Count(z => z.ShinyPolicyLocked == true);
-    public int PolicyExceptions => Rows.Count(z => z.ShinyPolicyLocked == true && z.VerifiedSamples > 0);
+    public int PolicyLockedWithSample => Rows.Count(z => z.ShinyPolicyLocked == true && z.VerifiedSamples > 0);
 }
 
 // A witness is a PKHeX-accepted sample in its recorded storage game, not
