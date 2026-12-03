@@ -9,7 +9,7 @@ namespace AutoModPlugins;
 internal sealed record EncounterCatalogCandidate(EncounterTypeGroup Group, GameVersion QueryVersion,
     string EncounterType, string Name, ushort Species, byte Form, GameVersion Version,
     byte LevelMin, byte LevelMax, ushort Location, ushort EggLocation, bool IsEgg,
-    Shiny ShinyPolicy, bool IsShiny, Ball FixedBall, bool? FixedTrainer, bool? Alpha);
+    Shiny ShinyPolicy, bool IsShiny, Ball FixedBall, bool? FixedTrainer, bool? Alpha, string? GiftTemplateId = null);
 internal sealed record EncounterCatalogResult(CollectionKey Target, GameVersion QueryVersion,
     IReadOnlyList<EncounterCatalogCandidate> Candidates, bool Truncated)
 {
@@ -61,7 +61,8 @@ internal static class EncounterCatalogCore
                         enc.Form, enc.Version, enc.LevelMin, enc.LevelMax, enc.Location,
                         enc.EggLocation, enc.IsEgg, enc.Shiny, enc.IsShiny, enc.FixedBall,
                         enc is IFixedTrainer fixedTrainer ? fixedTrainer.IsFixedTrainer : null,
-                        enc is IAlphaReadOnly alpha ? alpha.IsAlpha : null));
+                        enc is IAlphaReadOnly alpha ? alpha.IsAlpha : null,
+                        enc is DataMysteryGift gift ? EventGiftCatalogCore.GetTemplateId(gift) : null));
                 }
             }
             return new(target, version, rows.AsReadOnly(), false);
