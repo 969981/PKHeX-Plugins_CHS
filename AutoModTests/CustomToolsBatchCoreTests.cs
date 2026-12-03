@@ -2105,6 +2105,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("event-gifts.json", gifts);
         var summaries = new List<object>();
         var versions = new[] {
+            GameVersion.RD, GameVersion.GN, GameVersion.BU, GameVersion.YW,
+            GameVersion.GD, GameVersion.SI, GameVersion.C,
             GameVersion.R, GameVersion.S, GameVersion.E, GameVersion.FR, GameVersion.LG,
             GameVersion.D, GameVersion.P, GameVersion.Pt, GameVersion.HG, GameVersion.SS,
             GameVersion.B, GameVersion.W, GameVersion.B2, GameVersion.W2,
@@ -2114,14 +2116,26 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             GameVersion.SW, GameVersion.SH, GameVersion.BD, GameVersion.SP, GameVersion.PLA,
             GameVersion.SL, GameVersion.VL, GameVersion.ZA,
         };
-        Assert.Equal(32, versions.Length);
+        Assert.Equal(39, versions.Length);
         Assert.Equal(versions.Length, versions.Distinct().Count());
         foreach (var version in versions)
         {
-            var save = BlankSaveFile.Get(version, "ALM");
+            var language = version == GameVersion.BU ? LanguageID.Japanese : LanguageID.English;
+            var save = BlankSaveFile.Get(version, "ALM", language);
             Assert.Equal(version, EncounterCatalogCore.ResolveQueryVersion(save, version));
-            var catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None,
-                EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true, queryVersion: version);
+            var previousCartMode = ParseSettings.AllowGBEraEvents;
+            EncounterBatchCatalog catalog;
+            try
+            {
+                if (save.Generation <= 2)
+                    ParseSettings.AllowEraCartGB = true;
+                catalog = EncounterBatchCatalogCore.Build([save], null, CancellationToken.None,
+                    EncounterBatchCatalogCore.MaxExportTotalCandidates, offlineExport: true, queryVersion: version);
+            }
+            finally
+            {
+                ParseSettings.AllowEraCartGB = previousCartMode;
+            }
             Assert.Equal(new[] { version }, catalog.Games.ToArray());
             Assert.True(catalog.RequestedQueries > 0);
             Assert.True(catalog.CandidateCount > 0);
@@ -2135,7 +2149,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Write("summary.json", new { schemaVersion = 1, coreAssembly = typeof(PKM).Assembly.FullName,
             sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             coreMode = Environment.GetEnvironmentVariable("CHS_CORE_MODE"),
-            scope = "Thirty-two concrete Gen3-Gen9 mainline and Legends game contexts, excluding GB/GBC, GameCube and transfer-only origins; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
+            scope = "Thirty-nine concrete Gen1-Gen9 mainline and Legends version IDs; Gen1/2 use GB cartridge-era event mode, BU Japanese and other versions English save contexts; GN represents shared Green/International Blue ID; not a region-complete or VC event catalog; excludes GameCube and transfer-only origins; weak-match templates; no truncated or unprocessed queries; no HOME or availability guarantee.",
+            gbEventMode = "Cartridge",
             eventGifts = gifts.Count, fixedTrainer = gifts.FixedTrainerCount, games = summaries });
 
         void Write<T>(string name, T value)
