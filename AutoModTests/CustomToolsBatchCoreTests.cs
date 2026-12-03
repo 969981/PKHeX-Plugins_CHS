@@ -1864,4 +1864,73 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var pa = new PA8 { Species = (ushort)Species.Pikachu, IsAlpha = true };
         Assert.True(CollectionCore.GetKey(pa).Alpha);
     }
+
+    [Fact]
+    public void CollectionEncounterEvidenceRequiresCheckedLegalNonEggSample()
+    {
+        using var settings = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        APILegality.EnableDevMode = true;
+        APILegality.UseTrainerData = false;
+        var save = BlankSaveFile.Get(GameVersion.SL, "ALM");
+        RecentTrainerCache.SetRecentTrainer(save);
+        TrainerSettings.Register(save);
+        var generated = save.GetLegalFromSet(new ShowdownSet("Pikachu\nAbility: Static"));
+        Assert.Equal(LegalizationResult.Regenerated, generated.Status);
+        var pk = generated.Created;
+        var analysis = new LegalityAnalysis(pk);
+        Assert.True(analysis.Valid, analysis.Report());
+        save.SetBoxSlotAtIndex(pk, 0, EntityImportSettings.None);
+        var before = PKHeXCompatibilityCore.CreateBatchSnapshot(save);
+        var uncheckedIndex = CollectionCore.Scan(save, false, CancellationToken.None);
+        Assert.Null(Assert.Single(uncheckedIndex.Entries).EncounterEvidence);
+        var index = CollectionCore.Scan(save, true, CancellationToken.None);
+        var entry = Assert.Single(index.Entries);
+        var evidence = Assert.IsType<CollectionEncounterEvidence>(entry.EncounterEvidence);
+        Assert.Equal(analysis.EncounterOriginal.GetType().Name, evidence.EncounterType);
+        Assert.Equal(analysis.EncounterOriginal.Species, evidence.Species);
+        Assert.Equal(analysis.EncounterOriginal.Form, evidence.Form);
+        Assert.Equal(CollectionLegality.Valid, entry.Legality);
+        var target = new CollectionTarget(2, "Test", "Explicit sample key", [entry.Key]);
+        Assert.Equal(0, CollectionEvidenceCore.Audit(uncheckedIndex, target).Verified);
+        var audit = CollectionEvidenceCore.Audit(index, target);
+        Assert.Equal(1, audit.Verified);
+        Assert.Equal(entry.DataHash, Assert.Single(audit.Rows).Witness!.DataHash);
+        Assert.Equal(0, CollectionEvidenceCore.Audit(index with { Entries = [entry with { IsEgg = true }] }, target).Verified);
+        Assert.Equal(0, CollectionEvidenceCore.Audit(index with { Entries = [entry with { Legality = CollectionLegality.Invalid }] }, target).Verified);
+        Assert.True(SnapshotStateCore.Matches(save, before));
+        var report = CollectionReportCore.WithTarget(CollectionReportCore.Create(index), target);
+        Assert.Equal(1, report.EvidenceAudit!.Verified);
+        Assert.Contains(evidence.EncounterType, CollectionReportCore.ToJson(report));
+    }
+
+    [Fact]
+    public void CollectionEvidenceAuditKeepsPolicyAndWitnessIndependent()
+    {
+        // Synthetic index tests classification only; not encounter availability.
+        var key = new CollectionKey(25, 0, true, Alpha: true);
+        var other = new CollectionKey(1, 0, true);
+        var trainer = new CollectionTrainer("ALM", 1, 2, 0, 2);
+        var evidence = new CollectionEncounterEvidence("SyntheticFixture", 25, 0, GameVersion.PLA, false, true, true);
+        var entry = new CollectionEntry(0, 1, 1, key, trainer, GameVersion.PLA, false, false, CollectionLegality.Valid, "A", evidence);
+        var source = new CollectionIndex("PLA", 30, [entry], "PA8");
+        var library = CollectionLibraryCore.Build([new("source1", "Fixture", source)], CancellationToken.None);
+        var target = new CollectionTarget(2, "Audit", "Synthetic fixture", [key, other]);
+        var policy = new CollectionCatalog("PLA", [
+            new ModLogic.LivingDexStructuralTarget(25, 0, 0, true),
+            new ModLogic.LivingDexStructuralTarget(1, 0, 0, false)
+        ], target, 0, 1);
+        var audit = CollectionEvidenceCore.Audit(library, target, policy);
+        Assert.Equal(1, audit.Verified);
+        Assert.Equal(1, audit.Unverified);
+        Assert.Equal(1, audit.PolicyLocked);
+        Assert.Equal(1, audit.PolicyLockedWithSample);
+        var match = Assert.Single(audit.Rows, z => z.Target == key);
+        Assert.True(match.ShinyPolicyLocked);
+        Assert.Equal("source1", match.Witness!.Location.SourceId);
+        Assert.Equal(1, CollectionEvidenceCore.Audit(library, target with { Entries = [key with { Alpha = null }] }).Verified);
+        Assert.Equal(0, CollectionEvidenceCore.Audit(library, target with { Entries = [key with { Alpha = false }] }).Verified);
+        Assert.Equal(key, Assert.Single(CollectionEvidenceCore.CreateObservedTarget(library, "Observed").Entries));
+        Assert.Throws<OperationCanceledException>(() => CollectionEvidenceCore.Audit(library, target, token: new CancellationToken(true)));
+    }
 }
