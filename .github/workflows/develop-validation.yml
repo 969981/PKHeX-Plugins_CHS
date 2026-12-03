@@ -139,6 +139,18 @@ jobs:
         run: dotnet build PKHeX-Plugins.slnx -c Release
       - name: Compile CustomTools core without WinForms (source)
         run: dotnet build CustomTools.Core.Validation/CustomTools.Core.Validation.csproj -c Release
+      - name: Export native collection candidate catalogs
+        timeout-minutes: 12
+        env:
+          CHS_COLLECTION_CATALOG_EXPORT: ${{ github.workspace }}/collection-catalog
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportCollectionDatabaseArtifacts" --logger "console;verbosity=detailed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: collection-catalog-source
+          path: collection-catalog/
+          if-no-files-found: warn
+
       - name: Test pinned Core
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~LegalizationHardeningTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies" --logger "console;verbosity=normal"
       - name: Historical identity XOR audit
