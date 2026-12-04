@@ -2387,6 +2387,11 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{ordinal}";
         var baseline = template.ConvertToPKM(BlankSaveFile.Get(GameVersion.R, "ALM"));
         var rows = new List<object>();
+        var transferRows = new List<object>();
+        var projectionRows = new List<object>();
+        var destinations = new[] { HomeGameDataFormat.PB7, HomeGameDataFormat.PK8, HomeGameDataFormat.PB8,
+            HomeGameDataFormat.PA8, HomeGameDataFormat.PK9, HomeGameDataFormat.PA9 };
+        RecentTrainerCache.SetRecentTrainer(BlankSaveFile.Get(GameVersion.US, "ALM"));
         var counts = new Dictionary<(ChannelJirachiRandomResult Pattern, bool Shiny), int>();
         var seeds = new HashSet<uint>();
         int positivePass = 0, negativePass = 0, scanned = 0;
@@ -2416,7 +2421,11 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             var analysis = new LegalityAnalysis(pk);
             bool exact = IsChannel(analysis.EncounterOriginal);
             bool accepted = analysis.Valid && exact && correlation == RandomCorrelationRating.Match;
-            if (accepted) positivePass++;
+            if (accepted)
+            {
+                positivePass++;
+                AuditTransfer(pk, seed, reverse.Pattern.ToString());
+            }
             var altered = (PK3)pk.Clone();
             altered.OriginalTrainerName = "ALM";
             altered.RefreshChecksum();
@@ -2465,6 +2474,70 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(6 * perBucket, positivePass);
         Assert.Equal(6 * perBucket, negativePass);
         Assert.Equal(16, invalidSeeds.Count);
+        Assert.Equal(24 * 5, transferRows.Count);
+        Assert.Equal(24 * destinations.Length, projectionRows.Count);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-channel-transfer-audit.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), templateId,
+                scope = "Offline Core conversion diagnostics for the 24 verified CHANNEL source witnesses; not retail hardware, Bank or HOME acceptance.",
+                sourceCount = positivePass, transferCount = transferRows.Count, projectionCount = projectionRows.Count,
+                transferRows, projectionRows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11E7 CHANNEL transfer states={transferRows.Count} modern attempts={projectionRows.Count}");
+
+        void AuditTransfer(PK3 source, uint seed, string pattern)
+        {
+            var pk4 = source.ConvertToPK4();
+            var pk5 = pk4.ConvertToPK5();
+            var pk6 = pk5.ConvertToPK6();
+            var pk7 = pk6.ConvertToPK7();
+            foreach (PKM state in new PKM[] { source, pk4, pk5, pk6, pk7 })
+            {
+                uint expectedPid = state.Format >= 6 ? PK5.GetTransferPID(source.PID, source.ID32, out _) : source.PID;
+                bool coreIdentity = state.PID == expectedPid && state.ID32 == source.ID32 &&
+                    state.Species == source.Species && state.IsShiny == source.IsShiny &&
+                    state.Nature == source.Nature && SameIVs(source, state) &&
+                    (state.Format < 6 || state.EncryptionConstant == source.PID);
+                var analysis = new LegalityAnalysis(state);
+                bool exact = IsChannel(analysis.EncounterOriginal);
+                transferRows.Add(new { seed, pattern, format = state.Format, coreIdentity,
+                    valid = analysis.Valid, exactTemplate = exact, accepted = analysis.Valid && exact && coreIdentity,
+                    pid = state.PID, ec = state.EncryptionConstant, tid16 = state.TID16, sid16 = state.SID16,
+                    shiny = state.IsShiny, nature = (int)state.Nature, ot = state.OriginalTrainerName,
+                    otGender = state.OriginalTrainerGender, version = state.Version.ToString(), state.MetLocation,
+                    state.MetLevel, state.HeldItem, observedMethod = analysis.Info.PIDIV.Type.ToString(),
+                    derivedMethod = analysis.Info.PIDIV.GetDerivedType().ToString(), report = analysis.Report() });
+            }
+            foreach (var target in destinations)
+            {
+                var home = PKH.ConvertFromPKM((PK7)pk7.Clone());
+                Assert.Equal(0UL, home.Tracker);
+                var projected = home.ConvertToPKM(target);
+                if (projected is null)
+                {
+                    projectionRows.Add(new { seed, pattern, destination = target.ToString(),
+                        converted = false, status = "NoNativeProjection" });
+                    continue;
+                }
+                var analysis = new LegalityAnalysis(projected);
+                bool exact = IsChannel(analysis.EncounterOriginal);
+                bool coreIdentity = projected.PID == pk7.PID && projected.EncryptionConstant == pk7.EncryptionConstant &&
+                    projected.ID32 == pk7.ID32 && projected.Species == pk7.Species && projected.Form == pk7.Form &&
+                    projected.IsShiny == pk7.IsShiny && projected.Nature == pk7.Nature && SameIVs(pk7, projected);
+                var tracker = projected is IHomeTrack tracked ? tracked.Tracker : (ulong?)null;
+                projectionRows.Add(new { seed, pattern, destination = target.ToString(),
+                    converted = true, status = "OfflineProjection", coreIdentity,
+                    valid = analysis.Valid, exactTemplate = exact, tracker,
+                    pid = projected.PID, ec = projected.EncryptionConstant, tid16 = projected.TID16, sid16 = projected.SID16,
+                    shiny = projected.IsShiny, nature = (int)projected.Nature, ot = projected.OriginalTrainerName,
+                    otGender = projected.OriginalTrainerGender, version = projected.Version.ToString(),
+                    projected.MetLocation, projected.MetLevel, projected.HeldItem,
+                    observedMethod = analysis.Info.PIDIV.Type.ToString(),
+                    derivedMethod = analysis.Info.PIDIV.GetDerivedType().ToString(), report = analysis.Report() });
+            }
+        }
+
+        static bool SameIVs(PKM a, PKM b) => a.IV_HP == b.IV_HP && a.IV_ATK == b.IV_ATK &&
+            a.IV_DEF == b.IV_DEF && a.IV_SPE == b.IV_SPE && a.IV_SPA == b.IV_SPA && a.IV_SPD == b.IV_SPD;
 
         bool IsChannel(IEncounterable encounter) => encounter is EncounterGift3 gift &&
             gift.Species == template.Species && gift.OriginalTrainerName == template.OriginalTrainerName &&
