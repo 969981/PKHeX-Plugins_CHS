@@ -277,6 +277,80 @@ def import_channel_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('channelWitnessCatalog',canon({k:v for k,v in doc.items() if k not in ('rows','invalidSeeds')})))
 
 
+def pcjp5_next(seed):
+    return (seed*0x41c64e6d+0x6073)&0xffffffff
+
+
+def pcjp5_table(seed):
+    a=pcjp5_next(seed); b=pcjp5_next(a)
+    high=a>>16; low=b>>16
+    first=((high<<2)&65535)+high
+    second=(low<<1)+(first>>16)
+    second+=high+(second>>16)
+    weight=(1000*(second&65535))>>16
+    return ((172,371,359,280)[weight//250],bool((weight//125)&1),weight<250 and weight%125>=100),b
+
+
+def import_pcjp5_witnesses(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision']
+    assert doc['count']==len(doc['rows'])==80 and doc['perTemplate']==4
+    assert all(doc[k]==40 for k in ('eggPass','hatchPass','eggCorrelationPass','hatchCorrelationPass','restoredEggFlags'))
+    native_buckets={(s,bool(w),bool(h)):n for s,w,h,n in db.execute('SELECT species,wish,shiny,count FROM gen3_pcjp5_bucket')}
+    replay_buckets={}
+    for seed in range(65536):
+        key,_=pcjp5_table(seed)
+        replay_buckets[key]=replay_buckets.get(key,0)+1
+    assert len(native_buckets)==10 and replay_buckets==native_buckets
+    templates={r['id']:r for r in gen3['rows'] if r['isEgg'] and r['method'] in ('BACD_TA','BACD_TS')}
+    assert len(templates)==10
+    assert len(doc['summaries'])==10 and {r['templateId'] for r in doc['summaries']}==set(templates)
+    for r in doc['summaries']:
+        assert all(r[k]==4 for k in ('selected','eggValid','hatchValid','eggCorrelated','hatchCorrelated'))
+    db.execute('CREATE TABLE gen3_pcjp5_witness(template_id TEXT NOT NULL REFERENCES gen3_gift(id), table_seed INTEGER NOT NULL, stage TEXT NOT NULL, pidiv_seed INTEGER NOT NULL, species INTEGER NOT NULL, wish INTEGER NOT NULL, shiny INTEGER NOT NULL, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL, tid16 INTEGER NOT NULL, sid16 INTEGER NOT NULL, ot TEXT NOT NULL, language INTEGER NOT NULL, met_location INTEGER NOT NULL, is_egg INTEGER NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, correlation TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,table_seed,stage), FOREIGN KEY(species,wish,shiny) REFERENCES gen3_pcjp5_bucket(species,wish,shiny))')
+    pairs={}
+    for r in doc['rows']:
+        t=templates[r['templateId']]
+        assert 0<=r['tableSeed']<=65535
+        key,seed=pcjp5_table(r['tableSeed'])
+        assert key==(r['species'],r['wish'],r['shiny']) and seed==r['pidivSeed']
+        assert t['species']==r['species'] and r['moves']==t['moves'] and r['wish']==(273 in t['moves'])
+        assert r['shiny']==(t['method']=='BACD_TS')==r['actualShiny']
+        assert r['stage'] in ('Unhatched','NativeHatchedProjection')
+        egg=r['stage']=='Unhatched'
+        assert r['isEgg']==r['flagIsEgg']==bool(r['iv32']&0x40000000)==egg
+        assert r['eggFlagAfterRng'] is (False if egg else None)
+        assert r['valid'] is True and r['exactTemplate'] is True and r['accepted'] is True
+        assert r['correlation']=='Match' and r['actualEncounter']=='EncounterGift3' and r['report']
+        assert 0<=r['tid16']<=65535 and 0<=r['sid16']<=65535
+        assert 0<=r['pid']<=0xffffffff and 0<=r['iv32']<=0xffffffff
+        values=[]
+        for _ in range(5):
+            seed=pcjp5_next(seed); values.append(seed>>16)
+        xor=r['tid16']^r['sid16']
+        pid=(values[0]<<16)|values[1]; offset=2
+        if r['shiny']:
+            pid=(values[0]<<16)|((xor^values[0])&0xfff8)|(values[2]&7)
+            offset=3
+        elif (values[0]^values[1]^xor)<8:
+            pid=(pid+8)&0xfffffff8
+        iv=(values[offset]&32767)|((values[offset+1]&32767)<<15)
+        assert r['pid']==pid and (r['iv32']&0x3fffffff)==iv
+        assert r['nature']==pid%25 and r['shiny']==(((pid>>16)^(pid&65535)^xor)<8)
+        if egg:
+            assert r['ot']==t['identity']['ot'] and r['otGender']==0 and r['language']==1 and r['metLocation']==255
+        pairs.setdefault((r['templateId'],r['tableSeed']),[]).append(r)
+        db.execute('INSERT INTO gen3_pcjp5_witness VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(r['templateId'],r['tableSeed'],r['stage'],r['pidivSeed'],r['species'],r['wish'],r['shiny'],pid,r['iv32'],r['nature'],r['tid16'],r['sid16'],r['ot'],r['language'],r['metLocation'],egg,1,1,r['correlation'],canon(r)))
+    assert len(pairs)==40
+    for rs in pairs.values():
+        assert len(rs)==2 and {r['stage'] for r in rs}=={'Unhatched','NativeHatchedProjection'}
+        assert (rs[0]['iv32']&0x3fffffff)==(rs[1]['iv32']&0x3fffffff)
+    assert all(n==8 for _,n in db.execute('SELECT template_id,COUNT(*) FROM gen3_pcjp5_witness GROUP BY template_id'))
+    db.execute('CREATE VIEW gen3_pcjp5_projection_pair AS SELECT e.template_id,e.table_seed,e.pidiv_seed,e.species,e.wish,e.shiny,e.pid AS egg_pid,h.pid AS projected_pid,(e.pid=h.pid) AS same_pid,e.iv32&1073741823 AS iv30,e.ot AS egg_ot,h.ot AS projected_ot FROM gen3_pcjp5_witness e JOIN gen3_pcjp5_witness h ON e.template_id=h.template_id AND e.table_seed=h.table_seed WHERE e.stage=\'Unhatched\' AND h.stage=\'NativeHatchedProjection\'')
+    assert db.execute('SELECT COUNT(*) FROM gen3_pcjp5_projection_pair').fetchone()==(40,)
+    db.execute('INSERT INTO metadata VALUES(?,?)',('pcjp5WitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -329,7 +403,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -375,6 +449,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-mystry-witnesses.json'})
             if require_channel_witnesses or 'gen3-channel-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-channel-witnesses.json'})
+            if require_pcjp5_witnesses or 'gen3-pcjp5-egg-witnesses.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-pcjp5-egg-witnesses.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -418,6 +494,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_mystry_witnesses(db, docs['gen3-mystry-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-channel-witnesses.json' in docs:
                 import_channel_witnesses(db, docs['gen3-channel-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-pcjp5-egg-witnesses.json' in docs:
+                import_pcjp5_witnesses(db, docs['gen3-pcjp5-egg-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -438,5 +516,6 @@ if __name__=='__main__':
     p.add_argument('--require-wishmkr-witnesses', action='store_true', help='Require nine verified WISHMKR legality witnesses')
     p.add_argument('--require-mystry-witnesses', action='store_true', help='Require all 430 MYSTRY legality witnesses')
     p.add_argument('--require-channel-witnesses', action='store_true', help='Require six CHANNEL witness buckets')
+    p.add_argument('--require-pcjp5-witnesses', action='store_true', help='Require 80 PCJP egg and independent hatched projection witnesses')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses)
