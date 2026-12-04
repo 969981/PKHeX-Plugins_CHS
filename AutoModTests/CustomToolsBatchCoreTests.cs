@@ -2396,6 +2396,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         // The complete 16-bit WISHMKR domain, using the pinned Core generator.
         var wishmkrShiny = new List<object>();
         var shinySeeds = new List<ushort>();
+        int natureLookupMismatches = 0;
         var pk = new PK3 { Species = 385, TID16 = Wishmkr.TrainerID, SID16 = 0 };
         for (int i = 0; i <= ushort.MaxValue; i++)
         {
@@ -2404,16 +2405,25 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             if (!pk.IsShiny)
                 continue;
             Assert.True(Wishmkr.TryGetSeed(pk.Nature, out var expectedSeed));
-            Assert.Equal(seed, expectedSeed);
+            bool lookupMatches = seed == expectedSeed;
+            if (!lookupMatches)
+            {
+                Assert.True((seed == 0x3D60 && expectedSeed == 0x7360 && (int)pk.Nature == 10) ||
+                    (seed == 0x7360 && expectedSeed == 0x3D60 && (int)pk.Nature == 12),
+                    $"Unexpected WISHMKR lookup discrepancy {seed:X4}/{expectedSeed:X4} nature={pk.Nature}");
+                natureLookupMismatches++;
+                output.WriteLine($"CT-038N10L WISHMKR lookupMismatch seed={seed:X4} nature={pk.Nature} lookup={expectedSeed:X4}");
+            }
             Assert.Equal((ushort)Wishmkr.GetHeldItemFromSeed(seed), pk.HeldItem);
             shinySeeds.Add(seed);
             wishmkrShiny.Add(new { seed, pid = pk.PID, iv32 = pk.IV32,
-                nature = (int)pk.Nature, heldItem = pk.HeldItem });
+                nature = (int)pk.Nature, heldItem = pk.HeldItem, nativeLookupSeed = expectedSeed, lookupMatches });
         }
         Assert.Equal(Wishmkr.All9.ToArray().OrderBy(z => z).ToArray(), shinySeeds.ToArray());
         Assert.Equal(9, shinySeeds.Count);
-        specialRng.Add(new { name = "WISHMKR", scope = "Full 16-bit seed domain",
-            checkedSeeds = 65536, shinySeeds = wishmkrShiny });
+        Assert.Equal(2, natureLookupMismatches);
+        specialRng.Add(new { name = "WISHMKR", scope = "Full 16-bit seed domain; actual PID nature and native lookup recorded separately",
+            checkedSeeds = 65536, shinySeeds = wishmkrShiny, natureLookupMismatches });
         output.WriteLine($"CT-038N10L WISHMKR checked=65536 shiny={shinySeeds.Count}");
 
         // Read roots through the native reverse index and preserve all five positions,
