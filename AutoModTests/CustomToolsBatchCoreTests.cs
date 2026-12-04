@@ -2296,6 +2296,80 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3MystryLegalityWitnesses()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_MYSTRY_WITNESS_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        var owner = typeof(PKM).Assembly.GetType("PKHeX.Core.EncountersWC3", throwOnError: true)!;
+        var gifts = Assert.IsAssignableFrom<EncounterGift3[]>(owner.GetField("Encounter_WC3",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public)?.GetValue(null));
+        var template = Assert.Single(gifts.Where(z => z.Species == 151 && z.OriginalTrainerName == "MYSTRY"));
+        Assert.Equal(PIDType.BACD_M, template.Method);
+        Assert.Equal(GiftGender3.RandD3, template.OriginalTrainerGender);
+        int ordinal = Array.IndexOf(gifts, template);
+        string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{ordinal}";
+        var save = BlankSaveFile.Get(GameVersion.R, "ALM");
+        var baseline = template.ConvertToPKM(save);
+        var rows = new List<object>();
+        int acceptedPositions = 0, excludedPositions = 0, positivePass = 0, negativePass = 0;
+        for (int i = 0; i <= ushort.MaxValue; i++)
+        {
+            uint root = (uint)i;
+            var info = MystryMew.GetSeedIndexes(root);
+            if (info.Index < 0)
+                continue;
+            uint seed = root;
+            for (int sibling = 0; sibling < 5; sibling++)
+            {
+                var reverse = MystryMew.GetSeedIndexes(seed);
+                bool expected = reverse.Index == info.Index && reverse.SubIndex == sibling &&
+                    MystryMew.IsValidSeed(root, sibling);
+                if (expected) acceptedPositions++; else excludedPositions++;
+                var pk = (PK3)baseline.Clone();
+                Assert.True(template.GenerateSeed32(pk, seed));
+                pk.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+                pk.RefreshAbility((int)(pk.PID & 1));
+                pk.RefreshChecksum();
+                var observed = MethodFinder.Analyze(pk);
+                var originalObserved = observed;
+                var correlation = template.IsCompatibleReviseReset(ref observed, pk);
+                var analysis = new LegalityAnalysis(pk);
+                bool exact = analysis.EncounterOriginal is EncounterGift3 gift &&
+                    gift.Species == template.Species && gift.OriginalTrainerName == template.OriginalTrainerName &&
+                    gift.TID16 == template.TID16 && gift.Method == template.Method && gift.Version == template.Version;
+                bool accepted = analysis.Valid && exact && correlation == RandomCorrelationRating.Match && !pk.IsShiny;
+                if (expected && accepted) positivePass++;
+                if (!expected && !accepted && correlation != RandomCorrelationRating.Match) negativePass++;
+                rows.Add(new { templateId, root, rootIndex = info.Index, sibling, seed, expected,
+                    pid = pk.PID, iv32 = pk.IV32, nature = (int)pk.Nature, otGender = pk.OriginalTrainerGender,
+                    shiny = pk.IsShiny, observedMethod = originalObserved.Type.ToString(),
+                    observedSeed = originalObserved.OriginSeed, correlation = correlation.ToString(),
+                    valid = analysis.Valid, exactTemplate = exact, accepted,
+                    actualEncounter = analysis.EncounterOriginal.GetType().Name, report = analysis.Report() });
+                if (expected != accepted || (!expected && correlation == RandomCorrelationRating.Match))
+                    output.WriteLine($"CT-038N11B MYSTRY mismatch root={root:X4} sibling={sibling} seed={seed:X8} expected={expected} valid={analysis.Valid} exact={exact} correlation={correlation}: {analysis.Report()}");
+                seed = LCRNG.Next5(seed);
+            }
+        }
+        output.WriteLine($"CT-038N11B MYSTRY positions={rows.Count} positive={positivePass}/{acceptedPositions} negative={negativePass}/{excludedPositions}");
+        System.IO.Directory.CreateDirectory(directory);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-mystry-witnesses.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), templateId,
+                scope = "Pinned Gen3 PK3 legality and native correlation; not transfer or HOME verification.",
+                count = rows.Count, acceptedPositions, excludedPositions, positivePass, negativePass, rows }, BatchPresetCore.Options);
+        Assert.Equal(430, rows.Count);
+        Assert.Equal(426, acceptedPositions);
+        Assert.Equal(4, excludedPositions);
+        Assert.Equal(acceptedPositions, positivePass);
+        Assert.Equal(excludedPositions, negativePass);
+    }
+
+    [Fact]
     public void ExportGen3HistoricalGiftCatalog()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
