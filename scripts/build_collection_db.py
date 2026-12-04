@@ -12,7 +12,42 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(source, output, require_complete=False):
+def import_gamecube(db, doc, summary):
+    assert doc['schemaVersion']==1
+    assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'NGC provenance mismatch'
+    revision=doc['coreRevision']
+    assert len(revision)==40 and all(c in '0123456789abcdef' for c in revision)
+    expected={'COLO': {'Starters','Gifts','Shadow','EReader'}, 'XD': {'Gifts','Trades','Shadow','Slots'}}
+    groups={(g['game'],g['source']):g for g in doc['groups']}
+    assert len(groups)==len(doc['groups'])==8
+    assert set(groups)=={(game,('Encounters3Colo' if game=='COLO' else 'Encounters3XD')+'.'+member) for game,members in expected.items() for member in members}
+    db.execute('CREATE TABLE ngc_source(game TEXT NOT NULL, source TEXT NOT NULL, entries INTEGER NOT NULL, templates INTEGER NOT NULL, distinct_shadow_indices INTEGER NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(game,source))')
+    db.execute('CREATE TABLE ngc_template(id TEXT PRIMARY KEY, game TEXT NOT NULL, source TEXT NOT NULL, ordinal INTEGER NOT NULL, slot INTEGER, species INTEGER NOT NULL, form INTEGER NOT NULL, location INTEGER NOT NULL, shiny_policy TEXT NOT NULL, shadow_index INTEGER, gauge INTEGER, e_reader INTEGER, raw_json TEXT NOT NULL, FOREIGN KEY(game,source) REFERENCES ngc_source(game,source))')
+    db.execute('CREATE INDEX ngc_species ON ngc_template(species,form,game)')
+    db.execute('CREATE INDEX ngc_shadow ON ngc_template(game,shadow_index)')
+    assert len(doc['rows'])==doc['count']
+    assert len({r['id'] for r in doc['rows']})==doc['count']
+    for (game,source),g in groups.items():
+        rs=[r for r in doc['rows'] if (r['game'],r['source'])==(game,source)]
+        assert len(rs)==g['templates'] and g['entries']>0
+        assert {r['ordinal'] for r in rs}==set(range(g['entries']))
+        assert len({r['shadowIndex'] for r in rs if r['shadowIndex'] is not None})==g['distinctShadowIndices']
+        db.execute('INSERT INTO ngc_source VALUES(?,?,?,?,?,?)',(game,source,g['entries'],g['templates'],g['distinctShadowIndices'],canon(g)))
+        for r in rs:
+            slot=r['slot']; ordinal=r['ordinal']; member=source.rsplit('.',1)[1]
+            assert (slot is not None)==(member=='Slots')
+            assert r['id']==f"{revision}:{source}:{ordinal}"+(f":{slot}" if slot is not None else '')
+            assert r['originVersion']=='CXD' and 1<=r['species']<=386
+            assert (r['shadowIndex'] is not None)==(member in ('Shadow','EReader'))
+            if r['shadowIndex'] is not None:
+                assert r['shinyPolicy']==('Random' if game=='COLO' else 'Never')
+                assert r['eReader']==(member=='EReader')
+            db.execute('INSERT INTO ngc_template VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r['id'],game,source,ordinal,slot,r['species'],r['form'],r['location'],r['shinyPolicy'],r['shadowIndex'],r['gauge'],r['eReader'],canon(r)))
+    assert db.execute('SELECT COUNT(*) FROM ngc_template').fetchone()[0]==doc['count']
+    db.execute('INSERT INTO metadata VALUES(?,?)',('ngcCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
+def build(source, output, require_complete=False, require_ngc=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -48,6 +83,8 @@ def build(source, output, require_complete=False):
             games = [g['game'] for g in summary['games']]
             assert games and len(games)==len(set(games)), 'Duplicate or missing game contexts'
             expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
+            if require_ngc or 'gamecube-native.json' in docs:
+                expected.add('gamecube-native.json')
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -75,6 +112,8 @@ def build(source, output, require_complete=False):
                         db.execute('INSERT OR IGNORE INTO encounter_projection VALUES(?,?,?,?,?,?,?)',(key,game,c['species'],c['form'],c['encounterType'],c['shinyPolicy'],raw))
                         db.execute('INSERT INTO encounter_candidate VALUES(?,?,?,?)',(game,i,j,key))
             assert db.execute('SELECT COUNT(*) FROM encounter_candidate').fetchone()[0]==sum(s['candidateCount'] for s in summary['games'])
+            if 'gamecube-native.json' in docs:
+                import_gamecube(db, docs['gamecube-native.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -87,5 +126,6 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive'); p.add_argument('database')
     p.add_argument('--require-complete', action='store_true', help='Reject partial encounter exports in CI')
+    p.add_argument('--require-ngc', action='store_true', help='Require native GameCube source catalog')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete)
+    build(a.archive,a.database,a.require_complete,a.require_ngc)
