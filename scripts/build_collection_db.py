@@ -487,6 +487,20 @@ def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
     assert len(families)==len(ribbon['families'])
     assert len(ribbon['rows'])==11*len(families)
     grouped={}
+    source_fields={}
+    for r in ribbon['rows']:
+        if r['destination']!='PK3':
+            continue
+        family=r['family']
+        assert family not in source_fields and family in families
+        assert r['converted'] and r['valid'] and r['exactTemplate']
+        snap=r['ribbons']
+        candidates=[k for k in ('RibbonChampionG3','RibbonChampion') if snap.get(k) is True]
+        assert candidates, 'Missing native nonzero champion ribbon'
+        declared=r.get('sourceField')
+        assert declared is None or declared in candidates
+        source_fields[family]=declared or candidates[0]
+    assert set(source_fields)==families
     for r in ribbon['rows']:
         case=r['caseId']; family=r['family']; target=r['destination']
         base=db.execute('SELECT template_id,family FROM gen3_transfer_case WHERE case_id=?',(case,)).fetchone()
@@ -498,7 +512,7 @@ def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
         state='NoNativeProjection'
         if r['converted']:
             assert isinstance(r['valid'],bool) and isinstance(r['exactTemplate'],bool) and r['report']
-            assert r['sourceField'] in ('RibbonChampionG3','RibbonChampion')
+            assert r.get('sourceField',source_fields[family])==source_fields[family]
             snap=r['ribbons']
             # Prefer explicit generation-qualified field; the generic alias is
             # only accepted in the native PK3 format, never in modern formats.
@@ -509,14 +523,14 @@ def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
                 assert isinstance(snap[key],bool)
                 state='Present' if snap[key] else 'Absent'
             if target=='PK3':
-                assert r['valid'] and r['exactTemplate'] and snap.get(r['sourceField']) is True and state=='Present'
+                assert r['valid'] and r['exactTemplate'] and snap.get(source_fields[family]) is True and state=='Present'
         else:
             assert target not in {'PK3','PK4','PK5','PK6','PK7'}
-        db.execute('INSERT INTO gen3_ribbon_control VALUES(?,?,?,?,?,?,?,?,?)',(case,target,family,r.get('sourceField'),r['converted'],r.get('valid'),r.get('exactTemplate'),state,canon(r)))
+        db.execute('INSERT INTO gen3_ribbon_control VALUES(?,?,?,?,?,?,?,?,?)',(case,target,family,source_fields[family],r['converted'],r.get('valid'),r.get('exactTemplate'),state,canon(r)))
     assert set(grouped)==families
     for family, group in grouped.items():
         assert set(group)==targets and len({r['caseId'] for r in group.values()})==1
-        assert len({r['sourceField'] for r in group.values() if r['converted']})==1
+        assert all(r.get('sourceField',source_fields[family])==source_fields[family] for r in group.values())
     db.execute("""CREATE VIEW gen3_ribbon_control_coverage AS SELECT destination, COUNT(*) AS attempted, SUM(converted) AS converted, SUM(champion_state='Present') AS present, SUM(champion_state='Absent') AS absent, SUM(champion_state='Unmapped') AS unmapped, SUM(champion_state='NoNativeProjection') AS no_projection FROM gen3_ribbon_control GROUP BY destination""")
     # Counterfactual probes retain both outcomes and are never joined as accepted
     # replacements for original projections.
