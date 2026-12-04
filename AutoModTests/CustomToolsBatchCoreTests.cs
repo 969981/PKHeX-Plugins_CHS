@@ -2370,6 +2370,108 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3ChannelLegalityWitnesses()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_CHANNEL_WITNESS_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        var owner = typeof(PKM).Assembly.GetType("PKHeX.Core.EncountersWC3", throwOnError: true)!;
+        var gifts = Assert.IsAssignableFrom<EncounterGift3[]>(owner.GetField("Encounter_WC3",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public)?.GetValue(null));
+        var template = Assert.Single(gifts.Where(z => z.Species == 385 && z.OriginalTrainerName == "CHANNEL"));
+        Assert.Equal(PIDType.Channel, template.Method);
+        int ordinal = Array.IndexOf(gifts, template);
+        string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{ordinal}";
+        var baseline = template.ConvertToPKM(BlankSaveFile.Get(GameVersion.R, "ALM"));
+        var rows = new List<object>();
+        var counts = new Dictionary<(ChannelJirachiRandomResult Pattern, bool Shiny), int>();
+        var seeds = new HashSet<uint>();
+        int positivePass = 0, negativePass = 0, scanned = 0;
+        const int perBucket = 4, maxOrigins = 1048576;
+        for (int i = 0; i < maxOrigins && rows.Count < 6 * perBucket; i++)
+        {
+            scanned++;
+            // Odd multiplier: deterministic distinct starting values in the 32-bit domain.
+            uint origin = unchecked((uint)i * 0x9E3779B9u + 0x12345678u);
+            uint seed = ChannelJirachi.SkipToPIDIV(origin);
+            if (!seeds.Add(seed))
+                continue;
+            var reverse = ChannelJirachi.GetPossible(seed);
+            Assert.NotEqual(ChannelJirachiRandomResult.None, reverse.Pattern);
+            Assert.Equal(seed, ChannelJirachi.SkipToPIDIV(reverse.Seed));
+            var pk = (PK3)baseline.Clone();
+            EncounterGift3.SetValuesFromSeedChannel(pk, seed);
+            pk.RefreshAbility((int)(pk.PID & 1));
+            pk.RefreshChecksum();
+            var key = (reverse.Pattern, pk.IsShiny);
+            if (counts.GetValueOrDefault(key) >= perBucket)
+                continue;
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+            var observed = MethodFinder.Analyze(pk);
+            var originalObserved = observed;
+            var correlation = template.IsCompatibleReviseReset(ref observed, pk);
+            var analysis = new LegalityAnalysis(pk);
+            bool exact = IsChannel(analysis.EncounterOriginal);
+            bool accepted = analysis.Valid && exact && correlation == RandomCorrelationRating.Match;
+            if (accepted) positivePass++;
+            var altered = (PK3)pk.Clone();
+            altered.OriginalTrainerName = "ALM";
+            altered.RefreshChecksum();
+            var negative = new LegalityAnalysis(altered);
+            bool negativeAccepted = negative.Valid && IsChannel(negative.EncounterOriginal);
+            if (!negativeAccepted) negativePass++;
+            rows.Add(new { templateId, origin, seed, recoveredOrigin = reverse.Seed, pattern = reverse.Pattern.ToString(),
+                shiny = pk.IsShiny, pid = pk.PID, iv32 = pk.IV32, nature = (int)pk.Nature,
+                tid16 = pk.TID16, sid16 = pk.SID16, otGender = pk.OriginalTrainerGender,
+                version = pk.Version.ToString(), heldItem = pk.HeldItem,
+                observedMethod = originalObserved.Type.ToString(), observedSeed = originalObserved.OriginSeed,
+                correlation = correlation.ToString(), valid = analysis.Valid, exactTemplate = exact, accepted,
+                report = analysis.Report(), negativeAccepted, negativeReport = negative.Report() });
+            if (!accepted || negativeAccepted)
+                output.WriteLine($"CT-038N11C CHANNEL mismatch seed={seed:X8} pattern={reverse.Pattern} shiny={pk.IsShiny} correlation={correlation}: {analysis.Report()}");
+        }
+        var invalidSeeds = new List<object>();
+        for (uint seed = 0; seed < 65536 && invalidSeeds.Count < 16; seed++)
+        {
+            if (ChannelJirachi.IsPossible(seed))
+                continue;
+            var pk = (PK3)baseline.Clone();
+            EncounterGift3.SetValuesFromSeedChannel(pk, seed);
+            pk.RefreshAbility((int)(pk.PID & 1));
+            pk.RefreshChecksum();
+            var observed = MethodFinder.Analyze(pk);
+            var analysis = new LegalityAnalysis(pk);
+            // A different reverse candidate may be possible; retain observed evidence
+            // rather than assume that invalid seed alone proves specimen illegality.
+            invalidSeeds.Add(new { seed, possible = false, observedMethod = observed.Type.ToString(),
+                observedSeed = observed.OriginSeed, valid = analysis.Valid,
+                exactTemplate = IsChannel(analysis.EncounterOriginal), report = analysis.Report() });
+        }
+        output.WriteLine($"CT-038N11C CHANNEL scanned={scanned} positive={positivePass}/{rows.Count} negativeOT={negativePass}/{rows.Count} buckets={counts.Count} invalidSeedControls={invalidSeeds.Count}");
+        System.IO.Directory.CreateDirectory(directory);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-channel-witnesses.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), templateId,
+                scope = "Bounded deterministic Gen3 PK3 specimens; six reverse-pattern/shiny buckets; not an exhaustive 32-bit domain or HOME verification.",
+                scanned, maxOrigins, perBucket, count = rows.Count, positivePass, negativePass,
+                buckets = counts.OrderBy(z => z.Key.Pattern).ThenBy(z => z.Key.Shiny)
+                    .Select(z => new { pattern = z.Key.Pattern.ToString(), z.Key.Shiny, count = z.Value }).ToArray(),
+                invalidSeeds, rows }, BatchPresetCore.Options);
+        Assert.Equal(6, counts.Count);
+        Assert.All(counts.Values, n => Assert.Equal(perBucket, n));
+        Assert.Equal(6 * perBucket, positivePass);
+        Assert.Equal(6 * perBucket, negativePass);
+        Assert.Equal(16, invalidSeeds.Count);
+
+        bool IsChannel(IEncounterable encounter) => encounter is EncounterGift3 gift &&
+            gift.Species == template.Species && gift.OriginalTrainerName == template.OriginalTrainerName &&
+            gift.TID16 == template.TID16 && gift.Method == template.Method && gift.Version == template.Version;
+    }
+
+    [Fact]
     public void ExportGen3HistoricalGiftCatalog()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
