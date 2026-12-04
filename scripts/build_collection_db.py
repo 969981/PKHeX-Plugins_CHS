@@ -558,6 +558,70 @@ def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
     print('PCJP probe coverage:',db.execute('SELECT * FROM gen3_pcjp_move_probe_coverage ORDER BY destination,classification').fetchall())
 
 
+def import_memory_ribbon_structure(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision'] and doc['scope']
+    assert doc['count']==len(doc['rows'])==76
+    categories=('Cool','Beauty','Cute','Smart','Tough')
+    g3=['RibbonG3'+c+r for c in categories for r in ('','Super','Hyper','Master')]
+    g4=['RibbonG4'+c+r for c in categories for r in ('','Great','Ultra','Master')]
+    battle=['RibbonWinning','RibbonVictory','RibbonAbility','RibbonAbilityGreat','RibbonAbilityDouble','RibbonAbilityMulti','RibbonAbilityPair','RibbonAbilityWorld']
+    contest=g3+g4
+    cases={}
+    for c in categories:
+        for n in range(5):
+            cases['Gen3CountExpansion',f'{c}:{n}']=(set(('RibbonG3'+c+r) for r in ('','Super','Hyper','Master')[:n]),set())
+    for k in contest+battle:
+        cases['SingleBit',k]=({k},set()) if k in contest else (set(),{k})
+    cases['Boundary','Empty']=(set(),set())
+    cases['Boundary','All']=(set(contest),set(battle))
+    cases['Mixed','Gen3+Gen4']=(set(g3+g4[:7]),set(battle[:3]))
+    assert len(cases)==76
+    targets={'PB7','PK8','PB8','PA8','PK9','PA9'}
+    db.execute("CREATE TABLE gen3_memory_ribbon_field(name TEXT PRIMARY KEY,category TEXT NOT NULL,source_generation INTEGER NOT NULL,target_field TEXT NOT NULL)")
+    db.executemany('INSERT INTO gen3_memory_ribbon_field VALUES(?,?,?,?)',[(k,'Contest',3 if k in g3 else 4,'RibbonCountMemoryContest') for k in contest]+[(k,'Battle',3 if k in battle[:2] else 4,'RibbonCountMemoryBattle') for k in battle])
+    db.execute("CREATE TABLE gen3_memory_ribbon_case(scenario TEXT NOT NULL,field TEXT NOT NULL,expected_contest INTEGER NOT NULL CHECK(expected_contest BETWEEN 0 AND 40),expected_battle INTEGER NOT NULL CHECK(expected_battle BETWEEN 0 AND 8),pk6_contest INTEGER NOT NULL,pk6_battle INTEGER NOT NULL,pk7_contest INTEGER NOT NULL,pk7_battle INTEGER NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(scenario,field))")
+    db.execute("CREATE TABLE gen3_memory_ribbon_case_field(scenario TEXT NOT NULL,field TEXT NOT NULL,ribbon TEXT NOT NULL REFERENCES gen3_memory_ribbon_field(name),PRIMARY KEY(scenario,field,ribbon),FOREIGN KEY(scenario,field) REFERENCES gen3_memory_ribbon_case(scenario,field))")
+    db.execute("CREATE TABLE gen3_memory_ribbon_projection(scenario TEXT NOT NULL,field TEXT NOT NULL,destination TEXT NOT NULL,converted INTEGER NOT NULL CHECK(converted IN (0,1)),status TEXT NOT NULL,contest INTEGER,battle INTEGER,contest_flag INTEGER,battle_flag INTEGER,counts_preserved INTEGER,flags_consistent INTEGER,raw_json TEXT NOT NULL,PRIMARY KEY(scenario,field,destination),FOREIGN KEY(scenario,field) REFERENCES gen3_memory_ribbon_case(scenario,field))")
+    seen=set()
+    for r in doc['rows']:
+        key=(r['scenario'],r['field'])
+        assert key in cases and key not in seen
+        seen.add(key)
+        c,b=cases[key]; nc,nb=len(c),len(b)
+        assert len(r['pk5ContestFields'])==nc and set(r['pk5ContestFields'])==c
+        assert len(r['pk5BattleFields'])==nb and set(r['pk5BattleFields'])==b
+        assert (r['expectedContest'],r['expectedBattle'])==(nc,nb)
+        assert (r['pk6Contest'],r['pk6Battle'])==(nc,nb)==(r['pk7Contest'],r['pk7Battle'])
+        db.execute('INSERT INTO gen3_memory_ribbon_case VALUES(?,?,?,?,?,?,?,?,?)',(*key,nc,nb,r['pk6Contest'],r['pk6Battle'],r['pk7Contest'],r['pk7Battle'],canon(r)))
+        db.executemany('INSERT INTO gen3_memory_ribbon_case_field VALUES(?,?,?)',[(*key,k) for k in sorted(c|b)])
+        ps=r['projections']
+        assert len(ps)==6 and {p['destination'] for p in ps}==targets
+        for p in ps:
+            converted=p['converted']; status=p['status']
+            assert isinstance(converted,bool)
+            if not converted:
+                assert status=='NoNativeProjection'
+            elif status=='Unmapped':
+                assert 'contest' not in p and 'battle' not in p
+            else:
+                assert status in ('CountsPreserved','CountsChanged')
+                assert all(type(p[k]) is bool for k in ('contestFlag','battleFlag','flagsConsistent','countsPreserved'))
+                assert type(p['contest']) is int and 0<=p['contest']<=255
+                assert type(p['battle']) is int and 0<=p['battle']<=255
+                preserved=(p['contest'],p['battle'])==(nc,nb)
+                flags=(p['contestFlag'],p['battleFlag'])==(nc!=0,nb!=0)
+                assert p['countsPreserved']==preserved and p['flagsConsistent']==flags
+                assert status==('CountsPreserved' if preserved else 'CountsChanged')
+            db.execute('INSERT INTO gen3_memory_ribbon_projection VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(*key,p['destination'],converted,status,p.get('contest'),p.get('battle'),p.get('contestFlag'),p.get('battleFlag'),p.get('countsPreserved'),p.get('flagsConsistent'),canon(p)))
+    assert seen==set(cases)
+    assert db.execute('SELECT COUNT(*) FROM gen3_memory_ribbon_projection').fetchone()[0]==456
+    db.execute("CREATE VIEW gen3_memory_ribbon_coverage AS SELECT destination, COUNT(*) AS attempted,SUM(converted) AS converted,SUM(status='CountsPreserved') AS preserved,SUM(status='CountsChanged') AS changed,SUM(status='Unmapped') AS unmapped,SUM(status='NoNativeProjection') AS no_projection,SUM(flags_consistent=1) AS flags_consistent,SUM(flags_consistent=0) AS flags_inconsistent FROM gen3_memory_ribbon_projection GROUP BY destination")
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3MemoryRibbonStructuralCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+    print('CT-038N11E19 structural cases=76 modern attempts=456 fields=48')
+    print('Memory ribbon coverage:',db.execute('SELECT * FROM gen3_memory_ribbon_coverage ORDER BY destination').fetchall())
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -610,7 +674,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False, require_gen3_memory_ribbons=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -660,6 +724,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-pcjp5-egg-witnesses.json'})
             if require_gen3_transfer or 'gen3-transfer-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json'})
+            if require_gen3_memory_ribbons or 'gen3-memory-ribbon-structural-audit.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-memory-ribbon-structural-audit.json'})
             if require_gen3_diagnostics or {'gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'} & docs.keys():
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json','gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'})
             if require_gen3_modern or 'gen3-modern-projection-audit.json' in docs:
@@ -715,6 +781,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_gen3_modern_projections(db, docs['gen3-modern-projection-audit.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-ribbon-projection-audit.json' in docs:
                 import_gen3_transfer_diagnostics(db, docs['gen3-ribbon-projection-audit.json'], docs['gen3-pcjp-modern-move-diagnostic.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-memory-ribbon-structural-audit.json' in docs:
+                import_memory_ribbon_structure(db, docs['gen3-memory-ribbon-structural-audit.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -739,5 +807,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3-transfer', action='store_true', help='Require 105 complete historical offline transfer chains')
     p.add_argument('--require-gen3-modern', action='store_true', help='Require complete modern offline projection diagnostics, including failures')
     p.add_argument('--require-gen3-diagnostics', action='store_true', help='Require nonzero native ribbon controls and complete PCJP counterfactual diagnostics')
+    p.add_argument('--require-gen3-memory-ribbons', action='store_true', help='Require 76 structural controls and 456 modern memory-ribbon projection observations')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics,a.require_gen3_memory_ribbons)
