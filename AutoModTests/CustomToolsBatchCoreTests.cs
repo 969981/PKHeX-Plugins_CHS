@@ -2472,6 +2472,97 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3Pcjp5EggLegalityWitnesses()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_PCJP5_WITNESS_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        var owner = typeof(PKM).Assembly.GetType("PKHeX.Core.EncountersWC3", throwOnError: true)!;
+        var gifts = Assert.IsAssignableFrom<EncounterGift3[]>(owner.GetField("Encounter_WC3",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public)?.GetValue(null));
+        var templates = gifts.Where(z => z.IsEgg && z.Method is PIDType.BACD_TA or PIDType.BACD_TS).ToArray();
+        Assert.Equal(10, templates.Length);
+        var eggTrainer = BlankSaveFile.Get(GameVersion.R, "ALM", LanguageID.Japanese);
+        var hatchTrainer = BlankSaveFile.Get(GameVersion.Pt, "ALM", LanguageID.English);
+        var rows = new List<object>();
+        var summaries = new List<object>();
+        var keys = new HashSet<(ushort Species, bool Wish, bool Shiny)>();
+        const int perTemplate = 4;
+        int eggPass = 0, hatchPass = 0, eggCorrelationPass = 0, hatchCorrelationPass = 0;
+        foreach (var template in templates)
+        {
+            bool wish = template.Moves.Contains((ushort)Move.Wish);
+            bool shiny = template.Method == PIDType.BACD_TS;
+            Assert.True(keys.Add((template.Species, wish, shiny)));
+            int ordinal = Array.IndexOf(gifts, template);
+            string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{ordinal}";
+            var eggBaseline = template.ConvertToPKM(eggTrainer);
+            var hatchBaseline = template.ConvertToPKM(hatchTrainer);
+            Assert.True(eggBaseline.IsEgg);
+            Assert.False(hatchBaseline.IsEgg);
+            int selected = 0, eggValid = 0, hatchValid = 0, eggCorrelated = 0, hatchCorrelated = 0;
+            for (int i = 0; i <= ushort.MaxValue && selected < perTemplate; i++)
+            {
+                ushort tableSeed = (ushort)i;
+                if (!PCJPFifthAnniversary.IsMatch(template.Species, shiny, wish, tableSeed))
+                    continue;
+                uint pidivSeed = LCRNG.Next2(tableSeed);
+                var egg = (PK3)eggBaseline.Clone();
+                var hatched = (PK3)hatchBaseline.Clone();
+                Assert.True(template.GenerateSeed32(egg, pidivSeed));
+                Assert.True(template.GenerateSeed32(hatched, pidivSeed));
+                if (egg.IsShiny != shiny || hatched.IsShiny != shiny)
+                    continue;
+                selected++;
+                Audit(egg, "Unhatched", ref eggValid, ref eggCorrelated);
+                Audit(hatched, "NativeHatchedProjection", ref hatchValid, ref hatchCorrelated);
+
+                void Audit(PK3 pk, string stage, ref int valid, ref int correlated)
+                {
+                    pk.RefreshAbility((int)(pk.PID & 1));
+                    pk.RefreshChecksum();
+                    var observed = MethodFinder.Analyze(pk);
+                    var originalObserved = observed;
+                    var correlation = template.IsCompatibleReviseReset(ref observed, pk);
+                    var analysis = new LegalityAnalysis(pk);
+                    bool exact = analysis.EncounterOriginal is EncounterGift3 gift && gift == template;
+                    bool accepted = analysis.Valid && exact && correlation == RandomCorrelationRating.Match;
+                    if (accepted) valid++;
+                    if (correlation == RandomCorrelationRating.Match) correlated++;
+                    rows.Add(new { templateId, tableSeed, pidivSeed, stage, pk.Species, wish, shiny,
+                        actualShiny = pk.IsShiny, pk.IsEgg, pid = pk.PID, iv32 = pk.IV32, nature = (int)pk.Nature,
+                        tid16 = pk.TID16, sid16 = pk.SID16, ot = pk.OriginalTrainerName,
+                        otGender = pk.OriginalTrainerGender, pk.Language, pk.MetLocation, pk.MetLevel,
+                        moves = new ushort[] { pk.Move1, pk.Move2, pk.Move3, pk.Move4 },
+                        observedMethod = originalObserved.Type.ToString(), observedSeed = originalObserved.OriginSeed,
+                        correlation = correlation.ToString(), valid = analysis.Valid, exactTemplate = exact,
+                        accepted, actualEncounter = analysis.EncounterOriginal.GetType().Name,
+                        actualTemplate = analysis.EncounterOriginal.ToString(), report = analysis.Report() });
+                }
+            }
+            Assert.Equal(perTemplate, selected);
+            eggPass += eggValid; hatchPass += hatchValid;
+            eggCorrelationPass += eggCorrelated; hatchCorrelationPass += hatchCorrelated;
+            summaries.Add(new { templateId, template.Species, wish, shiny, selected, eggValid, hatchValid, eggCorrelated, hatchCorrelated });
+            output.WriteLine($"CT-038N11D PCJP5 species={template.Species} wish={wish} shiny={shiny} egg={eggValid}/{selected} hatch={hatchValid}/{selected} eggCorrelation={eggCorrelated}/{selected} hatchCorrelation={hatchCorrelated}/{selected}");
+        }
+        Assert.Equal(10, keys.Count);
+        Assert.Equal(80, rows.Count);
+        System.IO.Directory.CreateDirectory(directory);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-pcjp5-egg-witnesses.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Four deterministic table seeds per template; unhatched PK3 and independent native hatched PK3 projections, not a recorded in-game hatch or transfer. Full legality disagreements are diagnostic, not silently accepted.",
+                count = rows.Count, perTemplate, eggPass, hatchPass, eggCorrelationPass, hatchCorrelationPass, summaries, rows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11D PCJP5 rows={rows.Count} egg={eggPass}/40 hatch={hatchPass}/40 eggCorrelation={eggCorrelationPass}/40 hatchCorrelation={hatchCorrelationPass}/40");
+        // Deliberately do not assert full legality until the actual native reports have
+        // been reviewed: template ambiguity and egg identity / move matching are separate.
+    }
+
+    [Fact]
     public void ExportGen3HistoricalGiftCatalog()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
