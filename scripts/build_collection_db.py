@@ -211,6 +211,72 @@ def import_mystry_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('mystryWitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def channel_next(seed):
+    return (seed*0x343fd+0x269ec3)&0xffffffff
+
+
+def channel_forward(seed):
+    seen=0
+    # Bound malformed-input replay; the native routine uses an unbounded menu loop.
+    for _ in range(65536):
+        seed=channel_next(seed)
+        seen|=1<<(seed>>30)
+        if seen&14==14:
+            break
+    else:
+        raise AssertionError('CHANNEL menu replay exceeded bound')
+    for _ in range(4):
+        seed=channel_next(seed)
+    seed=channel_next(seed)
+    if seed>>16<=0x4000:
+        return channel_next(seed),'FirstPass'
+    seed=channel_next(seed)
+    if seed>>16<=0x547a:
+        return channel_next(seed),'SecondPass'
+    return channel_next(channel_next(seed)),'BothFail'
+
+
+def import_channel_witnesses(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision']
+    template=doc['templateId']
+    assert db.execute('SELECT species,ot,tid16,method FROM gen3_gift WHERE id=?',(template,)).fetchone()==(385,'CHANNEL',40122,'Channel')
+    assert doc['count']==doc['positivePass']==doc['negativePass']==len(doc['rows'])==24
+    assert doc['perBucket']==4 and 0<doc['scanned']<=doc['maxOrigins']==1048576
+    patterns={'BothFail','FirstPass','SecondPass'}
+    buckets={(r['pattern'],r['shiny']):r['count'] for r in doc['buckets']}
+    assert len(doc['buckets'])==6 and buckets=={(p,b):4 for p in patterns for b in (False,True)}
+    assert len({r['seed'] for r in doc['rows']})==24
+    db.execute('CREATE TABLE gen3_channel_witness(template_id TEXT NOT NULL REFERENCES gen3_gift(id), seed INTEGER NOT NULL, origin INTEGER NOT NULL, recovered_origin INTEGER NOT NULL, pattern TEXT NOT NULL REFERENCES gen3_channel_pattern(pattern), shiny INTEGER NOT NULL, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL, tid16 INTEGER NOT NULL, sid16 INTEGER NOT NULL, ot_gender INTEGER NOT NULL, version TEXT NOT NULL, held_item INTEGER NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, negative_accepted INTEGER NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,seed))')
+    db.execute('CREATE TABLE gen3_channel_invalid_seed(template_id TEXT NOT NULL REFERENCES gen3_gift(id), seed INTEGER NOT NULL, observed_seed INTEGER NOT NULL, observed_method TEXT NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,seed))')
+    for r in doc['rows']:
+        assert r['templateId']==template and r['pattern'] in patterns
+        assert all(0<=r[k]<=0xffffffff for k in ('seed','origin','recoveredOrigin','pid','iv32','observedSeed'))
+        assert channel_forward(r['origin'])[0]==r['seed']
+        assert channel_forward(r['recoveredOrigin'])==(r['seed'],r['pattern'])
+        state=r['seed']; values=[]
+        for _ in range(12):
+            state=channel_next(state)
+            values.append(state>>16)
+        sid,a,b,item,version,gender=values[:6]
+        pid=(a<<16)|b
+        if (0 if b>7 else 1)!=(a^sid^40122):
+            pid^=0x80000000
+        iv32=sum((v>>11)<<(5*i) for i,v in enumerate(values[6:]))
+        assert (r['pid'],r['iv32'],r['tid16'],r['sid16'],r['heldItem'],r['version'],r['otGender'])==(pid,iv32,40122,sid,169+(item>>15),'R' if version>>15 else 'S',gender>>15)
+        assert r['nature']==pid%25 and r['shiny']==(((pid>>16)^(pid&65535)^sid^40122)<8)
+        assert r['valid'] is True and r['exactTemplate'] is True and r['accepted'] is True and r['negativeAccepted'] is False
+        assert r['correlation']=='Match' and r['report'] and r['negativeReport']
+        db.execute('INSERT INTO gen3_channel_witness VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(template,r['seed'],r['origin'],r['recoveredOrigin'],r['pattern'],r['shiny'],pid,iv32,r['nature'],40122,sid,r['otGender'],r['version'],r['heldItem'],1,1,0,canon(r)))
+    assert {(p,bool(shiny)):n for p,shiny,n in db.execute('SELECT pattern,shiny,COUNT(*) FROM gen3_channel_witness GROUP BY pattern,shiny')}==buckets
+    assert len(doc['invalidSeeds'])==16 and len({r['seed'] for r in doc['invalidSeeds']})==16
+    for r in doc['invalidSeeds']:
+        assert r['possible'] is False and r['report']
+        # Invalid seed alone is not a universal assertion about all candidate seeds.
+        db.execute('INSERT INTO gen3_channel_invalid_seed VALUES(?,?,?,?,?,?,?)',(template,r['seed'],r['observedSeed'],r['observedMethod'],r['valid'],r['exactTemplate'],canon(r)))
+    db.execute('INSERT INTO metadata VALUES(?,?)',('channelWitnessCatalog',canon({k:v for k,v in doc.items() if k not in ('rows','invalidSeeds')})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -263,7 +329,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -307,6 +373,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json'})
             if require_mystry_witnesses or 'gen3-mystry-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-mystry-witnesses.json'})
+            if require_channel_witnesses or 'gen3-channel-witnesses.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-channel-witnesses.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -348,6 +416,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_wishmkr_witnesses(db, docs['gen3-wishmkr-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-mystry-witnesses.json' in docs:
                 import_mystry_witnesses(db, docs['gen3-mystry-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-channel-witnesses.json' in docs:
+                import_channel_witnesses(db, docs['gen3-channel-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -367,5 +437,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3-rng', action='store_true', help='Require native Gen3 special RNG audit')
     p.add_argument('--require-wishmkr-witnesses', action='store_true', help='Require nine verified WISHMKR legality witnesses')
     p.add_argument('--require-mystry-witnesses', action='store_true', help='Require all 430 MYSTRY legality witnesses')
+    p.add_argument('--require-channel-witnesses', action='store_true', help='Require six CHANNEL witness buckets')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses)
