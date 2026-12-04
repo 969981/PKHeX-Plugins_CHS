@@ -12,6 +12,37 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def import_ngc_locks(db, doc):
+    db.execute('CREATE TABLE ngc_team_lock(template_id TEXT NOT NULL REFERENCES ngc_template(id), ordinal INTEGER NOT NULL, species INTEGER NOT NULL, condition_code INTEGER NOT NULL, condition TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,ordinal))')
+    db.execute('CREATE TABLE ngc_npc_lock(template_id TEXT NOT NULL, team_ordinal INTEGER NOT NULL, ordinal INTEGER NOT NULL, species INTEGER NOT NULL, nature INTEGER NOT NULL, gender INTEGER NOT NULL, ratio INTEGER NOT NULL, state INTEGER NOT NULL, frames_consumed INTEGER NOT NULL, unconstrained_pid INTEGER NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,team_ordinal,ordinal), FOREIGN KEY(template_id,team_ordinal) REFERENCES ngc_team_lock(template_id,ordinal))')
+    db.execute('CREATE TABLE ngc_ereader_fixed(template_id TEXT PRIMARY KEY REFERENCES ngc_template(id), nature INTEGER NOT NULL, gender INTEGER NOT NULL, language INTEGER NOT NULL, ivs_json TEXT NOT NULL)')
+    db.execute('CREATE INDEX ngc_npc_species ON ngc_npc_lock(species)')
+    for r in doc['rows']:
+        teams=r['teams']; fixed=r['fixedAttributes']; key=r['id']
+        assert r['shadowIndex'] is not None or not teams
+        assert [t['ordinal'] for t in teams]==list(range(len(teams)))
+        for t in teams:
+            assert 1<=t['species']<=386 and 0<=t['conditionCode']<=255
+            db.execute('INSERT INTO ngc_team_lock VALUES(?,?,?,?,?,?)',(key,t['ordinal'],t['species'],t['conditionCode'],t['condition'],canon(t)))
+            locks=t['locks']
+            assert [n['ordinal'] for n in locks]==list(range(len(locks)))
+            for n in locks:
+                assert 1<=n['species']<=386 and 0<=n['nature']<=24 and 0<=n['gender']<=2 and 0<=n['ratio']<=255 and 0<=n['state']<=2
+                assert n['shadow']==(n['state']!=0) and n['seen']==(n['state']==2)
+                assert n['framesConsumed']==(5 if n['seen'] else 7)
+                assert n['unconstrainedPid']==(n['shadow'] and n['nature']==0)
+                db.execute('INSERT INTO ngc_npc_lock VALUES(?,?,?,?,?,?,?,?,?,?,?)',(key,t['ordinal'],n['ordinal'],n['species'],n['nature'],n['gender'],n['ratio'],n['state'],n['framesConsumed'],n['unconstrainedPid'],canon(n)))
+        assert (fixed is not None)==(r['eReader'] is True)
+        if fixed is not None:
+            self_lock=teams[0]['locks'][-1]
+            assert self_lock['species']==r['species']
+            assert fixed['ivs']==[0]*6 and fixed['language']==1
+            assert fixed['nature']==self_lock['nature'] and fixed['gender']==self_lock['gender']
+            db.execute('INSERT INTO ngc_ereader_fixed VALUES(?,?,?,?,?)',(key,fixed['nature'],fixed['gender'],fixed['language'],canon(fixed['ivs'])))
+    for table,count in [('ngc_team_lock','teamCount'),('ngc_npc_lock','npcCount'),('ngc_ereader_fixed','eReaderCount')]:
+        assert db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]==doc[count]
+
+
 def import_gamecube(db, doc, summary):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'NGC provenance mismatch'
@@ -44,10 +75,12 @@ def import_gamecube(db, doc, summary):
                 assert r['eReader']==(member=='EReader')
             db.execute('INSERT INTO ngc_template VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r['id'],game,source,ordinal,slot,r['species'],r['form'],r['location'],r['shinyPolicy'],r['shadowIndex'],r['gauge'],r['eReader'],canon(r)))
     assert db.execute('SELECT COUNT(*) FROM ngc_template').fetchone()[0]==doc['count']
+    if 'teamCount' in doc:
+        import_ngc_locks(db, doc)
     db.execute('INSERT INTO metadata VALUES(?,?)',('ngcCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -83,7 +116,7 @@ def build(source, output, require_complete=False, require_ngc=False):
             games = [g['game'] for g in summary['games']]
             assert games and len(games)==len(set(games)), 'Duplicate or missing game contexts'
             expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
-            if require_ngc or 'gamecube-native.json' in docs:
+            if require_ngc or require_ngc_locks or 'gamecube-native.json' in docs:
                 expected.add('gamecube-native.json')
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
@@ -113,6 +146,8 @@ def build(source, output, require_complete=False, require_ngc=False):
                         db.execute('INSERT INTO encounter_candidate VALUES(?,?,?,?)',(game,i,j,key))
             assert db.execute('SELECT COUNT(*) FROM encounter_candidate').fetchone()[0]==sum(s['candidateCount'] for s in summary['games'])
             if 'gamecube-native.json' in docs:
+                if require_ngc_locks:
+                    assert all(k in docs['gamecube-native.json'] for k in ('teamCount','npcCount','eReaderCount')), 'Missing NGC lock export'
                 import_gamecube(db, docs['gamecube-native.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
@@ -127,5 +162,6 @@ if __name__=='__main__':
     p.add_argument('archive'); p.add_argument('database')
     p.add_argument('--require-complete', action='store_true', help='Reject partial encounter exports in CI')
     p.add_argument('--require-ngc', action='store_true', help='Require native GameCube source catalog')
+    p.add_argument('--require-ngc-locks', action='store_true', help='Require ordered NGC shadow lock export')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks)
