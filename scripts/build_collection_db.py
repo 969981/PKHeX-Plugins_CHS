@@ -650,6 +650,27 @@ def import_pcjp_selection(db, doc, expected):
     print('PCJP selection coverage:',db.execute('SELECT classification,COUNT(*) FROM gen3_pcjp_selection_comparison GROUP BY classification').fetchall())
     print('PCJP PID correlation coverage:',db.execute('SELECT source_pid_type,target_pid_type,source_derived_pid_type,target_derived_pid_type,COUNT(*) FROM gen3_pcjp_selection_comparison GROUP BY 1,2,3,4').fetchall())
     print('PCJP changed metadata:',db.execute("SELECT field,classification,count FROM gen3_pcjp_metadata_coverage WHERE classification!='Unchanged' ORDER BY field,classification").fetchall())
+    selections=[(r['caseId'],r['destination'],stage,r[key]) for r in doc['rows'] for stage,key in (('Source','sourceSelection'),('Target','targetSelection'))]
+    if any('expectedCorrelation' in sel for _,_,_,sel in selections):
+        db.execute("""CREATE TABLE gen3_pcjp_correlation_trace(case_id INTEGER NOT NULL,destination TEXT NOT NULL,stage TEXT NOT NULL,raw_type TEXT NOT NULL,raw_origin_seed INTEGER NOT NULL,independent_rating TEXT NOT NULL,independent_derived_type TEXT NOT NULL,expected_ordinal INTEGER NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(case_id,destination,stage),FOREIGN KEY(case_id,destination,stage) REFERENCES gen3_pcjp_selection(case_id,destination,stage))""")
+        db.execute("""CREATE TABLE gen3_pcjp_candidate_trace(case_id INTEGER NOT NULL,destination TEXT NOT NULL,stage TEXT NOT NULL,ordinal INTEGER NOT NULL,yield_pid_type TEXT NOT NULL,yield_derived_type TEXT NOT NULL,yield_flag TEXT NOT NULL,independent_rating TEXT NOT NULL,independent_derived_type TEXT NOT NULL,PRIMARY KEY(case_id,destination,stage,ordinal),FOREIGN KEY(case_id,destination,stage,ordinal) REFERENCES gen3_pcjp_candidate(case_id,destination,stage,ordinal))""")
+        for case,dest,stage,sel in selections:
+            trace=sel['expectedCorrelation']
+            for k in ('rawOriginSeed','revisedOriginSeed','revisedEncounterSeed'):
+                assert type(trace[k]) is int and 0<=trace[k]<=0xffffffff
+            for k in ('rawType','rating','derivedType'):
+                assert isinstance(trace[k],str) and trace[k]
+            ordinal=next((i for i,c in enumerate(sel['candidates']) if c['exact']),-1)
+            assert sel['expectedOrdinal']==ordinal
+            db.execute('INSERT INTO gen3_pcjp_correlation_trace VALUES(?,?,?,?,?,?,?,?,?)',(case,dest,stage,trace['rawType'],trace['rawOriginSeed'],trace['rating'],trace['derivedType'],ordinal,canon(trace)))
+            for i,c in enumerate(sel['candidates']):
+                keys=('yieldPidType','yieldDerivedType','yieldFlag','independentRating','independentDerivedType')
+                assert all(isinstance(c[k],str) and c[k] for k in keys)
+                db.execute('INSERT INTO gen3_pcjp_candidate_trace VALUES(?,?,?,?,?,?,?,?,?)',(case,dest,stage,i,*(c[k] for k in keys)))
+        assert db.execute('SELECT COUNT(*) FROM gen3_pcjp_correlation_trace').fetchone()[0]==2*len(expected)
+        assert db.execute('SELECT COUNT(*) FROM gen3_pcjp_candidate_trace').fetchone()[0]==db.execute('SELECT COUNT(*) FROM gen3_pcjp_candidate').fetchone()[0]
+        print('CT-038N11E14G independent correlation:',db.execute('SELECT stage,raw_type,independent_rating,independent_derived_type,COUNT(*) FROM gen3_pcjp_correlation_trace GROUP BY 1,2,3,4').fetchall())
+        print('PCJP expected candidate yield:',db.execute("""SELECT t.stage,t.independent_rating,c.yield_derived_type,c.yield_flag,COUNT(*) FROM gen3_pcjp_correlation_trace t JOIN gen3_pcjp_candidate_trace c ON t.case_id=c.case_id AND t.destination=c.destination AND t.stage=c.stage AND t.expected_ordinal=c.ordinal GROUP BY 1,2,3,4""").fetchall())
 
 
 def import_memory_ribbon_structure(db, doc, gen3, summary):
