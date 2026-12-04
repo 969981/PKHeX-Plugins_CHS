@@ -474,7 +474,7 @@ def import_gen3_modern_projections(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3ModernProjectionCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
+def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary, require_selection=False):
     for doc in (ribbon, pcjp):
         assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
         assert doc['coreRevision']==gen3['coreRevision']
@@ -556,6 +556,47 @@ def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
     print(f"CT-038N11E18 diagnostics: ribbon families={len(families)} observations={len(ribbon['rows'])}; PCJP probes={len(expected)}")
     print('Ribbon coverage:',db.execute('SELECT * FROM gen3_ribbon_control_coverage ORDER BY destination').fetchall())
     print('PCJP probe coverage:',db.execute('SELECT * FROM gen3_pcjp_move_probe_coverage ORDER BY destination,classification').fetchall())
+    selection_keys={'sourceMetadata','targetMetadata','sourceSelection','targetSelection'}
+    if require_selection or any(selection_keys & r.keys() for r in pcjp['rows']):
+        import_pcjp_selection(db, pcjp, expected)
+
+
+def import_pcjp_selection(db, doc, expected):
+    db.execute("""CREATE TABLE gen3_pcjp_selection(case_id INTEGER NOT NULL,destination TEXT NOT NULL,stage TEXT NOT NULL CHECK(stage IN ('Source','Target')),valid INTEGER NOT NULL,selected_type TEXT NOT NULL,selected_gift_ordinal INTEGER,selected_exact INTEGER NOT NULL,pid_type TEXT NOT NULL,derived_pid_type TEXT NOT NULL,manual_flag TEXT NOT NULL,candidate_count INTEGER NOT NULL,expected_candidate_present INTEGER NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(case_id,destination,stage),FOREIGN KEY(case_id,destination) REFERENCES gen3_pcjp_move_probe(case_id,destination))""")
+    db.execute("""CREATE TABLE gen3_pcjp_candidate(case_id INTEGER NOT NULL,destination TEXT NOT NULL,stage TEXT NOT NULL,ordinal INTEGER NOT NULL,encounter_type TEXT NOT NULL,gift_ordinal INTEGER,exact_template INTEGER NOT NULL,method TEXT,description TEXT NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(case_id,destination,stage,ordinal),FOREIGN KEY(case_id,destination,stage) REFERENCES gen3_pcjp_selection(case_id,destination,stage))""")
+    db.execute("""CREATE TABLE gen3_pcjp_metadata_delta(case_id INTEGER NOT NULL,destination TEXT NOT NULL,field TEXT NOT NULL,before_json TEXT,after_json TEXT,classification TEXT NOT NULL CHECK(classification IN ('Changed','Unchanged','SourceOnly','TargetOnly')),PRIMARY KEY(case_id,destination,field),FOREIGN KEY(case_id,destination) REFERENCES gen3_pcjp_move_probe(case_id,destination))""")
+    for r in doc['rows']:
+        case,target=r['caseId'],r['destination']
+        assert (case,target) in expected
+        source,target_meta=r['sourceMetadata'],r['targetMetadata']
+        assert isinstance(source,dict) and isinstance(target_meta,dict) and source and target_meta
+        # Preserve unsupported fields separately from changed values.
+        for k in sorted(source.keys()|target_meta.keys()):
+            before=canon(source[k]) if k in source else None
+            after=canon(target_meta[k]) if k in target_meta else None
+            classification=('TargetOnly' if k not in source else 'SourceOnly' if k not in target_meta else 'Unchanged' if before==after else 'Changed')
+            db.execute('INSERT INTO gen3_pcjp_metadata_delta VALUES(?,?,?,?,?,?)',(case,target,k,before,after,classification))
+        for stage,key in (('Source','sourceSelection'),('Target','targetSelection')):
+            sel=r[key]; match=sel['selected']; candidates=sel['candidates']
+            assert type(sel['valid']) is bool and type(match['exact']) is bool
+            assert type(sel['expectedCandidatePresent']) is bool
+            assert sel['candidateCount']==len(candidates)
+            assert sel['expectedCandidatePresent']==any(c['exact'] for c in candidates)
+            assert all(type(c['exact']) is bool for c in candidates)
+            assert all(isinstance(sel[k],str) and sel[k] for k in ('pidType','derivedPidType','manualFlag'))
+            if stage=='Target':
+                # Independent diagnostic clone must agree with the baseline selection.
+                assert sel['valid']==r['originalValid'] and match['exact']==r['originalExact']
+            db.execute('INSERT INTO gen3_pcjp_selection VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(case,target,stage,sel['valid'],match['type'],match.get('giftOrdinal'),match['exact'],sel['pidType'],sel['derivedPidType'],sel['manualFlag'],len(candidates),sel['expectedCandidatePresent'],canon(sel)))
+            for i,c in enumerate(candidates):
+                db.execute('INSERT INTO gen3_pcjp_candidate VALUES(?,?,?,?,?,?,?,?,?,?)',(case,target,stage,i,c['type'],c.get('giftOrdinal'),c['exact'],c.get('method'),c['description'],canon(c)))
+    assert db.execute('SELECT COUNT(*) FROM gen3_pcjp_selection').fetchone()[0]==2*len(expected)
+    db.execute("""CREATE VIEW gen3_pcjp_selection_comparison AS SELECT s.case_id,s.destination,s.pid_type AS source_pid_type,t.pid_type AS target_pid_type,s.derived_pid_type AS source_derived_pid_type,t.derived_pid_type AS target_derived_pid_type,s.selected_exact AS source_exact,t.selected_exact AS target_exact,s.candidate_count AS source_candidates,t.candidate_count AS target_candidates,CASE WHEN t.selected_exact=1 THEN 'ExactSelected' WHEN t.expected_candidate_present=1 THEN 'ExpectedCandidateNotSelected' ELSE 'ExpectedCandidateNotYielded' END AS classification FROM gen3_pcjp_selection s JOIN gen3_pcjp_selection t ON s.case_id=t.case_id AND s.destination=t.destination WHERE s.stage='Source' AND t.stage='Target'""")
+    db.execute("""CREATE VIEW gen3_pcjp_metadata_coverage AS SELECT field,classification,COUNT(*) AS count FROM gen3_pcjp_metadata_delta GROUP BY field,classification""")
+    print('CT-038N11E14F selection observations:',db.execute('SELECT COUNT(*) FROM gen3_pcjp_selection').fetchone()[0])
+    print('PCJP selection coverage:',db.execute('SELECT classification,COUNT(*) FROM gen3_pcjp_selection_comparison GROUP BY classification').fetchall())
+    print('PCJP PID correlation coverage:',db.execute('SELECT source_pid_type,target_pid_type,source_derived_pid_type,target_derived_pid_type,COUNT(*) FROM gen3_pcjp_selection_comparison GROUP BY 1,2,3,4').fetchall())
+    print('PCJP changed metadata:',db.execute("SELECT field,classification,count FROM gen3_pcjp_metadata_coverage WHERE classification!='Unchanged' ORDER BY field,classification").fetchall())
 
 
 def import_memory_ribbon_structure(db, doc, gen3, summary):
@@ -674,7 +715,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False, require_gen3_memory_ribbons=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False, require_gen3_memory_ribbons=False, require_pcjp_selection=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -726,7 +767,7 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json'})
             if require_gen3_memory_ribbons or 'gen3-memory-ribbon-structural-audit.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-memory-ribbon-structural-audit.json'})
-            if require_gen3_diagnostics or {'gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'} & docs.keys():
+            if require_gen3_diagnostics or require_pcjp_selection or {'gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'} & docs.keys():
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json','gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'})
             if require_gen3_modern or 'gen3-modern-projection-audit.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json'})
@@ -780,7 +821,7 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
             if 'gen3-modern-projection-audit.json' in docs:
                 import_gen3_modern_projections(db, docs['gen3-modern-projection-audit.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-ribbon-projection-audit.json' in docs:
-                import_gen3_transfer_diagnostics(db, docs['gen3-ribbon-projection-audit.json'], docs['gen3-pcjp-modern-move-diagnostic.json'], docs['gen3-historical-gifts.json'], summary)
+                import_gen3_transfer_diagnostics(db, docs['gen3-ribbon-projection-audit.json'], docs['gen3-pcjp-modern-move-diagnostic.json'], docs['gen3-historical-gifts.json'], summary, require_pcjp_selection)
             if 'gen3-memory-ribbon-structural-audit.json' in docs:
                 import_memory_ribbon_structure(db, docs['gen3-memory-ribbon-structural-audit.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
@@ -808,5 +849,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3-modern', action='store_true', help='Require complete modern offline projection diagnostics, including failures')
     p.add_argument('--require-gen3-diagnostics', action='store_true', help='Require nonzero native ribbon controls and complete PCJP counterfactual diagnostics')
     p.add_argument('--require-gen3-memory-ribbons', action='store_true', help='Require 76 structural controls and 456 modern memory-ribbon projection observations')
+    p.add_argument('--require-pcjp-selection', action='store_true', help='Require source and target candidate-selection diagnostics for every ambiguous PCJP projection')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics,a.require_gen3_memory_ribbons)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics,a.require_gen3_memory_ribbons,a.require_pcjp_selection)
