@@ -80,6 +80,31 @@ def import_gamecube(db, doc, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('ngcCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def import_gen3_distributions(db, doc):
+    rules=doc['distributionRules']
+    assert len(rules)==18
+    expected={'PCNYDistribution':set(range(12)), 'PCJPDistribution':set(range(6))}
+    assert {(r['kind'],r['code']) for r in rules}=={(k,i) for k,indices in expected.items() for i in indices}
+    db.execute('CREATE TABLE gen3_distribution(kind TEXT NOT NULL, code INTEGER NOT NULL, name TEXT NOT NULL, tid_min INTEGER NOT NULL, tid_max INTEGER NOT NULL, sid16 INTEGER NOT NULL, tid_rule TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(kind,code))')
+    db.execute('CREATE TABLE gen3_distribution_ot(kind TEXT NOT NULL, code INTEGER NOT NULL, ot TEXT NOT NULL, generated INTEGER NOT NULL, PRIMARY KEY(kind,code,ot), FOREIGN KEY(kind,code) REFERENCES gen3_distribution(kind,code))')
+    for r in rules:
+        kind,code=r['kind'],r['code']
+        accepted,generated=r['acceptedNames'],r['generatedNames']
+        assert accepted and generated and len(set(accepted))==len(accepted) and len(set(generated))==len(generated)
+        assert set(generated)<=set(accepted) and r['sid16']==0
+        if kind=='PCNYDistribution':
+            assert (r['tidMin'],r['tidMax'],r['tidRule'])==(1,2999,'InclusiveRange')
+            assert set(accepted)<={'PCNYb','PCNYc','PCNYd'}
+        else:
+            assert r['tidMin']==r['tidMax'] and r['tidRule']=='Fixed'
+            assert set(accepted)==set(generated)
+        db.execute('INSERT INTO gen3_distribution VALUES(?,?,?,?,?,?,?,?)',(kind,code,r['name'],r['tidMin'],r['tidMax'],r['sid16'],r['tidRule'],canon(r)))
+        db.executemany('INSERT INTO gen3_distribution_ot VALUES(?,?,?,?)',[(kind,code,ot,ot in generated) for ot in accepted])
+    missing=db.execute('SELECT g.id FROM gen3_gift g LEFT JOIN gen3_distribution d ON g.identity_kind=d.kind AND g.distribution_code=d.code WHERE g.identity_kind IN (\'PCNYDistribution\',\'PCJPDistribution\') AND d.code IS NULL').fetchall()
+    assert not missing, 'Missing distribution rule'
+    db.execute('CREATE VIEW gen3_distribution_gift AS SELECT g.id,g.species,g.version,g.method,d.kind,d.code,d.name,d.tid_min,d.tid_max,d.sid16,o.ot,o.generated FROM gen3_gift g JOIN gen3_distribution d ON g.identity_kind=d.kind AND g.distribution_code=d.code JOIN gen3_distribution_ot o ON o.kind=d.kind AND o.code=d.code')
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -125,10 +150,12 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     assert db.execute('SELECT COUNT(*) FROM gen3_gift').fetchone()[0]==doc['count']
     db.execute('CREATE VIEW all_gift_templates AS SELECT template_id AS id, generation, species, form, version, shiny_policy, fixed_trainer, NULL AS method, raw_json FROM event_gift UNION ALL SELECT id, 3, species, form, version, shiny_policy, NULL, method, raw_json FROM gen3_gift')
     assert db.execute('SELECT COUNT(*) FROM all_gift_templates').fetchone()[0]==summary['eventGifts']+doc['count']
+    if 'distributionRules' in doc:
+        import_gen3_distributions(db, doc)
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -166,7 +193,7 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
             expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
             if require_ngc or require_ngc_locks or 'gamecube-native.json' in docs:
                 expected.add('gamecube-native.json')
-            if require_gen3 or 'gen3-historical-gifts.json' in docs:
+            if require_gen3 or require_gen3_distributions or 'gen3-historical-gifts.json' in docs:
                 expected.add('gen3-historical-gifts.json')
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
@@ -200,6 +227,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                     assert all(k in docs['gamecube-native.json'] for k in ('teamCount','npcCount','eReaderCount')), 'Missing NGC lock export'
                 import_gamecube(db, docs['gamecube-native.json'], summary)
             if 'gen3-historical-gifts.json' in docs:
+                if require_gen3_distributions:
+                    assert 'distributionRules' in docs['gen3-historical-gifts.json'], 'Missing Gen3 distribution rules'
                 import_gen3_gifts(db, docs['gen3-historical-gifts.json'], summary, docs.get('gamecube-native.json'))
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
@@ -216,5 +245,6 @@ if __name__=='__main__':
     p.add_argument('--require-ngc', action='store_true', help='Require native GameCube source catalog')
     p.add_argument('--require-ngc-locks', action='store_true', help='Require ordered NGC shadow lock export')
     p.add_argument('--require-gen3', action='store_true', help='Require Gen3 historical gift catalog')
+    p.add_argument('--require-gen3-distributions', action='store_true', help='Require native Gen3 distribution identity dictionary')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions)
