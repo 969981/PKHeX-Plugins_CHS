@@ -15,6 +15,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
 {
     static CustomToolsBatchCoreTests() => TestUtil.InitializePKHeXEnvironment();
 
+    private delegate void CandidateMoveVerifier(Span<MoveResult> result, PKM pk, IEncounterTemplate enc, EvolutionHistory history);
+
     private static SAV9SV MakeSave()
     {
         var save = new SAV9SV();
@@ -2907,11 +2909,58 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                         yieldFlag = enumeration.Info.ManualFlag.ToString(),
                         independentRating, independentDerivedType = independent.GetDerivedType().ToString() };
                 }).ToArray();
+            // Use the same dispatcher as EncounterFinder, with a fresh LegalInfo.
+            // Per-candidate results are independent observations, not a replay of
+            // lazy iterator rejection or a substitute for full legality.
+            var dispatchInfo = new LegalInfo(clone, new List<CheckResult>());
+            var secondary = EncounterGenerator.GetEncounters(clone, dispatchInfo)
+                .Select((enc, ordinal) => CaptureCandidateChecks(clone, enc, expected, ordinal,
+                    Equals(enc, selected.EncounterOriginal))).ToArray();
             return new { selected.Valid, selected = selectedSummary, pidType = pidiv.Type.ToString(),
                 derivedPidType = pidiv.GetDerivedType().ToString(), manualFlag,
                 expectedCorrelation, expectedOrdinal = Array.FindIndex(candidates, z => z.exact),
                 candidateCount = candidates.Length, expectedCandidatePresent = candidates.Any(z => z.exact),
-                candidates };
+                candidates, secondary };
+        }
+
+        object CaptureCandidateChecks(PKM entity, IEncounterable enc, EncounterGift3 expected, int ordinal, bool selected)
+        {
+            var clone = entity.Clone();
+            var info = new LegalInfo(clone, new List<CheckResult>()) { EncounterMatch = enc };
+            var basic = EncounterVerifier.GetEncounterVerifierMethod(enc.Generation)(clone, enc);
+            LearnVerifierRelearn.Verify(info.Relearn, enc, clone);
+            // LearnVerifier is internal in the pinned Core. Bind its existing
+            // Span-based public method on that type, without altering Core code.
+            var method = typeof(PKM).Assembly.GetType("PKHeX.Core.LearnVerifier", throwOnError: true)!
+                .GetMethod("Verify", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+                ?? throw new InvalidOperationException("Missing pinned LearnVerifier.Verify");
+            var verifyMoves = (CandidateMoveVerifier)method.CreateDelegate(typeof(CandidateMoveVerifier));
+            verifyMoves(info.Moves, clone, enc, info.EvoChainsAllGens);
+            var evolution = EvolutionVerifier.VerifyEvolution(clone, info);
+            bool? otMemoryValid = null, htMemoryValid = null;
+            if (clone is ITrainerMemories memories)
+            {
+                if (clone is IMemoryOT ot && MemoryPermissions.IsMemoryOfKnownMove(ot.OriginalTrainerMemory))
+                    otMemoryValid = MemoryPermissions.CanKnowMove(clone, MemoryVariableSet.Read(memories, 0), enc.Context, info);
+                if (clone is IMemoryHT ht && MemoryPermissions.IsMemoryOfKnownMove(ht.HandlingTrainerMemory) &&
+                    !clone.HasMove(ht.HandlingTrainerMemoryVariable))
+                {
+                    var sources = MemoryRules.ReviseSourcesHandler(clone, MemoryRules.GetPossibleSources(info.EvoChainsAllGens), enc);
+                    var mem = MemoryVariableSet.Read(memories, 1);
+                    htMemoryValid = (sources.HasFlag(MemorySource.Gen6) && MemoryPermissions.CanKnowMove(clone, mem, EntityContext.Gen6, info)) ||
+                        (sources.HasFlag(MemorySource.Gen8) && MemoryPermissions.CanKnowMove(clone, mem, EntityContext.Gen8, info));
+                }
+            }
+            var match = DescribeEncounterTuple(enc, expected);
+            return new { ordinal, selected, match.type, match.giftOrdinal, match.exact, match.description,
+                basicValid = basic.Valid, basicCode = basic.Result.ToString(),
+                relearnValid = MoveResult.AllValid(info.Relearn),
+                relearnSlots = info.Relearn.Select(r => r.Valid).ToArray(),
+                movesValid = MoveResult.AllValid(info.Moves),
+                moveSlots = info.Moves.Select(r => r.Valid).ToArray(),
+                evolutionValid = evolution.Valid, evolutionCode = evolution.Result.ToString(),
+                otMemoryValid, htMemoryValid,
+                matchRating = enc is IEncounterMatch mx ? mx.GetMatchRating(clone).ToString() : "NotApplicable" };
         }
 
         (string type, int? giftOrdinal, bool exact, string method, string description) DescribeEncounterTuple(IEncounterable enc, EncounterGift3 expected)
