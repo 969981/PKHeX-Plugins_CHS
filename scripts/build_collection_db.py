@@ -474,6 +474,76 @@ def import_gen3_modern_projections(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3ModernProjectionCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def import_gen3_transfer_diagnostics(db, ribbon, pcjp, gen3, summary):
+    for doc in (ribbon, pcjp):
+        assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+        assert doc['coreRevision']==gen3['coreRevision']
+        assert doc['count']==len(doc['rows']) and doc['scope']
+    # Earned ribbon controls are synthetic offline witnesses, never retail/HOME evidence.
+    db.execute("""CREATE TABLE gen3_ribbon_control(case_id INTEGER NOT NULL REFERENCES gen3_transfer_case(case_id), destination TEXT NOT NULL, family TEXT NOT NULL, source_field TEXT, converted INTEGER NOT NULL CHECK(converted IN (0,1)), valid INTEGER, exact_template INTEGER, champion_state TEXT NOT NULL CHECK(champion_state IN ('Present','Absent','Unmapped','NoNativeProjection')), raw_json TEXT NOT NULL, PRIMARY KEY(case_id,destination))""")
+    targets={'PK3','PK4','PK5','PK6','PK7','PB7','PK8','PB8','PA8','PK9','PA9'}
+    families=set(ribbon['families'])
+    assert families and families <= {'WISHMKR','MYSTRY','PCJP5HatchedProjection'}, 'No native legal nonzero ribbon controls'
+    assert len(families)==len(ribbon['families'])
+    assert len(ribbon['rows'])==11*len(families)
+    grouped={}
+    for r in ribbon['rows']:
+        case=r['caseId']; family=r['family']; target=r['destination']
+        base=db.execute('SELECT template_id,family FROM gen3_transfer_case WHERE case_id=?',(case,)).fetchone()
+        assert base==(r['templateId'],family) and family in families and target in targets
+        assert isinstance(r['converted'],bool)
+        group=grouped.setdefault(family,{})
+        assert target not in group
+        group[target]=r
+        state='NoNativeProjection'
+        if r['converted']:
+            assert isinstance(r['valid'],bool) and isinstance(r['exactTemplate'],bool) and r['report']
+            assert r['sourceField'] in ('RibbonChampionG3','RibbonChampion')
+            snap=r['ribbons']
+            # Prefer explicit generation-qualified field; the generic alias is
+            # only accepted in the native PK3 format, never in modern formats.
+            key='RibbonChampionG3' if 'RibbonChampionG3' in snap else ('RibbonChampion' if target=='PK3' and 'RibbonChampion' in snap else None)
+            if key is None:
+                state='Unmapped'
+            else:
+                assert isinstance(snap[key],bool)
+                state='Present' if snap[key] else 'Absent'
+            if target=='PK3':
+                assert r['valid'] and r['exactTemplate'] and snap.get(r['sourceField']) is True and state=='Present'
+        else:
+            assert target not in {'PK3','PK4','PK5','PK6','PK7'}
+        db.execute('INSERT INTO gen3_ribbon_control VALUES(?,?,?,?,?,?,?,?,?)',(case,target,family,r.get('sourceField'),r['converted'],r.get('valid'),r.get('exactTemplate'),state,canon(r)))
+    assert set(grouped)==families
+    for family, group in grouped.items():
+        assert set(group)==targets and len({r['caseId'] for r in group.values()})==1
+        assert len({r['sourceField'] for r in group.values() if r['converted']})==1
+    db.execute("""CREATE VIEW gen3_ribbon_control_coverage AS SELECT destination, COUNT(*) AS attempted, SUM(converted) AS converted, SUM(champion_state='Present') AS present, SUM(champion_state='Absent') AS absent, SUM(champion_state='Unmapped') AS unmapped, SUM(champion_state='NoNativeProjection') AS no_projection FROM gen3_ribbon_control GROUP BY destination""")
+    # Counterfactual probes retain both outcomes and are never joined as accepted
+    # replacements for original projections.
+    db.execute("""CREATE TABLE gen3_pcjp_move_probe(case_id INTEGER NOT NULL,destination TEXT NOT NULL,move_changed INTEGER NOT NULL,original_valid INTEGER NOT NULL,probe_valid INTEGER NOT NULL,probe_exact INTEGER NOT NULL,classification TEXT NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(case_id,destination),FOREIGN KEY(case_id,destination) REFERENCES gen3_modern_projection(case_id,destination))""")
+    expected={(c,t) for c,t in db.execute("SELECT p.case_id,p.destination FROM gen3_modern_projection p JOIN gen3_transfer_case c USING(case_id) WHERE c.family='PCJP5HatchedProjection' AND p.converted=1 AND p.exact_template=0")}
+    assert len(pcjp['rows'])==len(expected)
+    assert {(r['caseId'],r['destination']) for r in pcjp['rows']}==expected
+    for r in pcjp['rows']:
+        case=r['caseId']; target=r['destination']
+        raw,=db.execute('SELECT raw_json FROM gen3_modern_projection WHERE case_id=? AND destination=?',(case,target)).fetchone()
+        base=json.loads(raw)
+        assert r['templateId']==base['templateId'] and r['seed']==base['seed']
+        assert r['originalMoves']==base['movesBefore'] and r['projectedMoves']==base['movesAfter']
+        assert r['originalValid']==base['valid'] and r['originalExact'] is False and base['exactTemplate'] is False
+        assert all(isinstance(r[k],bool) for k in ('originalValid','probeValid','probeExact'))
+        assert r['probeReport']
+        changed=r['originalMoves']!=r['projectedMoves']
+        classification=('UnchangedMoves' if not changed else 'ExactMatchRestored' if r['probeExact'] else 'StillAmbiguous')
+        db.execute('INSERT INTO gen3_pcjp_move_probe VALUES(?,?,?,?,?,?,?,?)',(case,target,changed,r['originalValid'],r['probeValid'],r['probeExact'],classification,canon(r)))
+    db.execute("""CREATE VIEW gen3_pcjp_move_probe_coverage AS SELECT destination,classification,COUNT(*) AS count,SUM(probe_valid) AS probe_valid FROM gen3_pcjp_move_probe GROUP BY destination,classification""")
+    for key, doc in (('gen3RibbonControlCatalog',ribbon),('gen3PcjpMoveProbeCatalog',pcjp)):
+        db.execute('INSERT INTO metadata VALUES(?,?)',(key,canon({k:v for k,v in doc.items() if k!='rows'})))
+    print(f"CT-038N11E18 diagnostics: ribbon families={len(families)} observations={len(ribbon['rows'])}; PCJP probes={len(expected)}")
+    print('Ribbon coverage:',db.execute('SELECT * FROM gen3_ribbon_control_coverage ORDER BY destination').fetchall())
+    print('PCJP probe coverage:',db.execute('SELECT * FROM gen3_pcjp_move_probe_coverage ORDER BY destination,classification').fetchall())
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -526,7 +596,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -576,6 +646,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-pcjp5-egg-witnesses.json'})
             if require_gen3_transfer or 'gen3-transfer-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json'})
+            if require_gen3_diagnostics or {'gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'} & docs.keys():
+                expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json','gen3-ribbon-projection-audit.json','gen3-pcjp-modern-move-diagnostic.json'})
             if require_gen3_modern or 'gen3-modern-projection-audit.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
@@ -627,6 +699,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_gen3_transfer_witnesses(db, docs['gen3-transfer-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-modern-projection-audit.json' in docs:
                 import_gen3_modern_projections(db, docs['gen3-modern-projection-audit.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-ribbon-projection-audit.json' in docs:
+                import_gen3_transfer_diagnostics(db, docs['gen3-ribbon-projection-audit.json'], docs['gen3-pcjp-modern-move-diagnostic.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -650,5 +724,6 @@ if __name__=='__main__':
     p.add_argument('--require-pcjp5-witnesses', action='store_true', help='Require 80 PCJP egg and independent hatched projection witnesses')
     p.add_argument('--require-gen3-transfer', action='store_true', help='Require 105 complete historical offline transfer chains')
     p.add_argument('--require-gen3-modern', action='store_true', help='Require complete modern offline projection diagnostics, including failures')
+    p.add_argument('--require-gen3-diagnostics', action='store_true', help='Require nonzero native ribbon controls and complete PCJP counterfactual diagnostics')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics)
