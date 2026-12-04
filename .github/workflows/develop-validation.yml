@@ -206,9 +206,10 @@ jobs:
           $ngc = Join-Path $env:GITHUB_WORKSPACE 'gamecube-catalog/gamecube-native.json'
           $gen3 = Join-Path $env:GITHUB_WORKSPACE 'gen3-historical-gifts/gen3-historical-gifts.json'
           $witness = Join-Path $env:GITHUB_WORKSPACE 'gen3-historical-gifts/gen3-wishmkr-witnesses.json'
-          $inputs = @((Join-Path $root '*.json'), $ngc, $gen3, $witness)
+          $mystry = Join-Path $env:GITHUB_WORKSPACE 'gen3-mystry-witnesses/gen3-mystry-witnesses.json'
+          $inputs = @((Join-Path $root '*.json'), $ngc, $gen3, $witness, $mystry)
           Compress-Archive -Path $inputs -DestinationPath $archive
-          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks --require-gen3 --require-gen3-distributions --require-gen3-rng --require-wishmkr-witnesses
+          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks --require-gen3 --require-gen3-distributions --require-gen3-rng --require-wishmkr-witnesses --require-mystry-witnesses
           if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
           Get-FileHash -Algorithm SHA256 -Path $db, $archive |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
