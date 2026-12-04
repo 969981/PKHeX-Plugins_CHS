@@ -151,6 +151,18 @@ jobs:
           path: collection-catalog/
           if-no-files-found: warn
 
+      - name: Export native GameCube source catalog
+        env:
+          CHS_NGC_CATALOG_EXPORT: ${{ github.workspace }}/gamecube-catalog
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGameCubeNativeCatalog" --logger "console;verbosity=detailed"
+      - name: Upload native GameCube source catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamecube-native-source
+          path: gamecube-catalog/
+          if-no-files-found: error
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
