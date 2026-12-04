@@ -415,6 +415,65 @@ def import_gen3_transfer_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3TransferCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def import_gen3_modern_projections(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision']
+    assert doc['cases']==105 and doc['attempted']==len(doc['rows'])==630
+    targets={'PB7','PK8','PB8','PA8','PK9','PA9'}
+    expected_cases=set(range(105))
+    assert {(r['caseId'],r['destination']) for r in doc['rows']}=={(c,t) for c in expected_cases for t in targets}
+    db.execute('CREATE TABLE gen3_modern_projection(case_id INTEGER NOT NULL REFERENCES gen3_transfer_case(case_id), destination TEXT NOT NULL, converted INTEGER NOT NULL, valid INTEGER, exact_template INTEGER, identity_preserved INTEGER, tracker INTEGER CHECK(tracker IS NULL OR tracker=0), move_changed INTEGER, status TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(case_id,destination))')
+    db.execute('CREATE TABLE gen3_modern_ribbon_delta(case_id INTEGER NOT NULL,destination TEXT NOT NULL,property TEXT NOT NULL,before_json TEXT,after_json TEXT,change_type TEXT NOT NULL,PRIMARY KEY(case_id,destination,property),FOREIGN KEY(case_id,destination) REFERENCES gen3_modern_projection(case_id,destination))')
+    converted=valid_exact=identity=0
+    for r in doc['rows']:
+        case=r['caseId']; target=r['destination']
+        c=db.execute('SELECT template_id,family,seed FROM gen3_transfer_case WHERE case_id=?',(case,)).fetchone()
+        assert c==(r['templateId'],r['family'],r['seed'])
+        row=db.execute('SELECT raw_json FROM gen3_transfer_state WHERE case_id=? AND format=7',(case,)).fetchone()
+        assert row
+        base=json.loads(row[0])
+        assert base['species']==r['species']
+        if not r['converted']:
+            assert r['status']=='NoNativeProjection'
+            db.execute('INSERT INTO gen3_modern_projection VALUES(?,?,?,?,?,?,?,?,?,?)',(case,target,0,None,None,None,None,None,'NoNativeProjection',canon(r)))
+            continue
+        converted+=1
+        assert r['status']=='OfflineProjection' and r['actualType']==target
+        assert r['tracker'] in (None,0)
+        assert all(r[k]==base[k] for k in ('pid','ec','tid16','sid16','shiny','nature'))
+        assert r['identity'] is True
+        identity+=1
+        assert r['movesBefore']==base['moves'] and len(r['movesAfter'])==4
+        assert r['heldItemBefore']==base['heldItem'] and r['metBefore']==base['metLocation']
+        assert r['report']
+        if r['valid'] and r['exactTemplate']:
+            valid_exact+=1
+            status='ValidExact'
+        elif r['valid']:
+            status='ValidDifferentTemplate'
+        else:
+            status='InvalidProjection'
+        db.execute('INSERT INTO gen3_modern_projection VALUES(?,?,?,?,?,?,?,?,?,?)',(case,target,1,r['valid'],r['exactTemplate'],1,r['tracker'],r['movesBefore']!=r['movesAfter'],status,canon(r)))
+        before=r['ribbonsBefore']; after=r['ribbonsAfter']
+        for key in sorted(set(before)|set(after)):
+            if key not in before:
+                change='TargetOnly'
+            elif key not in after:
+                change='SourceOnly'
+            elif before[key]!=after[key]:
+                change='Changed'
+            else:
+                continue
+            db.execute('INSERT INTO gen3_modern_ribbon_delta VALUES(?,?,?,?,?,?)',(case,target,key,canon(before[key]) if key in before else None,canon(after[key]) if key in after else None,change))
+    assert (converted,valid_exact,identity)==(doc['converted'],doc['validAndExact'],doc['identityPreserved'])
+    assert (converted,identity)==(415,415)
+    # Exact-template choice may vary across regenerated trainer contexts. Keep the
+    # observed classification rather than forcing today's diagnostic counts.
+    db.execute("CREATE VIEW gen3_modern_coverage AS SELECT destination,COUNT(*) AS attempted,SUM(converted) AS converted,SUM(status='ValidExact') AS valid_exact,SUM(status='ValidDifferentTemplate') AS valid_different,SUM(status='InvalidProjection') AS invalid_projection,SUM(status='NoNativeProjection') AS no_projection,SUM(move_changed) AS changed_moves FROM gen3_modern_projection GROUP BY destination")
+    db.execute("CREATE VIEW gen3_modern_species_coverage AS SELECT g.species,p.destination,COUNT(*) AS attempted,SUM(p.converted) AS converted,SUM(p.status='ValidExact') AS valid_exact FROM gen3_modern_projection p JOIN gen3_transfer_case c USING(case_id) JOIN gen3_gift g ON g.id=c.template_id GROUP BY g.species,p.destination")
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3ModernProjectionCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -467,7 +526,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -517,6 +576,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-pcjp5-egg-witnesses.json'})
             if require_gen3_transfer or 'gen3-transfer-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json'})
+            if require_gen3_modern or 'gen3-modern-projection-audit.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json','gen3-modern-projection-audit.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -564,6 +625,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_pcjp5_witnesses(db, docs['gen3-pcjp5-egg-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-transfer-witnesses.json' in docs:
                 import_gen3_transfer_witnesses(db, docs['gen3-transfer-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-modern-projection-audit.json' in docs:
+                import_gen3_modern_projections(db, docs['gen3-modern-projection-audit.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -586,5 +649,6 @@ if __name__=='__main__':
     p.add_argument('--require-channel-witnesses', action='store_true', help='Require six CHANNEL witness buckets')
     p.add_argument('--require-pcjp5-witnesses', action='store_true', help='Require 80 PCJP egg and independent hatched projection witnesses')
     p.add_argument('--require-gen3-transfer', action='store_true', help='Require 105 complete historical offline transfer chains')
+    p.add_argument('--require-gen3-modern', action='store_true', help='Require complete modern offline projection diagnostics, including failures')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern)
