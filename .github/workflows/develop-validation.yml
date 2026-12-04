@@ -216,6 +216,20 @@ jobs:
           path: gen3-pcjp5-egg-witnesses/
           if-no-files-found: warn
 
+      - name: Audit native Gen3 to Gen7 transfer chains
+        env:
+          CHS_GEN3_TRANSFER_EXPORT: ${{ github.workspace }}/gen3-transfer-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3TransferLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload native Gen3 transfer audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-transfer-witnesses-source
+          path: gen3-transfer-witnesses/
+          if-no-files-found: warn
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
