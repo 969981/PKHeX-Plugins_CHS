@@ -2823,9 +2823,40 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 Assert.Equal(expectedBattle, (int)p6.RibbonCountMemoryBattle);
                 Assert.Equal(expectedContest, (int)p7.RibbonCountMemoryContest);
                 Assert.Equal(expectedBattle, (int)p7.RibbonCountMemoryBattle);
+                var projections = new List<object>();
+                foreach (var target in destinations)
+                {
+                    var home = PKH.ConvertFromPKM((PK7)p7.Clone());
+                    Assert.Equal(0UL, home.Tracker);
+                    Assert.Equal(expectedContest, (int)home.Core.RibbonCountMemoryContest);
+                    Assert.Equal(expectedBattle, (int)home.Core.RibbonCountMemoryBattle);
+                    var projected = home.ConvertToPKM(target);
+                    if (projected is null)
+                    {
+                        projections.Add(new { destination = target.ToString(), converted = false, status = "NoNativeProjection" });
+                        continue;
+                    }
+                    if (projected is not IRibbonSetMemory6 memory)
+                    {
+                        projections.Add(new { destination = target.ToString(), converted = true, status = "Unmapped" });
+                        continue;
+                    }
+                    bool countsPreserved = memory.RibbonCountMemoryContest == expectedContest &&
+                        memory.RibbonCountMemoryBattle == expectedBattle;
+                    bool flagsConsistent = memory.HasContestMemoryRibbon == (expectedContest != 0) &&
+                        memory.HasBattleMemoryRibbon == (expectedBattle != 0);
+                    projections.Add(new { destination = target.ToString(), converted = true,
+                        status = countsPreserved ? "CountsPreserved" : "CountsChanged",
+                        contest = memory.RibbonCountMemoryContest, battle = memory.RibbonCountMemoryBattle,
+                        contestFlag = memory.HasContestMemoryRibbon, battleFlag = memory.HasBattleMemoryRibbon,
+                        flagsConsistent, countsPreserved });
+                }
                 memoryRows.Add(new { scenario, field, expectedContest, expectedBattle,
+                    pk5ContestFields = contest.Where(name => CountBits(state, new[] { name }) == 1).ToArray(),
+                    pk5BattleFields = battle.Where(name => CountBits(state, new[] { name }) == 1).ToArray(),
                     pk6Contest = p6.RibbonCountMemoryContest, pk6Battle = p6.RibbonCountMemoryBattle,
-                    pk7Contest = p7.RibbonCountMemoryContest, pk7Battle = p7.RibbonCountMemoryBattle });
+                    pk7Contest = p7.RibbonCountMemoryContest, pk7Battle = p7.RibbonCountMemoryBattle,
+                    projections });
             }
             PK5 Fresh()
             {
