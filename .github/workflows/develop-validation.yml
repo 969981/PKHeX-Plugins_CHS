@@ -178,7 +178,7 @@ jobs:
           $ngc = Join-Path $env:GITHUB_WORKSPACE 'gamecube-catalog/gamecube-native.json'
           $inputs = @((Join-Path $root '*.json'), $ngc)
           Compress-Archive -Path $inputs -DestinationPath $archive
-          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc
+          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks
           if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
           Get-FileHash -Algorithm SHA256 -Path $db, $archive |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
