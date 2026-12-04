@@ -2674,6 +2674,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var ribbonRows = new List<object>();
         var pcjpMoveRows = new List<object>();
         var memoryRows = new List<object>();
+        var supplementalMemoryRows = new List<object>();
+        var supplementalTargets = new HashSet<HomeGameDataFormat>();
         var ribbonFamilies = new HashSet<string>(StringComparer.Ordinal);
         var destinations = new[] { HomeGameDataFormat.PB7, HomeGameDataFormat.PK8, HomeGameDataFormat.PB8,
             HomeGameDataFormat.PA8, HomeGameDataFormat.PK9, HomeGameDataFormat.PA9 };
@@ -2723,6 +2725,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(105, cases);
         Assert.Equal(525, rows.Count);
         Assert.Equal(76, memoryRows.Count);
+        Assert.Equal(3, supplementalTargets.Count);
+        Assert.Equal(228, supplementalMemoryRows.Count);
         System.IO.Directory.CreateDirectory(directory);
         using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-transfer-witnesses.json")))
             System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
@@ -2752,8 +2756,10 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
                 sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
                 scope = "Synthetic field-level conversion controls; not gameplay-acquired ribbons, legality or HOME acceptance evidence.",
-                count = memoryRows.Count, rows = memoryRows }, BatchPresetCore.Options);
+                count = memoryRows.Count, rows = memoryRows,
+                supplementalCount = supplementalMemoryRows.Count, supplementalRows = supplementalMemoryRows }, BatchPresetCore.Options);
         output.WriteLine($"CT-038N11E12D/E memory ribbon structural cases={memoryRows.Count}");
+        output.WriteLine($"CT-038N11E12J supplemental memory ribbon cases={supplementalMemoryRows.Count} targets={supplementalTargets.Count}");
         output.WriteLine($"CT-038N11E12 ribbon control families={ribbonFamilies.Count} observations={ribbonRows.Count}");
         output.WriteLine($"CT-038N11E14 PCJP counterfactual observations={pcjpMoveRows.Count}");
 
@@ -2800,7 +2806,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             }
 
             if (caseId == 0)
-                AuditMemoryRibbonStructure(source, pk5);
+                AuditMemoryRibbonStructure(source, pk5, caseId);
             AuditRibbonControl(source, template, family, caseId, templateId);
             foreach (var target in destinations)
             {
@@ -2815,6 +2821,9 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     continue;
                 }
 
+                if (target is HomeGameDataFormat.PB7 or HomeGameDataFormat.PA8 or HomeGameDataFormat.PA9 &&
+                    projected is IRibbonSetMemory6 && supplementalTargets.Add(target))
+                    AuditMemoryRibbonStructure(source, pk5, caseId, target);
                 modernConverted++;
                 var analysis = new LegalityAnalysis(projected);
                 bool exact = analysis.EncounterOriginal is EncounterGift3 gift && gift == template;
@@ -2931,7 +2940,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             return snapshot;
         }
 
-        void AuditMemoryRibbonStructure(PK3 source, PK5 baseline)
+        void AuditMemoryRibbonStructure(PK3 source, PK5 baseline, int sourceCaseId, HomeGameDataFormat? onlyTarget = null)
         {
             var categories = new[] { "Cool", "Beauty", "Cute", "Smart", "Tough" };
             var g3 = categories.SelectMany(c => new[] { "", "Super", "Hyper", "Master" }
@@ -2965,7 +2974,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 Assert.Equal(expectedContest, (int)p7.RibbonCountMemoryContest);
                 Assert.Equal(expectedBattle, (int)p7.RibbonCountMemoryBattle);
                 var projections = new List<object>();
-                foreach (var target in destinations)
+                foreach (var target in onlyTarget.HasValue ? new[] { onlyTarget.Value } : destinations)
                 {
                     var home = PKH.ConvertFromPKM((PK7)p7.Clone());
                     Assert.Equal(0UL, home.Tracker);
@@ -2992,7 +3001,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                         contestFlag = memory.HasContestMemoryRibbon, battleFlag = memory.HasBattleMemoryRibbon,
                         flagsConsistent, countsPreserved });
                 }
-                memoryRows.Add(new { scenario, field, expectedContest, expectedBattle,
+                var outputRows = onlyTarget.HasValue ? supplementalMemoryRows : memoryRows;
+                outputRows.Add(new { sourceCaseId, sourceSpecies = source.Species, scenario, field, expectedContest, expectedBattle,
                     pk5ContestFields = contest.Where(name => CountBits(state, new[] { name }) == 1).ToArray(),
                     pk5BattleFields = battle.Where(name => CountBits(state, new[] { name }) == 1).ToArray(),
                     pk6Contest = p6.RibbonCountMemoryContest, pk6Battle = p6.RibbonCountMemoryBattle,
