@@ -2877,12 +2877,30 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             var match = DescribeEncounterTuple(selected.EncounterOriginal, expected);
             var selectedSummary = new { match.type, match.giftOrdinal, match.exact, match.method, match.description };
             string manualFlag = selected.Info.ManualFlag.ToString();
+            // Independent template correlation checks start from a fresh MethodFinder result.
+            // The revised PIDIV is analysis state, never a write to the specimen.
+            var raw = MethodFinder.Analyze(clone);
+            var revised = raw;
+            var rating = expected.IsCompatibleReviseReset(ref revised, clone);
+            var expectedCorrelation = new { rawType = raw.Type.ToString(), rawOriginSeed = raw.OriginSeed,
+                rating = rating.ToString(), derivedType = revised.GetDerivedType().ToString(),
+                revisedOriginSeed = revised.OriginSeed, revisedEncounterSeed = revised.EncounterSeed };
             var enumeration = new LegalityAnalysis(clone);
             var candidates = EncounterGenerator3.Instance.GetEncounters(clone, enumeration.Info)
-                .Select(enc => DescribeEncounterTuple(enc, expected))
-                .Select(z => new { z.type, z.giftOrdinal, z.exact, z.method, z.description }).ToArray();
+                .Select(enc => {
+                    var z = DescribeEncounterTuple(enc, expected);
+                    var atYield = enumeration.Info.PIDIV;
+                    var independent = MethodFinder.Analyze(clone);
+                    string independentRating = enc is IRandomCorrelationEvent3 event3
+                        ? event3.IsCompatibleReviseReset(ref independent, clone).ToString() : "NotEvent3";
+                    return new { z.type, z.giftOrdinal, z.exact, z.method, z.description,
+                        yieldPidType = atYield.Type.ToString(), yieldDerivedType = atYield.GetDerivedType().ToString(),
+                        yieldFlag = enumeration.Info.ManualFlag.ToString(),
+                        independentRating, independentDerivedType = independent.GetDerivedType().ToString() };
+                }).ToArray();
             return new { selected.Valid, selected = selectedSummary, pidType = pidiv.Type.ToString(),
                 derivedPidType = pidiv.GetDerivedType().ToString(), manualFlag,
+                expectedCorrelation, expectedOrdinal = Array.FindIndex(candidates, z => z.exact),
                 candidateCount = candidates.Length, expectedCandidatePresent = candidates.Any(z => z.exact),
                 candidates };
         }
