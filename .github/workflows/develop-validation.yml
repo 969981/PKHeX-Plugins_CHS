@@ -175,6 +175,19 @@ jobs:
           path: gen3-historical-gifts/
           if-no-files-found: error
 
+      - name: Verify MYSTRY historical legality witnesses
+        env:
+          CHS_MYSTRY_WITNESS_EXPORT: ${{ github.workspace }}/gen3-mystry-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3MystryLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload MYSTRY legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-mystry-witnesses-source
+          path: gen3-mystry-witnesses/
+          if-no-files-found: warn
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
