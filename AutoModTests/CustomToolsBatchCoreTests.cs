@@ -2597,7 +2597,10 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         RecentTrainerCache.SetRecentTrainer(modern);
         var rows = new List<object>();
         var templates = new List<object>();
-        int cases = 0, pass = 0;
+        var modernRows = new List<object>();
+        var destinations = new[] { HomeGameDataFormat.PB7, HomeGameDataFormat.PK8, HomeGameDataFormat.PB8,
+            HomeGameDataFormat.PA8, HomeGameDataFormat.PK9, HomeGameDataFormat.PA9 };
+        int cases = 0, pass = 0, modernConverted = 0, modernValid = 0, modernIdentity = 0;
         var wishmkr = Assert.Single(gifts.Where(z => z.Species == 385 && z.OriginalTrainerName == "WISHMKR"));
         foreach (ushort seed in Wishmkr.All9)
         {
@@ -2649,6 +2652,14 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 scope = "Offline native Core PK3->PK4->PK5->PK6->PK7 conversion, not real hardware, Bank or HOME transfer.",
                 cases, count = rows.Count, pass, templates, rows }, BatchPresetCore.Options);
         output.WriteLine($"CT-038N11E cases={cases} states={rows.Count} accepted={pass}/{rows.Count}");
+        Assert.Equal(cases * destinations.Length, modernRows.Count);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-modern-projection-audit.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Offline PK7 -> PKH -> target projection diagnostics. Fresh local HOME objects; no server-issued tracker, no real HOME transfer; null and illegal results retained.",
+                cases, attempted = modernRows.Count, converted = modernConverted,
+                validAndExact = modernValid, identityPreserved = modernIdentity, rows = modernRows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11E8 modern attempts={modernRows.Count} converted={modernConverted} validExact={modernValid} identity={modernIdentity}");
 
         void Audit(EncounterGift3 template, PK3 source, uint seed, string family)
         {
@@ -2691,6 +2702,61 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 if (!accepted)
                     output.WriteLine($"CT-038N11E mismatch family={family} seed={seed:X8} format={pk.Format} valid={analysis.Valid} exact={exact}: {analysis.Report()}");
             }
+
+            foreach (var target in destinations)
+            {
+                // Each route starts from the same PK7 without reusing mutable side data.
+                var home = PKH.ConvertFromPKM((PK7)pk7.Clone());
+                Assert.Equal(0UL, home.Tracker);
+                var projected = home.ConvertToPKM(target);
+                if (projected is null)
+                {
+                    modernRows.Add(new { caseId, family, templateId, seed, destination = target.ToString(),
+                        species = pk7.Species, converted = false, status = "NoNativeProjection" });
+                    continue;
+                }
+
+                modernConverted++;
+                var analysis = new LegalityAnalysis(projected);
+                bool exact = analysis.EncounterOriginal is EncounterGift3 gift && gift == template;
+                bool identity = projected.Species == pk7.Species && projected.Form == pk7.Form &&
+                    projected.ID32 == pk7.ID32 && projected.PID == pk7.PID &&
+                    projected.EncryptionConstant == pk7.EncryptionConstant && projected.IsShiny == pk7.IsShiny &&
+                    projected.Nature == pk7.Nature && projected.IV_HP == pk7.IV_HP &&
+                    projected.IV_ATK == pk7.IV_ATK && projected.IV_DEF == pk7.IV_DEF &&
+                    projected.IV_SPE == pk7.IV_SPE && projected.IV_SPA == pk7.IV_SPA &&
+                    projected.IV_SPD == pk7.IV_SPD;
+                if (identity) modernIdentity++;
+                if (analysis.Valid && exact) modernValid++;
+                var tracker = projected is IHomeTrack tracked ? tracked.Tracker : (ulong?)null;
+                modernRows.Add(new { caseId, family, templateId, seed, destination = target.ToString(),
+                    species = pk7.Species, converted = true, status = "OfflineProjection",
+                    actualType = projected.GetType().Name, identity,
+                    valid = analysis.Valid, exactTemplate = exact,
+                    tracker, pid = projected.PID, ec = projected.EncryptionConstant,
+                    tid16 = projected.TID16, sid16 = projected.SID16,
+                    shiny = projected.IsShiny, nature = (int)projected.Nature,
+                    movesBefore = new ushort[] { pk7.Move1, pk7.Move2, pk7.Move3, pk7.Move4 },
+                    movesAfter = new ushort[] { projected.Move1, projected.Move2, projected.Move3, projected.Move4 },
+                    heldItemBefore = pk7.HeldItem, heldItemAfter = projected.HeldItem,
+                    metBefore = pk7.MetLocation, metAfter = projected.MetLocation,
+                    ribbonsBefore = GetRibbonSnapshot(pk7), ribbonsAfter = GetRibbonSnapshot(projected),
+                    report = analysis.Report() });
+            }
+        }
+
+        static Dictionary<string, object> GetRibbonSnapshot(PKM pk)
+        {
+            var result = new Dictionary<string, object>();
+            foreach (var p in pk.GetType().GetProperties())
+            {
+                if (!p.Name.StartsWith("Ribbon", StringComparison.Ordinal) || p.GetIndexParameters().Length != 0)
+                    continue;
+                if (p.PropertyType == typeof(bool) || p.PropertyType == typeof(byte) || p.PropertyType == typeof(int))
+                    if (p.GetValue(pk) is { } value)
+                        result[p.Name] = value;
+            }
+            return result;
         }
     }
 
