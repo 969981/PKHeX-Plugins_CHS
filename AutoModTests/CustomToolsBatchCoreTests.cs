@@ -2236,6 +2236,78 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3HistoricalGiftCatalog()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var rows = new List<object>();
+        var groups = new List<object>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (ownerName, member) in new[] {
+            ("Encounters3RSE", "ColoGiftsR"), ("Encounters3RSE", "ColoGiftsS"),
+            ("EncountersWC3", "Encounter_WC3"), ("EncountersWC3", "PCNY"),
+            ("EncountersWC3", "PCJP"),
+        })
+        {
+            var owner = typeof(PKM).Assembly.GetType("PKHeX.Core." + ownerName, throwOnError: true)!;
+            var source = Assert.IsAssignableFrom<Array>(owner.GetField(member, flags)?.GetValue(null));
+            Assert.NotEmpty(source);
+            string sourceName = ownerName + "." + member;
+            for (int i = 0; i < source.Length; i++)
+            {
+                var enc = Assert.IsAssignableFrom<IEncounterable>(source.GetValue(i));
+                Assert.Equal((byte)3, enc.Generation);
+                string id = $"{revision}:{sourceName}:{i}";
+                Assert.True(ids.Add(id));
+                Assert.InRange(enc.Species, (ushort)1, (ushort)386);
+                object identity = enc switch
+                {
+                    EncounterGift3 e => new { kind = "ExplicitGift", ot = e.OriginalTrainerName,
+                        tid16 = e.TID16 == ushort.MaxValue ? (ushort?)null : e.TID16,
+                        sid16 = e.SID16 == ushort.MaxValue ? (ushort?)null : e.SID16,
+                        rawTid16 = e.TID16, rawSid16 = e.SID16,
+                        otGenderRule = e.OriginalTrainerGender.ToString(), languageCode = e.Language,
+                        fatefulEncounter = e.FatefulEncounter, ribbonNational = e.RibbonNational,
+                        metLevel = e.MetLevel, hatchedIdentityMayDiffer = e.IsEgg },
+                    EncounterGift3NY e => new { kind = "PCNYDistribution", distribution = e.Distribution.ToString(),
+                        distributionCode = Convert.ToInt32(e.Distribution), sid16 = 0,
+                        generationLanguage = (int)LanguageID.English, otGenderRule = "Recipient" },
+                    EncounterGift3JPN e => new { kind = "PCJPDistribution", distribution = e.Distribution.ToString(),
+                        distributionCode = Convert.ToInt32(e.Distribution), sid16 = 0,
+                        generationLanguage = (int)LanguageID.Japanese, otGenderRule = "Algorithm" },
+                    EncounterGift3Colo e => new { kind = "ColosseumGift", tid16 = e.TID16, sid16 = 0,
+                        otGender = e.OriginalTrainerGender, japaneseBonusDisk = e.IsJapaneseBonusDisk,
+                        trainerNames = ((ReadOnlyMemory<string>)(typeof(EncounterGift3Colo)
+                            .GetField("TrainerNames", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                            ?.GetValue(e) ?? throw new InvalidOperationException("Missing TrainerNames"))).ToArray() },
+                    _ => throw new InvalidOperationException("Unexpected Gen3 gift type: " + enc.GetType().Name),
+                };
+                var method = enc is IRandomCorrelation correlation ? correlation.GetSuggestedCorrelation().ToString() : null;
+                Assert.NotNull(method);
+                rows.Add(new { id, source = sourceName, ordinal = i, encounterType = enc.GetType().Name,
+                    enc.Species, enc.Form, enc.Version, enc.LevelMin, enc.LevelMax, enc.Location, enc.EggLocation,
+                    enc.IsEgg, shinyPolicy = enc.Shiny, enc.FixedBall, method, identity,
+                    moves = enc is IMoveset m ? new ushort[] { m.Moves.Move1, m.Moves.Move2, m.Moves.Move3, m.Moves.Move4 } : null });
+            }
+            groups.Add(new { source = sourceName, count = source.Length });
+            output.WriteLine($"CT-038N10 {sourceName} count={source.Length}");
+        }
+        Assert.Equal(5, groups.Count);
+        Assert.Equal(rows.Count, ids.Count);
+        System.IO.Directory.CreateDirectory(directory);
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-historical-gifts.json"));
+        System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+            coreAssembly = typeof(PKM).Assembly.FullName, sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+            scope = "Pinned Core historical gift templates; distribution rules are not single fixed trainer identities; no raw wonder card, dates or verified specimen guarantee.",
+            count = rows.Count, groups, rows }, BatchPresetCore.Options);
+    }
+
+    [Fact]
     public void ExportCollectionDatabaseArtifacts()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_COLLECTION_CATALOG_EXPORT");
