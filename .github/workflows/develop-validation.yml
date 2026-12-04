@@ -167,7 +167,7 @@ jobs:
         env:
           CHS_GEN3_GIFT_EXPORT: ${{ github.workspace }}/gen3-historical-gifts
           CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3HistoricalGiftCatalog" --logger "console;verbosity=detailed"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3HistoricalGiftCatalog|FullyQualifiedName~ExportGen3WishmkrLegalityWitnesses" --logger "console;verbosity=detailed"
       - name: Upload native Gen3 historical gift catalog
         uses: actions/upload-artifact@v4
         with:
