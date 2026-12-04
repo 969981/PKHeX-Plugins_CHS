@@ -2107,6 +2107,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var rows = new List<object>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var summaries = new List<object>();
+        int teamCount = 0, npcCount = 0, eReaderCount = 0;
         foreach (var (game, type, member) in new[] {
             ("COLO", "Encounters3Colo", "Starters"),
             ("COLO", "Encounters3Colo", "Gifts"),
@@ -2166,23 +2167,72 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 }
                 if (shadowIndex is int si)
                     shadowIndices.Add(si);
+                var teams = new List<object>();
+                object? fixedAttributes = null;
+                if (enc is IShadow3 shadow)
+                {
+                    var prior = shadow.PartyPrior.Span;
+                    for (int t = 0; t < prior.Length; t++)
+                    {
+                        var team = prior[t];
+                        var locks = new List<object>();
+                        for (int n = 0; n < team.Locks.Length; n++)
+                        {
+                            var npc = team.Locks[n];
+                            var (nature, gender) = npc.GetLock;
+                            var species = ReadNpcField<ushort>(npc, "Species");
+                            var ratio = ReadNpcField<byte>(npc, "Ratio");
+                            var state = ReadNpcField<byte>(npc, "State");
+                            Assert.InRange(species, (ushort)1, (ushort)386);
+                            Assert.InRange(state, (byte)0, (byte)2);
+                            Assert.Equal(state != 0, npc.Shadow);
+                            Assert.Equal(state == 2, npc.Seen);
+                            Assert.Equal(npc.Seen ? 5 : 7, npc.FramesConsumed);
+                            locks.Add(new { ordinal = n, species, nature = (int)nature, gender,
+                                ratio, state, npc.Shadow, npc.Seen, npc.FramesConsumed,
+                                unconstrainedPid = npc.Shadow && (int)nature == 0 });
+                            npcCount++;
+                        }
+                        teams.Add(new { ordinal = t, team.Species, condition = team.Comment.ToString(),
+                            conditionCode = (int)team.Comment, locks });
+                        teamCount++;
+                    }
+                    if (eReader == true)
+                    {
+                        Assert.True(prior.Length > 0);
+                        Assert.NotEmpty(prior[0].Locks);
+                        var self = prior[0].Locks[^1];
+                        Assert.Equal(enc.Species, ReadNpcField<ushort>(self, "Species"));
+                        var (nature, gender) = self.GetLock;
+                        fixedAttributes = new { ivs = new int[6], nature = (int)nature, gender,
+                            language = (int)LanguageID.Japanese };
+                        eReaderCount++;
+                    }
+                }
                 count++;
                 rows.Add(new { id, game, source = type + "." + member, ordinal = index, slot,
                     originVersion = "CXD", templateVersion = enc.Version.ToString(),
                     encounterType = enc.GetType().Name, enc.Species, enc.Form, enc.LevelMin, enc.LevelMax,
                     enc.Location, enc.EggLocation, enc.IsEgg, shinyPolicy = enc.Shiny,
-                    enc.FixedBall, shadowIndex, gauge, eReader,
+                    enc.FixedBall, shadowIndex, gauge, eReader, teams, fixedAttributes,
                     moves = enc is IMoveset m ? new ushort[] { m.Moves.Move1, m.Moves.Move2, m.Moves.Move3, m.Moves.Move4 } : null });
             }
         }
         Assert.Equal(8, summaries.Count);
         Assert.Equal(rows.Count, ids.Count);
+        Assert.True(teamCount > 0 && npcCount > 0);
+        Assert.Equal(3, eReaderCount);
+        output.WriteLine($"CT-038N39 teams={teamCount} npcLocks={npcCount} eReader={eReaderCount}");
         System.IO.Directory.CreateDirectory(directory);
         using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gamecube-native.json"));
         System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
             coreAssembly = typeof(PKM).Assembly.FullName, sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
-            scope = "Pinned Core source-array projections, not verified PKM or full RNG constraints.",
-            count = rows.Count, groups = summaries, rows }, BatchPresetCore.Options);
+            scope = "Pinned Core source-array projections and ordered NPC locks; not verified PKM or full RNG constraints.",
+            count = rows.Count, teamCount, npcCount, eReaderCount, groups = summaries, rows }, BatchPresetCore.Options);
+
+        static T ReadNpcField<T>(NPCLock npc, string name) => (T)(typeof(NPCLock)
+            .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.GetValue(npc) ?? throw new InvalidOperationException("Missing NPCLock field: " + name));
     }
 
     [Fact]
