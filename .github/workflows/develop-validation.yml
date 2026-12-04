@@ -191,6 +191,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Audit WISHMKR witness import rejection controls
+        shell: pwsh
+        run: python scripts/audit_wishmkr_witness_import.py "$env:GITHUB_WORKSPACE/gen3-historical-gifts"
       - name: Build and verify SQLite collection resource
         timeout-minutes: 10
         shell: pwsh
