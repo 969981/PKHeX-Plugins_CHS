@@ -188,6 +188,20 @@ jobs:
           path: gen3-mystry-witnesses/
           if-no-files-found: warn
 
+      - name: Verify CHANNEL historical legality witnesses
+        env:
+          CHS_CHANNEL_WITNESS_EXPORT: ${{ github.workspace }}/gen3-channel-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3ChannelLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload CHANNEL legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-channel-witnesses-source
+          path: gen3-channel-witnesses/
+          if-no-files-found: warn
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
