@@ -2491,7 +2491,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var summaries = new List<object>();
         var keys = new HashSet<(ushort Species, bool Wish, bool Shiny)>();
         const int perTemplate = 4;
-        int eggPass = 0, hatchPass = 0, eggCorrelationPass = 0, hatchCorrelationPass = 0;
+        int eggPass = 0, hatchPass = 0, eggCorrelationPass = 0, hatchCorrelationPass = 0, restoredEggFlags = 0;
         foreach (var template in templates)
         {
             bool wish = template.Moves.Contains((ushort)Move.Wish);
@@ -2514,6 +2514,14 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 var hatched = (PK3)hatchBaseline.Clone();
                 Assert.True(template.GenerateSeed32(egg, pidivSeed));
                 Assert.True(template.GenerateSeed32(hatched, pidivSeed));
+                // GenerateSeed32 assigns all of IV32, including the PK3 egg bit (30).
+                // Restore the actual baseline egg state before checking the specimen.
+                bool eggFlagAfterRng = egg.IsEgg;
+                if (!eggFlagAfterRng)
+                    restoredEggFlags++;
+                egg.IsEgg = true;
+                Assert.True(egg.IsEgg && egg.FlagIsEgg);
+                Assert.False(hatched.IsEgg || hatched.FlagIsEgg);
                 if (egg.IsShiny != shiny || hatched.IsShiny != shiny)
                     continue;
                 selected++;
@@ -2523,6 +2531,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 void Audit(PK3 pk, string stage, ref int valid, ref int correlated)
                 {
                     pk.RefreshAbility((int)(pk.PID & 1));
+                    Assert.Equal(stage == "Unhatched", pk.IsEgg);
+                    Assert.Equal(pk.IsEgg, pk.FlagIsEgg);
                     pk.RefreshChecksum();
                     var observed = MethodFinder.Analyze(pk);
                     var originalObserved = observed;
@@ -2533,7 +2543,9 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     if (accepted) valid++;
                     if (correlation == RandomCorrelationRating.Match) correlated++;
                     rows.Add(new { templateId, tableSeed, pidivSeed, stage, pk.Species, wish, shiny,
-                        actualShiny = pk.IsShiny, pk.IsEgg, pid = pk.PID, iv32 = pk.IV32, nature = (int)pk.Nature,
+                        actualShiny = pk.IsShiny, pk.IsEgg, pk.FlagIsEgg,
+                        eggFlagAfterRng = stage == "Unhatched" ? (bool?)eggFlagAfterRng : null,
+                        pid = pk.PID, iv32 = pk.IV32, nature = (int)pk.Nature,
                         tid16 = pk.TID16, sid16 = pk.SID16, ot = pk.OriginalTrainerName,
                         otGender = pk.OriginalTrainerGender, pk.Language, pk.MetLocation, pk.MetLevel,
                         moves = new ushort[] { pk.Move1, pk.Move2, pk.Move3, pk.Move4 },
@@ -2556,10 +2568,14 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
                 sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
                 scope = "Four deterministic table seeds per template; unhatched PK3 and independent native hatched PK3 projections, not a recorded in-game hatch or transfer. Full legality disagreements are diagnostic, not silently accepted.",
-                count = rows.Count, perTemplate, eggPass, hatchPass, eggCorrelationPass, hatchCorrelationPass, summaries, rows }, BatchPresetCore.Options);
+                count = rows.Count, perTemplate, eggPass, hatchPass, eggCorrelationPass, hatchCorrelationPass, restoredEggFlags, summaries, rows }, BatchPresetCore.Options);
         output.WriteLine($"CT-038N11D PCJP5 rows={rows.Count} egg={eggPass}/40 hatch={hatchPass}/40 eggCorrelation={eggCorrelationPass}/40 hatchCorrelation={hatchCorrelationPass}/40");
-        // Deliberately do not assert full legality until the actual native reports have
-        // been reviewed: template ambiguity and egg identity / move matching are separate.
+        output.WriteLine($"CT-038N11D PCJP5 restoredEggFlags={restoredEggFlags}");
+        Assert.Equal(40, eggCorrelationPass);
+        Assert.Equal(40, hatchCorrelationPass);
+        Assert.Equal(40, hatchPass);
+        // Preserve diagnostic output if native full egg legality still disagrees.
+        Assert.Equal(40, eggPass);
     }
 
     [Fact]
