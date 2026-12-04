@@ -2771,7 +2771,11 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                         originalMatch = analysis.EncounterOriginal.ToString(),
                         probeValid = counterfactual.Valid, probeExact,
                         probeMatch = counterfactual.EncounterOriginal.ToString(),
-                        probeReport = counterfactual.Report() });
+                        probeReport = counterfactual.Report(),
+                        sourceMetadata = CaptureTransferMetadata(pk7),
+                        targetMetadata = CaptureTransferMetadata(projected),
+                        sourceSelection = CaptureSelection(pk7, template),
+                        targetSelection = CaptureSelection(projected, template) });
                 }
                 var tracker = projected is IHomeTrack tracked ? tracked.Tracker : (ulong?)null;
                 modernRows.Add(new { caseId, family, templateId, seed, destination = target.ToString(),
@@ -2788,6 +2792,52 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     ribbonsBefore = GetRibbonSnapshot(pk7), ribbonsAfter = GetRibbonSnapshot(projected),
                     report = analysis.Report() });
             }
+        }
+
+        object CaptureSelection(PKM entity, EncounterGift3 expected)
+        {
+            // Analyze an independent clone; candidate enumeration changes LegalInfo,
+            // so never reuse it for the baseline legality outcome.
+            var clone = entity.Clone();
+            var selected = new LegalityAnalysis(clone);
+            var pidiv = selected.Info.PIDIV;
+            var match = DescribeEncounterTuple(selected.EncounterOriginal, expected);
+            var selectedSummary = new { match.type, match.giftOrdinal, match.exact, match.method, match.description };
+            string manualFlag = selected.Info.ManualFlag.ToString();
+            var enumeration = new LegalityAnalysis(clone);
+            var candidates = EncounterGenerator3.Instance.GetEncounters(clone, enumeration.Info)
+                .Select(enc => DescribeEncounterTuple(enc, expected))
+                .Select(z => new { z.type, z.giftOrdinal, z.exact, z.method, z.description }).ToArray();
+            return new { selected.Valid, selected = selectedSummary, pidType = pidiv.Type.ToString(),
+                derivedPidType = pidiv.GetDerivedType().ToString(), manualFlag,
+                candidateCount = candidates.Length, expectedCandidatePresent = candidates.Any(z => z.exact),
+                candidates };
+        }
+
+        (string type, int? giftOrdinal, bool exact, string method, string description) DescribeEncounterTuple(IEncounterable enc, EncounterGift3 expected)
+        {
+            bool exact = enc is EncounterGift3 matched && matched == expected;
+            int ordinal = enc is EncounterGift3 gift ? Array.IndexOf(gifts, gift) : -1;
+            return (enc.GetType().Name, ordinal < 0 ? (int?)null : ordinal, exact,
+                enc is IRandomCorrelation correlation ? correlation.GetSuggestedCorrelation().ToString() : "", enc.ToString() ?? "");
+        }
+
+        // Anonymous objects serialize named properties, unlike ValueTuple fields.
+        object CaptureTransferMetadata(PKM pk)
+        {
+            var fields = new[] { "Version", "MetLocation", "EggLocation", "MetLevel", "CurrentLevel",
+                "Ball", "FatefulEncounter", "IsEgg", "Language", "OriginalTrainerGender",
+                "OriginalTrainerName", "HandlingTrainerName", "CurrentHandler", "Ability", "AbilityNumber",
+                "Move1", "Move2", "Move3", "Move4", "RelearnMove1", "RelearnMove2", "RelearnMove3", "RelearnMove4",
+                "OriginalTrainerFriendship", "HandlingTrainerFriendship", "BattleVersion" };
+            var snapshot = new Dictionary<string, object>();
+            foreach (var name in fields)
+            {
+                var property = pk.GetType().GetProperty(name);
+                if (property?.GetValue(pk) is { } value)
+                    snapshot[name] = value.GetType().IsEnum ? value.ToString()! : value;
+            }
+            return snapshot;
         }
 
         void AuditMemoryRibbonStructure(PK3 source, PK5 baseline)
