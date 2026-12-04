@@ -2092,6 +2092,99 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         Assert.Equal(GameVersion.DP, save.Version);
     }
 
+    // Source-array identities are scoped to the pinned Core revision, not to
+    // the shared PKM origin code CXD. Reflection stays in the offline audit.
+    [Fact]
+    public void ExportGameCubeNativeCatalog()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_NGC_CATALOG_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var rows = new List<object>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var summaries = new List<object>();
+        foreach (var (game, type, member) in new[] {
+            ("COLO", "Encounters3Colo", "Starters"),
+            ("COLO", "Encounters3Colo", "Gifts"),
+            ("COLO", "Encounters3Colo", "Shadow"),
+            ("COLO", "Encounters3Colo", "EReader"),
+            ("XD", "Encounters3XD", "Gifts"),
+            ("XD", "Encounters3XD", "Trades"),
+            ("XD", "Encounters3XD", "Shadow"),
+            ("XD", "Encounters3XD", "Slots"),
+        })
+        {
+            var owner = typeof(PKM).Assembly.GetType("PKHeX.Core." + type, throwOnError: true)!;
+            var source = Assert.IsAssignableFrom<Array>(owner.GetField(member, flags)?.GetValue(null));
+            Assert.NotEmpty(source);
+            int count = 0;
+            var shadowIndices = new HashSet<int>();
+            for (int i = 0; i < source.Length; i++)
+            {
+                var entry = source.GetValue(i)!;
+                if (member != "Slots")
+                    Add(Assert.IsAssignableFrom<IEncounterable>(entry), i, null);
+                else
+                {
+                    var slots = Assert.IsAssignableFrom<Array>(entry.GetType().GetProperty("Slots",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public |
+                        System.Reflection.BindingFlags.NonPublic)?.GetValue(entry));
+                    Assert.NotEmpty(slots);
+                    for (int j = 0; j < slots.Length; j++)
+                        Add(Assert.IsAssignableFrom<IEncounterable>(slots.GetValue(j)), i, j);
+                }
+            }
+            Assert.True(count > 0);
+            summaries.Add(new { game, source = type + "." + member, entries = source.Length,
+                templates = count, distinctShadowIndices = shadowIndices.Count });
+            output.WriteLine($"CT-038N33 {game} {member} entries={source.Length} templates={count} shadowIndices={shadowIndices.Count}");
+
+            void Add(IEncounterable enc, int index, int? slot)
+            {
+                string id = $"{revision}:{type}.{member}:{index}" + (slot is int j ? $":{j}" : "");
+                Assert.True(ids.Add(id));
+                Assert.InRange(enc.Species, (ushort)1, (ushort)386);
+                int? shadowIndex = null;
+                int? gauge = null;
+                bool? eReader = null;
+                if (enc is EncounterShadow3Colo colo)
+                {
+                    Assert.Equal("COLO", game);
+                    Assert.Equal(Shiny.Random, colo.Shiny);
+                    Assert.Equal(member == "EReader", colo.IsEReader);
+                    shadowIndex = colo.Index; gauge = colo.Gauge; eReader = colo.IsEReader;
+                }
+                else if (enc is EncounterShadow3XD xd)
+                {
+                    Assert.Equal("XD", game);
+                    Assert.Equal(Shiny.Never, xd.Shiny);
+                    shadowIndex = xd.Index; gauge = xd.Gauge; eReader = false;
+                }
+                if (shadowIndex is int si)
+                    shadowIndices.Add(si);
+                count++;
+                rows.Add(new { id, game, source = type + "." + member, ordinal = index, slot,
+                    originVersion = "CXD", templateVersion = enc.Version.ToString(),
+                    encounterType = enc.GetType().Name, enc.Species, enc.Form, enc.LevelMin, enc.LevelMax,
+                    enc.Location, enc.EggLocation, enc.IsEgg, shinyPolicy = enc.Shiny,
+                    enc.FixedBall, shadowIndex, gauge, eReader,
+                    moves = enc is IMoveset m ? new ushort[] { m.Moves.Move1, m.Moves.Move2, m.Moves.Move3, m.Moves.Move4 } : null });
+            }
+        }
+        Assert.Equal(8, summaries.Count);
+        Assert.Equal(rows.Count, ids.Count);
+        System.IO.Directory.CreateDirectory(directory);
+        using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gamecube-native.json"));
+        System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+            coreAssembly = typeof(PKM).Assembly.FullName, sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+            scope = "Pinned Core source-array projections, not verified PKM or full RNG constraints.",
+            count = rows.Count, groups = summaries, rows }, BatchPresetCore.Options);
+    }
+
     [Fact]
     public void ExportCollectionDatabaseArtifacts()
     {
