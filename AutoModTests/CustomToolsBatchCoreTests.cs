@@ -2579,6 +2579,122 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3TransferLegalityWitnesses()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_TRANSFER_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        var owner = typeof(PKM).Assembly.GetType("PKHeX.Core.EncountersWC3", throwOnError: true)!;
+        var gifts = Assert.IsAssignableFrom<EncounterGift3[]>(owner.GetField("Encounter_WC3",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public)?.GetValue(null));
+        using var scope = APILegality.EnterSettingsScope();
+        TestUtil.ResetMutableSettings();
+        var ruby = BlankSaveFile.Get(GameVersion.R, "ALM");
+        var modern = BlankSaveFile.Get(GameVersion.US, "ALM");
+        RecentTrainerCache.SetRecentTrainer(modern);
+        var rows = new List<object>();
+        var templates = new List<object>();
+        int cases = 0, pass = 0;
+        var wishmkr = Assert.Single(gifts.Where(z => z.Species == 385 && z.OriginalTrainerName == "WISHMKR"));
+        foreach (ushort seed in Wishmkr.All9)
+        {
+            var pk = wishmkr.ConvertToPKM(ruby);
+            EncounterGift3.GenerateWishmkr(pk, seed);
+            Audit(wishmkr, pk, seed, "WISHMKR");
+        }
+        var mystry = Assert.Single(gifts.Where(z => z.Species == 151 && z.OriginalTrainerName == "MYSTRY"));
+        for (int i = 0; i < 86; i++)
+        {
+            uint root = MystryMew.GetSeed(i);
+            uint seed = root;
+            for (int sibling = 0; sibling < 5; sibling++)
+            {
+                if (MystryMew.IsValidSeed(root, sibling))
+                {
+                    var pk = (PK3)mystry.ConvertToPKM(ruby);
+                    Assert.True(mystry.GenerateSeed32(pk, seed));
+                    pk.OriginalTrainerGender = (byte)CommonEvent3.GetGenderBit0(LCRNG.Next5(seed) >> 16);
+                    Audit(mystry, pk, seed, "MYSTRY");
+                    break; // one released position per root
+                }
+                seed = LCRNG.Next5(seed);
+            }
+        }
+        var pcjp = gifts.Where(z => z.IsEgg && z.Method is PIDType.BACD_TA or PIDType.BACD_TS).ToArray();
+        Assert.Equal(10, pcjp.Length);
+        foreach (var template in pcjp)
+        {
+            bool wish = template.Moves.Contains((ushort)Move.Wish);
+            bool shiny = template.Method == PIDType.BACD_TS;
+            var pk = (PK3)template.ConvertToPKM(BlankSaveFile.Get(GameVersion.Pt, "ALM", LanguageID.English));
+            for (int i = 0; i <= ushort.MaxValue; i++)
+            {
+                if (!PCJPFifthAnniversary.IsMatch(template.Species, shiny, wish, (ushort)i))
+                    continue;
+                var seed = LCRNG.Next2((uint)i);
+                Assert.True(template.GenerateSeed32(pk, seed));
+                Audit(template, pk, seed, "PCJP5HatchedProjection");
+                break;
+            }
+        }
+        Assert.Equal(105, cases);
+        Assert.Equal(525, rows.Count);
+        System.IO.Directory.CreateDirectory(directory);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-transfer-witnesses.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Offline native Core PK3->PK4->PK5->PK6->PK7 conversion, not real hardware, Bank or HOME transfer.",
+                cases, count = rows.Count, pass, templates, rows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11E cases={cases} states={rows.Count} accepted={pass}/{rows.Count}");
+
+        void Audit(EncounterGift3 template, PK3 source, uint seed, string family)
+        {
+            source.RefreshAbility((int)(source.PID & 1));
+            source.RefreshChecksum();
+            Assert.False(source.IsEgg);
+            string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{Array.IndexOf(gifts, template)}";
+            int caseId = cases++;
+            var pk4 = source.ConvertToPK4();
+            var pk5 = pk4.ConvertToPK5();
+            var pk6 = pk5.ConvertToPK6();
+            var pk7 = pk6.ConvertToPK7();
+            foreach (PKM pk in new PKM[] { source, pk4, pk5, pk6, pk7 })
+            {
+                var analysis = new LegalityAnalysis(pk);
+                bool exact = analysis.EncounterOriginal is EncounterGift3 gift && gift == template;
+                uint expectedPid = pk.Format >= 6 ? PK5.GetTransferPID(source.PID, source.ID32, out _) : source.PID;
+                Assert.Equal(expectedPid, pk.PID);
+                Assert.Equal(source.ID32, pk.ID32);
+                Assert.Equal(source.Species, pk.Species);
+                Assert.Equal(source.IsShiny, pk.IsShiny);
+                Assert.Equal(source.Nature, pk.Nature);
+                Assert.Equal(source.IV_HP, pk.IV_HP);
+                Assert.Equal(source.IV_ATK, pk.IV_ATK);
+                Assert.Equal(source.IV_DEF, pk.IV_DEF);
+                Assert.Equal(source.IV_SPE, pk.IV_SPE);
+                Assert.Equal(source.IV_SPA, pk.IV_SPA);
+                Assert.Equal(source.IV_SPD, pk.IV_SPD);
+                if (pk.Format >= 6)
+                    Assert.Equal(source.PID, pk.EncryptionConstant);
+                bool accepted = analysis.Valid && exact;
+                if (accepted) pass++;
+                rows.Add(new { caseId, family, templateId, seed, format = pk.Format, pk.Species,
+                    pid = pk.PID, ec = pk.EncryptionConstant, tid16 = pk.TID16, sid16 = pk.SID16,
+                    ot = pk.OriginalTrainerName, otGender = pk.OriginalTrainerGender, pk.Language,
+                    shiny = pk.IsShiny, nature = (int)pk.Nature, pk.MetLocation, pk.MetLevel, pk.HeldItem,
+                    ivs = new int[] { pk.IV_HP, pk.IV_ATK, pk.IV_DEF, pk.IV_SPE, pk.IV_SPA, pk.IV_SPD },
+                    moves = new ushort[] { pk.Move1, pk.Move2, pk.Move3, pk.Move4 },
+                    valid = analysis.Valid, exactTemplate = exact, accepted, report = analysis.Report() });
+                if (!accepted)
+                    output.WriteLine($"CT-038N11E mismatch family={family} seed={seed:X8} format={pk.Format} valid={analysis.Valid} exact={exact}: {analysis.Report()}");
+            }
+        }
+    }
+
+    [Fact]
     public void ExportGen3HistoricalGiftCatalog()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
