@@ -351,6 +351,70 @@ def import_pcjp5_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('pcjp5WitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def import_gen3_transfer_witnesses(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision']
+    assert doc['cases']==105 and doc['count']==doc['pass']==len(doc['rows'])==525
+    db.execute('CREATE TABLE gen3_transfer_case(case_id INTEGER PRIMARY KEY, template_id TEXT NOT NULL REFERENCES gen3_gift(id), family TEXT NOT NULL, seed INTEGER NOT NULL, source_pid INTEGER NOT NULL, source_tid16 INTEGER NOT NULL, source_sid16 INTEGER NOT NULL, bit_flip INTEGER NOT NULL)')
+    db.execute('CREATE TABLE gen3_transfer_state(case_id INTEGER NOT NULL REFERENCES gen3_transfer_case(case_id), format INTEGER NOT NULL, pid INTEGER NOT NULL, ec INTEGER NOT NULL, tid16 INTEGER NOT NULL, sid16 INTEGER NOT NULL, shiny INTEGER NOT NULL, nature INTEGER NOT NULL, met_location INTEGER NOT NULL, met_level INTEGER NOT NULL, held_item INTEGER NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(case_id,format))')
+    groups={}
+    for r in doc['rows']:
+        groups.setdefault(r['caseId'],[]).append(r)
+    assert set(groups)==set(range(105))
+    families={}
+    source_templates={}
+    for case,rows in sorted(groups.items()):
+        assert len(rows)==5 and {r['format'] for r in rows}==set(range(3,8))
+        base=next(r for r in rows if r['format']==3)
+        template=base['templateId']; family=base['family']; seed=base['seed']
+        gift=db.execute('SELECT species,ot,method FROM gen3_gift WHERE id=?',(template,)).fetchone()
+        assert gift and gift[0]==base['species']
+        pid=base['pid']; tid=base['tid16']; sid=base['sid16']
+        assert 0<=pid<=0xffffffff and 0<=tid<=65535 and 0<=sid<=65535
+        xor=(pid>>16)^(pid&65535)^tid^sid
+        flip=8<=xor<16
+        target_pid=pid^0x80000000 if flip else pid
+        assert base['shiny']==(xor<8) and base['nature']==pid%25
+        if family=='WISHMKR':
+            assert gift==(385,'WISHMKR','BACD_R')
+            w=db.execute('SELECT pid,iv32,nature,held_item FROM gen3_wishmkr_witness WHERE template_id=? AND seed=?',(template,seed)).fetchone()
+            assert w and w[0]==pid and w[2]==base['nature'] and w[3]==base['heldItem']
+        elif family=='MYSTRY':
+            assert gift==(151,'MYSTRY','BACD_M')
+            matches=db.execute('SELECT pid,iv32,nature,ot_gender FROM gen3_mystry_witness WHERE template_id=? AND seed=? AND accepted=1',(template,seed)).fetchall()
+            assert len(matches)==1
+            w=matches[0]
+            assert w[0]==pid and w[2]==base['nature'] and w[3]==base['otGender']
+        elif family=='PCJP5HatchedProjection':
+            assert gift[2] in ('BACD_TA','BACD_TS')
+            matches=db.execute("SELECT pid,iv32,nature,tid16,sid16 FROM gen3_pcjp5_witness WHERE template_id=? AND pidiv_seed=? AND stage='NativeHatchedProjection'",(template,seed)).fetchall()
+            assert len(matches)==1
+            w=matches[0]
+            # TID/SID can vary between independently generated trainer contexts.
+            # IVs and source table seed must still agree.
+        else:
+            raise AssertionError('Unexpected transfer family '+family)
+        assert len(base['ivs'])==6 and all(0<=iv<=31 for iv in base['ivs'])
+        assert sum(iv<<(5*i) for i,iv in enumerate(base['ivs']))==(w[1]&0x3fffffff)
+        assert (template,seed) not in source_templates
+        source_templates[template,seed]=case
+        families[family]=families.get(family,0)+1
+        db.execute('INSERT INTO gen3_transfer_case VALUES(?,?,?,?,?,?,?,?)',(case,template,family,seed,pid,tid,sid,flip))
+        for r in rows:
+            assert all(r[k]==base[k] for k in ('family','templateId','seed','species','tid16','sid16','shiny','nature','ivs'))
+            g=r['format']
+            assert r['pid']==(target_pid if g>=6 else pid)
+            if g>=6:
+                assert r['ec']==pid
+            assert r['valid'] is True and r['exactTemplate'] is True and r['accepted'] is True and r['report']
+            assert len(r['moves'])==4
+            db.execute('INSERT INTO gen3_transfer_state VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(case,g,r['pid'],r['ec'],tid,sid,r['shiny'],r['nature'],r['metLocation'],r['metLevel'],r['heldItem'],1,1,canon(r)))
+    assert families=={'WISHMKR':9,'MYSTRY':86,'PCJP5HatchedProjection':10}
+    assert db.execute('SELECT COUNT(*) FROM gen3_transfer_state').fetchone()==(525,)
+    db.execute("CREATE VIEW gen3_transfer_coverage AS SELECT c.family,s.format,COUNT(*) AS states,SUM(s.valid AND s.exact_template) AS accepted,SUM(c.bit_flip) AS pid_flip_cases FROM gen3_transfer_case c JOIN gen3_transfer_state s USING(case_id) GROUP BY c.family,s.format")
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3TransferCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -403,7 +467,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -451,6 +515,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-channel-witnesses.json'})
             if require_pcjp5_witnesses or 'gen3-pcjp5-egg-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-pcjp5-egg-witnesses.json'})
+            if require_gen3_transfer or 'gen3-transfer-witnesses.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json','gen3-mystry-witnesses.json','gen3-pcjp5-egg-witnesses.json','gen3-transfer-witnesses.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -496,6 +562,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_channel_witnesses(db, docs['gen3-channel-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-pcjp5-egg-witnesses.json' in docs:
                 import_pcjp5_witnesses(db, docs['gen3-pcjp5-egg-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-transfer-witnesses.json' in docs:
+                import_gen3_transfer_witnesses(db, docs['gen3-transfer-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -517,5 +585,6 @@ if __name__=='__main__':
     p.add_argument('--require-mystry-witnesses', action='store_true', help='Require all 430 MYSTRY legality witnesses')
     p.add_argument('--require-channel-witnesses', action='store_true', help='Require six CHANNEL witness buckets')
     p.add_argument('--require-pcjp5-witnesses', action='store_true', help='Require 80 PCJP egg and independent hatched projection witnesses')
+    p.add_argument('--require-gen3-transfer', action='store_true', help='Require 105 complete historical offline transfer chains')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer)
