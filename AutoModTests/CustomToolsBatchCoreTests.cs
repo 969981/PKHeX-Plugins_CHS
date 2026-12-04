@@ -2236,6 +2236,66 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ExportGen3WishmkrLegalityWitnesses()
+    {
+        string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
+        if (string.IsNullOrWhiteSpace(directory))
+            return;
+        string revision = Environment.GetEnvironmentVariable("CHS_PINNED_CORE_SHA")
+            ?? throw new InvalidOperationException("Missing pinned Core revision.");
+        var owner = typeof(PKM).Assembly.GetType("PKHeX.Core.EncountersWC3", throwOnError: true)!;
+        var gifts = Assert.IsAssignableFrom<EncounterGift3[]>(owner.GetField("Encounter_WC3",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public)?.GetValue(null));
+        var template = Assert.Single(gifts.Where(z => z.Species == 385 && z.OriginalTrainerName == "WISHMKR"));
+        int ordinal = Array.IndexOf(gifts, template);
+        string templateId = $"{revision}:EncountersWC3.Encounter_WC3:{ordinal}";
+        var save = BlankSaveFile.Get(GameVersion.R, "ALM");
+        var rows = new List<object>();
+        var validCount = 0;
+        var negativeCount = 0;
+        foreach (var seed in Wishmkr.All9)
+        {
+            var pk = template.ConvertToPKM(save);
+            EncounterGift3.GenerateWishmkr(pk, seed);
+            pk.RefreshAbility((int)(pk.PID & 1));
+            pk.RefreshChecksum();
+            Assert.True(pk.IsShiny);
+            var analysis = new LegalityAnalysis(pk);
+            bool exact = IsWishmkr(analysis.EncounterOriginal);
+            if (analysis.Valid && exact)
+                validCount++;
+            // Change one identity field, without changing the PID/IV seed.
+            var altered = (PK3)pk.Clone();
+            altered.OriginalTrainerName = "ALM";
+            altered.RefreshChecksum();
+            var negative = new LegalityAnalysis(altered);
+            bool negativeAccepted = negative.Valid && IsWishmkr(negative.EncounterOriginal);
+            if (!negativeAccepted)
+                negativeCount++;
+            rows.Add(new { templateId, seed, pk.PID, pk.IV32, nature = (int)pk.Nature,
+                pk.HeldItem, pk.Species, pk.TID16, pk.SID16, pk.OriginalTrainerName,
+                valid = analysis.Valid, exactTemplate = exact,
+                actualEncounter = analysis.EncounterOriginal.GetType().Name,
+                report = analysis.Report(), negativeAccepted, negativeReport = negative.Report() });
+            output.WriteLine($"CT-038N11 WISHMKR seed={seed:X4} valid={analysis.Valid} exact={exact} negativeAccepted={negativeAccepted}");
+        }
+        Assert.Equal(9, rows.Count);
+        System.IO.Directory.CreateDirectory(directory);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-wishmkr-witnesses.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"), templateId,
+                scope = "Generated Gen3 specimens checked by pinned Core LegalityAnalysis; not transfer or HOME verification.",
+                count = rows.Count, validCount, negativeCount, rows }, BatchPresetCore.Options);
+        Assert.Equal(9, validCount);
+        Assert.Equal(9, negativeCount);
+
+        bool IsWishmkr(IEncounterable encounter) => encounter is EncounterGift3 gift &&
+            gift.Species == template.Species && gift.OriginalTrainerName == template.OriginalTrainerName &&
+            gift.TID16 == template.TID16 && gift.Method == template.Method && gift.Version == template.Version;
+    }
+
+    [Fact]
     public void ExportGen3HistoricalGiftCatalog()
     {
         string? directory = Environment.GetEnvironmentVariable("CHS_GEN3_GIFT_EXPORT");
