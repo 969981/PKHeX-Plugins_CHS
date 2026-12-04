@@ -672,6 +672,27 @@ def import_pcjp_selection(db, doc, expected):
         print('CT-038N11E14G independent correlation:',db.execute('SELECT stage,raw_type,independent_rating,independent_derived_type,COUNT(*) FROM gen3_pcjp_correlation_trace GROUP BY 1,2,3,4').fetchall())
         print('PCJP expected candidate yield:',db.execute("""SELECT t.stage,t.independent_rating,c.yield_derived_type,c.yield_flag,COUNT(*) FROM gen3_pcjp_correlation_trace t JOIN gen3_pcjp_candidate_trace c ON t.case_id=c.case_id AND t.destination=c.destination AND t.stage=c.stage AND t.expected_ordinal=c.ordinal GROUP BY 1,2,3,4""").fetchall())
 
+    if any('secondary' in sel for _,_,_,sel in selections):
+        db.execute("""CREATE TABLE gen3_pcjp_secondary_check(case_id INTEGER NOT NULL,destination TEXT NOT NULL,stage TEXT NOT NULL,ordinal INTEGER NOT NULL,encounter_type TEXT NOT NULL,gift_ordinal INTEGER,exact_template INTEGER NOT NULL,selected INTEGER NOT NULL,basic_valid INTEGER NOT NULL,basic_code TEXT NOT NULL,relearn_valid INTEGER NOT NULL,moves_valid INTEGER NOT NULL,evolution_valid INTEGER NOT NULL,evolution_code TEXT NOT NULL,ot_memory_valid INTEGER,ht_memory_valid INTEGER,match_rating TEXT NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(case_id,destination,stage,ordinal),FOREIGN KEY(case_id,destination,stage) REFERENCES gen3_pcjp_selection(case_id,destination,stage))""")
+        for case,dest,stage,sel in selections:
+            checks=sel['secondary']
+            assert isinstance(checks,list)
+            for i,c in enumerate(checks):
+                assert c['ordinal']==i
+                flags=('exact','selected','basicValid','relearnValid','movesValid','evolutionValid')
+                assert all(type(c[k]) is bool for k in flags)
+                for k in ('otMemoryValid','htMemoryValid'):
+                    assert c.get(k) is None or type(c[k]) is bool
+                for slots,valid in (('relearnSlots','relearnValid'),('moveSlots','movesValid')):
+                    assert len(c[slots])==4 and all(type(v) is bool for v in c[slots])
+                    assert all(c[slots])==c[valid]
+                assert all(isinstance(c[k],str) and c[k] for k in ('type','basicCode','evolutionCode','matchRating'))
+                db.execute('INSERT INTO gen3_pcjp_secondary_check VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(case,dest,stage,i,c['type'],c.get('giftOrdinal'),c['exact'],c['selected'],c['basicValid'],c['basicCode'],c['relearnValid'],c['movesValid'],c['evolutionValid'],c['evolutionCode'],c.get('otMemoryValid'),c.get('htMemoryValid'),c['matchRating'],canon(c)))
+        db.execute("""CREATE VIEW gen3_pcjp_secondary_coverage AS SELECT stage,exact_template,selected,COUNT(*) AS candidates,SUM(basic_valid=0) AS basic_failed,SUM(relearn_valid=0) AS relearn_failed,SUM(moves_valid=0) AS moves_failed,SUM(evolution_valid=0) AS evolution_failed,SUM(ot_memory_valid=0) AS ot_memory_failed,SUM(ht_memory_valid=0) AS ht_memory_failed FROM gen3_pcjp_secondary_check GROUP BY stage,exact_template,selected""")
+        print('CT-038N11E14I secondary observations:',db.execute('SELECT COUNT(*) FROM gen3_pcjp_secondary_check').fetchone()[0])
+        print('PCJP independent secondary coverage:',db.execute('SELECT * FROM gen3_pcjp_secondary_coverage ORDER BY stage,exact_template,selected').fetchall())
+        print('PCJP original candidate checks:',db.execute('SELECT destination,stage,basic_code,relearn_valid,moves_valid,evolution_code,ot_memory_valid,ht_memory_valid,match_rating,COUNT(*) FROM gen3_pcjp_secondary_check WHERE exact_template=1 GROUP BY 1,2,3,4,5,6,7,8,9 ORDER BY 1,2').fetchall())
+
 
 def import_memory_ribbon_structure(db, doc, gen3, summary):
     assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
