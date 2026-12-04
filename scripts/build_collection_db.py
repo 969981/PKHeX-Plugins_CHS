@@ -691,6 +691,36 @@ def import_pcjp_selection(db, doc, expected):
         db.execute("""CREATE VIEW gen3_pcjp_secondary_coverage AS SELECT stage,exact_template,selected,COUNT(*) AS candidates,SUM(basic_valid=0) AS basic_failed,SUM(relearn_valid=0) AS relearn_failed,SUM(moves_valid=0) AS moves_failed,SUM(evolution_valid=0) AS evolution_failed,SUM(ot_memory_valid=0) AS ot_memory_failed,SUM(ht_memory_valid=0) AS ht_memory_failed FROM gen3_pcjp_secondary_check GROUP BY stage,exact_template,selected""")
         print('CT-038N11E14I secondary observations:',db.execute('SELECT COUNT(*) FROM gen3_pcjp_secondary_check').fetchone()[0])
         print('PCJP independent secondary coverage:',db.execute('SELECT * FROM gen3_pcjp_secondary_coverage ORDER BY stage,exact_template,selected').fetchall())
+        # Independent checks are not an exact replay of EncounterFinder's
+        # short-circuit / peek behavior. Preserve that distinction in the view.
+        db.execute("""CREATE VIEW gen3_pcjp_candidate_priority AS
+            SELECT case_id,destination,stage,
+              MIN(CASE WHEN exact_template=1 THEN ordinal END) AS expected_ordinal,
+              MIN(CASE WHEN selected=1 THEN ordinal END) AS selected_ordinal,
+              SUM(exact_template=1) AS expected_count,
+              SUM(selected=1) AS selected_count,
+              SUM(CASE WHEN exact_template=0 AND moves_valid=0 THEN 1 ELSE 0 END) AS competing_moves_failed,
+              SUM(CASE WHEN exact_template=0 AND basic_valid=1 AND relearn_valid=1 AND moves_valid=1
+                 AND evolution_valid=1 AND COALESCE(ot_memory_valid,1)=1 AND COALESCE(ht_memory_valid,1)=1
+                 AND match_rating IN ('Match','NotApplicable') THEN 1 ELSE 0 END) AS competing_independent_pass
+            FROM gen3_pcjp_secondary_check GROUP BY case_id,destination,stage""")
+        db.execute("""CREATE VIEW gen3_pcjp_priority_comparison AS
+            SELECT s.case_id,s.destination,s.expected_ordinal AS source_expected_ordinal,
+              s.selected_ordinal AS source_selected_ordinal,t.expected_ordinal AS target_expected_ordinal,
+              t.selected_ordinal AS target_selected_ordinal,s.competing_moves_failed AS source_competing_moves_failed,
+              t.competing_moves_failed AS target_competing_moves_failed,
+              s.competing_independent_pass AS source_competing_independent_pass,
+              t.competing_independent_pass AS target_competing_independent_pass,
+              CASE WHEN t.expected_count!=1 OR t.selected_count!=1 THEN 'NonUniqueOrMissing'
+                   WHEN t.selected_ordinal<t.expected_ordinal THEN 'EarlierAlternativeSelected'
+                   WHEN t.selected_ordinal>t.expected_ordinal THEN 'LaterAlternativeSelected'
+                   ELSE 'ExpectedOrdinalSelected' END AS target_priority_class
+            FROM gen3_pcjp_candidate_priority s JOIN gen3_pcjp_candidate_priority t
+            ON s.case_id=t.case_id AND s.destination=t.destination WHERE s.stage='Source' AND t.stage='Target'""")
+        assert db.execute('SELECT COUNT(*) FROM gen3_pcjp_priority_comparison').fetchone()[0]==len(expected)
+        print('CT-038N11E14J priority coverage:',db.execute('SELECT target_priority_class,COUNT(*) FROM gen3_pcjp_priority_comparison GROUP BY 1').fetchall())
+        print('PCJP candidate priority detail:',db.execute('SELECT * FROM gen3_pcjp_priority_comparison ORDER BY destination,case_id').fetchall())
+
         print('PCJP original candidate checks:',db.execute('SELECT destination,stage,basic_code,relearn_valid,moves_valid,evolution_code,ot_memory_valid,ht_memory_valid,match_rating,COUNT(*) FROM gen3_pcjp_secondary_check WHERE exact_template=1 GROUP BY 1,2,3,4,5,6,7,8,9 ORDER BY 1,2').fetchall())
 
 
