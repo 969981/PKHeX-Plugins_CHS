@@ -202,6 +202,20 @@ jobs:
           path: gen3-channel-witnesses/
           if-no-files-found: warn
 
+      - name: Audit PCJP fifth anniversary egg and hatched projections
+        env:
+          CHS_PCJP5_WITNESS_EXPORT: ${{ github.workspace }}/gen3-pcjp5-egg-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3Pcjp5EggLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload PCJP egg legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-pcjp5-egg-witnesses-source
+          path: gen3-pcjp5-egg-witnesses/
+          if-no-files-found: warn
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
