@@ -80,7 +80,55 @@ def import_gamecube(db, doc, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('ngcCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False):
+def import_gen3_gifts(db, doc, summary, ngc=None):
+    assert doc['schemaVersion']==1
+    assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
+    revision=doc['coreRevision']
+    assert len(revision)==40 and all(c in '0123456789abcdef' for c in revision)
+    if ngc is not None:
+        assert revision==ngc['coreRevision'], 'Mixed pinned Core revisions'
+    expected={
+        'Encounters3RSE.ColoGiftsR':('EncounterGift3Colo','ColosseumGift'),
+        'Encounters3RSE.ColoGiftsS':('EncounterGift3Colo','ColosseumGift'),
+        'EncountersWC3.Encounter_WC3':('EncounterGift3','ExplicitGift'),
+        'EncountersWC3.PCNY':('EncounterGift3NY','PCNYDistribution'),
+        'EncountersWC3.PCJP':('EncounterGift3JPN','PCJPDistribution'),
+    }
+    groups={g['source']:g for g in doc['groups']}
+    assert len(groups)==len(doc['groups'])==5 and set(groups)==set(expected)
+    assert len(doc['rows'])==doc['count']==sum(g['count'] for g in groups.values())
+    assert len({r['id'] for r in doc['rows']})==doc['count']
+    db.execute('CREATE TABLE gen3_gift_source(source TEXT PRIMARY KEY, count INTEGER NOT NULL, raw_json TEXT NOT NULL)')
+    db.execute('CREATE TABLE gen3_gift(id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES gen3_gift_source(source), ordinal INTEGER NOT NULL, species INTEGER NOT NULL, form INTEGER NOT NULL, version TEXT NOT NULL, encounter_type TEXT NOT NULL, method TEXT NOT NULL, shiny_policy TEXT NOT NULL, is_egg INTEGER NOT NULL, identity_kind TEXT NOT NULL, ot TEXT, tid16 INTEGER, sid16 INTEGER, distribution_code INTEGER, identity_json TEXT NOT NULL, raw_json TEXT NOT NULL, UNIQUE(source,ordinal))')
+    db.execute('CREATE INDEX gen3_gift_species ON gen3_gift(species,form)')
+    db.execute('CREATE INDEX gen3_gift_method ON gen3_gift(method,shiny_policy)')
+    db.execute('CREATE INDEX gen3_gift_identity ON gen3_gift(identity_kind,distribution_code,tid16)')
+    for name,g in groups.items():
+        rs=[r for r in doc['rows'] if r['source']==name]
+        assert len(rs)==g['count']>0 and {r['ordinal'] for r in rs}==set(range(g['count']))
+        db.execute('INSERT INTO gen3_gift_source VALUES(?,?,?)',(name,g['count'],canon(g)))
+        for r in rs:
+            identity=r['identity']; kind=identity['kind']
+            assert (r['encounterType'],kind)==expected[name]
+            assert r['id']==f"{revision}:{name}:{r['ordinal']}"
+            assert 1<=r['species']<=386 and r['form']==0 and r['method']
+            if kind=='ExplicitGift':
+                for key,raw in [('tid16','rawTid16'),('sid16','rawSid16')]:
+                    assert identity[key]==(None if identity[raw]==65535 else identity[raw])
+                assert identity['hatchedIdentityMayDiffer']==r['isEgg']
+            elif kind in ('PCNYDistribution','PCJPDistribution'):
+                assert identity['sid16']==0 and r['shinyPolicy']=='Never' and not r['isEgg']
+            db.execute('INSERT INTO gen3_gift VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                (r['id'],name,r['ordinal'],r['species'],r['form'],r['version'],r['encounterType'],r['method'],
+                r['shinyPolicy'],r['isEgg'],kind,identity.get('ot'),identity.get('tid16'),identity.get('sid16'),
+                identity.get('distributionCode'),canon(identity),canon(r)))
+    assert db.execute('SELECT COUNT(*) FROM gen3_gift').fetchone()[0]==doc['count']
+    db.execute('CREATE VIEW all_gift_templates AS SELECT template_id AS id, generation, species, form, version, shiny_policy, fixed_trainer, NULL AS method, raw_json FROM event_gift UNION ALL SELECT id, 3, species, form, version, shiny_policy, NULL, method, raw_json FROM gen3_gift')
+    assert db.execute('SELECT COUNT(*) FROM all_gift_templates').fetchone()[0]==summary['eventGifts']+doc['count']
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -118,6 +166,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
             expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
             if require_ngc or require_ngc_locks or 'gamecube-native.json' in docs:
                 expected.add('gamecube-native.json')
+            if require_gen3 or 'gen3-historical-gifts.json' in docs:
+                expected.add('gen3-historical-gifts.json')
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -149,6 +199,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 if require_ngc_locks:
                     assert all(k in docs['gamecube-native.json'] for k in ('teamCount','npcCount','eReaderCount')), 'Missing NGC lock export'
                 import_gamecube(db, docs['gamecube-native.json'], summary)
+            if 'gen3-historical-gifts.json' in docs:
+                import_gen3_gifts(db, docs['gen3-historical-gifts.json'], summary, docs.get('gamecube-native.json'))
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -163,5 +215,6 @@ if __name__=='__main__':
     p.add_argument('--require-complete', action='store_true', help='Reject partial encounter exports in CI')
     p.add_argument('--require-ngc', action='store_true', help='Require native GameCube source catalog')
     p.add_argument('--require-ngc-locks', action='store_true', help='Require ordered NGC shadow lock export')
+    p.add_argument('--require-gen3', action='store_true', help='Require Gen3 historical gift catalog')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3)
