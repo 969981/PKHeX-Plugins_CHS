@@ -2331,12 +2331,106 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
             output.WriteLine($"CT-038N10D JP {dist} tid={tid} accepted={accepted.Length} generated={generated.Length}");
         }
         Assert.Equal(18, distributionRules.Count);
+        var specialRng = new List<object>();
+
+        // The complete 16-bit WISHMKR domain, using the pinned Core generator.
+        var wishmkrShiny = new List<object>();
+        var shinySeeds = new List<ushort>();
+        var pk = new PK3 { Species = 385, TID16 = Wishmkr.TrainerID, SID16 = 0 };
+        for (int i = 0; i <= ushort.MaxValue; i++)
+        {
+            var seed = (ushort)i;
+            EncounterGift3.GenerateWishmkr(pk, seed);
+            if (!pk.IsShiny)
+                continue;
+            Assert.True(Wishmkr.TryGetSeed(pk.Nature, out var expectedSeed));
+            Assert.Equal(seed, expectedSeed);
+            Assert.Equal((ushort)Wishmkr.GetHeldItemFromSeed(seed), pk.HeldItem);
+            shinySeeds.Add(seed);
+            wishmkrShiny.Add(new { seed, pid = pk.PID, iv32 = pk.IV32,
+                nature = (int)pk.Nature, heldItem = pk.HeldItem });
+        }
+        Assert.Equal(Wishmkr.All9.ToArray().OrderBy(z => z).ToArray(), shinySeeds.ToArray());
+        Assert.Equal(9, shinySeeds.Count);
+        specialRng.Add(new { name = "WISHMKR", scope = "Full 16-bit seed domain",
+            checkedSeeds = 65536, shinySeeds = wishmkrShiny });
+        output.WriteLine($"CT-038N10L WISHMKR checked=65536 shiny={shinySeeds.Count}");
+
+        // Read roots through the native reverse index and preserve all five positions,
+        // including positions explicitly excluded by the release rule.
+        var mystry = new List<object>();
+        int roots = 0, acceptedMystry = 0;
+        for (int i = 0; i <= ushort.MaxValue; i++)
+        {
+            var root = (uint)i;
+            var rootInfo = MystryMew.GetSeedIndexes(root);
+            if (rootInfo.Index < 0)
+                continue;
+            Assert.Equal(0, rootInfo.SubIndex);
+            Assert.Equal(root, MystryMew.GetSeed(rootInfo.Index));
+            roots++;
+            uint seed = root;
+            for (int sibling = 0; sibling < 5; sibling++)
+            {
+                var info = MystryMew.GetSeedIndexes(seed);
+                bool released = !MystryMew.IsUnreleased(root, sibling);
+                bool reverseMatches = info.Index == rootInfo.Index && info.SubIndex == sibling;
+                bool accepted = reverseMatches && MystryMew.IsValidSeed(root, sibling);
+                if (accepted)
+                    acceptedMystry++;
+                mystry.Add(new { root, rootIndex = rootInfo.Index, sibling, seed, released,
+                    reverseMatches, accepted });
+                seed = LCRNG.Next5(seed);
+            }
+        }
+        Assert.Equal(86, roots);
+        Assert.Equal(roots * 5, mystry.Count);
+        specialRng.Add(new { name = "MYSTRY", scope = "Full 16-bit root domain and five positions per known root",
+            checkedRoots = 65536, roots, positions = mystry, accepted = acceptedMystry });
+        output.WriteLine($"CT-038N10L MYSTRY roots={roots} positions={mystry.Count} accepted={acceptedMystry}");
+
+        // Recover the complete finite PCJP fifth-anniversary weighted-table domain.
+        var speciesByIndex = new ushort[] { 172, 371, 359, 280 };
+        var buckets = new Dictionary<(uint Index, bool Wish, bool Shiny), int>();
+        for (int i = 0; i <= ushort.MaxValue; i++)
+        {
+            var seed = (ushort)i;
+            var result = PCJPFifthAnniversary.GetResult(seed);
+            Assert.InRange(result.Index, 0u, 3u);
+            var species = speciesByIndex[(int)result.Index];
+            Assert.True(PCJPFifthAnniversary.IsMatch(species, result.Shiny, result.Wish, seed));
+            Assert.True(!result.Shiny || result.Index == 0);
+            buckets[result] = buckets.GetValueOrDefault(result) + 1;
+        }
+        Assert.Equal(10, buckets.Count);
+        Assert.Equal(65536, buckets.Values.Sum());
+        specialRng.Add(new { name = "PCJP5", scope = "Full 16-bit table seed domain", checkedSeeds = 65536,
+            buckets = buckets.OrderBy(z => z.Key.Index).ThenBy(z => z.Key.Wish).ThenBy(z => z.Key.Shiny)
+                .Select(z => new { species = speciesByIndex[(int)z.Key.Index], z.Key.Wish,
+                    z.Key.Shiny, count = z.Value }).ToArray() });
+        output.WriteLine($"CT-038N10L PCJP5 checked=65536 buckets={buckets.Count}");
+
+        // Channel has a 32-bit domain: explicitly bounded deterministic sample, not exhaustive.
+        var channelPatterns = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (uint origin = 0; origin < 65536; origin++)
+        {
+            var seed = ChannelJirachi.SkipToPIDIV(origin);
+            var reverse = ChannelJirachi.GetPossible(seed);
+            Assert.NotEqual(ChannelJirachiRandomResult.None, reverse.Pattern);
+            Assert.Equal(seed, ChannelJirachi.SkipToPIDIV(reverse.Seed));
+            string pattern = reverse.Pattern.ToString();
+            channelPatterns[pattern] = channelPatterns.GetValueOrDefault(pattern) + 1;
+        }
+        Assert.Equal(65536, channelPatterns.Values.Sum());
+        specialRng.Add(new { name = "CHANNEL", scope = "Deterministic sample of origins 0..65535; not full 32-bit domain",
+            checkedOrigins = 65536, patterns = channelPatterns });
+        output.WriteLine($"CT-038N10L CHANNEL checked=65536 patterns={channelPatterns.Count}");
         System.IO.Directory.CreateDirectory(directory);
         using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-historical-gifts.json"));
         System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
             coreAssembly = typeof(PKM).Assembly.FullName, sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             scope = "Pinned Core historical gift templates; distribution rules are not single fixed trainer identities; no raw wonder card, dates or verified specimen guarantee.",
-            count = rows.Count, groups, rows, distributionRules }, BatchPresetCore.Options);
+            count = rows.Count, groups, rows, distributionRules, specialRng }, BatchPresetCore.Options);
     }
 
     [Fact]
