@@ -169,6 +169,48 @@ def import_wishmkr_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('wishmkrWitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
+def import_mystry_witnesses(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision'], 'Mixed MYSTRY Core revisions'
+    template=doc['templateId']
+    gift=db.execute('SELECT species,ot,tid16,sid16,method FROM gen3_gift WHERE id=?',(template,)).fetchone()
+    assert gift==(151,'MYSTRY',6930,0,'BACD_M')
+    assert doc['count']==len(doc['rows'])==430
+    assert doc['acceptedPositions']==doc['positivePass']==426
+    assert doc['excludedPositions']==doc['negativePass']==4
+    db.execute('CREATE TABLE gen3_mystry_witness(template_id TEXT NOT NULL REFERENCES gen3_gift(id), root INTEGER NOT NULL, sibling INTEGER NOT NULL, seed INTEGER NOT NULL, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL, ot_gender INTEGER NOT NULL, expected INTEGER NOT NULL, accepted INTEGER NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, correlation TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,root,sibling), FOREIGN KEY(root,sibling) REFERENCES gen3_mystry_position(root,sibling))')
+    positions={(r[0],r[1]):r[2:] for r in db.execute('SELECT root,sibling,root_index,seed,accepted FROM gen3_mystry_position')}
+    assert len(positions)==430
+    assert {(r['root'],r['sibling']) for r in doc['rows']}==set(positions)
+    for r in doc['rows']:
+        assert r['templateId']==template
+        root,sibling=r['root'],r['sibling']
+        assert positions[root,sibling]==(r['rootIndex'],r['seed'],r['expected'])
+        assert r['accepted']==r['expected']
+        assert r['shiny'] is False and r['nature']==r['pid']%25
+        assert 0<=r['pid']<=0xffffffff and 0<=r['iv32']<=0xffffffff
+        assert ((r['pid']>>16)^(r['pid']&65535)^6930)>=8
+        # Independent LCRNG replay for the regular PID/IV and RandD3 gender.
+        state=r['seed']
+        values=[]
+        for _ in range(5):
+            state=(state*0x41c64e6d+0x6073)&0xffffffff
+            values.append(state>>16)
+        assert r['pid']==((values[0]<<16)|values[1])
+        assert (r['iv32']&0x3fffffff)==((values[2]&0x7fff)|((values[3]&0x7fff)<<15))
+        assert r['otGender']==((values[4]//3)&1)
+        if r['expected']:
+            assert r['valid'] is True and r['exactTemplate'] is True and r['correlation']=='Match'
+            assert r['actualEncounter']=='EncounterGift3'
+        else:
+            assert r['correlation']!='Match'
+        assert r['report']
+        db.execute('INSERT INTO gen3_mystry_witness VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            (template,root,sibling,r['seed'],r['pid'],r['iv32'],r['nature'],r['otGender'],r['expected'],r['accepted'],r['valid'],r['exactTemplate'],r['correlation'],canon(r)))
+    assert db.execute('SELECT COUNT(*),SUM(accepted) FROM gen3_mystry_witness').fetchone()==(430,426)
+    db.execute('INSERT INTO metadata VALUES(?,?)',('mystryWitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -221,7 +263,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -263,6 +305,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.add('gen3-historical-gifts.json')
             if require_wishmkr_witnesses or 'gen3-wishmkr-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json'})
+            if require_mystry_witnesses or 'gen3-mystry-witnesses.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-mystry-witnesses.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -302,6 +346,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_gen3_gifts(db, docs['gen3-historical-gifts.json'], summary, docs.get('gamecube-native.json'))
             if 'gen3-wishmkr-witnesses.json' in docs:
                 import_wishmkr_witnesses(db, docs['gen3-wishmkr-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-mystry-witnesses.json' in docs:
+                import_mystry_witnesses(db, docs['gen3-mystry-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -320,5 +366,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3-distributions', action='store_true', help='Require native Gen3 distribution identity dictionary')
     p.add_argument('--require-gen3-rng', action='store_true', help='Require native Gen3 special RNG audit')
     p.add_argument('--require-wishmkr-witnesses', action='store_true', help='Require nine verified WISHMKR legality witnesses')
+    p.add_argument('--require-mystry-witnesses', action='store_true', help='Require all 430 MYSTRY legality witnesses')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses)
