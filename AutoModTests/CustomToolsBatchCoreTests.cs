@@ -2598,6 +2598,9 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var rows = new List<object>();
         var templates = new List<object>();
         var modernRows = new List<object>();
+        var ribbonRows = new List<object>();
+        var pcjpMoveRows = new List<object>();
+        var ribbonFamilies = new HashSet<string>(StringComparer.Ordinal);
         var destinations = new[] { HomeGameDataFormat.PB7, HomeGameDataFormat.PK8, HomeGameDataFormat.PB8,
             HomeGameDataFormat.PA8, HomeGameDataFormat.PK9, HomeGameDataFormat.PA9 };
         int cases = 0, pass = 0, modernConverted = 0, modernValid = 0, modernIdentity = 0;
@@ -2660,6 +2663,18 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 cases, attempted = modernRows.Count, converted = modernConverted,
                 validAndExact = modernValid, identityPreserved = modernIdentity, rows = modernRows }, BatchPresetCore.Options);
         output.WriteLine($"CT-038N11E8 modern attempts={modernRows.Count} converted={modernConverted} validExact={modernValid} identity={modernIdentity}");
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-ribbon-projection-audit.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Synthetic earned-ribbon controls on cloned native gifts, checked by offline Core; not acquired retail specimens or HOME evidence.",
+                families = ribbonFamilies.OrderBy(z => z).ToArray(), count = ribbonRows.Count, rows = ribbonRows }, BatchPresetCore.Options);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-pcjp-modern-move-diagnostic.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Counterfactual original moves on disposable clones; not a repair, not exportable legality evidence.",
+                count = pcjpMoveRows.Count, rows = pcjpMoveRows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11E12 ribbon control families={ribbonFamilies.Count} observations={ribbonRows.Count}");
+        output.WriteLine($"CT-038N11E14 PCJP counterfactual observations={pcjpMoveRows.Count}");
 
         void Audit(EncounterGift3 template, PK3 source, uint seed, string family)
         {
@@ -2703,6 +2718,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     output.WriteLine($"CT-038N11E mismatch family={family} seed={seed:X8} format={pk.Format} valid={analysis.Valid} exact={exact}: {analysis.Report()}");
             }
 
+            AuditRibbonControl(source, template, family, caseId, templateId);
             foreach (var target in destinations)
             {
                 // Each route starts from the same PK7 without reusing mutable side data.
@@ -2728,6 +2744,25 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     projected.IV_SPD == pk7.IV_SPD;
                 if (identity) modernIdentity++;
                 if (analysis.Valid && exact) modernValid++;
+                if (family == "PCJP5HatchedProjection" && !exact)
+                {
+                    var probe = projected.Clone();
+                    probe.Move1 = pk7.Move1;
+                    probe.Move2 = pk7.Move2;
+                    probe.Move3 = pk7.Move3;
+                    probe.Move4 = pk7.Move4;
+                    probe.RefreshChecksum();
+                    var counterfactual = new LegalityAnalysis(probe);
+                    bool probeExact = counterfactual.EncounterOriginal is EncounterGift3 candidate && candidate == template;
+                    pcjpMoveRows.Add(new { caseId, templateId, seed, destination = target.ToString(),
+                        originalMoves = new ushort[] { pk7.Move1, pk7.Move2, pk7.Move3, pk7.Move4 },
+                        projectedMoves = new ushort[] { projected.Move1, projected.Move2, projected.Move3, projected.Move4 },
+                        originalValid = analysis.Valid, originalExact = exact,
+                        originalMatch = analysis.EncounterOriginal.ToString(),
+                        probeValid = counterfactual.Valid, probeExact,
+                        probeMatch = counterfactual.EncounterOriginal.ToString(),
+                        probeReport = counterfactual.Report() });
+                }
                 var tracker = projected is IHomeTrack tracked ? tracked.Tracker : (ulong?)null;
                 modernRows.Add(new { caseId, family, templateId, seed, destination = target.ToString(),
                     species = pk7.Species, converted = true, status = "OfflineProjection",
@@ -2742,6 +2777,54 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     metBefore = pk7.MetLocation, metAfter = projected.MetLocation,
                     ribbonsBefore = GetRibbonSnapshot(pk7), ribbonsAfter = GetRibbonSnapshot(projected),
                     report = analysis.Report() });
+            }
+        }
+
+        void AuditRibbonControl(PK3 source, EncounterGift3 template, string family, int caseId, string templateId)
+        {
+            if (ribbonFamilies.Contains(family))
+                return;
+            var control = (PK3)source.Clone();
+            // The Gen3 champion ribbon is earned in normal gameplay. Discover the
+            // native field by name, never set a distribution-exclusive ribbon.
+            var property = new[] { "RibbonChampionG3", "RibbonChampion" }
+                .Select(name => control.GetType().GetProperty(name))
+                .FirstOrDefault(p => p is { CanWrite: true } && p.PropertyType == typeof(bool));
+            if (property is null)
+                return;
+            property.SetValue(control, true);
+            control.RefreshChecksum();
+            var native = new LegalityAnalysis(control);
+            bool nativeExact = native.EncounterOriginal is EncounterGift3 gift && gift == template;
+            if (!native.Valid || !nativeExact)
+                return;
+            ribbonFamilies.Add(family);
+            var p4 = control.ConvertToPK4();
+            var p5 = p4.ConvertToPK5();
+            var p6 = p5.ConvertToPK6();
+            var p7 = p6.ConvertToPK7();
+            foreach (PKM state in new PKM[] { control, p4, p5, p6, p7 })
+            {
+                var legality = new LegalityAnalysis(state);
+                ribbonRows.Add(new { caseId, family, templateId, sourceField = property.Name,
+                    destination = state.GetType().Name, converted = true,
+                    valid = legality.Valid, exactTemplate = legality.EncounterOriginal is EncounterGift3 matched && matched == template,
+                    ribbons = GetRibbonSnapshot(state), report = legality.Report() });
+            }
+            foreach (var target in destinations)
+            {
+                var home = PKH.ConvertFromPKM((PK7)p7.Clone());
+                Assert.Equal(0UL, home.Tracker);
+                var state = home.ConvertToPKM(target);
+                if (state is null)
+                {
+                    ribbonRows.Add(new { caseId, family, templateId, destination = target.ToString(), converted = false });
+                    continue;
+                }
+                var legality = new LegalityAnalysis(state);
+                ribbonRows.Add(new { caseId, family, templateId, destination = target.ToString(), converted = true,
+                    valid = legality.Valid, exactTemplate = legality.EncounterOriginal is EncounterGift3 matched && matched == template,
+                    ribbons = GetRibbonSnapshot(state), report = legality.Report() });
             }
         }
 
