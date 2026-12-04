@@ -732,9 +732,50 @@ def import_memory_ribbon_structure(db, doc, gen3, summary):
     assert seen==set(cases)
     assert db.execute('SELECT COUNT(*) FROM gen3_memory_ribbon_projection').fetchone()[0]==456
     db.execute("CREATE VIEW gen3_memory_ribbon_coverage AS SELECT destination, COUNT(*) AS attempted,SUM(converted) AS converted,SUM(status='CountsPreserved') AS preserved,SUM(status='CountsChanged') AS changed,SUM(status='Unmapped') AS unmapped,SUM(status='NoNativeProjection') AS no_projection,SUM(flags_consistent=1) AS flags_consistent,SUM(flags_consistent=0) AS flags_inconsistent FROM gen3_memory_ribbon_projection GROUP BY destination")
-    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3MemoryRibbonStructuralCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3MemoryRibbonStructuralCatalog',canon({k:v for k,v in doc.items() if k not in ('rows','supplementalRows')})))
     print('CT-038N11E19 structural cases=76 modern attempts=456 fields=48')
     print('Memory ribbon coverage:',db.execute('SELECT * FROM gen3_memory_ribbon_coverage ORDER BY destination').fetchall())
+    if 'supplementalRows' in doc:
+        supplemental=doc['supplementalRows']
+        assert doc['supplementalCount']==len(supplemental)==228
+        db.execute("""CREATE TABLE gen3_memory_ribbon_supplemental(scenario TEXT NOT NULL,field TEXT NOT NULL,destination TEXT NOT NULL,source_case_id INTEGER NOT NULL,source_species INTEGER NOT NULL,converted INTEGER NOT NULL,status TEXT NOT NULL,counts_preserved INTEGER,flags_consistent INTEGER,raw_json TEXT NOT NULL,PRIMARY KEY(scenario,field,destination),FOREIGN KEY(scenario,field) REFERENCES gen3_memory_ribbon_case(scenario,field),FOREIGN KEY(source_case_id,destination) REFERENCES gen3_modern_projection(case_id,destination))""")
+        seen=set()
+        sources={}
+        for r in supplemental:
+            key=(r['scenario'],r['field'])
+            assert key in cases
+            c,b=cases[key]; nc,nb=len(c),len(b)
+            assert len(r['pk5ContestFields'])==nc and set(r['pk5ContestFields'])==c
+            assert len(r['pk5BattleFields'])==nb and set(r['pk5BattleFields'])==b
+            assert (r['expectedContest'],r['expectedBattle'])==(nc,nb)==(r['pk6Contest'],r['pk6Battle'])==(r['pk7Contest'],r['pk7Battle'])
+            assert len(r['projections'])==1
+            p=r['projections'][0]; dest=p['destination']; source=r['sourceCaseId']; species=r['sourceSpecies']
+            assert dest in {'PB7','PA8','PA9'} and (*key,dest) not in seen
+            seen.add((*key,dest))
+            assert sources.setdefault(dest,(source,species))==(source,species)
+            raw,=db.execute('SELECT raw_json FROM gen3_modern_projection WHERE case_id=? AND destination=?',(source,dest)).fetchone()
+            original=json.loads(raw)
+            assert original['converted'] and original['species']==species
+            converted=p['converted']; status=p['status']
+            assert type(converted) is bool
+            if not converted:
+                assert status=='NoNativeProjection'
+            elif status=='Unmapped':
+                assert 'contest' not in p and 'battle' not in p
+            else:
+                assert status in ('CountsPreserved','CountsChanged')
+                assert all(type(p[k]) is bool for k in ('contestFlag','battleFlag','flagsConsistent','countsPreserved'))
+                assert type(p['contest']) is int and 0<=p['contest']<=255
+                assert type(p['battle']) is int and 0<=p['battle']<=255
+                preserved=(p['contest'],p['battle'])==(nc,nb)
+                flags=(p['contestFlag'],p['battleFlag'])==(nc!=0,nb!=0)
+                assert p['countsPreserved']==preserved and p['flagsConsistent']==flags
+                assert status==('CountsPreserved' if preserved else 'CountsChanged')
+            db.execute('INSERT INTO gen3_memory_ribbon_supplemental VALUES(?,?,?,?,?,?,?,?,?,?)',(*key,dest,source,species,converted,status,p.get('countsPreserved'),p.get('flagsConsistent'),canon(r)))
+        assert seen=={(*key,dest) for key in cases for dest in ('PB7','PA8','PA9')}
+        db.execute("""CREATE VIEW gen3_memory_ribbon_supplemental_coverage AS SELECT destination,source_case_id,source_species,COUNT(*) AS attempted,SUM(converted) AS converted,SUM(counts_preserved=1) AS preserved,SUM(flags_consistent=1) AS flags_consistent FROM gen3_memory_ribbon_supplemental GROUP BY 1,2,3""")
+        print('CT-038N11E12J supplemental coverage:',db.execute('SELECT * FROM gen3_memory_ribbon_supplemental_coverage ORDER BY destination').fetchall())
+
 
 
 def import_gen3_gifts(db, doc, summary, ngc=None):
