@@ -277,6 +277,59 @@ def import_channel_witnesses(db, doc, gen3, summary):
     db.execute('INSERT INTO metadata VALUES(?,?)',('channelWitnessCatalog',canon({k:v for k,v in doc.items() if k not in ('rows','invalidSeeds')})))
 
 
+def import_channel_transfer(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision'] and doc['scope']
+    template=doc['templateId']
+    witnesses={seed:json.loads(raw) for seed,raw in db.execute('SELECT seed,raw_json FROM gen3_channel_witness WHERE template_id=?',(template,))}
+    assert len(witnesses)==doc['sourceCount']==24
+    states=doc['transferRows']; projections=doc['projectionRows']
+    targets={'PB7','PK8','PB8','PA8','PK9','PA9'}
+    assert len(states)==doc['transferCount']==120
+    assert len(projections)==doc['projectionCount']==144
+    assert {(r['seed'],r['format']) for r in states}=={(seed,f) for seed in witnesses for f in range(3,8)}
+    assert {(r['seed'],r['destination']) for r in projections}=={(seed,t) for seed in witnesses for t in targets}
+    db.execute("""CREATE TABLE gen3_channel_transfer_state(template_id TEXT NOT NULL,seed INTEGER NOT NULL,format INTEGER NOT NULL CHECK(format BETWEEN 3 AND 7),core_identity INTEGER NOT NULL,valid INTEGER NOT NULL,exact_template INTEGER NOT NULL,accepted INTEGER NOT NULL,observed_method TEXT NOT NULL,derived_method TEXT NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(template_id,seed,format),FOREIGN KEY(template_id,seed) REFERENCES gen3_channel_witness(template_id,seed))""")
+    db.execute("""CREATE TABLE gen3_channel_modern_projection(template_id TEXT NOT NULL,seed INTEGER NOT NULL,destination TEXT NOT NULL,converted INTEGER NOT NULL,core_identity INTEGER,valid INTEGER,exact_template INTEGER,tracker INTEGER CHECK(tracker IS NULL OR tracker=0),status TEXT NOT NULL,raw_json TEXT NOT NULL,PRIMARY KEY(template_id,seed,destination),FOREIGN KEY(template_id,seed) REFERENCES gen3_channel_witness(template_id,seed))""")
+    native={}
+    for r in states:
+        seed,f=r['seed'],r['format']; w=witnesses[seed]
+        assert r['pattern']==w['pattern'] and r['report']
+        assert all(type(r[k]) is bool for k in ('coreIdentity','valid','exactTemplate','accepted'))
+        assert r['accepted']==(r['coreIdentity'] and r['valid'] and r['exactTemplate'])
+        if f==3:
+            assert r['accepted'] and all(r[k]==w[k] for k in ('pid','tid16','sid16','shiny','nature','otGender','version','heldItem'))
+            assert r['ot']=='CHANNEL'
+        if r['coreIdentity']:
+            xor=(w['pid']>>16)^(w['pid']&65535)^w['tid16']^w['sid16']
+            expected_pid=w['pid']^(0x80000000 if f>=6 and 8<=xor<16 else 0)
+            assert r['pid']==expected_pid
+            assert all(r[k]==w[k] for k in ('tid16','sid16','shiny','nature'))
+            if f>=6:
+                assert r['ec']==w['pid']
+        native[seed,f]=r
+        db.execute('INSERT INTO gen3_channel_transfer_state VALUES(?,?,?,?,?,?,?,?,?,?)',(template,seed,f,r['coreIdentity'],r['valid'],r['exactTemplate'],r['accepted'],r['observedMethod'],r['derivedMethod'],canon(r)))
+    for r in projections:
+        seed,target=r['seed'],r['destination']; w=witnesses[seed]
+        assert r['pattern']==w['pattern'] and type(r['converted']) is bool
+        if not r['converted']:
+            assert r['status']=='NoNativeProjection'
+            status=r['status']
+        else:
+            assert r['status']=='OfflineProjection' and r.get('tracker') in (None,0) and r['report']
+            assert all(type(r[k]) is bool for k in ('coreIdentity','valid','exactTemplate'))
+            if r['coreIdentity']:
+                assert all(r[k]==native[seed,7][k] for k in ('pid','ec','tid16','sid16','shiny','nature'))
+            status=('IdentityChanged' if not r['coreIdentity'] else 'InvalidProjection' if not r['valid'] else 'ValidExact' if r['exactTemplate'] else 'ValidDifferentTemplate')
+        db.execute('INSERT INTO gen3_channel_modern_projection VALUES(?,?,?,?,?,?,?,?,?,?)',(template,seed,target,r['converted'],r.get('coreIdentity'),r.get('valid'),r.get('exactTemplate'),r.get('tracker'),status,canon(r)))
+    db.execute("CREATE VIEW gen3_channel_transfer_coverage AS SELECT format,COUNT(*) AS attempted,SUM(core_identity) AS identity_preserved,SUM(valid) AS valid,SUM(exact_template) AS exact_template,SUM(accepted) AS accepted FROM gen3_channel_transfer_state GROUP BY format")
+    db.execute("CREATE VIEW gen3_channel_modern_coverage AS SELECT destination,COUNT(*) AS attempted,SUM(converted) AS converted,SUM(core_identity=1) AS identity_preserved,SUM(status='ValidExact') AS valid_exact,SUM(status='ValidDifferentTemplate') AS valid_different,SUM(status='InvalidProjection') AS invalid_projection,SUM(status='IdentityChanged') AS identity_changed,SUM(status='NoNativeProjection') AS no_projection FROM gen3_channel_modern_projection GROUP BY destination")
+    db.execute('INSERT INTO metadata VALUES(?,?)',('gen3ChannelTransferCatalog',canon({k:v for k,v in doc.items() if k not in ('transferRows','projectionRows')})))
+    print('CT-038N11E21 CHANNEL states=120 modern attempts=144')
+    print('CHANNEL transfer coverage:',db.execute('SELECT * FROM gen3_channel_transfer_coverage ORDER BY format').fetchall())
+    print('CHANNEL modern coverage:',db.execute('SELECT * FROM gen3_channel_modern_coverage ORDER BY destination').fetchall())
+
+
 def pcjp5_next(seed):
     return (seed*0x41c64e6d+0x6073)&0xffffffff
 
@@ -715,7 +768,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False, require_gen3_memory_ribbons=False, require_pcjp_selection=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False, require_mystry_witnesses=False, require_channel_witnesses=False, require_pcjp5_witnesses=False, require_gen3_transfer=False, require_gen3_modern=False, require_gen3_diagnostics=False, require_gen3_memory_ribbons=False, require_pcjp_selection=False, require_channel_transfer=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -759,6 +812,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json'})
             if require_mystry_witnesses or 'gen3-mystry-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-mystry-witnesses.json'})
+            if require_channel_transfer or 'gen3-channel-transfer-audit.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-channel-witnesses.json','gen3-channel-transfer-audit.json'})
             if require_channel_witnesses or 'gen3-channel-witnesses.json' in docs:
                 expected.update({'gen3-historical-gifts.json','gen3-channel-witnesses.json'})
             if require_pcjp5_witnesses or 'gen3-pcjp5-egg-witnesses.json' in docs:
@@ -814,6 +869,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 import_mystry_witnesses(db, docs['gen3-mystry-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-channel-witnesses.json' in docs:
                 import_channel_witnesses(db, docs['gen3-channel-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
+            if 'gen3-channel-transfer-audit.json' in docs:
+                import_channel_transfer(db, docs['gen3-channel-transfer-audit.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-pcjp5-egg-witnesses.json' in docs:
                 import_pcjp5_witnesses(db, docs['gen3-pcjp5-egg-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             if 'gen3-transfer-witnesses.json' in docs:
@@ -850,5 +907,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3-diagnostics', action='store_true', help='Require nonzero native ribbon controls and complete PCJP counterfactual diagnostics')
     p.add_argument('--require-gen3-memory-ribbons', action='store_true', help='Require 76 structural controls and 456 modern memory-ribbon projection observations')
     p.add_argument('--require-pcjp-selection', action='store_true', help='Require source and target candidate-selection diagnostics for every ambiguous PCJP projection')
+    p.add_argument('--require-channel-transfer', action='store_true', help='Require all 120 CHANNEL historical states and 144 modern projections')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics,a.require_gen3_memory_ribbons,a.require_pcjp_selection)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses,a.require_mystry_witnesses,a.require_channel_witnesses,a.require_pcjp5_witnesses,a.require_gen3_transfer,a.require_gen3_modern,a.require_gen3_diagnostics,a.require_gen3_memory_ribbons,a.require_pcjp_selection,a.require_channel_transfer)
