@@ -2600,6 +2600,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         var modernRows = new List<object>();
         var ribbonRows = new List<object>();
         var pcjpMoveRows = new List<object>();
+        var memoryRows = new List<object>();
         var ribbonFamilies = new HashSet<string>(StringComparer.Ordinal);
         var destinations = new[] { HomeGameDataFormat.PB7, HomeGameDataFormat.PK8, HomeGameDataFormat.PB8,
             HomeGameDataFormat.PA8, HomeGameDataFormat.PK9, HomeGameDataFormat.PA9 };
@@ -2648,6 +2649,7 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         }
         Assert.Equal(105, cases);
         Assert.Equal(525, rows.Count);
+        Assert.Equal(76, memoryRows.Count);
         System.IO.Directory.CreateDirectory(directory);
         using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-transfer-witnesses.json")))
             System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
@@ -2673,6 +2675,12 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                 sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
                 scope = "Counterfactual original moves on disposable clones; not a repair, not exportable legality evidence.",
                 count = pcjpMoveRows.Count, rows = pcjpMoveRows }, BatchPresetCore.Options);
+        using (var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-memory-ribbon-structural-audit.json")))
+            System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
+                sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
+                scope = "Synthetic field-level conversion controls; not gameplay-acquired ribbons, legality or HOME acceptance evidence.",
+                count = memoryRows.Count, rows = memoryRows }, BatchPresetCore.Options);
+        output.WriteLine($"CT-038N11E12D/E memory ribbon structural cases={memoryRows.Count}");
         output.WriteLine($"CT-038N11E12 ribbon control families={ribbonFamilies.Count} observations={ribbonRows.Count}");
         output.WriteLine($"CT-038N11E14 PCJP counterfactual observations={pcjpMoveRows.Count}");
 
@@ -2718,6 +2726,8 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     output.WriteLine($"CT-038N11E mismatch family={family} seed={seed:X8} format={pk.Format} valid={analysis.Valid} exact={exact}: {analysis.Report()}");
             }
 
+            if (caseId == 0)
+                AuditMemoryRibbonStructure(source, pk5);
             AuditRibbonControl(source, template, family, caseId, templateId);
             foreach (var target in destinations)
             {
@@ -2778,6 +2788,83 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
                     ribbonsBefore = GetRibbonSnapshot(pk7), ribbonsAfter = GetRibbonSnapshot(projected),
                     report = analysis.Report() });
             }
+        }
+
+        void AuditMemoryRibbonStructure(PK3 source, PK5 baseline)
+        {
+            var categories = new[] { "Cool", "Beauty", "Cute", "Smart", "Tough" };
+            var g3 = categories.SelectMany(c => new[] { "", "Super", "Hyper", "Master" }
+                .Select(rank => "RibbonG3" + c + rank)).ToArray();
+            var g4 = categories.SelectMany(c => new[] { "", "Great", "Ultra", "Master" }
+                .Select(rank => "RibbonG4" + c + rank)).ToArray();
+            var contest = g3.Concat(g4).ToArray();
+            var battle = new[] { "RibbonWinning", "RibbonVictory", "RibbonAbility", "RibbonAbilityGreat",
+                "RibbonAbilityDouble", "RibbonAbilityMulti", "RibbonAbilityPair", "RibbonAbilityWorld" };
+            var fields = contest.Concat(battle).ToArray();
+            static void SetBit(PKM pk, string name, bool value)
+            {
+                var p = pk.GetType().GetProperty(name);
+                Assert.NotNull(p);
+                Assert.Equal(typeof(bool), p!.PropertyType);
+                Assert.True(p.CanWrite);
+                p.SetValue(pk, value);
+            }
+            static int CountBits(PKM pk, string[] names) => names.Count(name =>
+                (bool)(pk.GetType().GetProperty(name)?.GetValue(pk)
+                    ?? throw new InvalidOperationException("Missing ribbon field " + name)));
+            void Check(PK5 state, string scenario, string field, int expectedContest, int expectedBattle)
+            {
+                Assert.Equal(expectedContest, CountBits(state, contest));
+                Assert.Equal(expectedBattle, CountBits(state, battle));
+                state.RefreshChecksum();
+                var p6 = state.ConvertToPK6();
+                var p7 = p6.ConvertToPK7();
+                Assert.Equal(expectedContest, (int)p6.RibbonCountMemoryContest);
+                Assert.Equal(expectedBattle, (int)p6.RibbonCountMemoryBattle);
+                Assert.Equal(expectedContest, (int)p7.RibbonCountMemoryContest);
+                Assert.Equal(expectedBattle, (int)p7.RibbonCountMemoryBattle);
+                memoryRows.Add(new { scenario, field, expectedContest, expectedBattle,
+                    pk6Contest = p6.RibbonCountMemoryContest, pk6Battle = p6.RibbonCountMemoryBattle,
+                    pk7Contest = p7.RibbonCountMemoryContest, pk7Battle = p7.RibbonCountMemoryBattle });
+            }
+            PK5 Fresh()
+            {
+                var p = (PK5)baseline.Clone();
+                foreach (var field in fields)
+                    SetBit(p, field, false);
+                return p;
+            }
+            foreach (var category in categories)
+            {
+                for (byte count = 0; count <= 4; count++)
+                {
+                    var p3 = (PK3)source.Clone();
+                    foreach (var c in categories)
+                    {
+                        var property = p3.GetType().GetProperty("RibbonCountG3" + c)!;
+                        property.SetValue(p3, c == category ? count : (byte)0);
+                    }
+                    p3.RibbonWinning = false;
+                    p3.RibbonVictory = false;
+                    p3.RefreshChecksum();
+                    var p4 = p3.ConvertToPK4();
+                    Assert.Equal((int)count, CountBits(p4, g3));
+                    Check(p4.ConvertToPK5(), "Gen3CountExpansion", category + ":" + count, count, 0);
+                }
+            }
+            foreach (var field in fields)
+            {
+                var p = Fresh();
+                SetBit(p, field, true);
+                Check(p, "SingleBit", field, contest.Contains(field) ? 1 : 0, battle.Contains(field) ? 1 : 0);
+            }
+            Check(Fresh(), "Boundary", "Empty", 0, 0);
+            var all = Fresh();
+            foreach (var field in fields) SetBit(all, field, true);
+            Check(all, "Boundary", "All", 40, 8);
+            var mixed = Fresh();
+            foreach (var field in g3.Concat(g4.Take(7)).Concat(battle.Take(3))) SetBit(mixed, field, true);
+            Check(mixed, "Mixed", "Gen3+Gen4", 27, 3);
         }
 
         void AuditRibbonControl(PK3 source, EncounterGift3 template, string family, int caseId, string templateId)
