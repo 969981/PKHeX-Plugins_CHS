@@ -2299,12 +2299,44 @@ public class CustomToolsBatchCoreTests(ITestOutputHelper output)
         }
         Assert.Equal(5, groups.Count);
         Assert.Equal(rows.Count, ids.Count);
+        var distributionRules = new List<object>();
+        var nyNames = new[] { "PCNYa", "PCNYb", "PCNYc", "PCNYd" };
+        foreach (var dist in Enum.GetValues<Distribution3NY>())
+        {
+            // Exhaustively verify the complete 16-bit TID domain using native validation.
+            var validIds = Enumerable.Range(0, 65536).Where(i => dist.IsValidTrainerID((ushort)i)).ToArray();
+            Assert.Equal(Enumerable.Range(1, 2999).ToArray(), validIds);
+            var accepted = nyNames.Where(n => dist.IsValidTrainerName(n.AsSpan())).ToArray();
+            var generated = new[] { dist.GetTrainerName(false), dist.GetTrainerName(true) }.Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            Assert.NotEmpty(accepted);
+            Assert.DoesNotContain("PCNYa", accepted);
+            Assert.All(generated, n => Assert.Contains(n, accepted));
+            distributionRules.Add(new { kind = "PCNYDistribution", code = (int)dist, name = dist.ToString(),
+                tidMin = validIds[0], tidMax = validIds[^1], sid16 = 0, acceptedNames = accepted,
+                generatedNames = generated, tidRule = "InclusiveRange" });
+            output.WriteLine($"CT-038N10D NY {dist} accepted={accepted.Length} generated={generated.Length} tids={validIds.Length}");
+        }
+        var jpNames = new[] { "トウキョー", "ヨコハマ", "ナゴヤ", "オーサカ", "フクオカ", "サッポロ" };
+        foreach (var dist in Enum.GetValues<Distribution3JPN>())
+        {
+            var accepted = jpNames.Where(n => dist.IsTrainerNameValid(n.AsSpan())).ToArray();
+            var generated = Enumerable.Range(0, 65536).Select(i => dist.GetTrainerName((ushort)i))
+                .Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            Assert.Equal(dist == Distribution3JPN.Sixth ? 5 : 6, accepted.Length);
+            Assert.Equal(accepted.OrderBy(n => n, StringComparer.Ordinal).ToArray(), generated);
+            var tid = dist.GetTrainerID();
+            distributionRules.Add(new { kind = "PCJPDistribution", code = (int)dist, name = dist.ToString(),
+                tidMin = (int)tid, tidMax = (int)tid, sid16 = 0, acceptedNames = accepted,
+                generatedNames = generated, tidRule = "Fixed" });
+            output.WriteLine($"CT-038N10D JP {dist} tid={tid} accepted={accepted.Length} generated={generated.Length}");
+        }
+        Assert.Equal(18, distributionRules.Count);
         System.IO.Directory.CreateDirectory(directory);
         using var stream = System.IO.File.Create(System.IO.Path.Combine(directory, "gen3-historical-gifts.json"));
         System.Text.Json.JsonSerializer.Serialize(stream, new { schemaVersion = 1, coreRevision = revision,
             coreAssembly = typeof(PKM).Assembly.FullName, sourceCommit = Environment.GetEnvironmentVariable("GITHUB_SHA"),
             scope = "Pinned Core historical gift templates; distribution rules are not single fixed trainer identities; no raw wonder card, dates or verified specimen guarantee.",
-            count = rows.Count, groups, rows }, BatchPresetCore.Options);
+            count = rows.Count, groups, rows, distributionRules }, BatchPresetCore.Options);
     }
 
     [Fact]
