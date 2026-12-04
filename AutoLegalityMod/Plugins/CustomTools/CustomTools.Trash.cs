@@ -27,7 +27,9 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int successCount = ClearAllTrainerTrashBytes(sav);
+        int? successCount = RunRegisteredBatch(sav, BatchOperationRegistry.TrainerTrash, new());
+        if (successCount is null)
+            return;
 
         // 刷新显示
         SaveFileEditor.ReloadSlots();
@@ -39,40 +41,6 @@ public partial class CustomTools
     /// Clears trainer trash bytes for all Pokémon in boxes.
     /// 清除所有盒子中宝可梦的训练家垃圾字节。
     /// </summary>
-    private static int ClearAllTrainerTrashBytes(SaveFile sav)
-    {
-        int successCount = 0;
-
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
-            {
-                var pk = sav.GetBoxSlotAtIndex(box, slot);
-                if (pk.Species == 0 || !pk.ChecksumValid)
-                    continue;
-
-                var clone = pk.Clone();
-
-                ClearOTTrash(clone, clone.OriginalTrainerName);
-
-                if (clone is IHandlerUpdate)
-                {
-                    var t = clone.GetType();
-                    var propName = t.GetProperty("HandlerName");
-                    if (propName != null && propName.CanRead)
-                    {
-                        var htName = propName.GetValue(clone) as string ?? string.Empty;
-                        ClearHTTrash(clone, htName);
-                    }
-                }
-
-                clone.RefreshChecksum();
-
-                sav.SetBoxSlotAtIndex(clone, box, slot);
-                successCount++;
-            }
-        }
-
-        return successCount;
-    }
+    internal static PKM? GetTrainerTrashCandidate(PKM source)
+        => TrainerEditCore.GetTrainerTrashCandidate(source);
 }

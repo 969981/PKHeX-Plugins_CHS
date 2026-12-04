@@ -111,143 +111,17 @@ public partial class CustomTools
     internal static (int successCount, int totalCount, int unchangedCount, int protectedCount) ReplaceAllPokemonOT(
         SaveFile sav, TrainerData trainerData, bool allowClosestIV, out int ivAdjustedCount)
     {
-        ivAdjustedCount = 0;
-        int successCount = 0;
-        int totalCount = 0;
-        int unchangedCount = 0;
-        int protectedCount = 0;
-
-        System.Diagnostics.Debug.WriteLine($"使用训练家数据: OT={trainerData.OT}, TID={trainerData.TID16}, SID={trainerData.SID16}, Language={trainerData.Language}, Gender={trainerData.Gender}");
-
-        for (int box = 0; box < sav.BoxCount; box++)
-        {
-            for (int slot = 0; slot < sav.BoxSlotCount; slot++)
-            {
-                var pk = sav.GetBoxSlotAtIndex(box, slot);
-                if (pk.Species == 0 || !pk.ChecksumValid)
-                    continue;
-
-                totalCount++;
-                if (sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
-                {
-                    protectedCount++;
-                    continue;
-                }
-
-                if (pk.OriginalTrainerName == trainerData.OT && pk.TID16 == trainerData.TID16 &&
-                    pk.SID16 == trainerData.SID16 && pk.OriginalTrainerGender == trainerData.Gender &&
-                    pk.Language == trainerData.Language)
-                {
-                    unchangedCount++;
-                    continue;
-                }
-
-                var replaced = TryReplaceOT(pk, trainerData, sav, allowClosestIV);
-                if (replaced != null && !sav.IsBoxSlotOverwriteProtected(box * sav.BoxSlotCount + slot))
-                {
-                    sav.SetBoxSlotAtIndex(replaced, box, slot);
-                    successCount++;
-                    if (!HasSameIVs(pk, replaced))
-                        ivAdjustedCount++;
-                }
-            }
-        }
-
-        return (successCount, totalCount, unchangedCount, protectedCount);
+        var plan = PrepareOTBatch(PKHeXCompatibilityCore.CreateBatchSnapshot(sav), trainerData, allowClosestIV, System.Threading.CancellationToken.None);
+        bool applied = TryCommitOTBatch(sav, plan);
+        ivAdjustedCount = applied ? plan.IVAdjustedCount : 0;
+        return (applied ? plan.Changes.Count : 0, plan.TotalCount, plan.UnchangedCount, plan.ProtectedCount);
     }
 
-    private static bool HasSameIVs(PKM a, PKM b) =>
-        a.IV_HP == b.IV_HP && a.IV_ATK == b.IV_ATK && a.IV_DEF == b.IV_DEF &&
-        a.IV_SPA == b.IV_SPA && a.IV_SPD == b.IV_SPD && a.IV_SPE == b.IV_SPE;
+    internal static bool HasSameIVs(PKM a, PKM b) => EntityEditCore.HasSameIVs(a, b);
 
     internal static PKM? TryReplaceOT(PKM pk, TrainerData trainerData, SaveFile sav, bool allowClosestIV = false)
-    {
-        // A transferred entity must retain its original game, tracker, PID and EC.
-        // The final Core check, rather than a blanket generation exclusion, decides
-        // whether a direct identity edit is possible.
-        if (pk.Generation != pk.Format)
-            return TryReplaceCandidate(pk, trainerData, sav, clearTracker: false, changeVersion: false);
-
-        foreach (var clearTracker in GetTrackerProcessingModes(pk, sav))
-        {
-            // Preserve origin first even when the current save is another version pair.
-            var keep = TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: false, allowClosestIV: allowClosestIV);
-            if (keep is not null)
-                return keep;
-            if (pk.Version == sav.Version)
-                continue;
-            var changed = TryReplaceWithVersion(pk, trainerData, sav, clearTracker);
-            if (changed is not null)
-                return changed;
-        }
-        return null;
-    }
-
-    private static PKM? TryReplaceWithVersion(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker)
-        => TryReplaceCandidate(pk, trainerData, sav, clearTracker, changeVersion: true);
-
-    private static PKM? TryReplaceCandidate(PKM pk, TrainerData trainerData, SaveFile sav, bool clearTracker, bool changeVersion, bool allowClosestIV = false)
-    {
-        var clone = pk.Clone();
-        if (clearTracker && clone is IHomeTrack ht)
-            ht.Tracker = 0;
-
-        if (!clone.FatefulEncounter)
-            clone.Language = trainerData.Language;
-        if (changeVersion)
-            clone.Version = sav.Version;
-
-        ApplyTrainerInfo(clone, trainerData);
-        if (!pk.IsNicknamed)
-            clone.ClearNickname();
-
-        if (clone is IHandlerUpdate handler)
-            handler.UpdateHandler(sav);
-
-        // Do not count an encoding-truncated identity as success.
-        if (clone.OriginalTrainerName != trainerData.OT ||
-            clone.TID16 != trainerData.TID16 || clone.SID16 != trainerData.SID16)
-            return null;
-
-        // Fast path: retain the original PID when it still satisfies legality.
-        if (clone.IsShiny == pk.IsShiny)
-        {
-            clone.RefreshChecksum();
-            if (FinalLegalityValidator.IsAccepted(clone))
-                return clone;
-        }
-
-        // Native Gen3/4 use the shared bounded RNG solver before any generic
-        // PID adjustment. Do not rewrite the origin or relax exact IV requests.
-        if (pk is PK3 or PK4)
-        {
-            if (changeVersion || pk.Generation != pk.Format)
-                return null;
-            var trainer = new SimpleTrainerInfo(pk.Version)
-            {
-                OT = trainerData.OT, TID16 = trainerData.TID16, SID16 = trainerData.SID16,
-                Gender = (byte)trainerData.Gender, Language = trainerData.Language
-            };
-            var exact = APILegality.TryRepairNativeHistoricalOT(pk, clone, trainer, out _);
-            if (exact is not null || !allowClosestIV)
-                return exact;
-            return APILegality.TryRepairNativeHistoricalOTClosestIV(pk, clone, trainer, out _, out _);
-        }
-
-        // Transferred entities may have PID/EC and historical RNG correlations;
-        // never rewrite those correlations in this direct-edit path.
-        if (pk.Generation != pk.Format || !pk.IsShiny)
-            return null;
-
-        uint adjusted = (uint)((clone.TID16 ^ clone.SID16 ^ (clone.PID & 0xFFFF) ^ pk.ShinyXor) << 16) | (clone.PID & 0xFFFF);
-        if (adjusted == clone.PID)
-            return null;
-        clone.PID = adjusted;
-        if (clone.IsShiny != pk.IsShiny)
-            return null;
-        clone.RefreshChecksum();
-        return FinalLegalityValidator.IsAccepted(clone) ? clone : null;
-    }
+        => TrainerEditCore.TryReplaceOT(pk, new TrainerIdentity(trainerData.OT, trainerData.TID16,
+            trainerData.SID16, (byte)trainerData.Gender, trainerData.Language), sav, allowClosestIV);
 
     private static TrainerDataResult GetTrainerData(SaveFile sav, bool useTrainerFolder)
     {

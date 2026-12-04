@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compile the actual plugin core sources independently, without changing plugin deployment. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\AutoLegalityMod\Plugins\CustomTools\Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <ProjectReference Include="..\PKHeX.Core.AutoMod\PKHeX.Core.AutoMod.csproj" />
+    <ProjectReference Include="..\..\..\PKHeX.Core\PKHeX.Core.csproj" Condition="Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')" />
+    <Reference Include="PKHeX.Core" Condition="!Exists('..\..\..\PKHeX.Core\PKHeX.Core.csproj')">
+      <HintPath>..\PKHeX.Core.AutoMod\deps\PKHeX.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -31,8 +31,7 @@ public partial class CustomTools
         if (confirmResult != DialogResult.Yes)
             return;
 
-        int? count = RunStagedCandidateBatch(sav, "一键合法", (source, context) =>
-            context.LegalizeWithTrashAndTerminator(source));
+        int? count = RunRegisteredBatch(sav, BatchOperationRegistry.Legalize, new());
         if (count is null)
             return;
 

@@ -366,6 +366,55 @@ public static class ModLogic
         return Math.Min(maxSpeciesId, Math.Min(LivingDexDefaultParallelism, Math.Max(2, processorCount)));
     }
 
+    private static int GetLivingDexFormCount(IPersonalTable personal, ushort species, byte generation,
+        EntityContext context, bool includeForms)
+    {
+        int count = personal[species].FormCount;
+        var str = GameInfo.Strings;
+        if (count == 1 && includeForms && FormInfo.HasFormSelection(personal[species], species, generation))
+            count = FormConverter.GetFormList(species, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
+        return species == (ushort)Alcremie ? count * AlcremieDecorationCount : count;
+    }
+
+    private static bool IsLivingDexStructuralForm(IPersonalTable personal, ushort species, byte form,
+        byte generation, EntityContext context) =>
+        personal.IsPresentInGame(species, form) &&
+        !IsLivingDexFormInvalid(species, form, generation, context) &&
+        !FormInfo.IsLordForm(species, form, context) &&
+        !FormInfo.IsBattleOnlyForm(species, form, generation) &&
+        !FormInfo.IsFusedForm(species, form, generation) &&
+        (!FormInfo.IsTotemForm(species, form) || context == EntityContext.Gen7);
+
+    // A structural inventory, NOT an encounter existence proof. The shiny
+    // flag describes the existing generator policy, not global obtainability.
+    public sealed record LivingDexStructuralTarget(ushort Species, byte Form, uint FormArgument, bool ShinyPolicyLocked);
+
+    public static IReadOnlyList<LivingDexStructuralTarget> GetLivingDexStructuralTargets(SaveFile save,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(save);
+        var personal = save.Personal;
+        var result = new List<LivingDexStructuralTarget>();
+        for (int s = 1; s <= personal.MaxSpeciesID; s++)
+        {
+            token.ThrowIfCancellationRequested();
+            ushort species = (ushort)s;
+            if (!personal.IsSpeciesInGame(species))
+                continue;
+            int count = GetLivingDexFormCount(personal, species, save.Generation, save.Context, true);
+            for (int f = 0; f < count; f++)
+            {
+                token.ThrowIfCancellationRequested();
+                bool alcremie = species == (ushort)Alcremie;
+                byte form = checked((byte)(alcremie ? f / AlcremieDecorationCount : f));
+                uint argument = alcremie ? (uint)(f % AlcremieDecorationCount) : 0;
+                if (IsLivingDexStructuralForm(personal, species, form, save.Generation, save.Context))
+                    result.Add(new(species, form, argument, IsLivingDexShinyLocked(save, species, form)));
+            }
+        }
+        return result.AsReadOnly();
+    }
+
     private static LivingDexSpeciesResult ProcessLivingDexSpecies(
         ITrainerInfo sav,
         IPersonalTable personal,
@@ -382,35 +431,25 @@ public static class ModLogic
         if (!personal.IsSpeciesInGame(species))
             return result;
 
-        var numForms = personal[species].FormCount;
-        var str = GameInfo.Strings;
-        if (numForms == 1 && cfg.IncludeForms && FormInfo.HasFormSelection(personal[species], species, generation))
-            numForms = (byte)FormConverter.GetFormList(species, str.types, str.forms, GameInfo.GenderSymbolUnicode, context).Length;
-        if (species == (ushort)Alcremie)
-            numForms = (byte)(numForms * AlcremieDecorationCount);
+        var numForms = GetLivingDexFormCount(personal, species, generation, context, cfg.IncludeForms);
 
         var seen = new HashSet<(ushort Species, byte Form)>();
         uint formarg = 0;
         LivingDexTarget? firstFailure = null;
         bool generatedForSpecies = false;
-        for (byte f = 0; f < numForms; f++)
+        for (int f = 0; f < numForms; f++)
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
 
-            var form = cfg.IncludeForms ? f : GetBaseForm((Species)species, f, sav);
+            var form = cfg.IncludeForms ? (byte)f : GetBaseForm((Species)species, (byte)f, sav);
             if (species == (ushort)Alcremie)
             {
                 form = (byte)(f / AlcremieDecorationCount);
                 formarg = (uint)(f % AlcremieDecorationCount);
             }
 
-            if (!personal.IsPresentInGame(species, form) ||
-                IsLivingDexFormInvalid(species, form, generation, context) ||
-                FormInfo.IsLordForm(species, form, context) ||
-                FormInfo.IsBattleOnlyForm(species, form, generation) ||
-                FormInfo.IsFusedForm(species, form, generation) ||
-                (FormInfo.IsTotemForm(species, form) && context is not EntityContext.Gen7))
+            if (!IsLivingDexStructuralForm(personal, species, form, generation, context))
                 continue;
 
             result.ProcessedTargets++;

@@ -31,10 +31,12 @@ jobs:
       - name: Build CHS solution
         id: build
         run: dotnet build PKHeX-Plugins.slnx -c Release --no-restore
+      - name: Compile CustomTools core without WinForms (fallback)
+        run: dotnet build CustomTools.Core.Validation/CustomTools.Core.Validation.csproj -c Release
       - name: Run upstream synchronization regression tests
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~LegalizationHardeningTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies"
       - name: Historical identity XOR audit
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~HistoricalIdentityXorAuditTests|FullyQualifiedName~SmartStatTests|FullyQualifiedName~GenderEditTests" --logger "console;verbosity=detailed"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~HistoricalIdentityXorAuditTests|FullyQualifiedName~SmartStatTests|FullyQualifiedName~GenderEditTests|FullyQualifiedName~CustomToolsBatchCoreTests|FullyQualifiedName~BoxToolsTests|FullyQualifiedName~CustomToolsUtilTests" --logger "console;verbosity=detailed"
       - name: Run representative Living Dex encounter regressions
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm|FullyQualifiedName~ClassicNativeShinyStaticGenerationRemainsLegal|FullyQualifiedName~ClassicNativeShinyUnownReverseGeneration|FullyQualifiedName~ClassicShinyEggGenerationPreservesLegality|FullyQualifiedName~ClassicShinyEggFastPathDirectlySatisfiesCriteria|FullyQualifiedName~ClassicShinyWurmpleBranchAndEggTelemetry|FullyQualifiedName~ClassicChannelShinyAllNaturesPreserveCorrelation|FullyQualifiedName~ClassicWishmkrShinySeedTablePreservesCorrelation|FullyQualifiedName~ClassicMystryFiniteSeedDomainPreservesCorrelation|FullyQualifiedName~ClassicMystryFastPathAllNaturesAndExactIVs|FullyQualifiedName~ClassicBerryFixFastPathHonorsCoreLegality|FullyQualifiedName~ClassicRestrictedAntiFastPathAllGenderRules|FullyQualifiedName~ClassicRestrictedEventEggNativeAndHatchedAudit|FullyQualifiedName~ClassicRestrictedEventEggPublicDispatch|FullyQualifiedName~ClassicFifthAnniversaryTableCompleteDomain|FullyQualifiedName~ClassicNegaiBoshiTableSeedFastPath|FullyQualifiedName~ClassicFifthAnniversaryEggNativeSolverAndHatchAudit|FullyQualifiedName~ClassicFifthAnniversaryEggPublicDispatch|FullyQualifiedName~ClassicNegaiBoshiAntiXExactReversal|FullyQualifiedName~ClassicNegaiBoshiAntiXExactPublicDispatch|FullyQualifiedName~ClassicNegaiBoshiAntiXBestIVAllNatures|FullyQualifiedName~ClassicNegaiBoshiAntiXCompetitiveIVAllNatures|FullyQualifiedName~ClassicNegaiBoshiAntiXBestIVPublicDispatch|FullyQualifiedName~ClassicFifthAnniversaryTsHatchIdentityAudit|FullyQualifiedName~ClassicFifthAnniversaryTsFullHatchDomainAudit|FullyQualifiedName~Gen4StaticMethod1ExactReversalAudit|FullyQualifiedName~Gen4StaticMethod1FixedIdentityBestShinyAudit|FullyQualifiedName~Gen4StaticMethod1ShinyIndexAudit|FullyQualifiedName~Gen4StaticMethod1ShinyPublicDispatch|FullyQualifiedName~Gen4StaticMethod1BestNonshinyAudit|FullyQualifiedName~Gen4StaticMethod1NonshinyPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKExactReversalAudit|FullyQualifiedName~Gen4GrassMethodJKFishingActivationAudit|FullyQualifiedName~Gen4GrassMethodJKCompetitiveAudit|FullyQualifiedName~Gen4GrassMethodJKFixedIdentityShinyAudit|FullyQualifiedName~Gen4GrassMethodJKShinyIndexAudit|FullyQualifiedName~Gen5NativeWildConstraintAudit|FullyQualifiedName~Gen5OrdinaryWildPublicDispatch|FullyQualifiedName~Gen5OrdinaryStaticPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKCrossVersionDispatch" --logger "console;verbosity=normal"
@@ -135,10 +137,144 @@ jobs:
       - name: Build against pinned upstream Core (no DLL replacement)
         id: source_build
         run: dotnet build PKHeX-Plugins.slnx -c Release
+      - name: Compile CustomTools core without WinForms (source)
+        run: dotnet build CustomTools.Core.Validation/CustomTools.Core.Validation.csproj -c Release
+      - name: Export native collection candidate catalogs
+        timeout-minutes: 12
+        env:
+          CHS_COLLECTION_CATALOG_EXPORT: ${{ github.workspace }}/collection-catalog
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportCollectionDatabaseArtifacts" --logger "console;verbosity=detailed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: collection-catalog-source
+          path: collection-catalog/
+          if-no-files-found: warn
+
+      - name: Export native GameCube source catalog
+        env:
+          CHS_NGC_CATALOG_EXPORT: ${{ github.workspace }}/gamecube-catalog
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGameCubeNativeCatalog" --logger "console;verbosity=detailed"
+      - name: Upload native GameCube source catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: gamecube-native-source
+          path: gamecube-catalog/
+          if-no-files-found: error
+
+      - name: Export native Gen3 historical gift catalog
+        env:
+          CHS_GEN3_GIFT_EXPORT: ${{ github.workspace }}/gen3-historical-gifts
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3HistoricalGiftCatalog|FullyQualifiedName~ExportGen3WishmkrLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload native Gen3 historical gift catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-historical-gifts-source
+          path: gen3-historical-gifts/
+          if-no-files-found: error
+
+      - name: Verify MYSTRY historical legality witnesses
+        env:
+          CHS_MYSTRY_WITNESS_EXPORT: ${{ github.workspace }}/gen3-mystry-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3MystryLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload MYSTRY legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-mystry-witnesses-source
+          path: gen3-mystry-witnesses/
+          if-no-files-found: warn
+
+      - name: Verify CHANNEL historical legality witnesses
+        env:
+          CHS_CHANNEL_WITNESS_EXPORT: ${{ github.workspace }}/gen3-channel-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3ChannelLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload CHANNEL legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-channel-witnesses-source
+          path: gen3-channel-witnesses/
+          if-no-files-found: warn
+
+      - name: Audit PCJP fifth anniversary egg and hatched projections
+        env:
+          CHS_PCJP5_WITNESS_EXPORT: ${{ github.workspace }}/gen3-pcjp5-egg-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3Pcjp5EggLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload PCJP egg legality audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-pcjp5-egg-witnesses-source
+          path: gen3-pcjp5-egg-witnesses/
+          if-no-files-found: warn
+
+      - name: Audit native Gen3 to Gen7 transfer chains
+        env:
+          CHS_GEN3_TRANSFER_EXPORT: ${{ github.workspace }}/gen3-transfer-witnesses
+          CHS_PINNED_CORE_SHA: bfe89c74a3f5265805e364b79bc04ad38ebbc5ea
+        timeout-minutes: 5
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~ExportGen3TransferLegalityWitnesses" --logger "console;verbosity=detailed"
+      - name: Upload native Gen3 transfer audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gen3-transfer-witnesses-source
+          path: gen3-transfer-witnesses/
+          if-no-files-found: warn
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit WISHMKR witness import rejection controls
+        shell: pwsh
+        run: python scripts/audit_wishmkr_witness_import.py "$env:GITHUB_WORKSPACE/gen3-historical-gifts"
+      - name: Build and verify SQLite collection resource
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'collection-catalog'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'collection-db'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $archive = Join-Path $out 'collection-input.zip'
+          $db = Join-Path $out 'CollectionResource.db'
+          $ngc = Join-Path $env:GITHUB_WORKSPACE 'gamecube-catalog/gamecube-native.json'
+          $gen3 = Join-Path $env:GITHUB_WORKSPACE 'gen3-historical-gifts/gen3-historical-gifts.json'
+          $witness = Join-Path $env:GITHUB_WORKSPACE 'gen3-historical-gifts/gen3-wishmkr-witnesses.json'
+          $mystry = Join-Path $env:GITHUB_WORKSPACE 'gen3-mystry-witnesses/gen3-mystry-witnesses.json'
+          $channel = Join-Path $env:GITHUB_WORKSPACE 'gen3-channel-witnesses/gen3-channel-witnesses.json'
+          $pcjp5 = Join-Path $env:GITHUB_WORKSPACE 'gen3-pcjp5-egg-witnesses/gen3-pcjp5-egg-witnesses.json'
+          $transfer = Join-Path $env:GITHUB_WORKSPACE 'gen3-transfer-witnesses/gen3-transfer-witnesses.json'
+          $modern = Join-Path $env:GITHUB_WORKSPACE 'gen3-transfer-witnesses/gen3-modern-projection-audit.json'
+          $ribbon = Join-Path $env:GITHUB_WORKSPACE 'gen3-transfer-witnesses/gen3-ribbon-projection-audit.json'
+          $pcjpProbe = Join-Path $env:GITHUB_WORKSPACE 'gen3-transfer-witnesses/gen3-pcjp-modern-move-diagnostic.json'
+          $memoryRibbon = Join-Path $env:GITHUB_WORKSPACE 'gen3-transfer-witnesses/gen3-memory-ribbon-structural-audit.json'
+          $channelTransfer = Join-Path $env:GITHUB_WORKSPACE 'gen3-channel-witnesses/gen3-channel-transfer-audit.json'
+          $inputs = @((Join-Path $root '*.json'), $ngc, $gen3, $witness, $mystry, $channel, $pcjp5, $transfer, $modern, $ribbon, $pcjpProbe, $memoryRibbon, $channelTransfer)
+          Compress-Archive -Path $inputs -DestinationPath $archive
+          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks --require-gen3 --require-gen3-distributions --require-gen3-rng --require-wishmkr-witnesses --require-mystry-witnesses --require-channel-witnesses --require-pcjp5-witnesses --require-gen3-transfer --require-gen3-modern --require-gen3-diagnostics --require-gen3-memory-ribbons --require-pcjp-selection --require-channel-transfer
+          if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
+          Get-FileHash -Algorithm SHA256 -Path $db, $archive |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')
+      - name: Upload verified SQLite collection resource
+        uses: actions/upload-artifact@v4
+        with:
+          name: collection-sqlite-source
+          path: collection-db/
+          if-no-files-found: error
+
       - name: Test pinned Core
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~SmogonUpstreamRegressionTests|FullyQualifiedName~ShowdownImportRegressionTests|FullyQualifiedName~ShowdownSetGenningTests|FullyQualifiedName~UpstreamEncounterRegressionTests|FullyQualifiedName~TransportSafetyTests|FullyQualifiedName~UsbFrameSafetyTests|FullyQualifiedName~ProtectedSlotImportTests|FullyQualifiedName~LiveHexProtocolSafetyTests|FullyQualifiedName~LegalizationHardeningTests|FullyQualifiedName~GenerateLivingDex_PerformanceFastPathPreservesOutputAndDiagnostics|FullyQualifiedName~GenerateLivingDex_USUM_TotemRaticateCompleteness|FullyQualifiedName~GenerateLivingDex_USUM_ActualRuntimeSettings_CompletesFirstSpecies" --logger "console;verbosity=normal"
       - name: Historical identity XOR audit
-        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~HistoricalIdentityXorAuditTests|FullyQualifiedName~SmartStatTests|FullyQualifiedName~GenderEditTests" --logger "console;verbosity=detailed"
+        run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~HistoricalIdentityXorAuditTests|FullyQualifiedName~SmartStatTests|FullyQualifiedName~GenderEditTests|FullyQualifiedName~CustomToolsBatchCoreTests|FullyQualifiedName~BoxToolsTests|FullyQualifiedName~CustomToolsUtilTests" --logger "console;verbosity=detailed"
       - name: Run representative Living Dex on pinned Core
         if: ${{ !cancelled() && steps.source_build.outcome == 'success' }}
         run: dotnet test AutoModTests/AutoModTests.csproj -c Release --no-build --filter "FullyQualifiedName~Gen3JirachiShinyRequest_IsNotAffectedByFullDexSettings|FullyQualifiedName~Gen7ZygardeShinyRequest_UsesTheDistributionEncounter|FullyQualifiedName~ShinyArceusForm_FromBDSP_CanTransferIntoPLA|FullyQualifiedName~GBStarterShinyRequest_PreservesLegalityAndForm|FullyQualifiedName~ClassicNativeShinyStaticGenerationRemainsLegal|FullyQualifiedName~ClassicNativeShinyUnownReverseGeneration|FullyQualifiedName~ClassicShinyEggGenerationPreservesLegality|FullyQualifiedName~ClassicShinyEggFastPathDirectlySatisfiesCriteria|FullyQualifiedName~ClassicShinyWurmpleBranchAndEggTelemetry|FullyQualifiedName~ClassicChannelShinyAllNaturesPreserveCorrelation|FullyQualifiedName~ClassicWishmkrShinySeedTablePreservesCorrelation|FullyQualifiedName~ClassicMystryFiniteSeedDomainPreservesCorrelation|FullyQualifiedName~ClassicMystryFastPathAllNaturesAndExactIVs|FullyQualifiedName~ClassicBerryFixFastPathHonorsCoreLegality|FullyQualifiedName~ClassicRestrictedAntiFastPathAllGenderRules|FullyQualifiedName~ClassicRestrictedEventEggNativeAndHatchedAudit|FullyQualifiedName~ClassicRestrictedEventEggPublicDispatch|FullyQualifiedName~ClassicFifthAnniversaryTableCompleteDomain|FullyQualifiedName~ClassicNegaiBoshiTableSeedFastPath|FullyQualifiedName~ClassicFifthAnniversaryEggNativeSolverAndHatchAudit|FullyQualifiedName~ClassicFifthAnniversaryEggPublicDispatch|FullyQualifiedName~ClassicNegaiBoshiAntiXExactReversal|FullyQualifiedName~ClassicNegaiBoshiAntiXExactPublicDispatch|FullyQualifiedName~ClassicNegaiBoshiAntiXBestIVAllNatures|FullyQualifiedName~ClassicNegaiBoshiAntiXCompetitiveIVAllNatures|FullyQualifiedName~ClassicNegaiBoshiAntiXBestIVPublicDispatch|FullyQualifiedName~ClassicFifthAnniversaryTsHatchIdentityAudit|FullyQualifiedName~ClassicFifthAnniversaryTsFullHatchDomainAudit|FullyQualifiedName~Gen4StaticMethod1ExactReversalAudit|FullyQualifiedName~Gen4StaticMethod1FixedIdentityBestShinyAudit|FullyQualifiedName~Gen4StaticMethod1ShinyIndexAudit|FullyQualifiedName~Gen4StaticMethod1ShinyPublicDispatch|FullyQualifiedName~Gen4StaticMethod1BestNonshinyAudit|FullyQualifiedName~Gen4StaticMethod1NonshinyPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKExactReversalAudit|FullyQualifiedName~Gen4GrassMethodJKFishingActivationAudit|FullyQualifiedName~Gen4GrassMethodJKCompetitiveAudit|FullyQualifiedName~Gen4GrassMethodJKFixedIdentityShinyAudit|FullyQualifiedName~Gen4GrassMethodJKShinyIndexAudit|FullyQualifiedName~Gen5NativeWildConstraintAudit|FullyQualifiedName~Gen5OrdinaryWildPublicDispatch|FullyQualifiedName~Gen5OrdinaryStaticPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKPublicDispatch|FullyQualifiedName~Gen4GrassMethodJKCrossVersionDispatch" --logger "console;verbosity=normal"
