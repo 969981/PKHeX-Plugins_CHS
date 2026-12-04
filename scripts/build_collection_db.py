@@ -105,6 +105,47 @@ def import_gen3_distributions(db, doc):
     db.execute('CREATE VIEW gen3_distribution_gift AS SELECT g.id,g.species,g.version,g.method,d.kind,d.code,d.name,d.tid_min,d.tid_max,d.sid16,o.ot,o.generated FROM gen3_gift g JOIN gen3_distribution d ON g.identity_kind=d.kind AND g.distribution_code=d.code JOIN gen3_distribution_ot o ON o.kind=d.kind AND o.code=d.code')
 
 
+def import_gen3_rng(db, doc):
+    rules={r['name']:r for r in doc['specialRng']}
+    assert len(rules)==len(doc['specialRng'])==4 and set(rules)=={'WISHMKR','MYSTRY','PCJP5','CHANNEL'}
+    db.execute('CREATE TABLE gen3_rng_audit(name TEXT PRIMARY KEY, scope TEXT NOT NULL, raw_json TEXT NOT NULL)')
+    db.execute('CREATE TABLE gen3_wishmkr_shiny(seed INTEGER PRIMARY KEY, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL UNIQUE, held_item INTEGER NOT NULL)')
+    db.execute('CREATE TABLE gen3_mystry_position(root INTEGER NOT NULL, root_index INTEGER NOT NULL, sibling INTEGER NOT NULL, seed INTEGER NOT NULL, released INTEGER NOT NULL, reverse_matches INTEGER NOT NULL, accepted INTEGER NOT NULL, PRIMARY KEY(root,sibling))')
+    db.execute('CREATE TABLE gen3_pcjp5_bucket(species INTEGER NOT NULL, wish INTEGER NOT NULL, shiny INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(species,wish,shiny))')
+    db.execute('CREATE TABLE gen3_channel_pattern(pattern TEXT PRIMARY KEY, count INTEGER NOT NULL)')
+    for name,r in rules.items():
+        db.execute('INSERT INTO gen3_rng_audit VALUES(?,?,?)',(name,r['scope'],canon(r)))
+    w=rules['WISHMKR']; rows=w['shinySeeds']
+    assert w['checkedSeeds']==65536 and len(rows)==9
+    for r in rows:
+        assert 0<=r['seed']<=65535 and 0<=r['pid']<=0xffffffff and 0<=r['iv32']<=0xffffffff
+        assert ((r['pid']>>16)^(r['pid']&65535)^20043)<8
+        assert r['nature']==r['pid']%25 and r['heldItem'] in (169,170)
+        db.execute('INSERT INTO gen3_wishmkr_shiny VALUES(?,?,?,?,?)',(r['seed'],r['pid'],r['iv32'],r['nature'],r['heldItem']))
+    m=rules['MYSTRY']; rows=m['positions']
+    assert m['checkedRoots']==65536 and m['roots']==86 and len(rows)==430
+    assert len({r['root'] for r in rows})==86 and len({r['rootIndex'] for r in rows})==86
+    for r in rows:
+        assert r['accepted']==(r['released'] and r['reverseMatches'])
+        assert 0<=r['root']<=65535 and 0<=r['seed']<=0xffffffff and 0<=r['sibling']<5
+        assert r['released']==(r['root']!=0x6065 or r['sibling']==2)
+        db.execute('INSERT INTO gen3_mystry_position VALUES(?,?,?,?,?,?,?)',(r['root'],r['rootIndex'],r['sibling'],r['seed'],r['released'],r['reverseMatches'],r['accepted']))
+    assert sum(r['accepted'] for r in rows)==m['accepted']
+    assert all(n==5 for _,n in db.execute('SELECT root,COUNT(*) FROM gen3_mystry_position GROUP BY root'))
+    p=rules['PCJP5']; rows=p['buckets']
+    assert p['checkedSeeds']==65536 and len(rows)==10 and sum(r['count'] for r in rows)==65536
+    assert {(r['species'],r['wish'],r['shiny']) for r in rows}=={(species,wish,shiny) for species in (172,371,359,280) for wish in (False,True) for shiny in ((False,True) if species==172 else (False,))}
+    for r in rows:
+        assert r['count']>0
+        db.execute('INSERT INTO gen3_pcjp5_bucket VALUES(?,?,?,?)',(r['species'],r['wish'],r['shiny'],r['count']))
+    c=rules['CHANNEL']
+    assert c['checkedOrigins']==65536 and sum(c['patterns'].values())==65536
+    assert set(c['patterns'])<={'BothFail','FirstPass','SecondPass'}
+    for pattern,count in c['patterns'].items():
+        assert count>0
+        db.execute('INSERT INTO gen3_channel_pattern VALUES(?,?)',(pattern,count))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -152,10 +193,12 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     assert db.execute('SELECT COUNT(*) FROM all_gift_templates').fetchone()[0]==summary['eventGifts']+doc['count']
     if 'distributionRules' in doc:
         import_gen3_distributions(db, doc)
+    if 'specialRng' in doc:
+        import_gen3_rng(db, doc)
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -193,7 +236,7 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
             expected={'summary.json','event-gifts.json'} | {'encounters-'+g+'.json' for g in games}
             if require_ngc or require_ngc_locks or 'gamecube-native.json' in docs:
                 expected.add('gamecube-native.json')
-            if require_gen3 or require_gen3_distributions or 'gen3-historical-gifts.json' in docs:
+            if require_gen3 or require_gen3_distributions or require_gen3_rng or 'gen3-historical-gifts.json' in docs:
                 expected.add('gen3-historical-gifts.json')
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
@@ -229,6 +272,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
             if 'gen3-historical-gifts.json' in docs:
                 if require_gen3_distributions:
                     assert 'distributionRules' in docs['gen3-historical-gifts.json'], 'Missing Gen3 distribution rules'
+                if require_gen3_rng:
+                    assert 'specialRng' in docs['gen3-historical-gifts.json'], 'Missing Gen3 RNG audit'
                 import_gen3_gifts(db, docs['gen3-historical-gifts.json'], summary, docs.get('gamecube-native.json'))
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
@@ -246,5 +291,6 @@ if __name__=='__main__':
     p.add_argument('--require-ngc-locks', action='store_true', help='Require ordered NGC shadow lock export')
     p.add_argument('--require-gen3', action='store_true', help='Require Gen3 historical gift catalog')
     p.add_argument('--require-gen3-distributions', action='store_true', help='Require native Gen3 distribution identity dictionary')
+    p.add_argument('--require-gen3-rng', action='store_true', help='Require native Gen3 special RNG audit')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng)
