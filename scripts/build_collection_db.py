@@ -109,19 +109,21 @@ def import_gen3_rng(db, doc):
     rules={r['name']:r for r in doc['specialRng']}
     assert len(rules)==len(doc['specialRng'])==4 and set(rules)=={'WISHMKR','MYSTRY','PCJP5','CHANNEL'}
     db.execute('CREATE TABLE gen3_rng_audit(name TEXT PRIMARY KEY, scope TEXT NOT NULL, raw_json TEXT NOT NULL)')
-    db.execute('CREATE TABLE gen3_wishmkr_shiny(seed INTEGER PRIMARY KEY, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL UNIQUE, held_item INTEGER NOT NULL)')
+    db.execute('CREATE TABLE gen3_wishmkr_shiny(seed INTEGER PRIMARY KEY, pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL UNIQUE, held_item INTEGER NOT NULL, native_lookup_seed INTEGER NOT NULL, lookup_matches INTEGER NOT NULL)')
     db.execute('CREATE TABLE gen3_mystry_position(root INTEGER NOT NULL, root_index INTEGER NOT NULL, sibling INTEGER NOT NULL, seed INTEGER NOT NULL, released INTEGER NOT NULL, reverse_matches INTEGER NOT NULL, accepted INTEGER NOT NULL, PRIMARY KEY(root,sibling))')
     db.execute('CREATE TABLE gen3_pcjp5_bucket(species INTEGER NOT NULL, wish INTEGER NOT NULL, shiny INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(species,wish,shiny))')
     db.execute('CREATE TABLE gen3_channel_pattern(pattern TEXT PRIMARY KEY, count INTEGER NOT NULL)')
     for name,r in rules.items():
         db.execute('INSERT INTO gen3_rng_audit VALUES(?,?,?)',(name,r['scope'],canon(r)))
     w=rules['WISHMKR']; rows=w['shinySeeds']
-    assert w['checkedSeeds']==65536 and len(rows)==9
+    assert w['checkedSeeds']==65536 and len(rows)==9 and w['natureLookupMismatches']==2
+    assert {(r['seed'],r['nativeLookupSeed'],r['nature']) for r in rows if not r['lookupMatches']}=={(0x3D60,0x7360,10),(0x7360,0x3D60,12)}
     for r in rows:
         assert 0<=r['seed']<=65535 and 0<=r['pid']<=0xffffffff and 0<=r['iv32']<=0xffffffff
         assert ((r['pid']>>16)^(r['pid']&65535)^20043)<8
         assert r['nature']==r['pid']%25 and r['heldItem'] in (169,170)
-        db.execute('INSERT INTO gen3_wishmkr_shiny VALUES(?,?,?,?,?)',(r['seed'],r['pid'],r['iv32'],r['nature'],r['heldItem']))
+        assert r['lookupMatches']==(r['seed']==r['nativeLookupSeed'])
+        db.execute('INSERT INTO gen3_wishmkr_shiny VALUES(?,?,?,?,?,?,?)',(r['seed'],r['pid'],r['iv32'],r['nature'],r['heldItem'],r['nativeLookupSeed'],r['lookupMatches']))
     m=rules['MYSTRY']; rows=m['positions']
     assert m['checkedRoots']==65536 and m['roots']==86 and len(rows)==430
     assert len({r['root'] for r in rows})==86 and len({r['rootIndex'] for r in rows})==86
