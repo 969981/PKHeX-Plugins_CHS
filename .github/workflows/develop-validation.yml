@@ -236,9 +236,10 @@ jobs:
           $witness = Join-Path $env:GITHUB_WORKSPACE 'gen3-historical-gifts/gen3-wishmkr-witnesses.json'
           $mystry = Join-Path $env:GITHUB_WORKSPACE 'gen3-mystry-witnesses/gen3-mystry-witnesses.json'
           $channel = Join-Path $env:GITHUB_WORKSPACE 'gen3-channel-witnesses/gen3-channel-witnesses.json'
-          $inputs = @((Join-Path $root '*.json'), $ngc, $gen3, $witness, $mystry, $channel)
+          $pcjp5 = Join-Path $env:GITHUB_WORKSPACE 'gen3-pcjp5-egg-witnesses/gen3-pcjp5-egg-witnesses.json'
+          $inputs = @((Join-Path $root '*.json'), $ngc, $gen3, $witness, $mystry, $channel, $pcjp5)
           Compress-Archive -Path $inputs -DestinationPath $archive
-          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks --require-gen3 --require-gen3-distributions --require-gen3-rng --require-wishmkr-witnesses --require-mystry-witnesses --require-channel-witnesses
+          python scripts/build_collection_db.py $archive $db --require-complete --require-ngc --require-ngc-locks --require-gen3 --require-gen3-distributions --require-gen3-rng --require-wishmkr-witnesses --require-mystry-witnesses --require-channel-witnesses --require-pcjp5-witnesses
           if ($LASTEXITCODE -ne 0) { throw 'SQLite catalog build failed' }
           Get-FileHash -Algorithm SHA256 -Path $db, $archive |
             ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
