@@ -148,6 +148,27 @@ def import_gen3_rng(db, doc):
         db.execute('INSERT INTO gen3_channel_pattern VALUES(?,?)',(pattern,count))
 
 
+def import_wishmkr_witnesses(db, doc, gen3, summary):
+    assert doc['schemaVersion']==1 and doc['sourceCommit']==summary['sourceCommit']
+    assert doc['coreRevision']==gen3['coreRevision'], 'Mixed witness Core revisions'
+    template=doc['templateId']
+    gift=db.execute('SELECT species,ot,tid16,sid16,method FROM gen3_gift WHERE id=?',(template,)).fetchone()
+    assert gift==(385,'WISHMKR',20043,0,'BACD_R')
+    assert doc['count']==doc['validCount']==doc['negativeCount']==len(doc['rows'])==9
+    assert {r['seed'] for r in doc['rows']}=={r[0] for r in db.execute('SELECT seed FROM gen3_wishmkr_shiny')}
+    db.execute('CREATE TABLE gen3_wishmkr_witness(template_id TEXT NOT NULL REFERENCES gen3_gift(id), seed INTEGER NOT NULL REFERENCES gen3_wishmkr_shiny(seed), pid INTEGER NOT NULL, iv32 INTEGER NOT NULL, nature INTEGER NOT NULL, held_item INTEGER NOT NULL, valid INTEGER NOT NULL, exact_template INTEGER NOT NULL, negative_accepted INTEGER NOT NULL, report TEXT NOT NULL, negative_report TEXT NOT NULL, raw_json TEXT NOT NULL, PRIMARY KEY(template_id,seed))')
+    for r in doc['rows']:
+        assert r['templateId']==template and r['species']==385
+        assert (r['originalTrainerName'],r['tiD16'],r['siD16'])==('WISHMKR',20043,0)
+        assert r['valid'] is True and r['exactTemplate'] is True and r['negativeAccepted'] is False
+        assert r['actualEncounter']=='EncounterGift3' and r['report'] and r['negativeReport']
+        expected=db.execute('SELECT pid,iv32,nature,held_item FROM gen3_wishmkr_shiny WHERE seed=?',(r['seed'],)).fetchone()
+        assert expected==(r['pid'],r['iV32'],r['nature'],r['heldItem']), 'Witness differs from native seed audit'
+        db.execute('INSERT INTO gen3_wishmkr_witness VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',(template,r['seed'],*expected,1,1,0,r['report'],r['negativeReport'],canon(r)))
+    assert db.execute('SELECT COUNT(*) FROM gen3_wishmkr_witness').fetchone()[0]==9
+    db.execute('INSERT INTO metadata VALUES(?,?)',('wishmkrWitnessCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
+
+
 def import_gen3_gifts(db, doc, summary, ngc=None):
     assert doc['schemaVersion']==1
     assert doc['sourceCommit']==summary['sourceCommit'] and doc['coreAssembly']==summary['coreAssembly'], 'Gen3 gift provenance mismatch'
@@ -200,7 +221,7 @@ def import_gen3_gifts(db, doc, summary, ngc=None):
     db.execute('INSERT INTO metadata VALUES(?,?)',('gen3GiftCatalog',canon({k:v for k,v in doc.items() if k!='rows'})))
 
 
-def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False):
+def build(source, output, require_complete=False, require_ngc=False, require_ngc_locks=False, require_gen3=False, require_gen3_distributions=False, require_gen3_rng=False, require_wishmkr_witnesses=False):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -240,6 +261,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 expected.add('gamecube-native.json')
             if require_gen3 or require_gen3_distributions or require_gen3_rng or 'gen3-historical-gifts.json' in docs:
                 expected.add('gen3-historical-gifts.json')
+            if require_wishmkr_witnesses or 'gen3-wishmkr-witnesses.json' in docs:
+                expected.update({'gen3-historical-gifts.json','gen3-wishmkr-witnesses.json'})
             assert set(names)==expected, 'Missing or unexpected resource files'
             if require_complete:
                 assert all(g['complete'] and g['truncatedQueries']==0 and g['unprocessedQueries']==0 for g in summary['games']), 'Incomplete encounter export'
@@ -277,6 +300,8 @@ def build(source, output, require_complete=False, require_ngc=False, require_ngc
                 if require_gen3_rng:
                     assert 'specialRng' in docs['gen3-historical-gifts.json'], 'Missing Gen3 RNG audit'
                 import_gen3_gifts(db, docs['gen3-historical-gifts.json'], summary, docs.get('gamecube-native.json'))
+            if 'gen3-wishmkr-witnesses.json' in docs:
+                import_wishmkr_witnesses(db, docs['gen3-wishmkr-witnesses.json'], docs['gen3-historical-gifts.json'], summary)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
         tmp.replace(output)
@@ -294,5 +319,6 @@ if __name__=='__main__':
     p.add_argument('--require-gen3', action='store_true', help='Require Gen3 historical gift catalog')
     p.add_argument('--require-gen3-distributions', action='store_true', help='Require native Gen3 distribution identity dictionary')
     p.add_argument('--require-gen3-rng', action='store_true', help='Require native Gen3 special RNG audit')
+    p.add_argument('--require-wishmkr-witnesses', action='store_true', help='Require nine verified WISHMKR legality witnesses')
     a=p.parse_args()
-    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng)
+    build(a.archive,a.database,a.require_complete,a.require_ngc,a.require_ngc_locks,a.require_gen3,a.require_gen3_distributions,a.require_gen3_rng,a.require_wishmkr_witnesses)
