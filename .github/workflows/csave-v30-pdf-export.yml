@@ -1,0 +1,110 @@
+name: CSAVE V3.0 Box Report PDF CLI
+on:
+  push:
+    branches: [ci/csave-v30-pdf-export]
+    paths:
+      - '.github/workflows/csave-v30-pdf-export.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 969981/PKHeX
+          ref: 3dc68aad3aace4cc4e105161a537dcba7aedd52c
+          path: core
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build headless Box Report from original plugin sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p headless/Report
+          cp AutoLegalityMod/GUI/BoxReport/*.cs headless/Report/
+          rm headless/Report/ReportPerformancePage.cs
+          cp AutoLegalityMod/GUI/ReportDataCollector.cs headless/Report/
+          # Linux text-only mode: skip Windows GDI+ icon/sprite loading, retain all text fields.
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('headless/Report/ReportResourceCache.cs')
+          s=p.read_text(encoding='utf-8-sig')
+          start=s.index('internal ReportResourceCache() : this(')
+          end=s.index('{ }',start)+3
+          s=s[:start]+'internal ReportResourceCache() : this(_ => null, _ => null) { }'+s[end:]
+          p.write_text(s)
+          PY
+          cat > headless/CSaveBoxReport.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+              <LangVersion>14</LangVersion>
+              <PublishSingleFile>false</PublishSingleFile>
+              <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+              <NoWarn>CA1416</NoWarn>
+            </PropertyGroup>
+            <ItemGroup>
+              <ProjectReference Include="../core/PKHeX.Core/PKHeX.Core.csproj" />
+              <Reference Include="PKHeX.Drawing"><HintPath>../PKHeX.Core.AutoMod/deps/PKHeX.Drawing.dll</HintPath></Reference>
+              <Reference Include="PKHeX.Drawing.Misc"><HintPath>../PKHeX.Core.AutoMod/deps/PKHeX.Drawing.Misc.dll</HintPath></Reference>
+              <Reference Include="PKHeX.Drawing.PokeSprite"><HintPath>../PKHeX.Core.AutoMod/deps/PKHeX.Drawing.PokeSprite.dll</HintPath></Reference>
+              <PackageReference Include="System.Drawing.Common" Version="10.0.1" />
+              <PackageReference Include="System.Resources.Extensions" Version="10.0.1" />
+              <PackageReference Include="QuestPDF" Version="2026.9.2" />
+            </ItemGroup>
+          </Project>
+          EOF
+          cat > headless/Program.cs <<'EOF'
+          using AutoModPlugins.GUI;
+          using PKHeX.Core;
+          using System.Text.Json;
+          using System.Security.Cryptography;
+          if (args.Length != 2) throw new ArgumentException("save output-folder");
+          var path=args[0]; var output=args[1];
+          var raw=File.ReadAllBytes(path);
+          var sav=SaveUtil.GetSaveFile(raw.ToArray(),path) ?? throw new IOException("Unknown save");
+          if(!sav.ChecksumsValid||!sav.IsVersionValid())throw new IOException("Invalid save");
+          EncounterEvent.RefreshMGDB();
+          GameInfo.Strings=GameInfo.GetStrings("zh-Hans");
+          var items=new List<(PKM pk,int boxIndex,int slotIndex)>();
+          for(int b=0;b<sav.BoxCount;b++)for(int i=0;i<sav.BoxSlotCount;i++){
+            var pk=sav.GetBoxSlotAtIndex(b,i);
+            if(pk.Species!=0)items.Add((pk,b,i));
+          }
+          if(items.Count==0)throw new IOException("No boxed Pokémon");
+          var opts=new BoxReportOptions{
+            ExportPDF=true,ExportPNG=false,ExportMarkdown=false,ExportDOCX=false,ExportExcel=false,
+            IncludeBasicInfo=true,IncludeLocationInfo=true,IncludeMoves=true,IncludeSprite=false,
+            IncludeAdditionalInfo=true,IncludeRibbons=true,IncludeRelearnMoves=true,IncludeLegalityReport=true,
+            VerboseLegalityReport=true,IncludeSummary=true,IncludeGameSpecific=true,
+            AdvancedFields=ReportAdvancedFields.Identity|ReportAdvancedFields.Rng|ReportAdvancedFields.Encounter|ReportAdvancedFields.DetailedLegality,
+            LanguageId=9,PdfVolumeEntryLimit=0
+          };
+          Directory.CreateDirectory(output);
+          var r=new BoxReportGenerator(opts,output).GenerateReport(items,sav);
+          var files=r.GeneratedFiles.Where(x=>x.EndsWith(".pdf",StringComparison.OrdinalIgnoreCase)).ToArray();
+          var manifest=new{game=sav.Version.ToString(),inputSha256=Convert.ToHexString(SHA256.HashData(raw)),entries=items.Count,processed=r.ProcessedCount,failed=r.FailedCount,files,failures=r.Failures,warnings=r.Warnings};
+          File.WriteAllText(Path.Combine(output,"manifest.json"),JsonSerializer.Serialize(manifest,new JsonSerializerOptions{WriteIndented=true}));
+          Console.WriteLine(JsonSerializer.Serialize(manifest));
+          if(r.ProcessedCount!=items.Count||r.FailedCount!=0||files.Length!=1||!files.All(File.Exists))throw new IOException("Incomplete export");
+          if(!raw.SequenceEqual(File.ReadAllBytes(path)))throw new IOException("Input changed");
+          EOF
+          dotnet publish headless/CSaveBoxReport.csproj -c Release -r linux-x64 --self-contained true -o publish
+          git rev-parse HEAD > publish/plugin-commit.txt
+          git -C core rev-parse HEAD > publish/core-commit.txt
+          cp headless/Program.cs publish/CLI-Program.cs.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CSAVE-BoxReport-Linux
+          path: publish
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
