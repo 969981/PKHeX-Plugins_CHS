@@ -1,4 +1,4 @@
-name: CSAVE V3.0 Box Report PDF CLI
+name: CSAVE V3.0 Box Report Visual PDF
 on:
   push:
     branches: [ci/csave-v30-pdf-export]
@@ -29,16 +29,7 @@ jobs:
           cp AutoLegalityMod/GUI/BoxReport/*.cs headless/Report/
           rm headless/Report/ReportPerformancePage.cs
           cp AutoLegalityMod/GUI/ReportDataCollector.cs headless/Report/
-          # Linux text-only mode: skip Windows GDI+ icon/sprite loading, retain all text fields.
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('headless/Report/ReportResourceCache.cs')
-          s=p.read_text(encoding='utf-8-sig')
-          start=s.index('internal ReportResourceCache() : this(')
-          end=s.index('{ }',start)+3
-          s=s[:start]+'internal ReportResourceCache() : this(_ => null, _ => null) { }'+s[end:]
-          p.write_text(s)
-          PY
+          python tools/CSaveVisual/patch-portable.py
           cat > headless/CSaveBoxReport.csproj <<'EOF'
           <Project Sdk="Microsoft.NET.Sdk">
             <PropertyGroup>
@@ -82,7 +73,7 @@ jobs:
           if(items.Count==0)throw new IOException("No boxed Pokémon");
           var opts=new BoxReportOptions{
             ExportPDF=true,ExportPNG=false,ExportMarkdown=false,ExportDOCX=false,ExportExcel=false,
-            IncludeBasicInfo=true,IncludeLocationInfo=true,IncludeMoves=true,IncludeSprite=false,
+            IncludeBasicInfo=true,IncludeLocationInfo=true,IncludeMoves=true,IncludeSprite=true,
             IncludeAdditionalInfo=true,IncludeRibbons=true,IncludeRelearnMoves=true,IncludeLegalityReport=true,
             VerboseLegalityReport=true,IncludeSummary=true,IncludeGameSpecific=true,
             AdvancedFields=ReportAdvancedFields.Identity|ReportAdvancedFields.Rng|ReportAdvancedFields.Encounter|ReportAdvancedFields.DetailedLegality,
@@ -103,8 +94,53 @@ jobs:
           cp headless/Program.cs publish/CLI-Program.cs.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: CSAVE-BoxReport-Linux
+          name: CSAVE-BoxReport-Visual-Linux
           path: publish
           compression-level: 1
           if-no-files-found: error
+          retention-days: 3
+  windows-assets:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: 969981/PKHeX
+          ref: 3dc68aad3aace4cc4e105161a537dcba7aedd52c
+          path: core
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Windows sprite atlas using original PKHeX drawing libraries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force atlasbuild | Out-Null
+          Copy-Item tools/CSaveVisual/Atlas.cs atlasbuild/Program.cs
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0-windows</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+              <LangVersion>14</LangVersion>
+              <UseWindowsForms>true</UseWindowsForms>
+            </PropertyGroup>
+            <ItemGroup>
+              <ProjectReference Include="../core/PKHeX.Core/PKHeX.Core.csproj" />
+              <ProjectReference Include="../core/PKHeX.Drawing/PKHeX.Drawing.csproj" />
+              <ProjectReference Include="../core/PKHeX.Drawing.Misc/PKHeX.Drawing.Misc.csproj" />
+              <ProjectReference Include="../core/PKHeX.Drawing.PokeSprite/PKHeX.Drawing.PokeSprite.csproj" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content atlasbuild/Atlas.csproj
+          dotnet run --project atlasbuild/Atlas.csproj -c Release -- "${{ github.workspace }}/visual-assets"
+          if ($LASTEXITCODE -ne 0) { throw "Atlas generation failed" }
+          Compress-Archive -Path visual-assets/* -DestinationPath visual-atlas.zip -CompressionLevel Fastest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CSAVE-BoxReport-Windows-Assets
+          path: visual-atlas.zip
+          compression-level: 0
           retention-days: 3
