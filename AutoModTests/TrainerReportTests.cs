@@ -27,7 +27,12 @@ public class TrainerReportTests
         var bd = new SAV8BS { Money = 654321 };
         bd.BattleTower.BP = 432;
         Assert.Equal(new TrainerCurrencyRow[] { new("money",654321),new("battle",432) }, TrainerReportSnapshot.Capture(bd, strings, true, false).Currency.ToArray());
-        var sv = new SAV9SV { Money = 234567, LeaguePoints = 9876 };
+        var sv = new SAV9SV();
+        Assert.Empty(TrainerReportSnapshot.Capture(sv, strings, true, false).Currency);
+        sv.Blocks.GetBlock(SaveBlockAccessor9SV.KMoney).ChangeStoredType(SCTypeCode.UInt32);
+        sv.Blocks.GetBlock(SaveBlockAccessor9SV.KLeaguePoints).ChangeStoredType(SCTypeCode.UInt32);
+        sv.Money = 234567;
+        sv.LeaguePoints = 9876;
         var svRows = TrainerReportSnapshot.Capture(sv, strings, true, false).Currency;
         Assert.Contains(new TrainerCurrencyRow("league",9876),svRows);
         Assert.DoesNotContain(svRows, x=>x.Key=="battle");
