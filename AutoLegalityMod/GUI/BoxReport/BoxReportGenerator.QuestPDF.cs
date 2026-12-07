@@ -44,10 +44,10 @@ public partial class BoxReportGenerator
     // Internal comparison seam; explicit layout bypasses user strategy.
     internal void GenerateQuestPdfWithLayout(List<PokemonReportEntry> entries, string path, ReportSummary? summary,
         QuestPdfLayoutMode mode) =>
-        GenerateQuestPdfWithLayoutCore(entries, path, summary, mode, null);
+        GenerateQuestPdfWithLayoutCore(entries, path, summary, mode, null, includeTrainer: true);
 
     private void GenerateQuestPdfWithLayoutCore(List<PokemonReportEntry> entries, string path,
-        ReportSummary? summary, QuestPdfLayoutMode mode, string? volumeLabel)
+        ReportSummary? summary, QuestPdfLayoutMode mode, string? volumeLabel, bool includeTrainer = false)
     {
         if (!QuestPdfHelper.IsAvailable)
             throw new InvalidOperationException(QuestPdfHelper.UnavailableReason ?? "QuestPDF unavailable");
@@ -77,6 +77,8 @@ public partial class BoxReportGenerator
 
                     if (summary != null && _options.IncludeSummary)
                         ComposeQuestSummary(col, summary);
+                    if (includeTrainer && _pdfTrainerSnapshot is { } trainer)
+                        ComposeQuestTrainerData(col, trainer, images);
 
                     foreach (var entry in entries)
                     {
@@ -112,6 +114,45 @@ public partial class BoxReportGenerator
         });
 
         document.GeneratePdf(path);
+    }
+
+    private void ComposeQuestTrainerData(ColumnDescriptor col, TrainerReportSnapshot trainer, QuestPdfImageCache images)
+    {
+        string L(string zh, string en) => _languageId is 9 or 10 ? zh : en;
+        if (_options.IncludeTrainerCurrency)
+        {
+            col.Item().Text(L("训练家资金与点数（全存档）", "Trainer currencies (whole save)")).FontSize(12).Bold().FontColor(Colors.Blue.Darken3);
+            foreach (var row in trainer.Currency)
+                col.Item().Text($"{TrainerReportSnapshot.CurrencyName(row.Key, _languageId)}: {row.Value:N0}");
+        }
+        if (_options.IncludeTrainerInventory)
+        {
+            col.Item().Text(L("训练家背包（全存档）", "Trainer inventory (whole save)")).FontSize(12).Bold().FontColor(Colors.Blue.Darken3);
+            col.Item().Text($"{L("道具条目", "Item entries")}: {trainer.Inventory.Count:N0} | {L("合计数量", "Total quantity")}: {trainer.Inventory.Sum(x => x.Count):N0}").FontSize(9);
+            if (trainer.Inventory.Count == 0)
+                col.Item().Text(L("背包无非零道具", "No nonzero bag items")).FontSize(9);
+            foreach (var pouch in trainer.Inventory.GroupBy(x => x.Pouch))
+            {
+                col.Item().EnsureSpace(55).Text($"{TrainerReportSnapshot.PouchName(pouch.Key, _languageId)} ({pouch.Count()})").FontSize(10).Bold().FontColor(Colors.Teal.Darken2);
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c => { c.ConstantColumn(58); c.RelativeColumn(); c.ConstantColumn(80); });
+                    table.Header(h =>
+                    {
+                        h.Cell().Background(Colors.Grey.Lighten3).Padding(3).Text("ID").Bold();
+                        h.Cell().Background(Colors.Grey.Lighten3).Padding(3).Text(L("道具名称", "Item name")).Bold();
+                        h.Cell().Background(Colors.Grey.Lighten3).Padding(3).AlignRight().Text(L("数量", "Quantity")).Bold();
+                    });
+                    foreach (var item in pouch)
+                    {
+                        table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(item.ItemId.ToString()).FontSize(8);
+                        table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(item.Name).FontSize(8);
+                        table.Cell().BorderBottom(0.4f).BorderColor(Colors.Grey.Lighten2).Padding(3).AlignRight().Text(item.Count.ToString("N0")).FontSize(8);
+                    }
+                });
+            }
+        }
+        col.Item().LineHorizontal(0.5f).LineColor(Colors.Grey.Lighten2);
     }
 
     private void ComposeQuestSummary(ColumnDescriptor col, ReportSummary summary)
