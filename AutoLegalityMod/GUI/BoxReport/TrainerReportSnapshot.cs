@@ -16,7 +16,18 @@ internal sealed record TrainerReportSnapshot(
         var items = new List<TrainerInventoryRow>();
         if (currency)
         {
-            balances.Add(new("money", sav.Money));
+            void AddBlock(SCBlockAccessor accessor, uint key, string label)
+            {
+                if (accessor.TryGetBlock(key, out var block) && block.Type == SCTypeCode.UInt32)
+                    balances.Add(new(label, (uint)block.GetValue()));
+            }
+            switch (sav)
+            {
+                case SAV8LA la: AddBlock(la.Blocks, SaveBlockAccessor8LA.KMoney, "money"); break;
+                case SAV9SV sv: AddBlock(sv.Blocks, SaveBlockAccessor9SV.KMoney, "money"); break;
+                case SAV9ZA za: AddBlock(za.Blocks, SaveBlockAccessor9ZA.KMoney, "money"); break;
+                default: balances.Add(new("money", sav.Money)); break;
+            }
             switch (sav)
             {
                 case SAV8SWSH sw:
@@ -27,21 +38,17 @@ internal sealed record TrainerReportSnapshot(
                     balances.Add(new("battle", bd.BattleTower.BP));
                     break;
                 case SAV8LA la:
-                    if (la.Blocks.HasBlock(SaveBlockAccessor8LA.KMeritCurrent))
-                        balances.Add(new("merit", la.GetValue<uint>(SaveBlockAccessor8LA.KMeritCurrent)));
+                    AddBlock(la.Blocks, SaveBlockAccessor8LA.KMeritCurrent, "merit");
                     break;
                 case SAV9SV sv:
-                    balances.Add(new("league", sv.LeaguePoints));
+                    AddBlock(sv.Blocks, SaveBlockAccessor9SV.KLeaguePoints, "league");
                     if (sv.SaveRevision >= 2)
-                        balances.Add(new("blueberry", sv.BlueberryPoints));
+                        AddBlock(sv.Blocks, SaveBlockAccessor9SV.KBlueberryPoints, "blueberry");
                     break;
                 case SAV9ZA za:
-                    if (za.Blocks.HasBlock(SaveBlockAccessor9ZA.KTicketPointsZARoyale))
-                        balances.Add(new("royale", za.TicketPointsRoyale));
-                    if (za.Blocks.HasBlock(SaveBlockAccessor9ZA.KTicketPointsZARoyaleInfinite))
-                        balances.Add(new("infinite", za.TicketPointsRoyaleInfinite));
-                    if (za.Blocks.HasBlock(SaveBlockAccessor9ZA.KHyperspaceSurveyPoints))
-                        balances.Add(new("survey", za.GetValue<uint>(SaveBlockAccessor9ZA.KHyperspaceSurveyPoints)));
+                    AddBlock(za.Blocks, SaveBlockAccessor9ZA.KTicketPointsZARoyale, "royale");
+                    AddBlock(za.Blocks, SaveBlockAccessor9ZA.KTicketPointsZARoyaleInfinite, "infinite");
+                    AddBlock(za.Blocks, SaveBlockAccessor9ZA.KHyperspaceSurveyPoints, "survey");
                     break;
             }
         }
@@ -78,7 +85,7 @@ internal sealed record TrainerReportSnapshot(
     {
         "Items" => "道具", "KeyItems" => "重要道具", "TMHMs" => "招式学习器",
         "Medicine" => "回复道具", "Berries" => "树果", "Balls" => "精灵球",
-        "BattleItems" => "战斗道具", "Treasures" => "宝物", "Ingredients" => "食材",
+        "BattleItems" => "战斗道具", "Treasure" or "Treasures" => "宝物", "Ingredients" => "食材",
         "Candy" => "糖果", "ZCrystals" => "Z纯晶", "Clothing" => "服饰",
         "Materials" => "材料", "Picnic" => "野餐用品", "TeraShards" => "太晶碎块",
         _ => key,
