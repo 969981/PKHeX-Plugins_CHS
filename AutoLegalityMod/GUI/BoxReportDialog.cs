@@ -22,6 +22,8 @@ public partial class BoxReportDialog : Form
     private readonly CheckBox _chkAdvancedRng = new();
     private readonly CheckBox _chkAdvancedEncounter = new();
     private readonly CheckBox _chkAdvancedLegality = new();
+    private readonly CheckBox _chkTrainerCurrency = new();
+    private readonly CheckBox _chkTrainerInventory = new();
     private readonly ComboBox _pdfStrategy = new();
     private readonly ReportPerformancePage _performancePage = new(ReportPerformancePreferencesStore.DefaultPath);
     private readonly ProgressBar _exportProgress = new();
@@ -108,7 +110,17 @@ public partial class BoxReportDialog : Form
         GB_ImageOptions.Location = new Point(10, 178);
         formatPage.Controls.Add(GB_ImageOptions);
 
-        tabs.TabPages.AddRange([basicPage, advancedPage, formatPage, _performancePage]);
+        var trainerPage = new TabPage("训练家与背包") { Name = "TP_Trainer" };
+        ConfigureAdvancedCheckBox(_chkTrainerCurrency, "训练家金钱及各版本点数（BP / LP / MP / 瓦特等）", 12);
+        ConfigureAdvancedCheckBox(_chkTrainerInventory, "完整背包（道具分类、名称、ID、数量）", 42);
+        _chkTrainerCurrency.Name = "CHK_TrainerCurrency";
+        _chkTrainerInventory.Name = "CHK_TrainerInventory";
+        trainerPage.Controls.AddRange([_chkTrainerCurrency, _chkTrainerInventory,
+            new Label { AutoSize = true, Location = new Point(12, 82), Text = "仅适用于 PDF，默认不勾选；读取整个存档，而非选中的盒子。" }]);
+        void UpdateTrainerOptions() { _chkTrainerCurrency.Enabled = _chkTrainerInventory.Enabled = CHK_PDF.Checked; }
+        CHK_PDF.CheckedChanged += (_, _) => UpdateTrainerOptions();
+        UpdateTrainerOptions();
+        tabs.TabPages.AddRange([basicPage, advancedPage, trainerPage, formatPage, _performancePage]);
         Controls.Add(tabs);
         tabs.BringToFront();
     }
@@ -422,6 +434,8 @@ public partial class BoxReportDialog : Form
         {
             // Content
             IncludeSummary = CHK_Summary.Checked,
+            IncludeTrainerCurrency = CHK_PDF.Checked && _chkTrainerCurrency.Checked,
+            IncludeTrainerInventory = CHK_PDF.Checked && _chkTrainerInventory.Checked,
             IncludeBasicInfo = CHK_BasicInfo.Checked,
             IncludeLocationInfo = CHK_LocationInfo.Checked,
             IncludeMoves = CHK_Moves.Checked,

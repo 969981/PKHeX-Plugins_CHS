@@ -71,11 +71,11 @@ public partial class BoxReportGenerator
             collectionCompleted();
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (summary != null && _options.IncludeSummary)
+            if ((summary != null && _options.IncludeSummary) || _pdfTrainerSnapshot != null)
             {
                 const string name = "summary.pdf";
                 GenerateQuestPdfWithLayoutCore([], Path.Combine(staging, name), summary,
-                    QuestPdfLayoutMode.Normal, ReportText.SaveSummary);
+                    QuestPdfLayoutMode.Normal, ReportText.SaveSummary, includeTrainer: true);
                 cancellationToken.ThrowIfCancellationRequested();
                 names.Insert(0, name);
             }

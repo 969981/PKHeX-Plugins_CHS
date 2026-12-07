@@ -23,6 +23,7 @@ public partial class BoxReportGenerator
     private readonly int _languageId;
     private readonly List<string> _warnings = [];
     private string? _assetsFolder;
+    private TrainerReportSnapshot? _pdfTrainerSnapshot;
     // GenerateReport is sequential, and this state is cleared on success, cancellation and failure.
     private ReportImageEncodingCache? _sharedReportImages;
     // Bounds resident compressed PNG payloads; scratch/native resources and indexes are separate.
@@ -129,6 +130,9 @@ public partial class BoxReportGenerator
                 Directory.CreateDirectory(_assetsFolder);
                 _markdownAssets = new MarkdownAssetCache(_assetsFolder, _sharedReportImages);
             }
+
+            if (_options.ExportPDF && (_options.IncludeTrainerCurrency || _options.IncludeTrainerInventory))
+                _pdfTrainerSnapshot = TrainerReportSnapshot.Capture(sav, _strings, _options.IncludeTrainerCurrency, _options.IncludeTrainerInventory);
 
             // Initialize data collector
             var resources = new ReportResourceCache();
@@ -383,6 +387,7 @@ public partial class BoxReportGenerator
         }
         finally
         {
+            _pdfTrainerSnapshot = null;
             _markdownAssets = null;
             try { _sharedReportImages?.Dispose(); }
             catch (IOException) { /* preserve original export result/error */ }
