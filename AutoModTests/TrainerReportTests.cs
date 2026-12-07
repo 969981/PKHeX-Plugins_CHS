@@ -55,7 +55,7 @@ public class TrainerReportTests
             Assert.Equal(volumeLimit==0?1:3,report.GeneratedFiles.Count);
             var all=string.Join("\n",report.GeneratedFiles.Select(path=>{
                 using var pdf=ReadablePdf.Open(path);
-                return string.Join("\n",pdf.GetPages().Select(ContentOrderTextExtractor.GetText));
+                return string.Join("\n",pdf.GetPages().Select(page => ContentOrderTextExtractor.GetText(page)));
             }));
             var normalized=System.Text.RegularExpressions.Regex.Replace(all,@"\s+","");
             Assert.Contains("Trainercurrencies(wholesave)",normalized);
@@ -66,10 +66,10 @@ public class TrainerReportTests
             Assert.Equal(123456u,sav.Money);
             options.IncludeTrainerCurrency=false;
             options.IncludeTrainerInventory=false;
-            var other=new BoxReportGenerator(options,dir.FullName).GenerateReport(new List<PKM>{pk},sav);
+            var other=new BoxReportGenerator(options,Path.Combine(dir.FullName,"disabled")).GenerateReport(new List<PKM>{pk},sav);
             foreach(var path in other.GeneratedFiles){
                 using var pdf=ReadablePdf.Open(path);
-                Assert.DoesNotContain("Trainer currencies",string.Join("\n",pdf.GetPages().Select(ContentOrderTextExtractor.GetText)));
+                Assert.DoesNotContain("Trainer currencies",string.Join("\n",pdf.GetPages().Select(page => ContentOrderTextExtractor.GetText(page))));
             }
         }
         finally { dir.Delete(true); }
