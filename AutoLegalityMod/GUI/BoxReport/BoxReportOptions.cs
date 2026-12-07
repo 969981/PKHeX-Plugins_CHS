@@ -88,6 +88,11 @@ public class BoxReportOptions
     /// <summary>Include game-specific data (Tera Type, Dynamax, etc.) / 包含游戏特殊数据</summary>
     public bool IncludeGameSpecific { get; set; } = true;
 
+    /// <summary>Include whole-save currencies in PDF (opt-in).</summary>
+    public bool IncludeTrainerCurrency { get; set; }
+    /// <summary>Include whole-save bag contents in PDF (opt-in).</summary>
+    public bool IncludeTrainerInventory { get; set; }
+
     // Export format options
     /// <summary>Export as Markdown / 导出为 Markdown</summary>
     public bool ExportMarkdown { get; set; }
